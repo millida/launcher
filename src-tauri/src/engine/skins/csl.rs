@@ -4,7 +4,6 @@
 use crate::engine::*;
 use serde_json::Value;
 
-pub(crate) const CSL_LATEST: &str = "https://api.github.com/repos/xfl03/MCCustomSkinLoader/releases/latest";
 const CSL_JAR: &str = "CustomSkinLoader.jar";
 const CSL_DISABLED: &str = "CustomSkinLoader.jar.disabled";
 const CSL_OPTOUT: &str = ".millida-skip";
@@ -40,8 +39,9 @@ const SKIN_OWNING_MODS: [&str; 5] = [
 /// wardrobe here changed nothing, and a nickname renamed there left the player
 /// with no skin at all.
 const FOREIGN_SKIN_MODS: [&str; 3] = ["tlskincape", "tlskin", "tlauncherskin"];
-/// Pinned build used when the release feed carries no digest: the jar runs
-/// inside the player's JVM, so an unverifiable download is not acceptable.
+/// The one build the launcher installs: the jar runs inside the player's JVM,
+/// so it is checked against a sum built in, and asking GitHub for the latest
+/// release cost a launch three tries of 30 s whenever GitHub was out of reach.
 const CSL_PINNED_URL: &str =
     "https://github.com/xfl03/MCCustomSkinLoader/releases/download/v15.0.1/CustomSkinLoader_Universal-15.0.1.jar";
 const CSL_PINNED_SHA256: &str = "026d8b38ea93edccd647f60568193e79801a377b7bd4e916dcfc0d5482b767fc";
@@ -265,29 +265,12 @@ pub async fn ensure_custom_skin_loader(
             Err(format!("в сборке уже есть свой мод скинов ({})", other))
         };
     }
-    // GET to api.github.com for the description of the latest mod release (no tokens).
-    let latest = get_json(CSL_LATEST).await.unwrap_or(Value::Null);
-    let (url, digest) = signed_universal_asset(&latest)
-        .unwrap_or_else(|| (CSL_PINNED_URL.to_string(), CSL_PINNED_SHA256.to_string()));
-    // Downloads the mod jar into mods/ of the modpack. The sha256 comes from the same GitHub release, or from the one built into the code if it is missing.
-    download_checked(&url, &jar, Some(Sum::Sha256(&digest)), None).await?;
+    // Downloads the pinned mod jar into mods/ of the modpack, checked against the sha256 built into the code.
+    download_checked(CSL_PINNED_URL, &jar, Some(Sum::Sha256(CSL_PINNED_SHA256)), None).await?;
     // last, and only on a real success: a marker set next to the attempt would
     // make a failed download look like a jar the player deleted
     mark_installed(profile, true);
     Ok(turned_off)
-}
-
-/// Universal jar plus its sha256 from the release feed (`digest` is
-/// "sha256:..."). A release without a digest is rejected as unverifiable.
-fn signed_universal_asset(rel: &Value) -> Option<(String, String)> {
-    let asset = rel["assets"].as_array()?.iter().find(|x| {
-        let n = x["name"].as_str().unwrap_or("");
-        n.contains("Universal") && n.ends_with(".jar")
-    })?;
-    let url = asset["browser_download_url"].as_str()?.to_string();
-    let digest = asset["digest"].as_str()?.strip_prefix("sha256:")?.to_lowercase();
-    let hex = digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit());
-    (hex && url.starts_with("https://")).then_some((url, digest))
 }
 
 /// A mod in the build that already owns the player's skin, ours excluded.

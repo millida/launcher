@@ -406,7 +406,7 @@ export class SkinViewEngine {
       antialias: options.antialias ?? true,
       preserveDrawingBuffer: options.preserveDrawingBuffer === true,
       alpha: true,
-      premultipliedAlpha: false,
+      premultipliedAlpha: options.premultipliedAlpha === true,
       powerPreference: "high-performance",
     });
     // Имя видеокарты нужно до выбора плотности и частоты кадров: по нему
@@ -501,15 +501,23 @@ export class SkinViewEngine {
     // Эмоция двигает части фигуры с места (src/lib/cosmeticEmote.ts), а бленд
     // ниже помнит только повороты: без возврата рука так и висела бы там, где
     // её оставил танец.
-    const skin = this.playerObject.skin as unknown as Record<string, { userData?: Record<string, unknown>; position?: { set(x: number, y: number, z: number): void } } | undefined>;
+    const skin = this.playerObject.skin as unknown as Record<string, { userData?: Record<string, unknown>; position?: { set(x: number, y: number, z: number): void }; visible?: boolean } | undefined>;
     for (const name of ["head", "body", "leftArm", "rightArm", "leftLeg", "rightLeg"]) {
       const part = skin[name];
       const rest = part?.userData?.["millidaRest"] as [number, number, number] | undefined;
       if (rest && part?.position) part.position.set(rest[0], rest[1], rest[2]);
+      if (part?.userData?.["millidaGone"]) {
+        part.userData["millidaGone"] = false;
+        part.visible = true;
+      }
     }
     // Плащ эмоция тоже сдвигала вслед за телом — возвращаем на место.
     const capeRest = this.playerObject.cape.userData?.["millidaRest"] as [number, number, number] | undefined;
     if (capeRest) this.playerObject.cape.position.set(capeRest[0], capeRest[1], capeRest[2]);
+    if (this.playerObject.cape.userData["millidaGone"]) {
+      this.playerObject.cape.userData["millidaGone"] = false;
+      this.playerObject.cape.visible = true;
+    }
     // Снимок до смены — из него начинаем бленд к новой анимации
     this._blendFrom = capturePose(this.playerObject);
     this._blendElapsed = 0;
@@ -1526,6 +1534,7 @@ export class SkinViewEngine {
     // В статичном кадре кроссфейд не нужен — сразу конечная поза
     this._blendFrom = null;
     this._sampleAnimationPose(0);
+    this._posePartner(0);
     this.controls.update();
     this._renderFrame();
   }

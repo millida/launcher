@@ -2767,6 +2767,7 @@ dependencies = [
  "image",
  "lewton",
  "libc",
+ "log",
  "md-5",
  "millida-voice",
  "minisign-verify",

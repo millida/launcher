@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import { PremiumHero } from '../components/premium/PremiumHero'
 import { PremiumCard } from '../components/premium/PremiumCard'
 import { PremiumPage } from '../components/premium/PremiumPage'
@@ -29,6 +29,7 @@ export function Premium({ on }: { on: boolean }) {
     useLobby.setState({ premiumTarget: null })
   }, [on, target])
   const [tick, setTick] = useState(0)
+  const locale = useLocale()
 
   useEffect(() => {
     if (!on) return
@@ -55,7 +56,7 @@ export function Premium({ on }: { on: boolean }) {
     return () => {
       alive = false
     }
-  }, [on, tick])
+  }, [on, tick, locale])
 
   const packs: PremiumPack[] = withoutArcaniaLegacy((data && data.packs) || [], arc2)
   const plans: PremiumPlan[] = (data && data.plans) || []

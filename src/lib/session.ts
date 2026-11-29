@@ -98,7 +98,7 @@ function dropMillidaSession() {
 }
 
 /** Почему лаунчер открыл вход сам: по ним в телеметрии видно, откуда «выкидывает». */
-export type LoginReason = 'button' | 'start-no-session' | 'start-no-account' | 'expired'
+export type LoginReason = 'button' | 'start-no-session' | 'start-no-account' | 'expired' | 'back-online'
 
 /**
  * Экран входа — и только он (04.11.2026: «разлогинивает», «забывает аккаунт»). Раньше вход и выход

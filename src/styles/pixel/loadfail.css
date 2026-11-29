@@ -1,0 +1,24 @@
+.lf { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.lf-page { gap: 8px; padding: 40px 16px; }
+.lf-section { gap: 6px; padding: 24px 16px; }
+.lf-stage { display: flex; flex-direction: column; align-items: center; margin-bottom: 10px; }
+.lf-stage .lf-milli { margin-bottom: calc(var(--lf-milli) * -0.055); }
+.lf-milli-wait { display: block; width: var(--lf-milli); height: var(--lf-milli); }
+.lf-ground { display: block; width: calc(var(--lf-milli) * 1.2); height: auto; }
+.lf-text { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.lf-title { margin: 0; font-size: 16px; font-weight: 750; line-height: 1.25; color: var(--m-fg); }
+.lf-page .lf-title { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+.lf-when { font-size: 13px; line-height: 1.4; color: var(--m-fg-subtle); font-variant-numeric: tabular-nums; }
+.lf-page .lf-retry, .lf-section .lf-retry { margin-top: 10px; }
+
+.lf-inline { flex-direction: row; align-items: center; gap: 12px; padding: 8px 0; text-align: start; }
+.lf-inline .lf-stage { flex: none; margin: 0; }
+.lf-inline .lf-text { flex: 1; min-width: 0; align-items: flex-start; gap: 2px; }
+.lf-inline .lf-title { font-size: 14px; font-weight: 700; }
+.lf-inline .lf-when { font-size: 12px; }
+.lf-inline .lf-retry { flex: none; }
+
+.lf-retry.is-busy svg { animation: lf-spin 0.8s steps(8, end) infinite; }
+@keyframes lf-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lf-retry.is-busy svg { animation: none; } }
+:root.m-lite .lf-retry.is-busy svg { animation: none; }

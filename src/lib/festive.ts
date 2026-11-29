@@ -1,5 +1,8 @@
 import { seasonOf } from './ambience'
+import { whenIdle } from './idle'
 import { hydratePrefs, readPref } from './prefs'
+import { loadRules } from './rubies'
+import { createBackoff } from './net/backoff'
 import { FESTIVE_KEY, festiveActive, useFestive, type FestiveScene } from './festiveStore'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -10,11 +13,12 @@ import { hasTauri } from '../ipc/tauri'
  * Новогодняя тема (владелец 11.11.2026): снег во всём окне, сугробы у нижнего края,
  * фейерверки в новогоднюю ночь, гирлянда сверху, праздничные кнопки. Бесплатно всем.
  *
- * Пока тема живёт только в тестовой сборке: локальная сборка с версией 99.x
+ * Идёт сама у всех с 01.12 по 20.01 (lib/ambience, seasonOf), фейерверки — с 31.12 по 02.01.
+ * День берётся у службы (`now` в /rubies/rules), а не по часам ПК: иначе тему до сезона включал бы
+ * перевод даты. Пока служба не ответила, темы нет; подтверждённый сезон запоминается с датой конца
+ * и идёт без сети. FESTIVE_IN_PROD = false прячет её в обычных сборках. Локальная сборка с версией 99.x
  * (BUILDING.md: «version": "99.0.0» в tauri.conf.json) показывает её всегда, чтобы
- * проверить до сезона. В обычных сборках её нет, пока FESTIVE_IN_PROD = false.
- * Включить у всех — поставить true: тогда тема сама идёт с 10.12 по 20.01
- * (lib/ambience, seasonOf), а фейерверки — с 31.12 по 02.01.
+ * проверить до сезона.
  *
  * Тема — атрибут `data-festive="winter|newyear"` на <html> и слой поверх окна
  * (components/festive: снег, гирлянда, festive.css) в своём корне React у <body>.
@@ -22,7 +26,7 @@ import { hasTauri } from '../ipc/tauri'
  * стартовый бюджет тема не трогает, обычная сборка слой не скачивает.
  * Состояние — lib/festiveStore (его же читают настройки и лобби).
  */
-export const FESTIVE_IN_PROD = false
+export const FESTIVE_IN_PROD = true
 
 /** Старший номер версии локальной тестовой сборки. */
 export const TEST_BUILD_MAJOR = 99
@@ -47,8 +51,8 @@ export function festiveSeason(d: Date): FestiveScene | null {
  * Что показывать. Тестовая сборка — всегда (вне сезона — снег), обычная — только
  * в сезон и только когда тема включена для всех.
  */
-export function festiveScene(o: { test: boolean; prod: boolean; date: Date }): FestiveScene | null {
-  const s = festiveSeason(o.date)
+export function festiveScene(o: { test: boolean; prod: boolean; date: Date | null }): FestiveScene | null {
+  const s = o.date ? festiveSeason(o.date) : null
   if (o.test) return s ?? 'winter'
   return o.prod ? s : null
 }
@@ -59,6 +63,68 @@ export function festiveDate(override: string | null, now = new Date()): Date {
   if (!m) return now
   const d = new Date(now.getFullYear(), Number(m[1]) - 1, Number(m[2]), 12)
   return Number.isNaN(d.getTime()) ? now : d
+}
+
+const MSK_MS = 3 * 3_600_000
+const DAY_MS = 86_400_000
+const ASK_MS = 30 * 60_000
+const ASK_RETRY_BASE_MS = 60_000
+
+/** Московский день момента (граница суток службы) как местная дата: её поля читает seasonOf. */
+export function mskDay(ms: number): Date {
+  const m = new Date(ms + MSK_MS)
+  return new Date(m.getUTCFullYear(), m.getUTCMonth(), m.getUTCDate(), 12)
+}
+
+/** Конец сезона, в который попал момент: 21 января 00:00 МСК. */
+export function seasonEnd(ms: number): number {
+  const d = mskDay(ms)
+  return Date.UTC(d.getFullYear() + (d.getMonth() === 11 ? 1 : 0), 0, 21) - MSK_MS
+}
+
+/**
+ * День для темы обычной сборки: по службе, а без неё — по часам ПК, но только пока
+ * идёт сезон, который служба уже подтвердила (`until` — его конец, 0 — не подтверждала).
+ */
+export function releaseDay(o: { server: number | null; until: number; pc: number }): Date | null {
+  if (o.server !== null) return mskDay(o.server)
+  return o.pc < o.until ? mskDay(o.pc) : null
+}
+
+/** Где искать сезон: вне этих месяцев службу ради темы не спрашиваем. */
+const nearSeason = (d: Date) => d.getMonth() === 10 || d.getMonth() === 11 || d.getMonth() === 0
+
+const UNTIL_KEY = 'm-festive-until'
+
+function readUntil(): number {
+  try {
+    const v = Number(localStorage.getItem(UNTIL_KEY))
+    return Number.isFinite(v) ? v : 0
+  } catch {
+    return 0
+  }
+}
+
+function writeUntil(until: number) {
+  try {
+    if (until) localStorage.setItem(UNTIL_KEY, String(until))
+    else localStorage.removeItem(UNTIL_KEY)
+  } catch {
+    /* хранилище недоступно: без сети темы не будет */
+  }
+}
+
+/** Время службы: ответ плюс ход процесса. Часы ПК не участвуют, поэтому перевод даты его не сдвигает. */
+let server: { at: number; tick: number } | null = null
+const serverNow = () => (server ? server.at + (performance.now() - server.tick) : null)
+
+/** Служба назвала время: сезон подтверждён — запоминаем конец, не идёт — забываем. */
+export function noteServerTime(iso: string | undefined): boolean {
+  const at = iso ? Date.parse(iso) : NaN
+  if (!Number.isFinite(at)) return false
+  server = { at, tick: performance.now() }
+  writeUntil(festiveSeason(mskDay(at)) ? seasonEnd(at) : 0)
+  return true
 }
 
 function paint() {
@@ -121,20 +187,44 @@ export function initFestive() {
   const version = hasTauri() ? appVersion().catch(() => '') : Promise.resolve('')
   void version.then((v) => {
     const test = devWanted() || isTestBuild(v)
-    if (!test && !FESTIVE_IN_PROD) return
-    const check = () => useFestive.setState({ scene: festiveScene({ test, prod: FESTIVE_IN_PROD, date: festiveDate(dateOverride(test)) }) })
+    const day = () => (test ? festiveDate(dateOverride(test)) : releaseDay({ server: serverNow(), until: readUntil(), pc: Date.now() }))
+    const check = () => {
+      const date = day()
+      useFestive.setState({ scene: festiveScene({ test, prod: FESTIVE_IN_PROD, date }), season: date ? festiveSeason(date) : null })
+    }
     check()
+    // Время службы: после старта, когда главный поток свободен, и снова, когда окно в фокусе
+    // (после сна ПК ход процесса отстаёт), но не чаще раза в полчаса.
+    let nextAskAt = 0
+    const retry = createBackoff({ baseMs: ASK_RETRY_BASE_MS, capMs: ASK_MS })
+    const ask = () => {
+      if (test || performance.now() < nextAskAt || (!nearSeason(new Date()) && !readUntil())) return
+      nextAskAt = performance.now() + ASK_MS
+      void loadRules()
+        .then((r) => {
+          retry.ok()
+          if (noteServerTime(r.now)) check()
+        })
+        .catch((e: unknown) => {
+          nextAskAt = performance.now() + retry.fail(e)
+        })
+    }
+    whenIdle(ask)
     // Сезон меняется только в полночь (31.12 — фейерверки, 21.01 — конец снега): один таймер
-    // до следующей полуночи, а не опрос; после сна ПК — проверка, когда окно снова в фокусе.
+    // до следующей полуночи по Москве, а не опрос.
     const atMidnight = () => {
-      const now = new Date()
-      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5)
+      const now = serverNow() ?? Date.now()
+      const next = (Math.floor((now + MSK_MS) / DAY_MS) + 1) * DAY_MS - MSK_MS
       window.setTimeout(() => {
         check()
         atMidnight()
-      }, next.getTime() - now.getTime())
+      }, next - now + 5_000)
     }
     atMidnight()
-    window.addEventListener('focus', check)
+    window.addEventListener('focus', () => {
+      check()
+      ask()
+    })
+    window.addEventListener('online', ask)
   })
 }

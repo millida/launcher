@@ -259,6 +259,9 @@ pub fn run() {
     // Before the builder: Tauri creates the window from its config before our setup runs, and a
     // WebView2 that fails there panics with nobody listening (engine::install_panic_hook).
     engine::install_panic_hook(env!("MILLIDA_VERSION").to_string());
+    webview_health::catch_open_errors();
+    // A profile, and on that version the GPU switch, that an earlier rescue found working (webview_health.rs).
+    webview_health::apply_saved_mode();
     engine::wait_for_parent();
     cli::remember_startup_args();
     #[cfg(target_os = "linux")]
@@ -294,6 +297,7 @@ pub fn run() {
             Some(vec![commands::system::AUTOSTART_ARG]),
         ))
         .setup(|app| {
+            webview_health::recover_unopened(app.handle());
             #[cfg(debug_assertions)]
             app_icon::apply_from_env(app.handle());
             // Portable builds never run an installer, so the deep link scheme is
@@ -370,6 +374,7 @@ pub fn run() {
             commands::system::device_specs,
             commands::system::disk_kind,
             webview_health::take_webview_failure,
+            webview_health::page_boot_note,
             webview_health::set_webview_low_memory,
             commands::system::read_crashes,
             commands::system::clear_crashes,
@@ -629,6 +634,7 @@ pub fn run() {
             commands::accounts::millida_login_poll,
             commands::accounts::millida_logout,
             commands::accounts::session_status,
+            commands::accounts::api_reachability,
             commands::accounts::set_local_skin,
             commands::accounts::skin_diagnose,
             commands::accounts::list_textures,

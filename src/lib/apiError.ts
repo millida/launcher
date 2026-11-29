@@ -1,4 +1,5 @@
 import { offPlatformReason } from './offPlatform'
+import { isBackoffError } from './net/backoff'
 import { moneyShortfall, shortfallText } from './money'
 import { t, tx } from '../i18n'
 
@@ -51,6 +52,12 @@ export function coreNetHint(raw: string): string | null {
   return m ? m[1]!.trim() : null
 }
 
+/** The core puts the status in front of the service's own words: `http 404: Карточка уже снята`. */
+const CODED = /^http \d{3}:\s*/i
+const RETRY_AFTER_TAIL = /;\s*Retry-After:\s*\d{1,6}\s*$/i
+
+const unavailableText = (): string => t('Не получилось — попробуй ещё раз')
+
 function statusOf(raw: string): number {
   const match = /\bhttp (\d{3})\b/i.exec(raw)
   return match ? Number(match[1]) : 0
@@ -79,12 +86,14 @@ function isCodeFault(e: unknown, raw: string): boolean {
 export function apiErrorText(e: unknown, fallback: string): string {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '')
     .replace(/^Error:\s*/, '')
+    .replace(RETRY_AFTER_TAIL, '')
     .trim()
   const held = offPlatformReason(e)
   if (held) return held
   if (!raw) return fallback
   const short = moneyShortfall(e)
   if (short) return shortfallText(short)
+  if (isBackoffError(raw) || /refresh-unavailable/i.test(raw)) return unavailableText()
 
   if (OFFLINE.test(raw)) {
     // Ядро уже назвало причину («неверные дата и время», «антивирус подменяет HTTPS», «проверь DNS»):
@@ -101,8 +110,9 @@ export function apiErrorText(e: unknown, fallback: string): string {
   }
   if (/^unauthorized$/i.test(raw)) return STATUS_TEXT[401]
 
-  const bare = /^http \d{3}$/i.test(raw) || NOISE.some((pattern) => pattern.test(raw))
-  if (!bare) return tx(raw)
+  const said = raw.replace(CODED, '')
+  const bare = /^http \d{3}$/i.test(raw) || NOISE.some((pattern) => pattern.test(said))
+  if (!bare) return tx(said)
 
   if (status) {
     const known = STATUS_TEXT[status]

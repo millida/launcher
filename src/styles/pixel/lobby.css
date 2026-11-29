@@ -190,6 +190,8 @@
 
 .lobby-side-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; min-height: 32px; }
 .lobby-tools { display: flex; gap: 6px; }
+/* Над рядом чипов пати, а не вровень: на узком окне «Версия» налезала на «Позвать друга». */
+.lobby-tools:not(:empty) { margin-bottom: 46px; }
 .lobby-tool {
   display: inline-flex;
   align-items: center;
