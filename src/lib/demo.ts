@@ -18,7 +18,7 @@
 
 import { demoClaim, demoStatus, liveItems } from '../components/daily/demoTrack'
 import { demoOpen, isTier } from '../components/daily/chestDrops'
-import type { DailyClaim, DailyStatus } from './rubies'
+import type { DailyClaim } from './rubies'
 import { demoEconomy, demoTier, type DemoCatalogItem } from '../components/shop/demoShop'
 import { demoSets } from '../components/shop/demoSets'
 import { digitalUsdCents, kopecksForUsdCents, type MoneyView, type PriceList, type Quote } from './money'
@@ -607,6 +607,15 @@ async function inventory() {
   }
 }
 
+/** Живые правила; `&season-next=1` — объявлен новогодний сезон с 1 декабря (или через сутки, если оно прошло). */
+async function rulesOf() {
+  const rules = await live<Record<string, unknown>>('/rubies/rules')
+  if (!rules || new URLSearchParams(location.search).get('season-next') !== '1') return rules
+  const { newYearNext } = await import('../components/daily/demoNewYear')
+  const cat = await live<{ items?: { id: string; preview?: string | null }[] }>('/cosmetics/catalog')
+  return { ...rules, season: newYearNext(cat?.items ?? []) }
+}
+
 /**
  * Ежедневный трек по схеме 23.09.2026 (src/components/daily/demoTrack.ts):
  * день, стрик и прогресс вещи недели — «моё» состояние, вещи — из живого
@@ -617,16 +626,17 @@ async function inventory() {
  */
 async function daily() {
   const q = new URLSearchParams(location.search)
-  // `&daily-advent=1` — новогодний календарь (demoAdvent.ts): `&daily-day=N` — день декабря, `&daily-missed=3,7`.
-  if (q.get('daily-advent') === '1') {
-    const { demoAdventStatus } = await import('../components/daily/demoAdvent')
-    return demoAdventStatus({
+  const cat = await live<{ items?: { id: string; name: string; preview?: string | null }[] }>('/cosmetics/catalog')
+  // `&daily-newyear=1` — новогодний сезон на 31 клетку (demoNewYear.ts), `&daily-diamond=1` — обе строки открыты целиком.
+  if (q.get('daily-newyear') === '1') {
+    const { newYearCells } = await import('../components/daily/demoNewYear')
+    return demoStatus({
       day: Number(q.get('daily-day')) || undefined,
       plus: q.get('daily-plus') === '1',
-      missed: (q.get('daily-missed') || '').split(',').filter(Boolean).map(Number),
+      diamond: q.get('daily-diamond') === '1',
+      newyear: newYearCells(cat?.items ?? []),
     })
   }
-  const cat = await live<{ items?: { id: string; name: string; preview?: string | null }[] }>('/cosmetics/catalog')
   // `&daily-shields=0..2` — щиты серии на неделю (по умолчанию 1).
   const shields = q.has('daily-shields') ? Number(q.get('daily-shields')) : 1
   // `&daily-active=0` — сегодня день серии ещё не засчитан.
@@ -730,13 +740,6 @@ function demoTask(kind: 'telegram' | 'discord') {
 }
 
 /** Забранный бонус меняет кошелёк демо: рубины и осколки видны в шапке магазина. */
-/** «Забрать»: календарь — своим демо (demoAdvent.ts), остальное — пропуском. */
-async function dailyClaimOf(status: DailyStatus, target: Parameters<typeof demoClaim>[2]): Promise<DailyClaim> {
-  if (status.season?.kind !== 'advent') return demoClaim(status, RUBY_BALANCE.balance, target)
-  const { demoAdventClaim } = await import('../components/daily/demoAdvent')
-  return demoAdventClaim(status, RUBY_BALANCE.balance, target)
-}
-
 async function dailyCredit(res: DailyClaim): Promise<DailyClaim> {
   const got = res.granted || []
   const rubies = got.reduce((n, g) => n + (g.kind === 'RUBIES' ? g.amount : 0), 0)
@@ -1230,11 +1233,12 @@ const ROUTES: [RegExp, Handler][] = [
 
   // Рубины
   [/^\/rubies\/balance$/, () => RUBY_BALANCE],
+  [/^\/rubies\/rules$/, rulesOf],
   [/^\/rubies\/daily$/, daily],
   // Сезон: `{ day, row }` — клетка, без тела — старая ручка «забрать сегодня».
   [/^\/rubies\/daily\/claim$/, async (_p, _m, body) =>
-    dailyCredit(await dailyClaimOf(await daily(), body && body.day ? { day: Number(body.day), row: body.row === 'plus' ? 'plus' : 'free' } : null))],
-  [/^\/rubies\/daily\/claim-all$/, async () => dailyCredit(await dailyClaimOf(await daily(), 'all'))],
+    dailyCredit(demoClaim(await daily(), RUBY_BALANCE.balance, body && body.day ? { day: Number(body.day), row: body.row === 'plus' ? 'plus' : 'free' } : null))],
+  [/^\/rubies\/daily\/claim-all$/, async () => dailyCredit(demoClaim(await daily(), RUBY_BALANCE.balance, 'all'))],
   [/^\/rubies\/sets$/, () => setsDemo.sets()],
   [/^\/rubies\/sets\/buy$/, (_p, _m, body) => setsDemo.buy(body || {})],
   [/^\/rubies\/cases$/, () => setsDemo.cases()],

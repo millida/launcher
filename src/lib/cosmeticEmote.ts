@@ -21,6 +21,7 @@ const PART_BY_BONE: Record<string, string> = {
 const radians = (degrees: number) => (degrees * Math.PI) / 180
 
 interface Placed {
+  visible: boolean
   rotation: { x: number; y: number; z: number; order: string }
   position: { x: number; y: number; z: number; set(x: number, y: number, z: number): void }
   userData: Record<string, unknown>
@@ -57,6 +58,16 @@ function followBody(figure: Figure): void {
     .multiply(new Matrix4().makeTranslation(-br[0], -br[1], -br[2]))
     .multiply(skinM.clone().invert())
   delta.multiply(restM).decompose(cape.position, cape.quaternion, new Vector3())
+}
+
+export const GONE_KEY = 'millidaGone'
+
+/** Marked, so that the end of the emote brings back only what the emote itself took away. */
+function showPart(part: Placed, gone: boolean): void {
+  const taken = Boolean(part.userData[GONE_KEY])
+  if (gone === taken || (gone && !part.visible)) return
+  part.userData[GONE_KEY] = gone
+  part.visible = !gone
 }
 
 /**
@@ -96,6 +107,11 @@ export class CosmeticEmote {
   constructor(
     private readonly sequence: EmoteSequence,
     geometry?: unknown,
+    /**
+     * Whose axes the clip's angles are in. `model`: the emote's own animation file, the same axes as its skeleton.
+     * `mod`: the paired clips (duoClips.json), which the mod's Emotes.apply turns with x and z reversed.
+     */
+    private readonly axes: 'model' | 'mod' = 'model',
   ) {
     this.skeleton = geometry ? EmoteSkeleton.of(geometry) : null
   }
@@ -110,18 +126,22 @@ export class CosmeticEmote {
       followBody(figure)
       return
     }
+    const mod = this.axes === 'mod'
     for (const [bone, part] of Object.entries(PART_BY_BONE)) {
       const pose = poseOf(clip, bone, seconds)
       const target = figure.skin[part]
       if (!pose || !target) continue
       target.rotation.order = 'ZYX'
-      target.rotation.x = radians(pose.rotation[0])
+      // A paired clip is played by the mod's Emotes.apply, which turns x and z the other way round from the
+      // model's axes; the viewer is the game turned over x. Applied to every clip, it turned solo emotes inside out.
+      const flip = mod ? -1 : 1
+      target.rotation.x = radians(flip * pose.rotation[0])
       target.rotation.y = radians(-pose.rotation[1])
-      target.rotation.z = radians(-pose.rotation[2])
+      target.rotation.z = radians(-flip * pose.rotation[2])
     }
     // Подъём и присед клип задаёт корню: без этого прыжок эмоции стоит на месте.
     const root = poseOf(clip, 'root', seconds) ?? poseOf(clip, 'body', seconds)
-    if (root) figure.position.y = root.position[1]
+    if (root) figure.position.y = mod ? -root.position[1] : root.position[1]
     followBody(figure)
   }
 
@@ -131,6 +151,8 @@ export class CosmeticEmote {
       const pose = poses[bone]
       const part = figure.skin[partName]
       if (!pose || !part) continue
+      showPart(part, pose.gone)
+      if (partName === 'body' && figure.cape) showPart(figure.cape as unknown as Placed, pose.gone)
       const rest = restOf(part)
       part.rotation.order = 'ZYX'
       part.rotation.x = pose.turn[0]

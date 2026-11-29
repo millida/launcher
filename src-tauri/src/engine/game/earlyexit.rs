@@ -158,6 +158,44 @@ pub(crate) fn broken_runtime(log: &str) -> bool {
     .any(|m| low.contains(m))
 }
 
+const JDK_CLASS_PREFIXES: [&str; 11] = [
+    "java/",
+    "jdk/",
+    "sun/",
+    "com/sun/imageio/",
+    "com/sun/media/sound/",
+    "javax/crypto/",
+    "javax/imageio/",
+    "javax/net/",
+    "javax/security/",
+    "javax/sound/",
+    "javax/swing/",
+];
+
+const CLASS_FORMAT_HEADS: [&str; 4] = [
+    "java.lang.ClassFormatError: Incompatible magic value ",
+    "Caused by: java.lang.ClassFormatError: Incompatible magic value ",
+    "java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: Incompatible magic value ",
+    "Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: Incompatible magic value ",
+];
+
+pub(crate) fn corrupted_class_library(log: &str) -> bool {
+    log.lines().any(|line| {
+        let line = line.trim_end();
+        let thrown = match line.strip_prefix("Exception in thread \"") {
+            Some(rest) => rest.split_once("\" ").map_or(line, |(_, thrown)| thrown),
+            None => line,
+        };
+        CLASS_FORMAT_HEADS
+            .iter()
+            .find_map(|head| thrown.strip_prefix(head))
+            .and_then(|rest| rest.split_once(" in class file "))
+            .is_some_and(|(value, class)| {
+                value.bytes().all(|b| b.is_ascii_digit()) && JDK_CLASS_PREFIXES.iter().any(|p| class.starts_with(p))
+            })
+    })
+}
+
 /// Файла Java нет: рантайм удалил антивирус или чистильщик — ставим заново.
 pub(crate) fn spawn_missing(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::NotFound || matches!(e.raw_os_error(), Some(2) | Some(3))
@@ -300,6 +338,26 @@ mod tests {
     fn broken_runtime_is_recognised() {
         assert!(broken_runtime("Error: could not find java.dll\nError: Could not find Java SE Runtime Environment."));
         assert!(!broken_runtime("Unrecognized option: -p"));
+    }
+
+    #[test]
+    fn a_damaged_class_library_is_told_from_a_damaged_mod() {
+        let cases = [
+            ("Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: Incompatible magic value 1784772193 in class file java/awt/Toolkit [in thread \"millida-net-3\"]", true),
+            ("java.lang.ClassFormatError: Incompatible magic value 1784772193 in class file com/sun/media/sound/PortMixer$PortInfo", true),
+            ("Exception in thread \"Render thread\" java.lang.ClassFormatError: Incompatible magic value 1 in class file java/awt/Toolkit", true),
+            ("[17:00:01] [Render thread/INFO]: [System] [CHAT] <griefer> java.lang.ClassFormatError: Incompatible magic value 1 in class file java/awt/Toolkit", false),
+            ("<griefer> Caused by: java.lang.ClassFormatError: Incompatible magic value 1 in class file java/awt/Toolkit", false),
+            ("java.lang.ClassFormatError: Incompatible magic value hello in class file java/awt/Toolkit", false),
+            ("Caused by: java.lang.ClassFormatError: Incompatible magic value 4081697695 in class file jdk/nio/zipfs/ZipFileSystemProvider", true),
+            ("Caused by: java.lang.ClassFormatError: Incompatible magic value 2735932024 in class file net/gudenau/lib/unsafe/Unsafe", false),
+            ("java.lang.ClassFormatError: Incompatible magic value 1 in class file com/sun/jna/Native", false),
+            ("java.lang.NoClassDefFoundError: Could not initialize class javax.imageio.ImageIO", false),
+            ("java.lang.ClassFormatError: Duplicate method name \"getColor\" with signature \"(I)Ljava.awt.Color;\" in class file pulse/modules/Predictions", false),
+        ];
+        for (log, want) in cases {
+            assert_eq!(corrupted_class_library(log), want, "{log}");
+        }
     }
 
     #[test]

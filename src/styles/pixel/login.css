@@ -31,21 +31,27 @@
 .lg2 .lg2-offline span { font-size: 12px; font-weight: 500; color: var(--m-fg-subtle); }
 .lg2 .lg2-buy { align-self: center; margin-top: 14px; font-size: 13px; color: var(--m-fg-muted); text-decoration: underline; text-underline-offset: 3px; }
 @media (hover: hover) and (pointer: fine) { .lg2 .lg2-buy:hover { color: var(--m-fg); } }
+.lg2 .lg2-wrap { grid-template-columns: minmax(360px, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .lg2 .lg2-art {
-  /* Персонажи целиком в правом нижнем углу, без обрезки: раньше базовый
-     .login-art с overflow:hidden срезал их по бёдра (владелец 25.09.2026). */
-  position: absolute; right: 3vw; bottom: 0; height: 92%; width: 56%;
-  display: flex; align-items: flex-end; justify-content: flex-end;
+  /* Персонажи целиком, без обрезки: раньше базовый .login-art с overflow:hidden
+     срезал их по бёдра (владелец 25.09.2026). Колонка справа от карточки, по центру
+     её ширины и по центру высоты, вровень с карточкой. */
+  position: relative; align-self: center; height: 92%; margin: 0 -6vw 0 -32px;
+  display: flex; align-items: center; justify-content: center;
   overflow: visible; padding: 0; pointer-events: none;
 }
 .lg2 .lg2-art img {
-  display: block; width: 100%; height: auto;
-  max-width: 100%; max-height: 100%;
-  object-fit: contain; object-position: bottom right;
+  display: block; width: auto; height: auto;
+  max-width: 88%; max-height: min(86%, 701px);
+  object-fit: contain; object-position: center;
   transition: transform 120ms linear;
 }
 .lg2 .lg2-shadow { display: none; }
+.lg2 .lg2-down { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 12px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); }
+.lg2 .lg2-down > b { font-size: 14px; font-weight: 650; color: var(--m-fg); }
+.lg2 .lg2-down .btn { width: 100%; justify-content: center; gap: 8px; }
+.lg2 .lg2-down .input { width: 100%; }
 @media (max-width: 1100px) {
-  .lg2 .lg2-wrap { grid-template-columns: minmax(340px, 400px); padding: 24px 32px 0; }
-  .lg2 .lg2-art { width: 52%; height: 80%; }
+  .lg2 .lg2-wrap { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); padding: 24px 32px 0; }
+  .lg2 .lg2-art { height: 80%; margin-right: -32px; }
 }

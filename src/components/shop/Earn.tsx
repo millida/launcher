@@ -166,7 +166,7 @@ function Collecting({
             <span className="sh-card-meta">
               <FragBar have={f.have} need={f.need} rarity={f.item.rarity} />
             </span>
-            {f.topUp ? (
+            {f.topUp && f.buyable !== false ? (
               <span className="sh-card-foot">
                 <button
                   className="btn sm primary"

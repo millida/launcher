@@ -6,6 +6,7 @@ import type { MillidaPack } from '../ipc/commands'
 import { clipWords, fmt } from '../lib/format'
 import { MODRINTH_API, mirrorAsset, sharedFetch } from '../lib/api'
 import { cachedCatalog } from '../lib/catalogCache'
+import { langKey } from '../lib/langKey'
 import { mergeSources } from '../lib/modMerge'
 import { pickTargetName } from '../lib/installKeys'
 import { useProfiles } from './profiles'
@@ -341,7 +342,7 @@ async function loadPacks(): Promise<MillidaPack[]> {
   // живёт долго, а версия на проверке появляется в середине дня, и ждать
   // протухания кэша проверяющему незачем.
   const [packs] = await Promise.all([
-    cachedCatalog('millida:packs', async () => (await millidaPacks()) || []),
+    cachedCatalog(langKey('millida:packs'), async () => (await millidaPacks()) || []),
     refreshReviewQueue(),
   ])
   return packs

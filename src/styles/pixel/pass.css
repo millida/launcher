@@ -38,6 +38,16 @@
   100% { transform: translate(18px, -90px); opacity: 0; }
 }
 
+.bp.newyear .bp-scene { background: var(--m-night); }
+.bp.newyear .bp-embers > i { background: var(--m-snow); box-shadow: none; animation-name: bp-flake; }
+.bp.newyear .bp-embers > i:nth-child(3n) { background: var(--m-snow-2); }
+@keyframes bp-flake {
+  0% { transform: translate(0, -120px); opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translate(-22px, 160px); opacity: 0; }
+}
+
 .bp-main { grid-column: 1; grid-row: 1; display: grid; gap: 14px; min-width: 0; }
 
 /* ---------- Шапка сезона ---------- */
@@ -173,7 +183,16 @@
 .bp-mark > svg.icon { width: 16px; height: 16px; }
 .bp-mark.lock { width: 32px; height: 32px; background: #ffc933; color: #3a2400; box-shadow: inset 0 -3px 0 #c98a00, inset 0 2px 0 #ffe79a; }
 .bp-mark.lock > svg.icon { width: 20px; height: 20px; }
+.bp-slot.missed .bp-mark.lock { background: var(--m-locked); color: var(--m-fg-faint); box-shadow: inset 0 -3px 0 var(--m-shade); }
+.bp-card.missed .bp-art, .bp-card.missed .bp-tag { opacity: 0.45; }
 .bp-mark.got { background: var(--m-accent); color: var(--px-on-accent); }
+
+.bp-part { display: grid; justify-items: center; gap: 3px; min-width: 52px; }
+.bp-part > small { color: var(--m-fg); font-size: 12px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 2px 0 var(--m-shade); }
+.bp-excl {
+  position: relative; z-index: 1; max-width: 100%; margin-bottom: 4px; padding: 3px 7px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--m-gold); color: var(--m-gold-ink); font-size: 12px; font-weight: 900; line-height: 1.1; clip-path: var(--px-4);
+}
 
 /* Линия прогресса: отрезки столбцов сливаются в одну дорожку, номер дня — на ней. */
 .bp-node { position: relative; display: grid; place-items: center; }
@@ -219,6 +238,7 @@
 @keyframes bp-hit { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
 
 .bp-below { display: grid; gap: 12px; }
+.bp-below:empty { display: none; }
 .bp-skel { display: block; height: 560px; }
 .modal.dp2:has(> .bp) { width: 1100px; padding: 0; overflow: visible; background: transparent; }
 

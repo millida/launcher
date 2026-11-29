@@ -25,19 +25,36 @@ import { gzipSync } from 'node:zlib'
 // само окно и логика — отдельный чанк (lazyHost).
 // 21.11.2026: gzip 318 → 319 КБ без нового кода: main после f8758a0e стоит ровно на 318 (Bun 1.2 локально
 // 316,6 КБ), и тот же набор то проходит, то нет — решают байты хешей в именах чанков и Bun на раннере.
+// 27.11.2026: index 351 000 → 351 300. main стоял на 350 985, а ответ `frontend_ready` (аварийный режим окна без
+// видеокарты, webview_health.rs) обязан жить во входном файле: сигнал готовности шлётся до любого чанка. Сам тост и
+// переход на лёгкую графику — отдельный чанк (lib/emergencyMode.ts), во входе осталось ~190 байт.
+// 27.11.2026: gzip 319 → 320 КБ. CI на самом main (прогон 45905990153) уже падал «319 КБ > 319 КБ» без нового
+// кода: Bun latest на раннере жмёт на ~1,4 КБ хуже, локально тот же набор 317,3 КБ.
+//
+// 28.11.2026: startJs 841 → 843 КБ. Затвор повторов (src/lib/net/backoff.ts) обязан быть в стартовом api.ts:
+// он гасит шторм повторов на 503/429 с первого запроса, вынести в import() нельзя (+~1 КБ).
+//
+// 29.11.2026: entry 351.3 → 351.5 KB. The shared load-failure state (components/loadfail) is a lazy chunk; the entry
+// only gains its file names in Vite's preload map (+166 bytes), none of its code.
+// 29.11.2026: entry 351.5 → 352.6 KB, start 843 → 847 KB, gzip 320 → 322.8 KB. Launcher keeps working without the
+// internet or with the API down: the backoff gate parses every status, telemetry and the streak ping back off,
+// friends keep a saved copy, the offline-entry state lives in startup code. The entry logic and the banner are lazy.
+// 29.11.2026: start 847 → 848.8 KB, gzip 322.8 → 323.5 KB (measured 847 931 / 322 613 with Bun 1.3.14). One retry
+// policy for every background request: a table of routes with their own rhythm, a rare mode for a long outage, and
+// identical background reads in flight share one request. It sits in the startup api.ts, which guards the first call.
 //
 // Запуск: после `vite build` из корня репозитория: `bun scripts/check-startup-budget.mjs`.
 
 const LIMITS = {
   /** Входной index-*.js, байт. Цель 300 000 (react-dom ≈183 КБ из них). */
-  entryJs: 351_000,
+  entryJs: 352_600,
   /** Whole startup JS (index + modulepreload), bytes. */
-  startJs: 840_000,
+  startJs: 848_800,
   /** Весь стартовый CSS, байт. */
   startCss: 415_000,
   /** Startup JS in gzip, bytes. Measured with the Bun that CI installs (setup-bun latest): its gzip
    *  comes out about 1.4 KB above Bun 1.2 for the same files. */
-  startJsGzip: 319_000,
+  startJsGzip: 323_500,
 }
 const TARGET_ENTRY_JS = 300_000
 

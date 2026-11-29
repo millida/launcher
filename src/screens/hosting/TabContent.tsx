@@ -417,14 +417,10 @@ function LegacyCatalog({
       ? null
       : isCores
         ? coresFailed
-          ? { icon: 'i-alert', title: t('Каталог не ответил'), action: { label: t('Повторить'), primary: true, icon: 'i-restart', onClick: loadCores } }
+          ? { fail: loadCores, retryKey: 'hosting:cores' }
           : { icon: 'i-search', title: t('Под эту версию ядер нет') }
         : failed
-          ? {
-              icon: 'i-alert',
-              title: t('Каталог не ответил'),
-              action: { label: t('Повторить'), primary: true, icon: 'i-restart', onClick: () => void search() },
-            }
+          ? { fail: () => search(), retryKey: 'hosting:catalog' }
           : {
               icon: 'i-search',
               title: t('Ничего не нашли'),

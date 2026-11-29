@@ -21,11 +21,13 @@ import { useHasMillida } from '../../state/auth'
 import { getAccount, lookOwner, useAccounts } from '../../state/accounts'
 import { buildCosmetic } from '../../lib/cosmeticModel'
 import { wearParticles, type ParticleShow } from '../../lib/cosmeticParticles'
-import { hasParticles, particlesOf, particlesStill } from '../../lib/cosmeticParticleData'
+import { SHOWCASE_WARM_SECONDS, hasParticles, particlesOf, particlesStill } from '../../lib/cosmeticParticleData'
+import { turntable } from '../../lib/turntable'
 import { SHOP_YAW } from '../../lib/outfitSnapshot'
 import { hidesRegularCape, maskUrls, pieceCover } from '../../lib/cosmeticCover'
 import { maskedSkin } from '../../lib/maskedSkin'
 import { CosmeticEmote, emoteClip } from '../../lib/cosmeticEmote'
+import { duoPair, showPartner } from '../../lib/duoPreview'
 import { emoteSequence } from '../../lib/emoteSequence'
 import { readAnimations } from '../../lib/cosmeticAnimation'
 import { emoteShowMs, showPicker, skinMaskEmote, wornEmoteLoops } from '../../lib/lobbyShow'
@@ -381,6 +383,7 @@ export function LobbyCharacter({
     () => (baseLook && shop ? { ...baseLook, items: dressItems.items, show: [], dressKey: dressItems.key } : baseLook),
     [baseLook, dressItems, shop],
   )
+  const showsEffect = !!shop && !!look && look.items.length === 1 && look.items.some((x) => hasParticles(x.item.slot))
   // Показываем только одетого персонажа с окончательным кадром: иначе он
   // появлялся голым, а потом кадр перескакивал под плащ и вещи.
   const [skinFor, setSkinFor] = useState('')
@@ -622,7 +625,9 @@ export function LobbyCharacter({
       // Кадр — по одному телу: крылья, питомец и плащ его не двигают. Ник —
       // над самой высокой вещью в нейтральной стойке, по центру тела.
       const scene = g.scene || h
-      const frame = shop ? { fillY: 0.6, offsetY: 1 - 2 * 0.86 + 0.6 } : lobbyFrame(h, g.top, scene)
+      // An effect reaches past the figure: rings of flame and lightning need room above the head.
+      const fill = showsEffect ? 0.53 : 0.6
+      const frame = shop ? { fillY: fill, offsetY: 1 - 2 * 0.86 + fill } : lobbyFrame(h, g.top, scene)
       // Размер фигуры всегда один, при любых вещах (владелец 22:35).
       const r = engine.fitPlayerToFrame(frame)
       if (!shop) geomRef.current = { w, h, top: g.top, scene }
@@ -681,6 +686,7 @@ export function LobbyCharacter({
         autoDetectModel: false,
         transparent: true,
         enableControls: false,
+        premultipliedAlpha: true,
       })
     } catch (e) {
       console.warn('[lobby] engine: нет контекста WebGL, пока плоская фигурка', e)
@@ -836,16 +842,28 @@ export function LobbyCharacter({
       fit()
       setDressedFor(outfitKey(look))
     }
-    const dressOne = (got: (typeof worn)[number] & { file: Awaited<ReturnType<typeof cosmeticModel>> }) => {
+    const hasPartner = typeof engine.setPartner === 'function'
+    if (shop && hasPartner) void engine.setPartner(null)
+    const dressOne = async (got: (typeof worn)[number] & { file: Awaited<ReturnType<typeof cosmeticModel>> }): Promise<void> => {
       if (got.item.slot === 'EMOTE' && !wornEmoteLoops(!!shop)) return
+      let dressed = false
       let emote: { sequence: ReturnType<typeof emoteSequence>; playing: CosmeticEmote | null } | null = null
       if (got.item.slot === 'EMOTE' && got.file?.animations) {
         const clips = readAnimations(got.file.animations)
-        const sequence = emoteSequence(clips, emoteClip(clips, got.item.animation))
-        const playing = sequence ? new CosmeticEmote(sequence, got.file.geometry) : null
+        const chosen = emoteClip(clips, got.item.animation)
+        const pair = duoPair(got.item.id, clips, chosen)
+        const sequence = pair ? pair.sequence : emoteSequence(clips, chosen)
+        const playing = pair ? pair.playing : sequence ? new CosmeticEmote(sequence, got.file.geometry) : null
         if (playing) engine.setAnimation(pinned(playing) as unknown as SkinAnimation)
         setEmoting(!!playing)
         emote = { sequence, playing }
+        // An emote is seen on the figure itself: most have no picture of their own, and without this the stage took
+        // them for a failed model and hid the dancing figure.
+        if (playing) dressed = true
+        if (pair)
+          void showPartner(engine, pair, () => alive)
+            .then(() => alive && fit())
+            .catch((e: unknown) => console.warn('[lobby] duo partner', e))
         // The fitting room shows a tried-on emote long enough to read, then rests:
         // an endless loop looked like the figure shaking its head forever.
         if (playing && sequence)
@@ -853,14 +871,20 @@ export function LobbyCharacter({
             () => {
               if (!alive) return
               for (const piece of emoteProps) piece.object.parent?.remove(piece.object)
+              if (hasPartner && pair) {
+                void engine.setPartner(null)
+                fit()
+              }
               setEmoting(false)
             },
             emoteShowMs(sequence.intro?.length ?? 0, sequence.main.length),
           )
       }
-      if (!got.file || !got.texture) return
+      if (!got.file || !got.texture) {
+        if (dressed) dressedCount += 1
+        return
+      }
       const geometry = look.slim && got.file.geometrySlim ? got.file.geometrySlim : got.file.geometry
-      let dressed = false
       try {
         for (const piece of buildCosmetic(
           geometry,
@@ -876,28 +900,41 @@ export function LobbyCharacter({
           if (emote?.playing) emoteProps.push(piece)
           dressed = true
         }
-        if (dressed) dressedCount += 1
       } catch {
         // Кривая модель не гасит главную: вещь просто не покажется.
       }
-      if (!hasParticles(got.item.slot)) return
-      const texture = got.texture
-      void particlesOf(got.item.model).then((raw) => {
+      if (hasParticles(got.item.slot)) {
+        const raw = await particlesOf(got.item.model)
         if (!alive) return
-        const show = wearParticles(raw, geometry, texture, got.item.animation, particlesStill(liteRef.current), (anchor, object) =>
-          engine.attachCosmetic(anchor, object),
+        const still = particlesStill(liteRef.current)
+        const show = wearParticles(
+          raw,
+          geometry,
+          got.texture,
+          got.item.animation,
+          shop ? { still, lit: true, warm: SHOWCASE_WARM_SECONDS } : { still },
+          (anchor, object) => engine.attachCosmetic(anchor, object),
         )
-        if (show) shows.push(show)
-      })
+        // Most effects are particles alone, without a single cube: they are worn all the same.
+        if (show) {
+          shows.push(show)
+          dressed = true
+        }
+      }
+      if (dressed) dressedCount += 1
     }
     if (!worn.length) {
       reveal()
       if (shop && look.dressKey === dressKeyRef.current) onDressedRef.current?.(0)
     }
     for (const x of worn) {
-      void cosmeticModel(x.item.model as string).then((file) => {
+      void cosmeticModel(x.item.model as string).then(async (file) => {
         if (!alive) return
-        dressOne({ ...x, file })
+        const dressing = dressOne({ ...x, file })
+        // In the lobby the figure does not wait for the particles of an effect.
+        if (!shop) reveal()
+        await dressing
+        if (!alive) return
         reveal()
         settled += 1
         if (settled === worn.length) {
@@ -910,6 +947,7 @@ export function LobbyCharacter({
       alive = false
       clearTimeout(emoteDone)
       engine.clearCosmetics()
+      if (shop && hasPartner) void engine.setPartner(null)
       for (const show of shows) show.dispose()
     }
     // Вещи — по составу: смена одного адреса скина (сохранённая картинка → свежая) их не снимает и не мигает.
@@ -1009,10 +1047,12 @@ export function LobbyCharacter({
       const file = item?.model ? await cosmeticModel(item.model) : null
       if (!alive) return
       const clips = file?.animations ? readAnimations(file.animations) : {}
-      const sequence = item && file ? emoteSequence(clips, emoteClip(clips, item.animation)) : null
+      const chosen = emoteClip(clips, item?.animation)
+      const pair = duoPair(item?.id, clips, chosen)
+      const sequence = pair ? pair.sequence : item && file ? emoteSequence(clips, chosen) : null
       if (!item || !file || !sequence) return builtin()
       emote(item.name + ' ' + (item.animation || ''), item.id)
-      const playing = pinned(new CosmeticEmote(sequence, file.geometry))
+      const playing = pinned(pair ? pair.playing : new CosmeticEmote(sequence, file.geometry))
       e.setAnimation(playing as unknown as SkinAnimation)
       const list = item.variants ?? []
       const base = list.length ? defaultVariant(list) : undefined
@@ -1097,6 +1137,11 @@ export function LobbyCharacter({
   }, [glFail])
 
   const drag = useRef<{ x: number; yaw: number } | null>(null)
+  useEffect(() => {
+    const engine = viewerRef.current
+    if (!engine || !showsEffect || !awake || !shown || particlesStill(lite)) return
+    return turntable(engine, () => drag.current !== null)
+  }, [showsEffect, awake, shown, lite, ready])
   const stageParty = usePartyStage(ready ? viewerRef.current : null, m3d, ready, !shop && on)
 
   // Возврат в лобби: сцена, потерявшая контекст вне лобби, собирается заново.

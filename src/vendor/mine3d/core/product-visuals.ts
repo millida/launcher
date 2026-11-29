@@ -29,6 +29,7 @@ import {
   Vector3,
 } from "three";
 import type { Object3D, Texture, WebGLRenderer, WebGLRenderTarget } from "three";
+import { bleedInnerCanvas, configureSkinCanvasTexture } from "./skin-texture";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { LightSettings } from "../types";
 
@@ -190,6 +191,23 @@ function applyOuterMaterialTuning(mat: MeshStandardMaterial, envMap?: Texture | 
   mat.alphaToCoverage = false;
 }
 
+const innerMaps = new WeakMap<Texture, Texture>();
+
+/** Текстура inner-слоя: атлас с цветом в прозрачных текселях у края (см. bleedInnerCanvas). */
+function innerMapFor(skinMap: Texture): Texture {
+  const known = innerMaps.get(skinMap);
+  if (known) return known;
+  const image = skinMap.image as unknown;
+  if (typeof HTMLCanvasElement === "undefined" || !(image instanceof HTMLCanvasElement)) return skinMap;
+  const bled = bleedInnerCanvas(image);
+  if (!bled) return skinMap;
+  const texture = new CanvasTexture(bled);
+  configureSkinCanvasTexture(texture);
+  innerMaps.set(skinMap, texture);
+  skinMap.addEventListener("dispose", () => texture.dispose());
+  return texture;
+}
+
 /**
  * Безопасная настройка MeshStandardMaterial skin3d in-place.
  * Материалы на мешах не заменяются — skin.map setter продолжает работать.
@@ -215,7 +233,7 @@ export function tuneSkinMaterials(
 
       try {
         if (skinMap) {
-          entry.map = skinMap;
+          entry.map = isOuter ? skinMap : innerMapFor(skinMap);
         }
         if (isOuter) {
           applyOuterMaterialTuning(entry, envMap);

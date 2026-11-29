@@ -131,7 +131,7 @@ import '../styles/pixel/build-page.css'
 import { AUTO_LOADER_VERSION, hasLoaderVersions, useLoaderBuilds } from '../lib/loaderBuilds'
 import { loaderPinFollowsGame, useCoreUpdate } from '../lib/coreUpdate'
 import { incompatibleWith } from '../lib/compat'
-import { fixItems, issueInstall } from '../lib/deps'
+import { fixItems, issueInstall, missingKindLabel } from '../lib/deps'
 import { installExtras } from '../lib/install'
 import { ensureMcVersionList, useMcVersionList, versionOptions } from '../state/mcVersionList'
 import { useGuarded, useProfiles } from '../state/profiles'
@@ -756,6 +756,14 @@ export function InstancePage() {
     setCatalogVersion('')
     setWFilter('all')
     setCoreEdit(false)
+    const { focusCore, focusAdd } = useInstance.getState()
+    if (focusCore) {
+      setCoreEdit(true)
+      useInstance.getState().set({ focusCore: false })
+      requestAnimationFrame(() => document.getElementById('bsCore')?.scrollIntoView({ block: 'center' }))
+    }
+    setDlOpen(!guarded && focusAdd)
+    if (focusAdd) useInstance.getState().set({ focusAdd: false })
     setServerForm(false)
     setWsName('')
     setWsIp('')
@@ -1808,7 +1816,7 @@ export function InstancePage() {
                         <Icon id={it.kind === 'missing' ? 'i-download' : 'i-alert'} />
                         <span className="bpg-problem-t">
                           <b>{it.title}</b>
-                          <span className={'bpg-tag' + (it.kind === 'missing' ? '' : ' bad')}>{auditLabel()[it.kind]}</span>
+                          <span className={'bpg-tag' + (it.kind === 'missing' ? '' : ' bad')}>{missingKindLabel(it) ?? auditLabel()[it.kind]}</span>
                           <small>{tx(it.detail)}</small>
                         </span>
                         {issueInstall(it) ? (
@@ -2555,7 +2563,7 @@ export function InstancePage() {
                   </button>
                 ) : null}
               </div>
-              <div className="set-row" style={{ alignItems: coreEdit ? 'flex-start' : 'center' }}>
+              <div className="set-row" id="bsCore" style={{ alignItems: coreEdit ? 'flex-start' : 'center' }}>
                 <span className="lab">
                   {t('Версия и загрузчик')}
                 </span>
