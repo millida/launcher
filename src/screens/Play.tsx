@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
-import { tx, useMarketOffers, useT } from '../i18n'
+import { tx, useLocale, useMarketOffers, useT } from '../i18n'
 import { BuildIcon } from '../components/playhub/BuildIcon'
 import { Installs } from '../components/Installs'
 import { RunningGames } from '../components/lobby/RunningGames'
@@ -17,6 +17,7 @@ import { targetsAnarchy } from '../lib/ownServer'
 import { PixelField } from '../components/lobby/PixelField'
 import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
 import { HubTile } from '../components/lobby/HubTile'
+import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
 import { LOADER_NAME, fmtN, fmtPlaytime } from '../lib/format'
 import { VIDEOS } from '../lib/wallpaper'
@@ -90,6 +91,7 @@ export function Play({ on }: { on: boolean }) {
   const picked = useLobby((s) => s.picked)
   const lobbyServers = useLobby((s) => s.servers)
   const loadLobby = useLobby((s) => s.load)
+  const locale = useLocale()
   const wp = useWallpaper()
   // Обои убраны (владелец 23.09.2026): фон — только цветная сцена PixelField.
   const hero = useHeroWallpaper(false)
@@ -124,7 +126,7 @@ export function Play({ on }: { on: boolean }) {
 
   useEffect(() => {
     if (on) void loadLobby()
-  }, [on])
+  }, [on, locale])
 
   // Re-sync the party on every return to the lobby: a realtime «party» push can
   // be missed while another screen is open, and a stale figure left standing
@@ -275,6 +277,7 @@ export function Play({ on }: { on: boolean }) {
           {TIERS_SECTION_PUBLIC ? <HubTile kind="pvp" /> : null}
           <HubTile kind="wardrobe" />
           <HubTile kind="server" />
+          <ServersTile on={!!on} />
         </nav>
       </div>
       {/* Кнопки пати стоят над «Играть» всегда: «Найти пати» на том же месте становится «Отменой». */}
@@ -393,7 +396,7 @@ export function Play({ on }: { on: boolean }) {
                       <span className="play-stage">{tx(btn.stage)}</span>
                       <span className="play-pct">
                         <span className="spin" aria-hidden="true"></span>
-                        {btn.pct + '%'}
+                        {btn.pct + '%' + (btn.count ? ' · ' + btn.count : '')}
                       </span>
                     </>
                   ) : inParty ? (

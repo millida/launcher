@@ -1,7 +1,7 @@
 import { Icon } from './Icon'
 import { useUi } from '../state/ui'
 import { cancelPrelaunch } from '../lib/launch'
-import { prelaunchPct, prelaunchStageName } from '../lib/launchView'
+import { prelaunchCounter, prelaunchPct, prelaunchStageName } from '../lib/launchView'
 import { tx, useT } from '../i18n'
 
 export function Toast() {
@@ -42,13 +42,14 @@ export function LaunchToast() {
   const lobby = useUi((s) => s.screen === 'play')
   if (!pl.open || lobby) return null
   const pct = prelaunchPct(pl.pct)
+  const count = prelaunchCounter(pl.msg)
   return (
     <div className="toast show has-act launch-toast" id="launchToast" role="status">
       <span className="spin" aria-hidden="true"></span>
       <span className="launch-toast-body">
         <span className="launch-toast-row">
           <span className="launch-toast-name">{tx(prelaunchStageName(pl))}</span>
-          <b className="launch-toast-pct">{pct + '%'}</b>
+          <b className="launch-toast-pct">{(count ? count + ' · ' : '') + pct + '%'}</b>
         </span>
         <span className="launch-toast-bar">
           <i style={{ width: pct + '%' }} />

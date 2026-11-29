@@ -310,6 +310,7 @@ export interface AuditIssue {
   file_name: string
   fix: DepNode | null
   dep?: string
+  dep_kind?: 'mod' | 'resourcepack' | 'shader' | 'datapack'
 }
 
 export interface DepAudit {
@@ -978,6 +979,8 @@ export const millidaLoginPoll = (deviceCode: string) => invoke<MillidaLoginPoll>
 
 export const millidaLogout = () => invoke<void>('millida_logout')
 
+export const apiReachability = () => invoke<unknown>('api_reachability')
+
 export interface SessionStatus {
   millida: boolean
   accounts: Record<string, boolean>
@@ -1306,8 +1309,8 @@ export interface CrashEntry {
   file: string
   message: string
   details: string
-  /** freeze — сторож интерфейса (не паника), panic — паника ядра. Старое ядро поля не шлёт. */
-  kind?: 'freeze' | 'panic'
+  /** freeze — сторож интерфейса (не паника), page — страница окна не поднялась, panic — паника ядра. Старое ядро поля не шлёт. */
+  kind?: 'freeze' | 'page' | 'panic'
 }
 
 export const appVersion = () => invoke<string>('app_version')
@@ -1405,9 +1408,13 @@ export const uiPrefs = () => invoke<Record<string, string>>('ui_prefs')
 
 export const setUiPref = (key: string, value: string) => invoke<void>('set_ui_pref', { key, value })
 
-// Liveness signal: without it the core treats the window as blank and reinstalls
-// the launcher. Must be called once the UI actually mounted, not from main.
-export const frontendReady = () => invoke<void>('frontend_ready').catch(() => {})
+// Liveness signal: without it the core treats the window as blank and restarts it
+// with a clean WebView2 profile, then without the GPU. Must be called once the UI
+// actually mounted, not from main. `emergency`: the window runs without the GPU.
+export interface PageMode {
+  emergency: boolean
+}
+export const frontendReady = () => invoke<PageMode | null>('frontend_ready').catch(() => null)
 
 export const readCrashes = () => invoke<CrashEntry[]>('read_crashes')
 

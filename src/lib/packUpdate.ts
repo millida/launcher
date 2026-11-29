@@ -57,6 +57,13 @@ export function packNeedsCheck(s: PackSettings | null | undefined): boolean {
 
 export type PackCard = { view: Pick<PackView, 'slug' | 'version' | 'files' | 'alwaysUpdate'> | null } | { error: unknown }
 
+/**
+ * Play waits for the catalogue only when the answer can change what starts. With the switch off and no
+ * «latest only» remembered by the core, the installed build starts as it is, so a dead API costs it nothing.
+ */
+export const packCardWanted = (s: PackSettings | null | undefined, autoUpdate: boolean, forced: boolean): boolean =>
+  packNeedsCheck(s) && (autoUpdate || forced)
+
 export type PackLaunchStep =
   | { kind: 'launch' }
   | { kind: 'update'; update: PackUpdate; required: boolean }

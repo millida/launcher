@@ -495,6 +495,41 @@ export interface PlusStatus {
   checkoutOptions?: ('gateway' | 'dollar-wallet' | 'stripe')[]
   autoRenew?: boolean
   quote?: Quote
+  terms?: PlusTerm[]
+  months?: PlusTermMonths
+}
+
+export type PlusTermMonths = 1 | 3 | 12
+
+export interface PlusTerm {
+  tier: PlusTier
+  months: PlusTermMonths
+  priceKopecks: number
+  discountPct: number
+  available: boolean
+  availableFrom: string | null
+}
+
+const isPlusTerm = (x: unknown): x is PlusTerm => {
+  const v = x as Partial<PlusTerm> | null
+  return (
+    !!v &&
+    (v.tier === 'PLUS' || v.tier === 'DIAMOND') &&
+    (v.months === 1 || v.months === 3 || v.months === 12) &&
+    typeof v.priceKopecks === 'number' &&
+    v.priceKopecks > 0 &&
+    typeof v.discountPct === 'number' &&
+    typeof v.available === 'boolean' &&
+    (v.availableFrom === null || typeof v.availableFrom === 'string')
+  )
+}
+
+/** Terms of one tier, shortest first; empty when the service sent none or none longer than a month. */
+export function plusTermsOf(status: PlusStatus | null | undefined, tier: PlusTier): PlusTerm[] {
+  const terms: unknown = status?.terms
+  if (!Array.isArray(terms)) return []
+  const own = terms.filter(isPlusTerm).filter((x) => x.tier === tier).sort((a, b) => a.months - b.months)
+  return own.some((x) => x.months > 1) && own.some((x) => x.months === 1) ? own : []
 }
 
 export function loadPlus(): Promise<PlusStatus> {
@@ -508,10 +543,10 @@ export function buyPlusMonth(tier: PlusTier, requestId: string): Promise<{ paidU
 
 export type PlusTier = 'PLUS' | 'DIAMOND'
 
-export function subscribePlus(tier: PlusTier = 'PLUS', gateway?: 'stripe'): Promise<{ subscriptionId: string; paymentUrl: string }> {
+export function subscribePlus(tier: PlusTier = 'PLUS', gateway?: 'stripe', months: PlusTermMonths = 1): Promise<{ subscriptionId: string; paymentUrl: string }> {
   return api<{ subscriptionId: string; paymentUrl: string }>('/launcher/plus/subscribe', {
     method: 'POST',
-    body: JSON.stringify(gateway ? { tier, gateway } : { tier }),
+    body: JSON.stringify(gateway ? { tier, gateway } : months > 1 ? { tier, months } : { tier }),
   })
 }
 

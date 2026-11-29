@@ -95,17 +95,6 @@ function useSnowAllowed(): boolean {
   return bgAnim && !lite && !reduced
 }
 
-/**
- * Тот же снег со своими сугробами внутри блока (новогодний календарь): холст
- * заполняет ближайший предок с position. Когда тема и так идёт во всём окне,
- * второй снег не рисуется.
- */
-export function FestiveSnow() {
-  const allowed = useSnowAllowed()
-  const global = useFestive(festiveActive)
-  return allowed && !global ? <Snow scene="winter" /> : null
-}
-
 /** Новогодняя тема поверх окна (lib/festive). Лёгкий режим, «меньше движения» и выключенный живой фон — без холста. */
 export function FestiveLayer() {
   const scene = useFestive(festiveActive)

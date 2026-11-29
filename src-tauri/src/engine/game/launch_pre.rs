@@ -12,9 +12,9 @@ use std::future::Future;
 /// How long the launch waits for the card of a catalogue build before it uses the stored answer.
 const PACK_MOD_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
 /// How long the first request for our mod's token may take.
-const MOD_TOKEN_BUDGET: std::time::Duration = std::time::Duration::from_secs(6);
+const MOD_TOKEN_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
 /// The one repeat after a failure: only a launch that already lost the token waits for it.
-const MOD_TOKEN_RETRY_BUDGET: std::time::Duration = std::time::Duration::from_secs(4);
+const MOD_TOKEN_RETRY_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// A task that belongs to the launch. If the launch ends before its answer is read (an error,
 /// a cancel), the task is stopped with it.
@@ -130,7 +130,7 @@ pub(crate) fn plan(
 
 pub(crate) struct Preflight {
     gate: Option<Job<Result<(), String>>>,
-    token: Option<Job<Result<Vec<String>, String>>>,
+    token: Option<Job<Result<Vec<String>, KeyRefusal>>>,
     pack_mod: Option<Job<(bool, bool)>>,
     mod_token: Option<Job<ModToken>>,
     skin: Option<Job<Ygg>>,
@@ -190,7 +190,7 @@ impl Preflight {
     }
 
     /// The paid pack's launch key.
-    pub(crate) fn take_token(&mut self) -> Option<Job<Result<Vec<String>, String>>> {
+    pub(crate) fn take_token(&mut self) -> Option<Job<Result<Vec<String>, KeyRefusal>>> {
         self.token.take()
     }
 
@@ -214,12 +214,14 @@ impl Preflight {
         pack_mod_answer(self.pack_mod.take(), profile, slug).await
     }
 
-    pub(crate) async fn mod_token(&mut self) -> ModToken {
+    /// `session_lost`: the account's game session was not issued in this launch, so the service
+    /// is out of reach and a repeat would only add its wait to the start.
+    pub(crate) async fn mod_token(&mut self, session_lost: bool) -> ModToken {
         let first = match self.mod_token.take() {
             Some(job) => job.answer().await.unwrap_or(ModToken::Failed),
             None => mod_session_token(MOD_TOKEN_BUDGET).await,
         };
-        once_more_if_failed(first, || {
+        once_more_if_failed(first, session_lost, || {
             super::launch_perf::detour("net", mod_session_token(MOD_TOKEN_RETRY_BUDGET))
         })
         .await
@@ -243,13 +245,13 @@ pub(crate) async fn gate_verdict(job: Job<Result<(), String>>) -> Result<(), Str
 
 /// `Preflight::pack_mod` for a job taken out of it (a node of the launch graph).
 /// The mod reads its token once, at the start of the game: a lost one costs the whole session.
-async fn once_more_if_failed<F, Fut>(first: ModToken, again: F) -> ModToken
+async fn once_more_if_failed<F, Fut>(first: ModToken, session_lost: bool, again: F) -> ModToken
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = ModToken>,
 {
     match first {
-        ModToken::Failed => again().await,
+        ModToken::Failed if !session_lost => again().await,
         done => done,
     }
 }
@@ -289,14 +291,17 @@ mod tests {
     #[tokio::test]
     async fn only_a_failed_mod_token_is_asked_for_again() {
         let issued = ModToken::Issued("t".into());
+        // (first answer, session lost in this launch, result, asked again, why this case is pinned)
         let cases = [
-            (issued.clone(), issued.clone(), false, "a token in hand costs the launch nothing"),
-            (ModToken::NoSession, ModToken::NoSession, false, "with nobody signed in there is nothing to wait for"),
-            (ModToken::Failed, issued, true, "the repeat brings the player's items back"),
+            (issued.clone(), false, issued.clone(), false, "a token in hand costs the launch nothing"),
+            (ModToken::NoSession, false, ModToken::NoSession, false, "with nobody signed in there is nothing to wait for"),
+            (ModToken::Failed, false, issued.clone(), true, "the repeat brings the player's items back"),
+            (ModToken::Failed, true, ModToken::Failed, false, "the game session did not come either: the service is down and a repeat only delays the start"),
+            (issued.clone(), true, issued, false, "a token that came is used whatever happened to the session"),
         ];
-        for (first, expected, retried, why) in cases {
+        for (first, session_lost, expected, retried, why) in cases {
             let asked = AtomicBool::new(false);
-            let got = once_more_if_failed(first, || async {
+            let got = once_more_if_failed(first, session_lost, || async {
                 asked.store(true, Ordering::SeqCst);
                 ModToken::Issued("t".into())
             })

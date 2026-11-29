@@ -43,6 +43,7 @@ import { useHubTab } from '../components/playhub/hubTab'
 import type { HubSection } from '../components/playhub/hubTab'
 import { ALL_CATEGORIES, ANY_LOADER, ANY_VERSION, useMods } from '../state/mods'
 import { ForYou } from '../components/playhub/ForYou'
+import { HubServers } from '../components/playhub/HubServers'
 import { PlayTogether } from '../components/playhub/PlayTogether'
 import { CatalogPane } from './Mods'
 import { track } from '../lib/telemetry'
@@ -60,7 +61,9 @@ import { PvpPage } from '../components/playhub/PvpPage'
 import { openPvp } from '../state/pvp'
 import { ensurePvpBuild, pvpBuildName } from '../lib/versionBuild'
 import { hasTauri } from '../ipc/tauri'
-import { t, useMarketOffers, useT } from '../i18n'
+import { langKey } from '../lib/langKey'
+import { t, useLocale, useMarketOffers, useT } from '../i18n'
+import { LoadFail } from '../components/loadfail/LoadFail'
 import { TIERS_SECTION_PUBLIC } from '../lib/tiersSection'
 import { ARCANIA2_SLUG, ARCANIA_SLUG, isArcania2, useArcania2Live, withoutArcaniaLegacy } from '../lib/arcaniaRelease'
 import { enterArcania } from '../components/arcania/transition'
@@ -75,6 +78,9 @@ import { enterArcania } from '../components/arcania/transition'
  * «Новая сборка» и «Импорт» — в верхней полосе хаба (PlayhubBar).
  * «Продолжить» здесь нет: продолжение — кнопка «Играть» в лобби.
  */
+
+/** Сетка плиток режимов на экране «Играть»: выключена по приказу владельца, код оставлен. */
+const SHOW_MODES = false
 
 function CardSkel({ n }: { n: number }) {
   return (
@@ -104,20 +110,6 @@ const img = (src: string | null | undefined) =>
       }}
     />
   ) : null
-
-/** Полка без ответа прода: короткая фраза и «Повторить», без технического текста. */
-function NoAnswer({ onRetry }: { onRetry: () => void }) {
-  const t = useT()
-  return (
-    <div className="ph-noans">
-      <Icon id="i-alert" />
-      <b>{t('Не загрузилось')}</b>
-      <button className="btn sm secondary" data-track="retry" onClick={onRetry}>
-        <Icon id="i-restart" /> {t('Повторить')}
-      </button>
-    </div>
-  )
-}
 
 function Players({ n, approx }: { n: number; approx?: boolean }) {
   return (
@@ -348,7 +340,7 @@ export function PlayHub({ on }: { on?: boolean }) {
   /** Режимы: 7 плиток, «Остальные» раскрывает остальные на месте. */
   const [allModes, setAllModes] = useState(false)
   const [allBuilds, setAllBuilds] = useState(false)
-  const lobbyLoaded = useLobby((s) => s.loaded)
+  const lobbyLoaded = useLobby((s) => s.loadedFor !== null)
   const [openCat, setOpenCat] = useState<string | null>(null)
   /** Сборка на своей странице. */
   const [pageId, setPageId] = useState<string | null>(null)
@@ -364,6 +356,7 @@ export function PlayHub({ on }: { on?: boolean }) {
   // выставить вкладку, — обычный useEffect затирал бы её.
   useLayoutEffect(() => () => useHubTab.getState().reset(), [])
   const mine = useMyBuilds(profiles)
+  const locale = useLocale()
   /** «Повторить» у блока, которому прод не ответил. */
   const [tick, setTick] = useState(0)
   const retry = () => {
@@ -390,7 +383,7 @@ export function PlayHub({ on }: { on?: boolean }) {
         if (alive) put((old) => (l && l.length) || !old ? l : old)
       })
     }
-    swr<MillidaPack>('packs', loadCatalogPacks(), setPacks)
+    swr<MillidaPack>(langKey('packs'), loadCatalogPacks(), setPacks)
     swr<HubPack>('mr-packs', loadModrinthPacks(), setMrPacks)
     swr<LiveMode>('modes', loadLiveModes(), setModes)
     void loadOwnOnline().then((n) => alive && setOwnOnline(n))
@@ -398,7 +391,7 @@ export function PlayHub({ on }: { on?: boolean }) {
     return () => {
       alive = false
     }
-  }, [tick])
+  }, [tick, locale])
 
   const top0 = () => document.getElementById('s-playhub')?.scrollIntoView({ block: 'start' })
 
@@ -736,7 +729,7 @@ export function PlayHub({ on }: { on?: boolean }) {
           ) : null}
         </>
       ) : (
-        <NoAnswer onRetry={retry} />
+        <LoadFail shape="section" retryKey="hub" track="retry" onRetry={retry} />
       )}
     </div>
   )
@@ -845,7 +838,7 @@ export function PlayHub({ on }: { on?: boolean }) {
       {/* 3. Рекомендуем: хостинг, эксклюзивы, OneBlock, дальше лента в четыре ряда. */}
       {head(
         'foryou',
-        t('Сборки'),
+        t('Рекомендации'),
         <ForYou
           bare
           on={!!on}
@@ -856,6 +849,8 @@ export function PlayHub({ on }: { on?: boolean }) {
           oneblockOnline={obOnline}
           anarchyOnline={anarchyOnline}
           featured={featured}
+          partners={partners}
+          oneblock={!!obPack}
           onPlay={launch}
           onPack={openPack}
           onMode={(cat) => pickMode(cat, 'foryou')}
@@ -868,13 +863,16 @@ export function PlayHub({ on }: { on?: boolean }) {
           }}
         />,
       )}
-      {/* Во что играть: свои серверы первым рядом, потом режимы — после сборок (08.10.2026: сначала сборки, потом серверы). */}
+      {/* Плитки режимов с экрана убраны (24.11.2026): наши серверы — в «Рекомендациях», остальные — строками в «Серверах». Код режимов и страницы входа живут: ModePage, pickMode. */}
+      {SHOW_MODES ? head('modes', t('Режимы'), modesPane) : null}
+      {/* «Серверы» — сразу под рекомендациями: строки рейтинга, как на millida.net/rating (24.11.2026). */}
       {head(
-        'modes',
-        t('Режимы'),
-        <>
-          {modesPane}
-        </>,
+        'servers',
+        t('Серверы'),
+        <HubServers on={!!on} />,
+        <button className="btn sm secondary" data-sound="nav" data-track="hub_all_servers" onClick={() => setScreen('servers')}>
+          {t('Все серверы')} <Icon id="i-chev-r" />
+        </button>,
       )}
       {/* Полка «Сборки» убрана: каталог — во вкладке «Ресурсы» (17:31). */}
       {/* Играть вдвоём — сборки и карты «С другом» из разных тем, как на сайте. */}
@@ -899,22 +897,6 @@ export function PlayHub({ on }: { on?: boolean }) {
             requestAnimationFrame(() => openItem({ kind: 'card', section, card }))
           }}
         />,
-      )}
-      {/* Под режимами — вся лента серверов Millida (владелец 24.09.2026, 18:29). */}
-      {head(
-        'servers',
-        t('Серверы'),
-        <>
-          <ServerFeed
-            limit={6}
-            className="ph-st-grid is-shelf"
-            skeleton={() => <ServerTileSkel />}
-            render={(s, i) => <ServerTile s={s} pos={i} on={sameMode(current, serverMode(s))} src="hub_card" onPlay={(x) => launch(serverMode(x))} />}
-          />
-          <button className="btn md secondary hub-srv-more" data-sound="nav" data-track="hub_all_servers" onClick={() => setScreen('servers')}>
-            {t('Все серверы')} <Icon id="i-chev-r" />
-          </button>
-        </>,
       )}
       {/* «Зайти на сервер» и «Недавние» убраны из библиотеки (17:50). */}
     </div>,

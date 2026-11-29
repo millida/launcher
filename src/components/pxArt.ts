@@ -1885,18 +1885,6 @@ export function pxRects(name: string): PxRect[] {
   return out
 }
 
-/**
- * Рисунки ленивого экрана: кладутся в таблицу, когда приходит его чанк, и не
- * едут в стартовый набор (новогодние крышки календаря — daily/adventArt.ts).
- */
-export function addPxArt(more: Record<string, Art>): void {
-  for (const [name, art] of Object.entries(more)) {
-    if (name in ART) continue
-    ART[name] = art
-    PX_NAMES.push(name)
-  }
-}
-
 /** Все имена, у которых есть рисунок. */
 export const PX_NAMES: string[] = [...Object.keys(ART), ...Object.keys(SAME), ...Object.keys(OFF)].filter((v, i, a) => a.indexOf(v) === i)
 

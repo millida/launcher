@@ -18,6 +18,7 @@ import { caseOpenKeys } from '../chest/answerDeadline'
 import { caseCoins, prizeRanges } from './casePrizes'
 import { useOffscreenPause } from './useOffscreen'
 import { intlTag, t, useT } from '../../i18n'
+import { LoadFail } from '../loadfail/LoadFail'
 
 /**
  * Ящики (02.10.2026; в коде case*, в интерфейсе «Ящик» — слово владельца): тема из нескольких наборов, выпадает случайная вещь темы,
@@ -506,11 +507,7 @@ function ContentsModal({ view, onClose }: { view: CaseView; onClose: () => void 
           </span>
         ) : null}
         {failed ? (
-          <div className="st-empty">
-            <button className="btn sm secondary" onClick={load}>
-              {t('Повторить')}
-            </button>
-          </div>
+          <LoadFail shape="section" retryKey={'case:' + view.id} onRetry={load} />
         ) : !data ? (
           <div className="cs4-grid" aria-hidden="true">
             {Array.from({ length: 12 }, (_, i) => (
