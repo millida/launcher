@@ -13,9 +13,11 @@ const FORMAT: u64 = 1;
 const PROBE_TRIES: u32 = 3;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const PROBE_MAX_BYTES: usize = 512 * 1024;
-const FIRST_ANSWER_WAIT: Duration = Duration::from_secs(12);
+const FIRST_ANSWER_WAIT: Duration = Duration::from_secs(3);
 const ROUND_EVERY: Duration = Duration::from_secs(10 * 60);
 const ROUND_EVERY_WHEN_DOWN: Duration = Duration::from_secs(30);
+const ROUND_EVERY_WHEN_DOWN_MAX: Duration = Duration::from_secs(300);
+const ETAG_FILE: &str = "edges.json.etag";
 const DEMOTION: Duration = Duration::from_secs(10 * 60);
 const SWITCH_GRACE: Duration = Duration::from_secs(20);
 
@@ -76,6 +78,21 @@ struct State {
     outstanding: usize,
     switched: HashMap<String, Instant>,
     generation: u64,
+    etag: Option<String>,
+    down_rounds: u32,
+    jitter_pm: Option<u32>,
+}
+
+/// Spread of +-20% so that clients do not hit the storage in lockstep.
+fn jitter_permille() -> u32 {
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let mixed = (n ^ (n >> 7)).wrapping_mul(2654435761) >> 8;
+    800 + mixed % 401
+}
+
+/// 30 s, 60, 120, 240, then the 300 s ceiling.
+fn down_gap(down_rounds: u32) -> Duration {
+    ROUND_EVERY_WHEN_DOWN.saturating_mul(1u32 << down_rounds.min(8)).min(ROUND_EVERY_WHEN_DOWN_MAX)
 }
 
 impl State {
@@ -156,11 +173,18 @@ impl State {
         }
     }
 
+    /// A new connection waits for the probes only while the edges may answer: after a round in
+    /// which none did, every connection used to sit out the next round before falling back to DNS.
+    fn worth_waiting(&self) -> bool {
+        self.outstanding > 0 && self.down_rounds == 0
+    }
+
     fn round_due(&self, now: Instant) -> bool {
         if self.outstanding > 0 {
             return false;
         }
-        let every = if self.any_up(now) { ROUND_EVERY } else { ROUND_EVERY_WHEN_DOWN };
+        let base = if self.any_up(now) { ROUND_EVERY } else { down_gap(self.down_rounds) };
+        let every = base * self.jitter_pm.unwrap_or(1000) / 1000;
         self.round_started.is_none_or(|at| now.duration_since(at) >= every)
     }
 
@@ -293,7 +317,12 @@ fn load_cached(st: &mut State) {
     let Ok(bytes) = std::fs::read(cache_path()) else { return };
     if let Ok(list) = parse(&bytes, EDGES_PUBKEY, unix_now()) {
         st.adopt(list);
+        st.etag = std::fs::read_to_string(etag_path()).ok().map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
     }
+}
+
+fn etag_path() -> std::path::PathBuf {
+    super::paths::data_dir().join(ETAG_FILE)
 }
 
 fn probe_client_with(ip: IpAddr, native_roots: bool) -> Result<reqwest::Client, reqwest::Error> {
@@ -313,35 +342,43 @@ fn probe_client(ip: IpAddr) -> Result<reqwest::Client, String> {
     probe_client_with(ip, true).or_else(|_| probe_client_with(ip, false)).map_err(|e| e.to_string())
 }
 
-async fn probe_once(client: &reqwest::Client) -> Result<(Vec<u8>, Duration), String> {
+/// Body is None on 304: the edge is alive and our copy of the list is current.
+async fn probe_once(client: &reqwest::Client, etag: Option<&str>) -> Result<(Option<Vec<u8>>, Option<String>, Duration), String> {
     let started = Instant::now();
-    let resp = client
-        .get(PROBE_URL)
-        .header(reqwest::header::ACCEPT_ENCODING, "identity")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut req = client.get(PROBE_URL).header(reqwest::header::ACCEPT_ENCODING, "identity");
+    if let Some(tag) = etag {
+        req = req.header(reqwest::header::IF_NONE_MATCH, tag);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if resp.status() == reqwest::StatusCode::NOT_MODIFIED && etag.is_some() {
+        return Ok((None, None, started.elapsed()));
+    }
     if !resp.status().is_success() {
         return Err(format!("edge answered {}", resp.status()));
     }
+    let new_tag = resp.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
     let body = super::http::read_capped(resp, PROBE_MAX_BYTES).await?;
-    Ok((body, started.elapsed()))
+    Ok((Some(body), new_tag, started.elapsed()))
 }
 
 struct Answer {
-    list: EdgeList,
+    /// None: the edge confirmed our list with 304.
+    list: Option<EdgeList>,
     rtt: Duration,
     body: Vec<u8>,
+    etag: Option<String>,
 }
 
 async fn probe(ip: IpAddr) -> Result<Answer, String> {
     let client = probe_client(ip)?;
+    let etag = state().etag.clone();
     let mut last = String::new();
     for _ in 0..PROBE_TRIES {
-        match probe_once(&client).await {
-            Ok((body, rtt)) => {
+        match probe_once(&client, etag.as_deref()).await {
+            Ok((None, _, rtt)) => return Ok(Answer { list: None, rtt, body: Vec::new(), etag: None }),
+            Ok((Some(body), tag, rtt)) => {
                 let list = parse(&body, EDGES_PUBKEY, unix_now())?;
-                return Ok(Answer { list, rtt, body });
+                return Ok(Answer { list: Some(list), rtt, body, etag: tag });
             }
             Err(e) => last = e,
         }
@@ -359,13 +396,19 @@ fn spawn_probe(st: &mut State, ip: IpAddr) {
             match outcome {
                 Ok(answer) => {
                     st.record(ip, Health::Up(answer.rtt));
-                    if st.adopt(answer.list) {
-                        for next in st.unprobed() {
-                            spawn_probe(&mut st, next);
+                    match answer.list {
+                        Some(list) => {
+                            if st.adopt(list) {
+                                st.etag = answer.etag.clone();
+                                for next in st.unprobed() {
+                                    spawn_probe(&mut st, next);
+                                }
+                                Some((answer.body, answer.etag))
+                            } else {
+                                None
+                            }
                         }
-                        Some(answer.body)
-                    } else {
-                        None
+                        None => None,
                     }
                 }
                 Err(_) => {
@@ -375,8 +418,16 @@ fn spawn_probe(st: &mut State, ip: IpAddr) {
             }
         };
         CHANGED.notify_waiters();
-        if let Some(body) = keep {
-            let _ = tokio::task::spawn_blocking(move || super::paths::write_bytes_atomic(&cache_path(), &body)).await;
+        if let Some((body, etag)) = keep {
+            let _ = tokio::task::spawn_blocking(move || {
+                // Drop the old tag first: a tag that outlives its body would make us trust a stale list.
+                let _ = std::fs::remove_file(etag_path());
+                let _ = super::paths::write_bytes_atomic(&cache_path(), &body);
+                if let Some(tag) = etag {
+                    let _ = super::paths::write_bytes_atomic(&etag_path(), tag.as_bytes());
+                }
+            })
+            .await;
         }
     });
 }
@@ -388,6 +439,8 @@ fn start_round_if_due() {
     if !st.round_due(now) {
         return;
     }
+    st.down_rounds = if st.round_started.is_none() || st.any_up(now) { 0 } else { st.down_rounds + 1 };
+    st.jitter_pm = Some(jitter_permille());
     st.round_started = Some(now);
     for c in st.candidates.iter_mut().filter(|c| c.health == Health::Down) {
         c.health = Health::Pending;
@@ -426,7 +479,7 @@ pub(crate) async fn order(host: &str) -> Vec<IpAddr> {
             if !st.covers(host) {
                 return Vec::new();
             }
-            (st.ranked(host, Instant::now()), st.outstanding > 0)
+            (st.ranked(host, Instant::now()), st.worth_waiting())
         };
         if !ranked.is_empty() || !waiting {
             return ranked;
@@ -615,5 +668,44 @@ mod tests {
         assert!(st.round_due(now + ROUND_EVERY_WHEN_DOWN));
         st.outstanding = 1;
         assert!(!st.round_due(now + ROUND_EVERY), "one round at a time");
+    }
+
+    #[test]
+    fn a_connection_waits_for_the_probes_only_while_the_edges_may_answer() {
+        // (probes still out, rounds in a row that found nothing, waits, why this case is pinned)
+        let cases: [(usize, u32, bool, &str); 4] = [
+            (3, 0, true, "the first round, or one after a round that found an edge: an answer is likely within seconds"),
+            (3, 1, false, "the last round found every edge down: new connections go to DNS instead of sitting out this one"),
+            (1, 6, false, "a long outage never holds a connection"),
+            (0, 0, false, "nothing out means nothing to wait for"),
+        ];
+        for (outstanding, down_rounds, waits, why) in cases {
+            let st = State { outstanding, down_rounds, ..State::default() };
+            assert_eq!(st.worth_waiting(), waits, "{why}");
+        }
+        assert!(FIRST_ANSWER_WAIT <= Duration::from_secs(3), "a connection never waits a whole probe round of 12 s");
+    }
+
+    #[test]
+    fn a_dead_storage_is_asked_less_and_less_often_and_the_spread_is_bounded() {
+        let mut st = ready_state();
+        let now = Instant::now();
+        st.round_started = Some(now);
+        for addr in ["192.0.2.10", "192.0.2.11", "198.51.100.7", "203.0.113.9"] {
+            st.record(ip(addr), Health::Down);
+        }
+        let secs = [(0, 30), (1, 60), (2, 120), (3, 240), (4, 300), (9, 300)];
+        for (rounds, want) in secs {
+            st.down_rounds = rounds;
+            assert_eq!(down_gap(rounds), Duration::from_secs(want));
+            st.jitter_pm = Some(800);
+            assert!(st.round_due(now + Duration::from_millis(want * 800)));
+            assert!(!st.round_due(now + Duration::from_millis(want * 800 - 1)));
+            st.jitter_pm = Some(1200);
+            assert!(!st.round_due(now + Duration::from_millis(want * 1200 - 1)));
+        }
+        for _ in 0..200 {
+            assert!((800..=1200).contains(&jitter_permille()));
+        }
     }
 }

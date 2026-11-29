@@ -65,35 +65,20 @@ export interface DailyStatus {
 
 export interface DailySeason {
   id: string
-  /** Сколько клеток открыто (дней входа в сезоне). У календаря — день декабря по МСК. */
+  /** Сколько клеток открыто (дней входа в сезоне). */
   day: number
   endsAt: string
   /** Когда откроется следующая клетка. */
   nextUnlockAt: string
-  /**
-   * Вид сезона. `advent` — новогодний календарь (01.12–31.12 по МСК): клетка дня
-   * открывается в свой день и забирается только в этот день, содержимое
-   * незабранных клеток служба не шлёт. Нет поля — обычный пропуск.
-   */
-  kind?: 'pass' | 'advent'
-  /** Начало сезона (ISO). Календарь по нему считает даты клеток. */
-  startsAt?: string
-  /**
-   * Что даёт строка за весь сезон. Календарь прячет содержимое клеток, поэтому
-   * итоги для карточки и плитки PLUS приходят отдельно.
-   */
-  totals?: { free?: SeasonRowTotals; plus?: SeasonRowTotals } | null
-}
-
-export interface SeasonRowTotals {
-  shards: number
-  rubies: number
-  chests: Partial<Record<ChestTier, number>>
+  /** Сколько клеток в сезоне: новогодний — 31. Нет поля — по присланному треку, не меньше 28. */
+  cells?: number
+  /** Оформление сезона: `newyear` — зимняя сцена. Нет поля или незнакомое — обычная. */
+  theme?: string
 }
 
 /**
- * Состояние клетки трека: забрана, можно забрать, PLUS без подписки, ещё закрыта;
- * `missed` — только календарь: день прошёл, клетка сгорела (или 31-я без всех 30).
+ * Состояние клетки трека: забрана, можно забрать, PLUS без подписки, день ещё не наступил;
+ * `missed` — день прошёл, а PLUS на него сейчас не открыть (с Diamond может стать `ready`).
  */
 export type DailyCellState = 'claimed' | 'ready' | 'locked' | 'future' | 'missed'
 
@@ -123,7 +108,19 @@ export type Reward =
   | { kind: 'SHARDS'; amount: number }
   | { kind: 'CHEST'; tier: ChestTier }
   /** Фрагменты ранга; вещь (расцветка) — если служба уже знает, во что они лягут. */
-  | { kind: 'FRAGMENTS'; amount: number; rarity?: Rarity; item?: RewardItem }
+  | {
+      kind: 'FRAGMENTS'
+      amount: number
+      rarity?: Rarity
+      item?: RewardItem
+      /** Вещь сезона: сколько фрагментов накопится к этой клетке и сколько нужно всего. */
+      total?: number
+      need?: number
+      /** Клетка сборки: с этими фрагментами вещь собирается целиком, без доплаты. */
+      assembles?: boolean
+      /** Вещь только из последней клетки сезона: докупить её нельзя. */
+      exclusive?: boolean
+    }
   | { kind: 'ITEM'; rarity?: Rarity; item?: RewardItem; owned?: boolean }
 
 export interface DailyTrackDay {
@@ -271,7 +268,24 @@ export interface RubyPack {
   bonus: number
 }
 
+/** Что даёт строка сезона целиком. */
+export interface SeasonRow {
+  rubies: number
+  chests: Partial<Record<ChestTier, number>>
+}
+
+/** Сезон, который ещё не начался: что в нём и когда. С началом служба его не шлёт. */
+export interface NextSeason {
+  theme?: string
+  startsAt: string
+  cells: number
+  free: SeasonRow & { items?: RewardItem[] }
+  plus: SeasonRow & { items?: RewardItem[] }
+}
+
 export interface Rules {
+  /** Время службы, ISO UTC: по нему идёт новогодняя тема. Старая служба не шлёт. */
+  now?: string
   chests: {
     items: {
       tier: ChestTier
@@ -295,6 +309,8 @@ export interface Rules {
     /** Модель v2: фрагментов на вещь и в слоте по редкости. */
     fragments?: { need: Partial<Record<Rarity, number>>; drop: Partial<Record<Rarity, [number, number]>> }
   }
+  /** Итоги текущего сезона и следующий до его начала: видно и тем, кто не вошёл. Старая служба не шлёт. */
+  season?: { cells: number; free: SeasonRow; plus: SeasonRow; next?: NextSeason | null }
   packs: {
     /** Модель v3: 7 рубинов за 1 ₽. Старая служба не шлёт. */
     rubiesPerRuble?: number
@@ -611,6 +627,8 @@ export interface FragmentProgress {
   have: number
   need: number
   topUp?: number
+  /** false — докупить нельзя (финальные вещи сезона). Старая служба поля не шлёт: можно. */
+  buyable?: boolean
 }
 
 export interface FragmentCard extends FragmentProgress {

@@ -28,6 +28,7 @@ import {
   type ServerSub,
 } from './realtimePace'
 import { noted } from './noted'
+import { createBackoff } from './net/backoff'
 
 export type { RealtimeTopic } from './realtimePace'
 
@@ -52,6 +53,8 @@ let holders = 0
 let generation = 0
 let opening = false
 let retryTimer: ReturnType<typeof setTimeout> | undefined
+// Ошибки выдачи токена растут вдвое с разбросом: 28.11.2026 /realtime/token под 503 бил фиксированной минутой от всех сразу.
+const errorBackoff = createBackoff({ baseMs: REALTIME_ERROR_RETRY_MS, capMs: 600_000 })
 let watching = false
 let relay: RelaySink | null = null
 
@@ -192,10 +195,11 @@ function teardown() {
 
 function retryLater(ms: number) {
   clearTimeout(retryTimer)
+  // Разброс ±20%: без него все лаунчеры возвращаются одной волной.
   retryTimer = setTimeout(() => {
     retryTimer = undefined
     sync()
-  }, ms)
+  }, Math.round(ms * (0.8 + Math.random() * 0.4)))
 }
 
 function settle(c: Centrifuge) {
@@ -214,10 +218,11 @@ async function open(who: string) {
   let grant: RealtimeGrant
   try {
     grant = await fetchGrant()
-  } catch {
+    errorBackoff.ok()
+  } catch (e) {
     if (mine === generation) {
       opening = false
-      retryLater(REALTIME_ERROR_RETRY_MS)
+      retryLater(errorBackoff.fail(e))
     }
     return
   }
@@ -257,7 +262,7 @@ async function open(who: string) {
     },
     // Every launcher reconnects after a server restart; a wide backoff keeps that from becoming a wave.
     minReconnectDelay: 2_000,
-    maxReconnectDelay: 60_000,
+    maxReconnectDelay: 300_000,
   })
   c.on('connected', () => {
     setLive(true)

@@ -54,7 +54,7 @@ export function PurchasesPane({ onOpenPack }: { onOpenPack?: (slug: string) => b
     )
   if (failed && !(rows && rows.length))
     return (
-      <CatalogNotice note={{ icon: 'i-alert', title: t('Покупки не загрузились'), action: { label: t('Повторить'), primary: true, icon: 'i-restart', onClick: () => void loadPurchases() } }} />
+      <CatalogNotice note={{ fail: () => loadPurchases(), retryKey: 'catalog:purchases' }} />
     )
   if (rows === null)
     return (

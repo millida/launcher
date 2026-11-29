@@ -1855,10 +1855,24 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             let verdict = crash_verdict(&log_text);
             let (mut reason, tail, mut kind) = (verdict.reason, verdict.tail, verdict.kind);
             let Blame { skin: skin_blamed, own: own_blamed, others } = blame(&log_text);
+            let java_damaged = corrupted_class_library(&log_text) && java_replaceable(&early_java);
+            if java_damaged {
+                let (repair_app, bin) = (app2.clone(), early_java.clone());
+                tauri::async_runtime::spawn(async move {
+                    if !running_games().is_empty() || launch_underway() {
+                        return;
+                    }
+                    if let Err(e) = replace_damaged_java(&repair_app, &bin).await {
+                        eprintln!("[java] replace damaged runtime: {}", e);
+                    }
+                });
+                reason = "Java распаковалась не полностью — попробуй запустить ещё раз".into();
+                kind = "java_repaired";
+            }
             // The injected skin mod must never break a profile permanently: if
             // the crash actually implicates it, remove it and say so. Anything
             // weaker than "implicates" costs the player their skins for nothing.
-            if skin_blamed && drop_custom_skin_loader(&pname) {
+            else if skin_blamed && drop_custom_skin_loader(&pname) {
                 if others.is_empty() {
                     reason = "Мод скинов Millida не ужился со сборкой — мы его убрали. Запусти игру ещё раз.".into();
                     kind = "skin_mod";

@@ -46,6 +46,8 @@ pub const MAIN: &str = "main";
 const BEAT_EVERY: Duration = Duration::from_secs(50);
 /// The online counter keeps a launcher for 3 minutes: one lost beat must not take it off the counter.
 const LIVE_BEAT_EVERY: Duration = Duration::from_secs(90);
+/// The longest wait between beats while the server keeps failing.
+const BEAT_FAIL_CAP: Duration = Duration::from_secs(600);
 const LIVE_BEAT_PATH: &str = "/launcher/heartbeat";
 const SAMPLE_EVERY: Duration = Duration::from_secs(30 * 60);
 /// WebView2 processes take a moment to exit after the window is gone.
@@ -669,10 +671,24 @@ fn beat_body(mut body: serde_json::Value) -> serde_json::Value {
     body
 }
 
-async fn send_beat() {
-    let Some((path, body)) = lock(&BEAT).clone() else { return };
+/// Seconds to wait after `fails` failed beats in a row: doubles up to `BEAT_FAIL_CAP`, with a random spread so launchers
+/// do not come back as one wave after an outage (28.11.2026: a 503 answered with a steady beat from everyone).
+fn beat_pause(every: Duration, fails: u32, spread: f64) -> Duration {
+    if fails == 0 {
+        return every;
+    }
+    let grown = every.saturating_mul(1u32 << fails.min(6)).min(BEAT_FAIL_CAP);
+    grown.mul_f64(0.5 + spread.clamp(0.0, 1.0) * 0.5).max(every)
+}
+
+fn spread() -> f64 {
+    f64::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0) % 1000) / 1000.0
+}
+
+async fn send_beat() -> bool {
+    let Some((path, body)) = lock(&BEAT).clone() else { return true };
     let body = beat_body(body);
-    let _ = crate::engine::millida_api_auth_in(path, "POST".into(), Some(body), None, None, None).await;
+    crate::engine::millida_api_auth_in(path, "POST".into(), Some(body), None, None, None).await.is_ok()
 }
 
 /// A launcher in the tray is online and idle: what the game was doing does not outlive the game.
@@ -688,13 +704,13 @@ fn live_beat_body(mut body: serde_json::Value, playing: bool) -> serde_json::Val
     body
 }
 
-async fn send_live_beat(playing: bool) {
+async fn send_live_beat(playing: bool) -> bool {
     if !crate::engine::game_telemetry_enabled() {
-        return;
+        return true;
     }
-    let Some(body) = lock(&LIVE_BEAT).clone() else { return };
+    let Some(body) = lock(&LIVE_BEAT).clone() else { return true };
     let body = live_beat_body(body, playing);
-    let _ = crate::engine::millida_api_auth_in(LIVE_BEAT_PATH.into(), "POST".into(), Some(body), None, None, None).await;
+    crate::engine::millida_api_auth_in(LIVE_BEAT_PATH.into(), "POST".into(), Some(body), None, None, None).await.is_ok()
 }
 
 static ASLEEP_BEATS: AtomicBool = AtomicBool::new(false);
@@ -708,13 +724,14 @@ fn beat_while_asleep() {
         return;
     }
     tauri::async_runtime::spawn(async move {
+        let mut fails = 0u32;
         loop {
-            tokio::time::sleep(BEAT_EVERY).await;
+            tokio::time::sleep(beat_pause(BEAT_EVERY, fails, spread())).await;
             if crate::exiting() {
                 return;
             }
             if parked() && ASLEEP.load(Ordering::SeqCst) && !crate::engine::running_games().is_empty() {
-                send_beat().await;
+                fails = if send_beat().await { 0 } else { fails + 1 };
             }
         }
     });
@@ -730,6 +747,7 @@ fn run_background(app: AppHandle, reason: Reason) {
         let start = Instant::now();
         let mut next_beat = start;
         let mut next_live_beat = start;
+        let (mut beat_fails, mut live_fails) = (0u32, 0u32);
         let mut next_sample = start + SAMPLE_AFTER_UNLOAD;
         let mut next_update = start + UPDATE_FIRST;
         let mut first_sample = true;
@@ -744,12 +762,12 @@ fn run_background(app: AppHandle, reason: Reason) {
             let now = Instant::now();
             let playing = !crate::engine::running_games().is_empty();
             if playing && now >= next_beat {
-                send_beat().await;
-                next_beat = now + BEAT_EVERY;
+                beat_fails = if send_beat().await { 0 } else { beat_fails + 1 };
+                next_beat = now + beat_pause(BEAT_EVERY, beat_fails, spread());
             }
             if now >= next_live_beat {
-                send_live_beat(playing).await;
-                next_live_beat = now + LIVE_BEAT_EVERY;
+                live_fails = if send_live_beat(playing).await { 0 } else { live_fails + 1 };
+                next_live_beat = now + beat_pause(LIVE_BEAT_EVERY, live_fails, spread());
             }
             if now >= next_sample {
                 let why = if first_sample { reason.as_str() } else { "timer" };
@@ -1150,6 +1168,20 @@ mod tests {
     fn the_update_is_downloaded_in_the_tray_only_while_nobody_plays() {
         assert!(should_stage(false));
         assert!(!should_stage(true), "установщик не мешает игре диском и сетью");
+    }
+
+    #[test]
+    fn failed_beats_back_off_with_a_spread_and_recover() {
+        let every = Duration::from_secs(50);
+        assert_eq!(beat_pause(every, 0, 0.9), every, "a healthy beat keeps its rhythm");
+        for fails in 1..12 {
+            for sp in [0.0, 0.5, 1.0] {
+                let p = beat_pause(every, fails, sp);
+                assert!(p >= every && p <= BEAT_FAIL_CAP, "{fails} fails, spread {sp}: {p:?}");
+            }
+        }
+        assert!(beat_pause(every, 3, 1.0) > beat_pause(every, 1, 1.0), "the wait grows with failures");
+        assert_eq!(beat_pause(every, 20, 1.0), BEAT_FAIL_CAP, "and stops at the cap");
     }
 
     #[test]

@@ -5,7 +5,8 @@ import type { PackContents as Contents } from '../../ipc/commands'
 import { hasTauri } from '../../ipc/tauri'
 import { loaderLabel } from './site'
 import { sizeLabel } from './itemView'
-import { tx, useT } from '../../i18n'
+import { useT } from '../../i18n'
+import { LoadFail } from '../loadfail/LoadFail'
 
 const stem = (file: string) => file.replace(/\.(jar|zip)$/i, '')
 
@@ -16,24 +17,35 @@ export function PackContents({ project, catalog }: { project?: string; catalog?:
   const t = useT()
   const [data, setData] = useState<Contents | null>(null)
   const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
     let alive = true
     setData(null)
     setError('')
+    setFailed(false)
     if (!hasTauri()) {
       setError(t('Состав видно в приложении лаунчера'))
       return
     }
     ;(catalog ? catalogPackContents(catalog) : modpackContents(project || ''))
       .then((c) => alive && setData(c))
-      .catch((e) => alive && setError(tx(e)))
+      .catch((e: unknown) => {
+        console.warn('[pack contents]', e)
+        if (alive) setFailed(true)
+      })
     return () => {
       alive = false
     }
   }, [project, catalog, tick])
 
+  if (failed)
+    return (
+      <section className="card ci-box">
+        <LoadFail shape="section" retryKey={'pack-contents:' + (catalog || project || '')} onRetry={() => setTick((n) => n + 1)} />
+      </section>
+    )
   if (error)
     return (
       <section className="card ci-box">

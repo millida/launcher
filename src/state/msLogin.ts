@@ -20,6 +20,8 @@ interface MsLoginState {
   userCode: string
   verifyUrl: string
   hint: string
+  /** Grows with every finished sign-in: the same licence again does not change the list. */
+  done: number
   set: (patch: Partial<MsLoginState>) => void
 }
 
@@ -31,6 +33,7 @@ export const useMsLogin = create<MsLoginState>((set) => ({
   userCode: '',
   verifyUrl: '',
   hint: '',
+  done: 0,
   set: (patch) => set(patch as MsLoginState),
 }))
 
@@ -170,6 +173,7 @@ export async function startMsLogin(afterSpentCode = false) {
     }
     await refreshSessionState()
     reset()
+    useMsLogin.getState().set({ done: useMsLogin.getState().done + 1 })
     enterApp()
     track('account_link', { kind: 'microsoft' })
     showToast(t('Лицензия подключена: {nick}', { nick: r.nick }))
@@ -221,7 +225,7 @@ async function refreshMsAccount(a: Account): Promise<MsAuth | null> {
 // Past this the launch goes on with the stored token. Without a network the
 // renewal hangs on connect timeouts for a minute and more, and the game itself
 // says so if the session is refused.
-const RENEW_WAIT_MS = 15000
+const RENEW_WAIT_MS = 6000
 
 function withinRenewWait<T>(work: Promise<T>): Promise<T | 'late'> {
   let timer: ReturnType<typeof setTimeout> | undefined

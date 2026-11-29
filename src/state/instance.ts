@@ -17,6 +17,10 @@ interface InstanceState {
   /// Scroll the Parameters tab to the graphics presets: the "Graphics" button
   /// on the build card and the build page header lead straight there.
   focusGfx: boolean
+  /// Open the game version and loader editor: the lobby's "Version" button.
+  focusCore: boolean
+  /// Open the mod browser at once: the lobby's "Mods" button.
+  focusAdd: boolean
   setProfile: (p: string | null) => void
   set: (patch: Partial<InstanceState>) => void
 }
@@ -27,6 +31,8 @@ export const useInstance = create<InstanceState>((set) => ({
   focusRename: false,
   share: false,
   focusGfx: false,
+  focusCore: false,
+  focusAdd: false,
   setProfile: (p) => set({ profile: p }),
   set: (patch) => set(patch),
 }))
@@ -44,5 +50,17 @@ export function openBuildGraphics(profile: string) {
 
 export function openBuildShare(profile: string) {
   useInstance.getState().set({ profile, tab: 'content', focusRename: false, share: true })
+  openModal('bsModal')
+}
+
+/** Build page with the version and loader editor already open. */
+export function openBuildVersion(profile: string) {
+  useInstance.getState().set({ profile, tab: 'opts', focusRename: false, share: false, focusCore: true })
+  openModal('bsModal')
+}
+
+/** Build page with the mod browser already open. */
+export function openBuildMods(profile: string) {
+  useInstance.getState().set({ profile, tab: 'content', focusRename: false, share: false, focusAdd: true })
   openModal('bsModal')
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { afterPackUpdate, catalogPackSlug, packLaunchStep, packUpdateFor } from './packUpdate'
+import { afterPackUpdate, catalogPackSlug, packCardWanted, packLaunchStep, packUpdateFor } from './packUpdate'
 import type { PackCard, PackLaunchStep, PackUpdateOutcome } from './packUpdate'
 
 type Settings = Parameters<typeof packUpdateFor>[0]
@@ -270,4 +270,22 @@ describe('afterPackUpdate for a build that starts only on its published version'
   test('отмена по-прежнему просто останавливает запуск', () => {
     expect(afterPackUpdate(u, { kind: 'cancelled' }, true)).toEqual({ launch: false, toast: null })
   })
+})
+
+// settings, the build's switch, the core's stored «latest only» -> does Play wait for the catalogue card.
+const cardWaits: Array<[string, Settings, boolean, boolean, boolean]> = [
+  ['автообновление выключено и автор не требует последнюю — «Играть» не ждёт сеть вовсе', installed, false, false, false],
+  ['автообновление включено — карточка решает, обновлять ли перед запуском', installed, true, false, true],
+  ['ядро помнит требование автора — без карточки старую версию не пустит сервер', installed, false, true, true],
+  ['кандидат проверяющего не сверяется ни при каком тумблере', { ...installed, catalogPackReviewFile: 'av1clean3zqk7m2p9x4t8n6b' }, true, true, false],
+  ['своя сборка без каталога — спрашивать нечего', { catalogPackVersion: '1.0.4' }, true, true, false],
+  ['настройки не прочитались — запуск сам скажет, что со сборкой', null, true, true, false],
+]
+
+describe('packCardWanted', () => {
+  for (const [why, settings, autoUpdate, forced, want] of cardWaits) {
+    test(why, () => {
+      expect(packCardWanted(settings, autoUpdate, forced), why).toBe(want)
+    })
+  }
 })

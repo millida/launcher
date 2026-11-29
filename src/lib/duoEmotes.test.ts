@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { DUO_EMOTE_CODES, DUO_INVITE_OPTIONS, DUO_SCENES, duoClipName, duoScene, isDuoEmote, isDuoInvites } from './duoEmotes'
+import { DUO_EMOTE_CODES, DUO_INVITE_OPTIONS, isDuoEmote, isDuoInvites } from './duoEmotes'
+import { DUO_SCENES, duoClipName, duoScene } from './duoScenes'
 
 describe('эмоции вдвоём', () => {
   it.each([

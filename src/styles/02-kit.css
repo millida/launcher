@@ -14,6 +14,8 @@
   --m-success:#5EC64D; --m-success-soft:rgba(94,198,77,.13);
   /* Рубин — три грани огранки: блик, тело, тень. */
   --m-ruby-hi:hsl(347 84% 69%); --m-ruby:hsl(347 76% 50%); --m-ruby-lo:hsl(347 80% 33%);
+  --m-gold:#FFC933; --m-gold-ink:#3A2400; --m-diamond:#4FB8FF; --m-diamond-rgb:79,184,255;
+  --m-snow:#F4F9FF; --m-snow-2:#CFE2FF; --m-night:#0A1230; --m-locked:#3A3348; --m-shade:rgba(0,0,0,.4);
   --m-rarity-common:hsl(200 6% 62%); --m-rarity-uncommon:hsl(110 52% 52%);
   --m-rarity-rare:hsl(212 78% 60%); --m-rarity-epic:hsl(280 62% 63%);
   --m-rarity-legendary:hsl(42 88% 58%);

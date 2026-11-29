@@ -38,7 +38,11 @@ export interface PartPose {
    * fitting room turned the torso about one point while moving it by another.
    */
   pivot: [number, number, number]
+  /** The clip shrank this part or a bone above it to nothing: the mimic swallows the player that way. */
+  gone: boolean
 }
+
+const GONE_SCALE = 0.02
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180
 
@@ -145,6 +149,9 @@ function shiftOf(now: Matrix, was: Matrix, pivot: [number, number, number]): [nu
     now[11]! + now[8]! * lx + now[9]! * ly + now[10]! * lz - pivot[2],
   ]
 }
+
+const isGone = (m: Matrix) =>
+  [0, 1, 2].every((column) => Math.hypot(m[column]!, m[4 + column]!, m[8 + column]!) < GONE_SCALE)
 
 function turnOf(r: number[]): [number, number, number] {
   const clamp = (value: number) => Math.max(-1, Math.min(1, value))
@@ -256,6 +263,7 @@ export class EmoteSkeleton {
         turn: turnOf(rows),
         matrix: rows,
         pivot: GAME_PIVOTS[name]!,
+        gone: isGone(m),
       }
     }
     return out

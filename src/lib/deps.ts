@@ -22,6 +22,17 @@ export function issueInstall(it: AuditIssue): PlanItem | null {
   return it.dep ? { source: 'modrinth', project_id: it.dep, version_id: '' } : null
 }
 
+/// The tag of a missing dependency that is not a mod: Punchy! Moves requires a
+/// resource pack, and "missing mod" sent players looking for a mod. Null keeps
+/// the tag of the issue kind.
+export function missingKindLabel(it: AuditIssue): string | null {
+  if (it.kind !== 'missing') return null
+  if (it.dep_kind === 'resourcepack') return t('не хватает ресурспака')
+  if (it.dep_kind === 'shader') return t('не хватает шейдера')
+  if (it.dep_kind === 'datapack') return t('не хватает дата-пака')
+  return null
+}
+
 /// An install that pulls in nothing and clashes with nothing must stay one
 /// click. A mismatch is not this window's question: the existing "install
 /// anyway?" confirmation already asks it, and asking twice reads as a bug.

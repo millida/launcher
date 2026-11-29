@@ -1,5 +1,6 @@
 import { api } from '../../lib/api'
 import { cachedCatalog, forgetCatalog } from '../../lib/catalogCache'
+import { langKey } from '../../lib/langKey'
 import { formatFixed, t } from '../../i18n'
 
 /*
@@ -52,7 +53,7 @@ export interface PackView {
   files?: { side: string; version: string; size: number; sha512?: string | null }[]
 }
 
-const packViewKey = (slug: string) => 'pack-view:' + slug
+const packViewKey = (slug: string) => langKey('pack-view:' + slug)
 
 /** A partner publishes a fix and expects players to see the new version within half a minute. */
 const PACK_VIEW_TTL_MS = 30_000

@@ -70,6 +70,7 @@ export function Friends({ on }: { on: boolean }) {
   const friends = useFriends((s) => s.friends)
   const reqIn = useFriends((s) => s.reqIn)
   const reqOut = useFriends((s) => s.reqOut)
+  const failed = useFriends((s) => s.failed)
   const rooms = useRooms((s) => s.rooms)
   const millida = useHasMillida()
   const [tab, setTabState] = useState<FriendsTab>(loadTab)
@@ -263,7 +264,7 @@ export function Friends({ on }: { on: boolean }) {
 
   const friendsTab = () => {
     if (loading) return <Skeleton />
-    if (!friends.length) return needle ? null : <FriendsEmpty myNick={myNick} onFind={() => findRef.current?.focus()} />
+    if (!friends.length) return needle ? null : failed ? <Skeleton /> : <FriendsEmpty myNick={myNick} onFind={() => findRef.current?.focus()} />
     if (!visible.length) return needle && !candidate ? <p className="faint-note fr-none">{t('Никого не нашли')}</p> : null
     if (view === 'hours') return byHours.map((f, i) => row(f, i + 1))
     return (

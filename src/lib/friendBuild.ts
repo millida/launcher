@@ -5,6 +5,7 @@ import { uiChoice } from '../state/confirm'
 import { useProfiles } from '../state/profiles'
 import { showToast } from '../state/ui'
 import { t } from '../i18n'
+import { inTime } from './deadline'
 
 const SHOWN = 4
 
@@ -48,12 +49,14 @@ export async function offerFriendUpdate(profile: string, r: SharedSync, title?: 
   return true
 }
 
+const FRIEND_CHECK_WAIT_MS = 4_000
+
 /// Before a friend's build starts, the launcher asks the author's code whether
-/// there is a newer version and offers it. A failed check never stops the launch.
+/// there is a newer version and offers it. A failed or slow check never stops the launch.
 export async function followFriendBuild(profile: string): Promise<void> {
   if (!hasTauri()) return
   try {
-    const r = await sharedPackSync(profile, false)
+    const r = await inTime(sharedPackSync(profile, false), FRIEND_CHECK_WAIT_MS)
     if (r.status === 'stale') await offerFriendUpdate(profile, r)
   } catch (e) {
     console.warn('[friend-build] update skipped', e)

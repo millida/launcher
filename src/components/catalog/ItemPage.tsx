@@ -52,6 +52,7 @@ import { weaveMarkdown } from './weave'
 import { foreignBody, planMedia, readsRussian, russianText, tagLabels } from './itemBody'
 import '../../styles/pixel/catalog-item.css'
 import { useMarketOffers, useT } from '../../i18n'
+import { LoadFail } from '../loadfail/LoadFail'
 
 /*
  * Страница материала каталога внутри лаунчера (владелец 30.09.2026: «у
@@ -661,12 +662,7 @@ function CardPage({ card, sec }: { card: SiteCard; sec: SiteSection }) {
               ) : (
                 <DescBody body={stripAds(ruContent ? fullBody || data.body : foreignBody(fullBody, data.body, card.summary))} ru={ruContent ? media.body : ''} shots={shots} author={ruContent ? undefined : !!fullBody} />
               )}
-              {failed ? (
-                <button className="btn sm secondary ci-retry" onClick={retry}>
-                  <Icon id="i-restart" />
-                  {t('Повторить')}
-                </button>
-              ) : null}
+              {failed ? <LoadFail shape="inline" className="ci-retry" retryKey={'item:' + card.slug} onRetry={retry} /> : null}
             </article>
           ) : tab === 'contents' && (packProject || packCatalog) ? (
             <PackContents project={packProject || undefined} catalog={packCatalog || undefined} />
