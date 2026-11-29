@@ -440,16 +440,25 @@ fn place_jar(cached: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A launch takes the list of versions it already holds on disk, the one it just picked the
+/// variant from: asking the CDN for it again twice cost a launch up to eight seconds before the
+/// download even began.
+fn install_source(wait: Option<Duration>) -> ManifestSource {
+    if wait.is_some() { ManifestSource::Launch } else { ManifestSource::Fresh }
+}
+
 async fn install_job(app: &AppHandle, job: &Job, profile: String, wait: Option<Duration>) -> Result<MillidaModState, String> {
+    let started = std::time::Instant::now();
+    let source = install_source(wait);
     job.emit(app, 10.0, "Подбираем версию…");
     if !millida_mod_enabled() {
         return Err("Мод выключен в настройках лаунчера".into());
     }
-    let state = millida_mod_state(profile.clone()).await?;
+    let state = mod_state(profile.clone(), source).await?;
     if state.available.is_empty() {
         return Err(if state.reason.is_empty() { "Мод не подошёл к сборке".into() } else { state.reason });
     }
-    let manifest = manifest(ManifestSource::Fresh).await?;
+    let manifest = manifest(source).await?;
     let version = manifest["version"].as_str().unwrap_or("");
     let variant = manifest["variants"]
         .as_array()
@@ -478,7 +487,7 @@ async fn install_job(app: &AppHandle, job: &Job, profile: String, wait: Option<D
         sha256: sha256.to_string(),
         size: variant["size"].as_u64(),
     };
-    let cached = fetch_jar(src, wait).await?;
+    let cached = fetch_jar(src, wait.map(|w| w.saturating_sub(started.elapsed()))).await?;
     job.check()?;
     let (check_path, check_sum) = (cached.clone(), sha256.to_string());
     let intact = tokio::task::spawn_blocking(move || file_is(&check_path, &check_sum)).await.unwrap_or(false);
@@ -861,8 +870,9 @@ fn drop_launcher_csl(mods: &Path) -> bool {
 const FABRIC_API_PROJECT: &str = "P7dR8mSH";
 
 /// Offline, the install hung on mirror timeouts for minutes; a game without
-/// cosmetics beats no game.
-const FABRIC_API_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// cosmetics beats no game. The install goes on in the background and the
+/// next launch finds Fabric API in place.
+const FABRIC_API_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 fn needs_fabric_api(loader: &str) -> bool {
     matches!(loader, "fabric" | "quilt")
@@ -1070,11 +1080,31 @@ fn loader_version_of(entry: &Profile) -> String {
 /// «>=1.20.1», NeoForge 1.21 при jar «neoforge [21.1,)»), и загрузчик роняет всю
 /// сборку, увидев такой jar.
 fn jar_fits(path: &Path, entry: &Profile) -> bool {
-    match read_declared(path) {
-        Some(d) => d.fits_game(&entry.version) && d.fits_loader(&loader_version_of(entry)) && runs_on(jar_java(path), build_java(entry)),
-        // Не прочитали — файл битый, в сборку его нельзя.
-        None => false,
+    jar_misfit(path, entry).is_none()
+}
+
+/// Which of the jar's own requirements the build fails. The launch reports it,
+/// because a bare "unfit" could not tell a stale loader from a broken file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Misfit {
+    Game,
+    Loader,
+    Java,
+    Unreadable,
+}
+
+fn jar_misfit(path: &Path, entry: &Profile) -> Option<Misfit> {
+    let Some(d) = read_declared(path) else { return Some(Misfit::Unreadable) };
+    if !d.fits_game(&entry.version) {
+        return Some(Misfit::Game);
     }
+    if !d.fits_loader(&loader_version_of(entry)) {
+        return Some(Misfit::Loader);
+    }
+    if !runs_on(jar_java(path), build_java(entry)) {
+        return Some(Misfit::Java);
+    }
+    None
 }
 
 /// A jar built for a newer Java than the build runs on takes the whole build
@@ -1132,9 +1162,9 @@ async fn ensure_fabric_api(app: &AppHandle, profile: &str, game_version: &str) -
         FabricApi::Missing => {}
     }
     let item = PlanItem { source: "modrinth".into(), project_id: FABRIC_API_PROJECT.into(), version_id: String::new() };
-    let install = install_dep_items(app.clone(), profile.to_string(), "mod".into(), vec![item]);
+    let install = tauri::async_runtime::spawn(install_dep_items(app.clone(), profile.to_string(), "mod".into(), vec![item]));
     match tokio::time::timeout(FABRIC_API_WAIT, install).await {
-        Ok(Ok(report)) => !report.installed.is_empty() && fabric_api_state(profile, game_version) == FabricApi::Ready,
+        Ok(Ok(Ok(report))) => !report.installed.is_empty() && fabric_api_state(profile, game_version) == FabricApi::Ready,
         _ => false,
     }
 }
@@ -1371,7 +1401,7 @@ pub enum NoMod {
     KillSwitch,
     Quarantine,
     FabricApi,
-    Unfit,
+    Unfit(Misfit),
 }
 
 impl NoMod {
@@ -1382,7 +1412,19 @@ impl NoMod {
             NoMod::KillSwitch => "kill_switch",
             NoMod::Quarantine => "quarantine",
             NoMod::FabricApi => "fabric_api",
-            NoMod::Unfit => "unfit",
+            NoMod::Unfit(_) => "unfit",
+        }
+    }
+
+    /// `code` with the failed requirement of an unfit jar. Kept apart from `code`, which
+    /// also marks the notice as told: the player hears the same text for every misfit.
+    pub fn telemetry_code(self) -> &'static str {
+        match self {
+            NoMod::Unfit(Misfit::Game) => "unfit_game",
+            NoMod::Unfit(Misfit::Loader) => "unfit_loader",
+            NoMod::Unfit(Misfit::Java) => "unfit_java",
+            NoMod::Unfit(Misfit::Unreadable) => "unfit_unreadable",
+            other => other.code(),
         }
     }
 
@@ -1390,7 +1432,7 @@ impl NoMod {
     fn notice(self) -> Option<&'static str> {
         match self {
             NoMod::Off => None,
-            NoMod::NoVariant | NoMod::Unfit => {
+            NoMod::NoVariant | NoMod::Unfit(_) => {
                 Some("Под эту версию игры мода Millida пока нет: скин и плащ будут видны, а одежда и эмоции нет")
             }
             NoMod::KillSwitch => {
@@ -1543,9 +1585,9 @@ pub(crate) async fn ensure_millida_mod_with(
     // проверка выше сравнивает только ОДНО имя из папки.
     // Последнее слово за самим jar: объявленные им версии игры и загрузчика.
     if let Some(entry) = profile_of(profile) {
-        if !jar_fits(&mods.join(&state.available), &entry) {
+        if let Some(misfit) = jar_misfit(&mods.join(&state.available), &entry) {
             remove_mod_from(profile);
-            return Ok(ModPlaced::Absent(NoMod::Unfit));
+            return Ok(ModPlaced::Absent(NoMod::Unfit(misfit)));
         }
     }
     let stuck = keep_only(profile, &state.available);
@@ -1554,6 +1596,23 @@ pub(crate) async fn ensure_millida_mod_with(
             app,
             &format!("В сборке осталась лишняя версия мода: {}. Удали её из папки mods", stuck.join(", ")),
         );
+    }
+    match disable_millida_patches(profile).await {
+        Ok((off, stuck)) => {
+            if !off.is_empty() {
+                warn(
+                    app,
+                    &format!("Выключен мод, который подменяет мод Millida: {}. С ним косметика Millida не работает", off.join(", ")),
+                );
+            }
+            if !stuck.is_empty() {
+                warn(
+                    app,
+                    &format!("Не удалось выключить мод, который подменяет мод Millida: {}. Косметика Millida в этом запуске не покажется", stuck.join(", ")),
+                );
+            }
+        }
+        Err(e) => warn(app, &format!("Не удалось проверить моды сборки на подмену мода Millida: {e}")),
     }
     write_settings(&dir, licensed)?;
     place_local_skin(&dir, nick);
@@ -1725,6 +1784,19 @@ mod tests {
             .sum();
         assert!(total <= Duration::from_secs(15 * 60), "the worst case schedule runs {:?}", total);
         assert!(LAUNCH_WAIT <= Duration::from_secs(10), "a launch must not stand on the mod longer than a few seconds");
+    }
+
+    #[test]
+    fn a_launch_installs_the_mod_from_the_list_it_holds() {
+        // (wait of the caller, where the list of versions comes from, why this case is pinned)
+        let cases: [(Option<Duration>, ManifestSource, &str); 2] = [
+            (Some(LAUNCH_WAIT), ManifestSource::Launch, "a launch reads the copy on disk: two fresh lists cost it up to eight seconds before the jar"),
+            (None, ManifestSource::Fresh, "the player's own install asks for the newest list"),
+        ];
+        for (wait, want, why) in cases {
+            assert_eq!(install_source(wait), want, "{why}");
+        }
+        assert!(FABRIC_API_WAIT <= Duration::from_secs(8), "a launch never stands on Fabric API for half a minute");
     }
 
     #[test]
@@ -2039,6 +2111,51 @@ mod tests {
         assert!(jar_fits(&java8, &profile("1.16.5", "forge", Some("36.2.39"))));
         assert!(jar_fits(&java21, &profile("1.21.1", "neoforge", None)), "1.21.1 и так на Java 21");
         assert!(runs_on(None, Some(8)) && runs_on(Some(17), None), "неизвестное с любой стороны мод не выключает");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// jar + build -> which requirement failed. The launch reports it: a bare "unfit"
+    /// doubled on 27.11.2026 and nothing told a stale loader from a broken file.
+    #[test]
+    fn an_unfit_jar_names_the_requirement_it_failed() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("millida-mod-misfit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fabric = jar_with(
+            &dir,
+            "millida-mod-fabric-26.2.jar",
+            "fabric.mod.json",
+            r#"{"id":"millida","depends":{"fabricloader":">=0.19.0","minecraft":">=26.2","fabric-api":"*"}}"#,
+        );
+        let java21 = {
+            let path = dir.join("millida-mod-forge-j21.jar");
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("META-INF/mods.toml", opts).unwrap();
+            zip.write_all(b"[[mods]]\nmodId = \"millida\"\n").unwrap();
+            zip.start_file("net/millida/Mod.class", opts).unwrap();
+            zip.write_all(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65, 0, 0]).unwrap();
+            zip.finish().unwrap();
+            path
+        };
+        let broken = dir.join("millida-mod-broken.jar");
+        std::fs::write(&broken, b"not a zip").unwrap();
+        let cases: [(&PathBuf, Profile, Option<Misfit>, &str, &str); 5] = [
+            (&fabric, profile("26.3", "fabric", None), None, "", "the jar fits: nothing to report"),
+            (&fabric, profile("26.1", "fabric", None), Some(Misfit::Game), "unfit_game", "game below the jar's range"),
+            (&fabric, profile("26.3", "fabric", Some("0.18.4")), Some(Misfit::Loader), "unfit_loader", "loader older than the jar asks"),
+            (&java21, profile("1.16.5", "forge", Some("36.2.39")), Some(Misfit::Java), "unfit_java", "Java 8 build, Java 21 classes"),
+            (&broken, profile("1.21.1", "neoforge", None), Some(Misfit::Unreadable), "unfit_unreadable", "not a zip at all"),
+        ];
+        for (jar, entry, want, code, why) in cases {
+            let got = jar_misfit(jar, &entry);
+            assert_eq!(got, want, "{why}");
+            if let Some(misfit) = got {
+                assert_eq!(NoMod::Unfit(misfit).telemetry_code(), code, "telemetry code for: {why}");
+                assert_eq!(NoMod::Unfit(misfit).code(), "unfit", "the notice stays one per build whatever failed: {why}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

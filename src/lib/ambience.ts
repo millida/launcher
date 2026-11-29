@@ -16,7 +16,7 @@ export function seasonOf(d: Date): Season | null {
   const day = d.getDate()
   if ((m === 12 && day >= 31) || (m === 1 && day <= 2)) return 'newyear'
   if ((m === 10 && day >= 20) || (m === 11 && day <= 2)) return 'halloween'
-  if ((m === 12 && day >= 10) || (m === 1 && day <= 20)) return 'winter'
+  if (m === 12 || (m === 1 && day <= 20)) return 'winter'
   return null
 }
 

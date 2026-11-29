@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { formatFixed, intlTag, tx, useT } from '../i18n'
+import { LoadFail } from '../components/loadfail/LoadFail'
 import { TopbarPortal } from '../components/TopbarPortal'
 import { HostingManage } from './HostingManage'
 import { api, hasMillidaAccount, openExt } from '../lib/api'
@@ -471,12 +472,8 @@ export function Hosting({ on }: { on: boolean }) {
           <HostRoads paidId="hostLoginCta" freeId="hostLoginFree" onPaid={() => showLogin()} onFree={() => showLogin()} />
         ) : null}
         {view === 'error' ? (
-          <div className="card hs-state" data-err={err}>
-            <Icon id="i-alert" />
-            <b>{t('Серверы не загрузились')}</b>
-            <button className="btn sm secondary" id="hostRetry" onClick={() => void load()}>
-              <Icon id="i-restart" /> {t('Повторить')}
-            </button>
+          <div data-err={err}>
+            <LoadFail shape="page" retryKey="hosting" onRetry={() => load()} />
           </div>
         ) : null}
         {view === 'empty' ? (

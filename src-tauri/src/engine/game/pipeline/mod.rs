@@ -206,7 +206,7 @@ async fn mods_step(
                     forget_no_mod_notice(&profile);
                 }
                 Ok(ModPlaced::Absent(why)) => {
-                    out.no_mod = why.code();
+                    out.no_mod = why.telemetry_code();
                     // Without a Millida login there are no purchases to miss.
                     if millida_token().is_some() {
                         if let Some(text) = take_no_mod_notice(&profile, why) {
@@ -347,7 +347,7 @@ fn prepare_pack(
     app: &AppHandle,
     profile: &str,
     spec: &PackLaunch,
-    token_job: Option<super::launch_pre::Job<Result<Vec<String>, String>>>,
+    token_job: Option<super::launch_pre::Job<Result<Vec<String>, KeyRefusal>>>,
     java_pick: Node<Option<PathBuf>>,
 ) -> (Node<Arc<Ready>>, Node<()>) {
     let game_dir = profile_dir(profile);
@@ -364,11 +364,12 @@ fn prepare_pack(
             };
             match got {
                 Ok(t) => Ok(t),
-                Err(e) => {
-                    if let Ok(Some(PackAccess::Lost(reason))) = pack_access(&slug).await {
+                Err(refusal) if refusal.outage => Err(refusal.text),
+                Err(refusal) => {
+                    if let Some(PackAccess::Lost(reason)) = pack_access_for_launch(&slug).await {
                         return Err(forfeit_pack(&app, &profile, &slug, &reason).await);
                     }
-                    Err(e)
+                    Err(refusal.text)
                 }
             }
         })
@@ -717,7 +718,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     // Токен для мода — узкий, из /launcher/mod-session; нет его — мод без входа.
     // Millida mod token: short, separate from the Microsoft account token, taken from the Millida API (/launcher/mod-session).
     let mod_token = if mods.own_mod {
-        let got = pre.mod_token().await;
+        let got = pre.mod_token(pending && who.auth.token.is_empty()).await;
         perf.mod_token(got.code());
         note_mod_token(&profile, got.code());
         if got == ModToken::Failed {

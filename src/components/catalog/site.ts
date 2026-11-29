@@ -1,8 +1,8 @@
 import { api, openExt } from '../../lib/api'
 import { cachedCatalog, peekCatalog } from '../../lib/catalogCache'
+import { langKey } from '../../lib/langKey'
+import { loadOwnPacksRaw, ownPacksKey } from '../../lib/ownPacks'
 import { MODRINTH_API, sharedFetch } from '../../lib/api'
-import { hasTauri } from '../../ipc/tauri'
-import { millidaPacks } from '../../ipc/commands'
 import type { MillidaPack } from '../../ipc/commands'
 import type { ModHit } from '../../state/mods'
 import { cfProjectOf } from '../../lib/millidaCatalog'
@@ -297,7 +297,7 @@ export interface SkinPage {
 export function loadSkins(p: { q?: string | null; sort?: 'popular' | 'new'; page?: number; tag?: string | null }): Promise<SkinPage> {
   const path = '/skins?' + qs({ q: p.q && p.q.trim().length >= 2 ? p.q.trim() : null, tag: p.tag || null, sort: p.sort === 'new' ? 'new' : null, page: p.page && p.page > 1 ? p.page : null, limit: 24 })
   return cachedCatalog(
-    'site:' + path,
+    langKey('site:' + path),
     () =>
       api<{ items?: SkinTile[]; total?: number; page?: number; pages?: number }>(path).then((d) => ({
         items: (Array.isArray(d.items) ? d.items : []).filter((x) => x && /^[0-9a-fu]{16}$/.test(String(x.id))),
@@ -312,7 +312,7 @@ export function loadSkins(p: { q?: string | null; sort?: 'popular' | 'new'; page
 /** Метки скинов (`/skins/tags`): «для девочек», «аниме», «в худи»… */
 export function loadSkinTags(): Promise<{ slug: string; label: string }[]> {
   return cachedCatalog(
-    'site:/skins/tags',
+    langKey('site:/skins/tags'),
     () => api<{ slug: string; label: string }[]>('/skins/tags').then((l) => (Array.isArray(l) ? l.filter((t) => t && t.slug && t.label) : [])),
     { persist: true },
   )
@@ -325,20 +325,20 @@ export function loadSections(): Promise<SiteSectionStat[]> {
 /* ── Платные сборки (Arcania и все с accessRequired) ── */
 
 /** Наш каталог сборок: в приложении — командой ядра, в браузере — адресом. */
-export const PREMIUM_KEY = 'site:premium-packs'
+export const premiumKey = (): string => langKey('site:premium-packs')
 /** Все наши сборки (`/catalog/packs`): платные, переводы, сборки MCSborki. */
-export const OWN_PACKS_KEY = 'site:own-packs'
+export { ownPacksKey }
+
+/** The copy on screen is out of date: other packs, or the same packs in another language. */
+export const packsChanged = (fresh: MillidaPack[], shown: MillidaPack[]): boolean =>
+  fresh.length !== shown.length || fresh.some((p, i) => p.slug !== shown[i]?.slug || p.title !== shown[i]?.title || p.summary !== shown[i]?.summary)
 
 export function loadOwnPacks(): Promise<MillidaPack[]> {
-  return cachedCatalog(
-    OWN_PACKS_KEY,
-    () => (hasTauri() ? millidaPacks() : api<MillidaPack[]>('/catalog/packs')).then((l) => (Array.isArray(l) ? l : []).filter((p) => p && p.slug)),
-    { persist: true },
-  ).then(marketPacks)
+  return loadOwnPacksRaw().then(marketPacks)
 }
 
 export function loadPremiumPacks(): Promise<MillidaPack[]> {
-  return cachedCatalog(PREMIUM_KEY, () => loadOwnPacks().then((l) => l.filter((p) => p.accessRequired)), { persist: true }).then(marketPacks)
+  return cachedCatalog(premiumKey(), () => loadOwnPacks().then((l) => l.filter((p) => p.accessRequired)), { persist: true }).then(marketPacks)
 }
 
 /**

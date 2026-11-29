@@ -4,7 +4,9 @@
 // host name we are about to connect to (api.millida.net, a Mojang or mod host) to those servers,
 // and nothing else. Providers' DNS-over-HTTPS is spoken in the standard wire format (RFC 8484),
 // and the answers are kept in memory for five minutes. Many providers' resolvers in the CIS drop
-// names of game hosts; this is what keeps a launch from failing on "DNS error" there.
+// names of game hosts; this is what keeps a launch from failing on "DNS error" there. When our API
+// keeps silent, its reachability check (accounts/reachability.rs) asks the same servers about
+// api.millida.net once, only to tell an outage of ours from no internet at all.
 use base64::Engine as _;
 use std::collections::HashMap;
 use std::future::Future;
@@ -127,7 +129,7 @@ fn doh_client() -> &'static reqwest::Client {
     })
 }
 
-async fn ask(endpoint: &str, query: &[u8]) -> Result<Vec<IpAddr>, String> {
+async fn send_query(endpoint: &str, query: &[u8]) -> Result<reqwest::Response, String> {
     let url = format!("{}?dns={}", endpoint, base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(query));
     // The request goes to a public DNS server by its IP address, so it needs no name lookup itself.
     let resp = doh_client()
@@ -139,6 +141,25 @@ async fn ask(endpoint: &str, query: &[u8]) -> Result<Vec<IpAddr>, String> {
     if !resp.status().is_success() {
         return Err(format!("{} → {}", endpoint, resp.status()));
     }
+    Ok(resp)
+}
+
+/// The name asked when only the line itself is in question: the one the launcher resolves anyway.
+const REACH_NAME: &str = "api.millida.net";
+
+/// Whether the public internet answers at all: any reply of one of the resolvers above, whatever
+/// it says about the name. They are reached by address with their certificates checked, so neither
+/// a captive portal nor a dead line passes for them, and no host the launcher does not already
+/// talk to is asked.
+pub(crate) async fn internet_answers() -> bool {
+    let Some(query) = build_query(REACH_NAME) else { return false };
+    let asks = ENDPOINTS.iter().map(|e| Box::pin(send_query(e, &query)));
+    let answered = futures::future::select_ok(asks).await.is_ok();
+    answered
+}
+
+async fn ask(endpoint: &str, query: &[u8]) -> Result<Vec<IpAddr>, String> {
+    let resp = send_query(endpoint, query).await?;
     let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
     let ips = parse_answers(&bytes);
     if ips.is_empty() {

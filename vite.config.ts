@@ -3,6 +3,7 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { contentWidthCss } from './scripts/content-width-css.mjs'
 import { oldWebKitCss } from './scripts/old-webkit-css.mjs'
 import { devCosmeticModels } from './scripts/dev-cosmetic-models.mjs'
 
@@ -72,6 +73,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'MILLI_TEST_')
   return {
   plugins: [react(), oldWebKitCss(), devCosmeticModels(), devMedia(), bundledMedia()],
+  css: { postcss: { plugins: [contentWidthCss()] } },
   clearScreen: false,
   define: {
     __BUNDLED_VIDEOS__: JSON.stringify(bundledVideos),

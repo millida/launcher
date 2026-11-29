@@ -1,0 +1,22 @@
+/* Interface size above 100% (html[data-ui-zoom], src/lib/uiZoom.ts). At 100% nothing here matches.
+   Grids with a fixed number of columns kept that number at any size, so the page only grew like under a magnifier.
+   max(tile, share of N columns) drops columns as tiles need room and never adds more than the usual N. */
+:root[data-ui-zoom] .hub-pane .hub-grid { grid-template-columns: repeat(auto-fill, minmax(max(240px, calc((100% - 50px) / 6)), 1fr)); }
+/* A small window with the side panel: tiles stay near their usual size instead of two huge ones in a row. */
+:root[data-ui-zoom][data-cw~="960"] .hub-pane .hub-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+:root[data-ui-zoom] #hub-sec-modes .ph-row.ph-mts { grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 50px) / 6)), 1fr)); }
+:root[data-ui-zoom] .ph-list.ph-st-grid.is-shelf { grid-template-columns: repeat(auto-fill, minmax(max(300px, calc((100% - 24px) / 3)), 1fr)); }
+:root[data-ui-zoom] .mr-ru-row { grid-auto-columns: max(260px, calc((100% - 36px) / 4)); }
+:root[data-ui-zoom] :is(.lp-cards, .lp-buy) { grid-template-columns: repeat(auto-fit, minmax(max(240px, calc((100% - 20px) / 3)), 1fr)); }
+:root[data-ui-zoom] .pv-me-kits { grid-template-columns: repeat(auto-fill, minmax(max(64px, calc((100% - 78px) / 14)), 1fr)); }
+:root[data-ui-zoom] .inv-gifts { grid-template-columns: repeat(auto-fill, minmax(max(150px, calc((100% - 12px) / 3)), 1fr)); }
+:root[data-ui-zoom] .hsx-tabs { grid-template-columns: repeat(auto-fill, minmax(max(150px, calc((100% - 40px) / 6)), 1fr)); }
+:root[data-ui-zoom] .skin-cards { grid-template-columns: repeat(auto-fill, minmax(max(200px, calc((100% - 36px) / 4)), 1fr)); }
+
+/* The lobby scales itself by window steps that a zoomed webview falls below: the step comes from uiZoom.ts instead. */
+:root[data-ui-zoom] :is(.lobby-side, .lobby-party, .lobby-who, .lobby .hero-tools, .lobby-right, .topbar.is-lobby, .lb-me) { zoom: var(--lobby-z); }
+:root[data-ui-zoom] :is(.seat-tag, .party-add, .party-pop, .party-invite) { zoom: var(--lobby-z); }
+:root[data-ui-zoom] .lobby-left { zoom: var(--lobby-left-z); }
+:root[data-ui-zoom] :is(.pty, .pim) { zoom: min(1.25, var(--lobby-z)); }
+:root[data-ui-zoom] .lobby .mc-nametag { font-size: calc(17px * var(--lobby-z)); }
+.segs .seg:disabled { opacity: 0.4; cursor: default; pointer-events: none; }

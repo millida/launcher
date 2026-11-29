@@ -46,7 +46,7 @@ import { track } from '../../lib/telemetry'
 import { ItemPage } from './ItemPage'
 import { dropItem, openItem, scroller, useItem } from './itemStore'
 import '../../styles/pixel/catalog2.css'
-import { intlTag, useT } from '../../i18n'
+import { intlTag, useLocale, useT } from '../../i18n'
 
 /*
  * Каталог Millida в лаунчере — страница раздела millida.net один в один
@@ -403,7 +403,7 @@ function HostMapsPane({ narrow }: { narrow: boolean }) {
       sort={null}
     >
       {failed && !(hits && hits.length) ? (
-        <CatalogNotice note={{ icon: 'i-alert', title: t('Каталог карт не ответил'), action: { label: t('Повторить'), primary: true, icon: 'i-restart', onClick: () => load() } }} />
+        <CatalogNotice note={{ fail: () => load(), retryKey: 'catalog:maps' }} />
       ) : hits === null ? (
         <div className="mr-list">
           <RowSkeleton />
@@ -836,7 +836,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
       refreshing={s.busy && s.page > 0}
     >
       {s.failed ? (
-        <CatalogNotice note={{ icon: 'i-alert', title: t('Каталог не ответил'), action: { label: t('Повторить'), primary: true, icon: 'i-restart', onClick: () => void s.load() } }} />
+        <CatalogNotice note={{ fail: () => s.load(), retryKey: 'catalog:list' }} />
       ) : loading ? (
         <div className={feedClass}>
           <RowSkeleton gallery={gallery} actions={sec.kind !== 'plugin' && sec.kind !== 'serverpack'} />
@@ -904,6 +904,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
  */
 function SkinsPane() {
   const t = useT()
+  const locale = useLocale()
   const sec = sectionBySlug('skins')
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'popular' | 'new'>('popular')
@@ -925,7 +926,7 @@ function SkinsPane() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [locale])
   const load = (p = 1) => {
     const my = ++seq.current
     setBusy(true)
@@ -943,7 +944,7 @@ function SkinsPane() {
       .catch(() => my === seq.current && (setFailed(true), setItems((i) => i || [])))
       .finally(() => my === seq.current && setBusy(false))
   }
-  useEffect(() => load(1), [q, sort, tag?.slug])
+  useEffect(() => load(1), [q, sort, tag?.slug, locale])
   useSearchTrack('skins', q.trim(), items ? total : null)
   // Популярные метки первыми — те, что ищут дети чаще всего; выбранная — всегда видна.
   const shownTags = tags.slice(0, 18)
@@ -983,7 +984,7 @@ function SkinsPane() {
       ) : null}
       <div className={'mr-loadbar' + (busy && first && items && items.length ? ' on' : '')} aria-hidden="true" />
       {failed && !(items && items.length) ? (
-        <CatalogNotice note={{ icon: 'i-alert', title: t('Каталог скинов не ответил'), action: { label: t('Повторить'), primary: true, icon: 'i-restart', onClick: () => load(1) } }} />
+        <CatalogNotice note={{ fail: () => load(1), retryKey: 'catalog:skins' }} />
       ) : items === null ? (
         <div className="mr-skingrid">
           {Array.from({ length: 14 }, (_, i) => (

@@ -38,7 +38,7 @@ import { askPlanForVersion, installExtras } from './install'
 import { keyCatalogPack, keyCfModpack, keyContent, keyMillida, keyMillidaModpack, keyMrModpack } from './installKeys'
 import { LOADER_NAME, loaderId } from './format'
 import { trackTimed } from './telemetry'
-import { addToWardrobe, applyCatalogCape, applyWardrobeItem, loadCapeCatalog } from './gameProfile'
+import { addToWardrobe, applyCatalogCape, applyWardrobeItem } from './gameProfile'
 import { runInstall } from '../state/installs'
 import { useProfiles } from '../state/profiles'
 import { useMods } from '../state/mods'
@@ -327,7 +327,12 @@ async function installContentItem(section: string, slug: string, kind: string, o
 }
 
 function packDone(p: Profile | null, title: string, startedAt: number, source: string) {
-  if (!p) return
+  if (!p) {
+    // Ядро не вернуло сборку, но установка дошла до конца: список с диска покажет её, если она там.
+    console.warn('[catalog] установка «' + title + '» закончилась без сборки в ответе')
+    void useProfiles.getState().refresh()
+    return
+  }
   trackTimed('modpack_install', startedAt, { name: title, kind: 'modpack', mc: p.version, loader: loaderId(p), source })
   useProfiles.getState().setSelected(p.name)
   void useProfiles.getState().refresh()
@@ -500,7 +505,7 @@ async function applyCape(slug: string): Promise<boolean> {
     showToast(t('Войди в аккаунт Millida, чтобы надеть плащ'), 'error')
     return false
   }
-  const list = await loadCapeCatalog().catch(() => [])
+  const list = await import('./capeText').then((m) => m.loadCapeCatalog()).catch(() => [])
   const cape = list.find((c) => c.id === slug)
   if (!cape) {
     showToast(t('Этот плащ выдаёт Mojang, а не лаунчер — плащи Millida во вкладке «Скины»'))

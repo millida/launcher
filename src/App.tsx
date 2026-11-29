@@ -279,6 +279,7 @@ import { onRenderGate, renderLive } from './lib/renderGate'
 import { currentDeviceTier } from './lib/deviceTier'
 import { liteOn } from './lib/liteMode'
 import { flushPrefs, hydratePrefs } from './lib/prefs'
+const checkOfflineEntry = () => import('./lib/offlineEntry').then((m) => m.checkOfflineEntry())
 
 /// The window may be unloaded and rebuilt while the game runs (lib/window.ts): the
 /// start time has to outlive the page for the exit's duration and «calm» check.
@@ -286,6 +287,8 @@ import { flushPrefs, hydratePrefs } from './lib/prefs'
 const START_RECHECKS = 5
 const START_FIRST_RECHECK_MS = 1500
 const START_RECHECK_MS = 10_000
+// Alt-tabbing 30k launchers must not turn into a wave of /friends requests on an ailing API.
+const FRIENDS_ON_VISIBLE_GAP_MS = 60_000
 
 const GAME_START_KEY = 'm-game-started-at'
 const readGameStart = (): number => {
@@ -313,6 +316,7 @@ import { Welcome } from './components/Welcome'
 import { useSlidingSegs } from './lib/slidingSegs'
 import { adoptRunningGame, beatAfterReconnect, gameSession, gameWindowNever, gameWindowShown, heartbeat, launchInProgress, ramMbFor, reconcileGameSession, setGameSession, updateSessionServer } from './lib/launch'
 import { POLL_BASE_MS, pollIntervalFrom } from './lib/pollPace'
+import { retryAfterFrom } from './lib/net/backoff'
 import { friendsPollDelayMs, friendsPollWait, pokeGate, safetyRefresh } from './lib/realtimePace'
 import {
   isPresenceTracked,
@@ -432,8 +436,11 @@ export function App() {
 
   useEffect(() => {
     // Until this lands, the native watchdog treats the window as blank and
-    // reinstalls the launcher.
-    void frontendReady()
+    // restarts it with a clean profile, then without the GPU.
+    void frontendReady().then((mode) => {
+      // Rare: the module stays out of the start bundle.
+      if (mode?.emergency) void import('./lib/emergencyMode').then((m) => m.enterEmergencyMode())
+    })
     installErrorHandlers()
     initChatScreen()
     void initAccent()
@@ -498,6 +505,7 @@ export function App() {
     const msPoll = setInterval(() => {
       void refreshMsAccounts()
     }, 1_800_000)
+    let friendsAskedAt = -FRIENDS_ON_VISIBLE_GAP_MS
     const onVisible = () => {
       if (document.hidden) {
         void flushPrefs()
@@ -505,7 +513,10 @@ export function App() {
         return
       }
       setLauncherIdleMemory(false)
-      void loadFriends()
+      if (performance.now() - friendsAskedAt >= FRIENDS_ON_VISIBLE_GAP_MS) {
+        friendsAskedAt = performance.now()
+        void loadFriends()
+      }
       heartbeat()
     }
     document.addEventListener('visibilitychange', onVisible)
@@ -555,9 +566,11 @@ export function App() {
       if (millida && !hasMillidaAccount() && !preview) {
         showLogin('start-no-session')
         showToast(t('Сессия истекла — войди заново'), 'error')
+        void checkOfflineEntry()
       } else if (!millida && !preview) {
         showLogin('start-no-account')
         if (acc) showToast(t('Войди в аккаунт Millida — это нужно один раз'), 'error')
+        void checkOfflineEntry()
       } else if (acc && gameStepPending() && !hasGameAccount()) {
         useUi.getState().setLogged(false)
         useFirstRun.setState({ open: true })
@@ -869,6 +882,7 @@ export function App() {
     // жёсткое значение в клиенте нельзя пересмотреть без выпуска версии.
     let serverPollMs = POLL_BASE_MS
     let failures = 0
+    let retryAfterMs = 0
     let waited = false
     // Refocusing the window wakes the loop early; a second loop next to one still
     // waiting on the long poll would fetch the same messages and notify twice.
@@ -953,13 +967,19 @@ export function App() {
             chat.set({ chatTyping: (r.typing || []).includes(chat.chatWith) })
           }
           firstPass = false
-        } catch {
+        } catch (e) {
           failures += 1
           waited = false
+          retryAfterMs = retryAfterFrom(e) ?? 0
         }
       }
       inFlight = false
-      timer = setTimeout(loop, friendsPollDelayMs(isRealtimeLive(), serverPollMs, failures, document.hidden, Math.random, waited))
+      // Retry-After сервера (503/429) — нижняя граница паузы.
+      const pause = Math.max(
+        friendsPollDelayMs(isRealtimeLive(), serverPollMs, failures, document.hidden, Math.random, waited),
+        failures > 0 ? retryAfterMs : 0,
+      )
+      timer = setTimeout(loop, pause)
       if (gate.take()) fire()
     }
     const fire = () => {

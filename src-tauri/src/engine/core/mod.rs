@@ -35,6 +35,7 @@ pub(crate) use http::*;
 pub(crate) use mirror::{routes_round_trip, NO_LINK};
 pub(crate) use hedge::Tail;
 pub(crate) use edges::edge_failure;
+pub(crate) use doh::internet_answers;
 pub(crate) use pace::{pressure, Pace};
 pub(crate) use pulse::{round_eta, Pulse};
 pub use media::{media_fetch, media_ready};
@@ -51,6 +52,8 @@ pub(crate) use proc::*;
 pub use selfupdate::*;
 pub(crate) use selfupdate::beta_channel;
 pub use selfdelta::{clean_leftovers, relaunch_after_exit, wait_for_parent};
+#[cfg(windows)]
+pub use selfdelta::relaunch_now;
 pub(crate) use selfdelta::sha256_file;
 pub use silentupdate::{busy_now, install_staged_quietly, start_install, tray_install_due, tray_should_watch, Quiet, StartFacts, waiting_tries, TRAY_LOOK};
 pub use selfheal::*;

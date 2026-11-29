@@ -15,12 +15,6 @@ export const DAILY_CONFIG = {
    * чтобы два экрана не спорили. Согласовать с владельцем.
    */
   plusMultiplierFallback: 2,
-  /**
-   * Граница суток. Служба считает день по UTC (`dayKeyOf` в
-   * trade-api/src/launcher/rubies/rubies.catalog.ts): по Москве новый сундук
-   * открывается в 03:00. Если служба пришлёт `nextAt`, берётся он.
-   */
-  dayBoundary: 'utc' as const,
 }
 
 /*

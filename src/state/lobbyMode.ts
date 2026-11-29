@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { rememberLobbyOrigin } from '../lib/uiTrack'
 import { api } from '../lib/api'
-import { loadShowcase, packFacts } from '../lib/premium'
+import { getLocale, type Locale } from '../i18n'
+import { packFacts } from '../lib/format'
 import { pickGoneWith } from '../lib/buildPick'
 import type { PremiumPack } from '../lib/premium'
 import { DEFAULT_FILTERS, licenseRequired, toCard } from './servers'
@@ -98,7 +99,8 @@ interface LobbyState {
   premium: PremiumPack[]
   featuredId: string | null
   servers: SnapshotServer[]
-  loaded: boolean
+  /** The language the answer came in: switching it asks again. */
+  loadedFor: Locale | null
   /** Премиум-сборка, которую открыть при заходе на «Премиум». */
   premiumTarget: string | null
   /** Что открыть в «Во что играем» при заходе: сборку по slug или режим (баннер «Рекомендуем» в лобби). */
@@ -125,7 +127,7 @@ export const useLobby = create<LobbyState>((set, get) => ({
   premium: [],
   featuredId: null,
   servers: [],
-  loaded: false,
+  loadedFor: null,
   premiumTarget: null,
   hubTarget: null,
   pick: (m) => {
@@ -152,9 +154,10 @@ export const useLobby = create<LobbyState>((set, get) => ({
     set({ oneBlock: on })
   },
   load: async () => {
-    if (get().loaded) return
+    const locale = getLocale()
+    if (get().loadedFor === locale) return
     const [show, rating] = await Promise.all([
-      loadShowcase().catch((e) => {
+      import('../lib/premium').then((m) => m.loadShowcase()).catch((e) => {
         console.error('[lobby] premium', e)
         return null
       }),
@@ -166,11 +169,11 @@ export const useLobby = create<LobbyState>((set, get) => ({
       ),
     ])
     const packs = (show && show.packs) || []
+    // A failed half keeps what was shown and leaves the locale unloaded, so the next visit asks again.
     set({
-      premium: packs,
-      featuredId: (show && show.featuredId) || (packs[0] ? packs[0].id : null),
-      servers: rating && Array.isArray(rating.servers) ? rating.servers.map((s, i) => toCard(s, i + 1)) : [],
-      loaded: true,
+      ...(show ? { premium: packs, featuredId: show.featuredId || (packs[0] ? packs[0].id : null) } : {}),
+      ...(rating ? { servers: Array.isArray(rating.servers) ? rating.servers.map((s, i) => toCard(s, i + 1)) : [] } : {}),
+      ...(show && rating ? { loadedFor: locale } : {}),
     })
   },
 }))

@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { FESTIVE_IN_PROD, festiveActive, festiveDate, festiveScene, festiveSeason, isTestBuild } from './festive'
+import { FESTIVE_IN_PROD, festiveActive, festiveDate, festiveScene, festiveSeason, isTestBuild, mskDay, releaseDay, seasonEnd } from './festive'
 import { particleStyle } from './ambience'
 import { drawScene, makeScene, stepScene } from './seasonParticles'
 
 const at = (m: number, d: number) => new Date(2026, m - 1, d, 12)
 
 describe('new year theme: who sees it', () => {
-  test('stays off for everyone until the owner flips the flag', () => expect(FESTIVE_IN_PROD).toBe(false))
+  test('is on for everyone in season', () => expect(FESTIVE_IN_PROD).toBe(true))
 
   const builds: Array<[string, boolean]> = [
     ['99.0.0', true],
@@ -26,6 +26,8 @@ describe('new year theme: who sees it', () => {
   test('a release build shows nothing while the flag is off, even in season', () =>
     expect(festiveScene({ test: false, prod: false, date: at(12, 20) })).toBe(null))
   test('with the flag on, a release build follows the calendar', () => {
+    expect(festiveScene({ test: false, prod: true, date: at(11, 30) })).toBe(null)
+    expect(festiveScene({ test: false, prod: true, date: at(12, 1) })).toBe('winter')
     expect(festiveScene({ test: false, prod: true, date: at(12, 20) })).toBe('winter')
     expect(festiveScene({ test: false, prod: true, date: at(1, 1) })).toBe('newyear')
     expect(festiveScene({ test: false, prod: true, date: at(11, 11) })).toBe(null)
@@ -35,6 +37,37 @@ describe('new year theme: who sees it', () => {
   test('the player switch hides the theme', () => {
     expect(festiveActive({ scene: 'winter', on: false })).toBe(null)
     expect(festiveActive({ scene: 'winter', on: true })).toBe('winter')
+  })
+})
+
+describe('new year theme: the day comes from the service, not from the PC clock', () => {
+  const ms = (iso: string) => Date.parse(iso)
+  const scene = (o: { server?: string; until?: number; pc: string }) =>
+    festiveScene({ test: false, prod: true, date: releaseDay({ server: o.server ? ms(o.server) : null, until: o.until ?? 0, pc: ms(o.pc) }) })
+  const until = ms('2027-01-20T21:00:00Z')
+
+  test('a PC date moved into December shows nothing until the service has answered', () =>
+    expect(scene({ pc: '2026-12-05T12:00:00Z' })).toBe(null))
+  test('and nothing after it answered that December has not come', () =>
+    expect(scene({ server: '2026-11-28T12:00:00Z', pc: '2026-12-31T12:00:00Z' })).toBe(null))
+  test('the season starts at midnight in Moscow', () => {
+    expect(scene({ server: '2026-11-30T20:59:59Z', pc: '2026-11-30T20:59:59Z' })).toBe(null)
+    expect(scene({ server: '2026-11-30T21:00:00Z', pc: '2026-11-30T21:00:00Z' })).toBe('winter')
+  })
+  test('a PC clock left in the past does not hide it', () => expect(scene({ server: '2026-12-31T12:00:00Z', pc: '2001-01-01T00:00:00Z' })).toBe('newyear'))
+  test('a confirmed season goes on without a network until its end', () => {
+    expect(scene({ until, pc: '2026-12-20T12:00:00Z' })).toBe('winter')
+    expect(scene({ until, pc: '2027-01-20T20:59:00Z' })).toBe('winter')
+    expect(scene({ until, pc: '2027-01-20T21:00:00Z' })).toBe(null)
+    expect(scene({ until, pc: '2027-12-20T12:00:00Z' })).toBe(null)
+  })
+  test('the end is January 21 in Moscow for both halves of the season', () => {
+    expect(seasonEnd(ms('2026-12-01T12:00:00Z'))).toBe(until)
+    expect(seasonEnd(ms('2027-01-15T12:00:00Z'))).toBe(until)
+  })
+  test('the Moscow day of a moment', () => {
+    const d = mskDay(ms('2026-12-31T21:30:00Z'))
+    expect([d.getFullYear(), d.getMonth() + 1, d.getDate()]).toEqual([2027, 1, 1])
   })
 })
 
