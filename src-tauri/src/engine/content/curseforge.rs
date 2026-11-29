@@ -113,6 +113,8 @@ fn unreachable_text() -> String {
 }
 
 pub(crate) fn cf_class_id(kind: &str) -> u32 { match kind { "resourcepack" => 12, "shader" => 6552, "modpack" => 4471, "datapack" => 6945, "world" => 17, _ => 6 } }
+/// The kind of a CurseForge project by its classId; a class the launcher has no kind for reads as a mod, as in `cf_class_id`.
+pub(crate) fn cf_class_kind(class_id: u64) -> &'static str { match class_id { 12 => "resourcepack", 6552 => "shader", 4471 => "modpack", 6945 => "datapack", 17 => "world", _ => "mod" } }
 pub(crate) fn cf_loader_type(loader: &str) -> u32 { match loader { "forge" => 1, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 } }
 
 /// algo=1 is sha1 in the CurseForge hash list.

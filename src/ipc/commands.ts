@@ -310,6 +310,7 @@ export interface AuditIssue {
   file_name: string
   fix: DepNode | null
   dep?: string
+  dep_kind?: 'mod' | 'resourcepack' | 'shader' | 'datapack'
 }
 
 export interface DepAudit {
