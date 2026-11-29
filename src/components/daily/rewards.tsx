@@ -36,12 +36,16 @@ export function rewardRarity(r: TrackReward): Rarity {
 export const rarityTone = (r: TrackReward) =>
   r.kind === 'RUBIES' ? 'var(--m-ruby)' : r.kind === 'SHARDS' ? 'var(--m-rarity-rare)' : RARITY_TONE[rewardRarity(r)]
 
+/** «12/40» у вещи сезона: сколько накопится к этой клетке. Обычные фрагменты счёта не несут. */
+export const fragmentCount = (r: TrackReward): string | null =>
+  r.kind === 'FRAGMENTS' && r.need && r.total ? Math.min(r.total, r.need) + '/' + r.need : null
+
 /** Подпись под картинкой: одно короткое слово или число. */
 export function rewardLabel(r: TrackReward): string {
   if (r.kind === 'MYSTERY') return r.of === 'FRAGMENTS' ? t('Фрагменты') : t('Новая вещь')
   if (r.kind === 'RUBIES' || r.kind === 'SHARDS') return String(r.amount)
   if (r.kind === 'CHEST') return CHEST_NAME[r.tier]
-  if (r.kind === 'FRAGMENTS') return t('Фрагменты')
+  if (r.kind === 'FRAGMENTS') return fragmentCount(r) ?? t('Фрагменты')
   return r.item?.name || RARITY_NAME_SHORT[rewardRarity(r)]
 }
 
@@ -52,6 +56,8 @@ export function rewardTitle(r: TrackReward): string {
   if (r.kind === 'RUBIES') return t('{n} рубинов', { n: r.amount })
   if (r.kind === 'SHARDS') return t('{n} осколков', { n: r.amount })
   if (r.kind === 'CHEST') return t('{tier} сундук', { tier: CHEST_NAME[r.tier] })
+  if (r.kind === 'FRAGMENTS' && r.item && r.assembles)
+    return t('{n} фрагм. «{name}», вещь собирается целиком', { n: r.amount, name: r.item.name })
   if (r.kind === 'FRAGMENTS')
     return r.item
       ? t('{n} фрагм. «{name}»', { n: r.amount, name: r.item.name })

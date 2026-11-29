@@ -45,8 +45,19 @@ fn valid_host(host: &str) -> bool {
         && host.chars().any(|c| c.is_ascii_alphanumeric())
 }
 
+/// Lines the client prints when the player is no longer on a server: the connect screen gave up
+/// (it logs this on every failed or refused join), or the connection was closed. Before 27.11.2026
+/// only a single-player start counted as leaving, so a failed quick join and every minute in the
+/// menu after a server went on that server's hours (TopsideBroom835: hours on «Анархия MCRU»
+/// without ever playing there).
+const LEFT_MARKS: [&str; 2] = ["Couldn't connect to server", "Client disconnected with reason"];
+
+fn left_server(line: &str) -> bool {
+    LEFT_MARKS.iter().any(|mark| line.find(mark).is_some_and(|at| line[..at].ends_with("]: ")))
+}
+
 pub(crate) fn hop_from_log(line: &str) -> Option<ServerHop> {
-    if line.contains("Starting integrated minecraft server") {
+    if line.contains("Starting integrated minecraft server") || left_server(line) {
         return Some(ServerHop::Left);
     }
     let at = line.find("Connecting to ")?;
@@ -112,6 +123,15 @@ mod tests {
                 "[15:04:05] [Render thread/INFO]: Starting integrated minecraft server version 1.20.1",
                 Some(ServerHop::Left),
             ),
+            (
+                "[15:04:05] [Server Connector #1/ERROR]: Couldn't connect to server",
+                Some(ServerHop::Left),
+            ),
+            (
+                "[15:04:05] [Render thread/INFO]: Client disconnected with reason: Disconnected",
+                Some(ServerHop::Left),
+            ),
+            ("chat: <Steve> Couldn't connect to server lol", None),
             ("[15:04:05] [main/INFO]: Connecting to database, retrying", None),
             ("[15:04:05] [main/INFO]: Connecting to , 25565", None),
             ("mod says: Connecting to evil.example, 25565", None),

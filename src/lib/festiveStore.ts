@@ -14,6 +14,8 @@ export const FESTIVE_KEY = 'm-festive'
 export interface FestiveState {
   /** Что идёт сейчас, если тема доступна; null — темы нет (обычная сборка вне флага). */
   scene: FestiveScene | null
+  /** Новогодние даты по времени службы (в тестовой сборке — по дате проверки): снежинка у ника, снег лобби. */
+  season: FestiveScene | null
   /** Выбор игрока в настройках. */
   on: boolean
   setOn: (on: boolean) => void
@@ -21,6 +23,7 @@ export interface FestiveState {
 
 export const useFestive = create<FestiveState>((set) => ({
   scene: null,
+  season: null,
   on: readPref(FESTIVE_KEY, '1') !== '0',
   setOn: (on) => {
     writePref(FESTIVE_KEY, on ? '1' : '0')

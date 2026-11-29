@@ -6,20 +6,21 @@ import { loadWardrobe } from '../../lib/gameProfile'
 import { nickSkinUrl } from '../../lib/characterStage'
 import { getAccount } from '../../state/accounts'
 import { useGameNick } from '../../state/gameNick'
+import { useFestive } from '../../lib/festiveStore'
 import { useT } from '../../i18n'
 import '../../styles/pixel/nametag.css'
 import '../../styles/pixel/status-compare.css'
 
 /**
- * «Как тебя видят в игре» (владелец 06.10.2026): два персонажа с табличкой
- * ника как в Minecraft. Знак — глиф шрифта мода (millida-mod, BadgeMark +
- * textures/font/badge_*.png, 8×8): у игрока с лаунчером зелёный (§a), у
- * подписчика тот же знак с закрытым углом золотом (§6). Знак стоит перед ником
- * и в табличке над головой, и в TAB — его видят все на сервере.
+ * «Как тебя видят в игре» (владелец 06.10.2026): персонажи с табличкой ника
+ * как в Minecraft. Знак — картинки мода (millida-mod 0.2.53,
+ * textures/font/badge_*.png, 32×32, без перекраски): зелёный у игрока с
+ * лаунчером, золотой с PLUS, голубой с Diamond. Стоит перед ником и в
+ * табличке над головой, и в TAB — его видят все на сервере.
  */
 
-const LAUNCHER = ['#####.##', '#.....##', '#.......', '#..##..#', '#..##..#', '#......#', '#......#', '########']
-const PLUS = ['#####.##', '#.....##', '#.....##', '#..##..#', '#..##..#', '#......#', '#......#', '########']
+/** Снежинка вместо обычного знака с 01.12 по 20.01 (lib/festive, season): та же сетка 8×8 и те же даты у мода, без плитки. */
+const SNOWFLAKE = ['...##...', '.#.##.#.', '..####..', '########', '########', '..####..', '.#.##.#.', '...##...']
 
 function path(rows: string[], dx = 0, dy = 0) {
   let d = ''
@@ -29,14 +30,30 @@ function path(rows: string[], dx = 0, dy = 0) {
   return d
 }
 
-/** Знак у ника: цвет и тень как у текста игры (тень = цвет / 4). */
-export function BadgeGlyph({ plus, size = 16 }: { plus?: boolean; size?: number }) {
-  const rows = plus ? PLUS : LAUNCHER
+/** Цвета снежинки в моде: картинка уже цветная, тень игра рисует сама (цвет / 4). */
+const SNOW_COLOR = { launcher: ['#5ACE66', '#163319'], plus: ['#DEAE3C', '#372B0F'], diamond: ['#4FB8FF', '#132E3F'] } as const
+
+type BadgeTier = keyof typeof SNOW_COLOR
+
+/** Знак у ника: картинка мода 32×32, под ней тень игры — те же пиксели, цвет / 4, сдвиг на пиксель сетки 8×8. */
+export function BadgeGlyph({ plus, diamond, size = 16 }: { plus?: boolean; diamond?: boolean; size?: number }) {
+  const tier: BadgeTier = diamond ? 'diamond' : plus ? 'plus' : 'launcher'
+  const snow = useFestive((s) => s.season !== null)
+  if (snow) {
+    const [color, shadow] = SNOW_COLOR[tier]
+    return (
+      <svg className="mc-badge" viewBox="0 0 9 9" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">
+        <path d={path(SNOWFLAKE, 1, 1)} fill={shadow} />
+        <path d={path(SNOWFLAKE)} fill={color} />
+      </svg>
+    )
+  }
+  const src = '/plus/badge-' + tier + '.png'
   return (
-    <svg className={'mc-badge' + (plus ? ' is-plus' : '')} viewBox="0 0 9 9" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">
-      <path d={path(rows, 1, 1)} fill={plus ? '#3F2A00' : '#153F15'} />
-      <path d={path(rows)} fill={plus ? '#FFAA00' : '#55FF55'} />
-    </svg>
+    <span className="mc-badge is-img" style={{ width: size, height: size }} aria-hidden="true">
+      <img className="mc-badge-shade" src={src} alt="" draggable={false} />
+      <img src={src} alt="" draggable={false} />
+    </span>
   )
 }
 
@@ -69,16 +86,17 @@ export function StatusCompare({ compact = false, row = false }: { compact?: bool
   const nick = gameName || (getAccount() || { nick: '' }).nick || 'Steve'
   const skin = useOwnSkin()
   const h = row ? 80 : compact ? 96 : 132
-  const fig = (plus: boolean) => (
-    <figure className={'sc-fig' + (plus ? ' is-plus' : '')}>
+  const snow = useFestive((s) => s.season !== null)
+  const fig = (plus: boolean, diamond = false) => (
+    <figure className={'sc-fig' + (plus ? ' is-plus' : '') + (diamond ? ' is-diamond' : '')}>
       <span className="sc-stage">
         <span className="mc-nametag sc-tag">
-          <BadgeGlyph plus={plus} size={compact ? 14 : 17} />
+          <BadgeGlyph plus={plus} diamond={diamond} size={compact ? 14 : 17} />
           <span>{nick}</span>
         </span>
         {skin ? <SkinBody url={skin} height={h} /> : <span className="skel" style={{ width: h / 2, height: h }} />}
       </span>
-      <figcaption>{plus ? t('С PLUS') : t('Обычные игроки')}</figcaption>
+      <figcaption>{diamond ? t('С Diamond') : plus ? t('С PLUS') : t('Обычные игроки')}</figcaption>
     </figure>
   )
   return (
@@ -86,8 +104,9 @@ export function StatusCompare({ compact = false, row = false }: { compact?: bool
       <div className="sc-pair">
         {fig(false)}
         {fig(true)}
+        {fig(true, true)}
       </div>
-      <p className="sc-line">{t('Золотой знак у ника в игре')}</p>
+      <p className="sc-line">{snow ? t('Снежинка у ника в игре') : t('Знак у ника в игре')}</p>
     </div>
   )
 }

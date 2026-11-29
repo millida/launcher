@@ -1,6 +1,8 @@
 // Call signals (invite, reply, offer/answer/ice) go to api.millida.net /friends/call/signal and come back over the realtime.ts socket. The sound itself does not go here.
 import { api, hasMillidaAccount } from '../api'
 import { isRealtimeLive, onRealtimeCatchUp, onRealtimeData, onRealtimeLiveChange } from '../realtime'
+import { fallbackDelayMs } from '../realtimePace'
+import { createBackoff } from '../net/backoff'
 import { createEnvelopeLog, pushedEnvelope } from './envelopes'
 
 export type CallSignalKind =
@@ -56,8 +58,11 @@ export async function sendSignal(
 const CURSOR_KEY = 'm-call-cursor'
 
 /// Сервер держит запрос до первого конверта, а при живом сокете лаунчер не
-/// опрашивает вовсе, поэтому пауза нужна только после ошибки.
+/// опрашивает вовсе, поэтому пауза нужна только после ошибки. Она растёт вдвое с разбросом (net/backoff.ts):
+/// 28.11.2026 фиксированные 3 с у всех лаунчеров разом превратились в флуд на лежащий сервер.
 const RETRY_MS = 3000
+/** A failed poll returns at once while a healthy one waits on the server for an envelope; retrying sooner than this would ask an ailing API more often than a working one. */
+const FAILED_POLL_RETRY_MS = 10_000
 
 interface Pump {
   stop: () => void
@@ -77,6 +82,8 @@ export function startSignalPump(onEvent: (e: CallEvent) => void): Pump {
   let catchUp = true
   let wake: (() => void) | null = null
   const log = createEnvelopeLog()
+  const backoff = createBackoff({ baseMs: FAILED_POLL_RETRY_MS })
+  let fallback: ReturnType<typeof setTimeout> | undefined
 
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -108,12 +115,15 @@ export function startSignalPump(onEvent: (e: CallEvent) => void): Pump {
     catchUp = true
     nudge()
   })
-  // Socket gone: back to the long poll at once. Socket back: the mailbox is fetched only
-  // when the server could not replay what was missed (a recovered reconnect needs nothing).
+  // Socket gone: back to the long poll after a short random wait, since every launcher loses it at the same moment.
+  // Socket back: the mailbox is fetched only when the server could not replay what was missed.
   const offLive = onRealtimeLiveChange((live) => {
+    clearTimeout(fallback)
     if (live) return
-    catchUp = true
-    nudge()
+    fallback = setTimeout(() => {
+      catchUp = true
+      nudge()
+    }, fallbackDelayMs())
   })
   const offCatchUp = onRealtimeCatchUp(() => {
     catchUp = true
@@ -141,14 +151,15 @@ export function startSignalPump(onEvent: (e: CallEvent) => void): Pump {
           '/friends/call/poll?after=' + cursor + (live ? '&wait=0' : ''),
         )
         if (stopped) return
+        backoff.ok()
         ;(r.events || []).forEach(deliver)
         if (typeof r.cursor === 'number') {
           cursor = r.cursor
           localStorage.setItem(CURSOR_KEY, String(cursor))
         }
-      } catch {
+      } catch (e) {
         catchUp = true
-        await pause(RETRY_MS)
+        await pause(backoff.fail(e))
       }
     }
   }
@@ -157,6 +168,7 @@ export function startSignalPump(onEvent: (e: CallEvent) => void): Pump {
   return {
     stop: () => {
       stopped = true
+      clearTimeout(fallback)
       offPush()
       offLive()
       offCatchUp()

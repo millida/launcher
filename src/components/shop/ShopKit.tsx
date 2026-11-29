@@ -52,7 +52,7 @@ import { SECOND_ART } from './packMath'
 import { claimWeeklyStep, loadWeeklyAny, type WeeklyPath } from './weekly'
 import { useShopGift } from './giftState'
 import { Shard } from './parts'
-import { PLUS_PASS, fragmentTopUp } from '../daily/chestDrops'
+import { PLUS_PASS, topUpOf } from '../daily/chestDrops'
 import { CreatorBanner, CreatorCode } from './CreatorCode'
 import { useDaily } from '../../state/daily'
 import { purchaseFlow } from '../../lib/purchaseTrack'
@@ -82,6 +82,7 @@ import { PlusChip } from './PlusBanner'
 import { ItemShot, ItemStage, TodaySection, TrendSection, type TodayActs } from './Today'
 import { CollectionsSection } from './Collections'
 import { BuyLabel, BuySheetHost, openSheet, useBuySheet } from './BuySheet'
+import { PlusTermPrice, PlusTermSegs, plusTermMonths, resetPlusTerm } from './PlusTerms'
 import { openGiftPicker, openProductGift, type GiftTarget } from './giftPick'
 import { GiftPickerHost } from './giftPickerHost'
 import { GiftNote } from './GiftNote'
@@ -624,15 +625,21 @@ export function useShop(on: boolean) {
       key: tier.toLowerCase(),
       tone: tier === 'DIAMOND' ? 'var(--m-rarity-rare)' : 'var(--m-rarity-legendary)',
       art: <PlanCard tier={tier} />,
-      confirm: <>{(tier === 'DIAMOND' ? 'Diamond ' : 'PLUS ') + (plusPrice(tier) ?? '')}</>,
+      confirm: (
+        <>
+          {tier === 'DIAMOND' ? 'Diamond ' : 'PLUS '}
+          <PlusTermPrice tier={tier} />
+        </>
+      ),
       run: async () => {
-        await useDaily.getState().startPlus(tier)
+        await useDaily.getState().startPlus(tier, undefined, plusTermMonths(tier))
         return null
       },
     })
     // Два тарифа бок о бок (владелец 06.10.2026): PLUS — награды по дням, Diamond — те же сразу.
     // Знак у ника в игре (мод, BadgeMark) — под тарифами (владелец 06.10.2026).
-    openSheet({ kind: 'plus', name: 'Millida PLUS', confirm: null, art: null, choices: [choice('PLUS'), choice('DIAMOND')], extra: <StatusCompare row />, gift: () => giftPlus('PLUS'), run: async () => null })
+    resetPlusTerm()
+    openSheet({ kind: 'plus', name: 'Millida PLUS', confirm: null, art: null, choices: [choice('PLUS'), choice('DIAMOND')], note: <PlusTermSegs tier="PLUS" />, extra: <StatusCompare row />, gift: () => giftPlus('PLUS'), run: async () => null })
   }
   // Настройки → «Тема лаунчера» → закрытый PLUS / Diamond: окно покупки здесь.
   const wantPlus = usePremiumTheme((st) => st.wantPlus)
@@ -773,7 +780,7 @@ export function useShop(on: boolean) {
           if (!got || got.have >= got.need) return { onWear: () => wearItems([res.item]) }
           // Вещь не собрана: окно не закрывается молча (17.11.2026: «осколки списались,
           // кигуруми нет»), а показывает, сколько собрано и как дособрать.
-          const price = got.topUp ?? fragmentTopUp(w.item.rarity, got.have)
+          const price = topUpOf(got, w.item.rarity)
           const rest = price > 0 ? { item: res.item, topUp: price } : null
           return {
             art: (

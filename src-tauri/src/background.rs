@@ -46,6 +46,8 @@ pub const MAIN: &str = "main";
 const BEAT_EVERY: Duration = Duration::from_secs(50);
 /// The online counter keeps a launcher for 3 minutes: one lost beat must not take it off the counter.
 const LIVE_BEAT_EVERY: Duration = Duration::from_secs(90);
+/// The longest wait between beats while the server keeps failing.
+const BEAT_FAIL_CAP: Duration = Duration::from_secs(600);
 const LIVE_BEAT_PATH: &str = "/launcher/heartbeat";
 const SAMPLE_EVERY: Duration = Duration::from_secs(30 * 60);
 /// WebView2 processes take a moment to exit after the window is gone.
@@ -669,10 +671,44 @@ fn beat_body(mut body: serde_json::Value) -> serde_json::Value {
     body
 }
 
-async fn send_beat() {
-    let Some((path, body)) = lock(&BEAT).clone() else { return };
+/// Wait after `fails` failed beats in a row: never sooner than the next regular beat, doubling up to `BEAT_FAIL_CAP`
+/// with a random spread so launchers do not come back as one wave after an outage, and never sooner than the
+/// server asked (28.11.2026: a 503 answered with a steady beat from everyone).
+fn beat_pause(every: Duration, fails: u32, spread: f64, server_wait: Option<Duration>) -> Duration {
+    crate::engine::pause_after_failures(every, fails, spread, server_wait, BEAT_FAIL_CAP)
+}
+
+/// Failed beats in a row and the wait the server named after the last one.
+#[derive(Default)]
+struct BeatFails {
+    count: u32,
+    server_wait: Option<Duration>,
+}
+
+impl BeatFails {
+    fn after(&mut self, sent: Result<(), String>) {
+        match sent {
+            Ok(()) => *self = BeatFails::default(),
+            Err(e) => {
+                self.count = self.count.saturating_add(1);
+                self.server_wait = crate::engine::server_wait(&e);
+            }
+        }
+    }
+
+    fn pause(&self, every: Duration) -> Duration {
+        beat_pause(every, self.count, spread(), self.server_wait)
+    }
+}
+
+fn spread() -> f64 {
+    f64::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0) % 1000) / 1000.0
+}
+
+async fn send_beat() -> Result<(), String> {
+    let Some((path, body)) = lock(&BEAT).clone() else { return Ok(()) };
     let body = beat_body(body);
-    let _ = crate::engine::millida_api_auth_in(path, "POST".into(), Some(body), None, None, None).await;
+    crate::engine::millida_api_auth_in(path, "POST".into(), Some(body), None, None, None).await.map(drop)
 }
 
 /// A launcher in the tray is online and idle: what the game was doing does not outlive the game.
@@ -688,13 +724,13 @@ fn live_beat_body(mut body: serde_json::Value, playing: bool) -> serde_json::Val
     body
 }
 
-async fn send_live_beat(playing: bool) {
+async fn send_live_beat(playing: bool) -> Result<(), String> {
     if !crate::engine::game_telemetry_enabled() {
-        return;
+        return Ok(());
     }
-    let Some(body) = lock(&LIVE_BEAT).clone() else { return };
+    let Some(body) = lock(&LIVE_BEAT).clone() else { return Ok(()) };
     let body = live_beat_body(body, playing);
-    let _ = crate::engine::millida_api_auth_in(LIVE_BEAT_PATH.into(), "POST".into(), Some(body), None, None, None).await;
+    crate::engine::millida_api_auth_in(LIVE_BEAT_PATH.into(), "POST".into(), Some(body), None, None, None).await.map(drop)
 }
 
 static ASLEEP_BEATS: AtomicBool = AtomicBool::new(false);
@@ -708,13 +744,14 @@ fn beat_while_asleep() {
         return;
     }
     tauri::async_runtime::spawn(async move {
+        let mut fails = BeatFails::default();
         loop {
-            tokio::time::sleep(BEAT_EVERY).await;
+            tokio::time::sleep(fails.pause(BEAT_EVERY)).await;
             if crate::exiting() {
                 return;
             }
             if parked() && ASLEEP.load(Ordering::SeqCst) && !crate::engine::running_games().is_empty() {
-                send_beat().await;
+                fails.after(send_beat().await);
             }
         }
     });
@@ -730,6 +767,7 @@ fn run_background(app: AppHandle, reason: Reason) {
         let start = Instant::now();
         let mut next_beat = start;
         let mut next_live_beat = start;
+        let (mut beat_fails, mut live_fails) = (BeatFails::default(), BeatFails::default());
         let mut next_sample = start + SAMPLE_AFTER_UNLOAD;
         let mut next_update = start + UPDATE_FIRST;
         let mut first_sample = true;
@@ -744,12 +782,12 @@ fn run_background(app: AppHandle, reason: Reason) {
             let now = Instant::now();
             let playing = !crate::engine::running_games().is_empty();
             if playing && now >= next_beat {
-                send_beat().await;
-                next_beat = now + BEAT_EVERY;
+                beat_fails.after(send_beat().await);
+                next_beat = now + beat_fails.pause(BEAT_EVERY);
             }
             if now >= next_live_beat {
-                send_live_beat(playing).await;
-                next_live_beat = now + LIVE_BEAT_EVERY;
+                live_fails.after(send_live_beat(playing).await);
+                next_live_beat = now + live_fails.pause(LIVE_BEAT_EVERY);
             }
             if now >= next_sample {
                 let why = if first_sample { reason.as_str() } else { "timer" };
@@ -1150,6 +1188,44 @@ mod tests {
     fn the_update_is_downloaded_in_the_tray_only_while_nobody_plays() {
         assert!(should_stage(false));
         assert!(!should_stage(true), "установщик не мешает игре диском и сетью");
+    }
+
+    #[test]
+    fn failed_beats_back_off_with_a_spread_and_recover() {
+        let every = Duration::from_secs(50);
+        assert_eq!(beat_pause(every, 0, 0.9, None), every, "a healthy beat keeps its rhythm");
+        for fails in 1..12 {
+            for sp in [0.0, 0.5, 1.0] {
+                let p = beat_pause(every, fails, sp, None);
+                assert!(p >= every && p <= BEAT_FAIL_CAP, "{fails} fails, spread {sp}: {p:?}");
+            }
+        }
+        assert!(beat_pause(every, 3, 1.0, None) > beat_pause(every, 1, 1.0, None), "the wait grows with failures");
+        assert_eq!(beat_pause(every, 20, 1.0, None), BEAT_FAIL_CAP, "and stops at the cap");
+        assert_eq!(
+            beat_pause(every, 1, 0.0, Some(Duration::from_secs(300))),
+            Duration::from_secs(300),
+            "the server's Retry-After holds the beat back even when the backoff would not"
+        );
+    }
+
+    /// (result, failures after it, server wait after it, why this case is pinned)
+    type BeatStep<'a> = (Result<(), String>, u32, Option<Duration>, &'a str);
+
+    #[test]
+    fn beat_bookkeeping_keeps_the_server_wait_until_a_beat_gets_through() {
+        let mut fails = BeatFails::default();
+        let steps: [BeatStep; 4] = [
+            (Err("http 503; Retry-After: 120".into()), 1, Some(Duration::from_secs(120)), "a busy server names its wait in the failure text"),
+            (Err("operation timed out".into()), 2, None, "a failure without a wait does not keep the old one"),
+            (Err("http 429; Retry-After: 30".into()), 3, Some(Duration::from_secs(30)), "the latest wait wins"),
+            (Ok(()), 0, None, "one beat through resets everything"),
+        ];
+        for (sent, count, wait, why) in steps {
+            fails.after(sent);
+            assert_eq!((fails.count, fails.server_wait), (count, wait), "{why}");
+        }
+        assert_eq!(fails.pause(BEAT_EVERY), BEAT_EVERY, "after a success the beat keeps its plain rhythm");
     }
 
     #[test]

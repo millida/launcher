@@ -510,36 +510,59 @@ pub async fn redeem_pack_key(slug: &str, code: &str) -> Result<Value, String> {
 /// launcher asks for it on every start and passes it straight into the command
 /// line, so revoking access on our side takes effect the next time the player
 /// presses «Играть».
-pub async fn pack_launch_token(slug: &str, installed: Option<Value>) -> Result<Vec<String>, String> {
+pub async fn pack_launch_token(slug: &str, installed: Option<Value>) -> Result<Vec<String>, KeyRefusal> {
     // Asks the Millida API for the launch key of a paid modpack with the Millida account token. The key goes into the game arguments. A copy is written to disk only as a spare (see below).
+    let spare = cached_launch_token(slug, now_secs());
+    let wait = if spare.is_some() { KEY_WAIT_WITH_SPARE } else { KEY_BUDGET };
+    // Its own task: the wait never cuts a session renewal, and a late key still renews the spare.
+    let asked = tauri::async_runtime::spawn(ask_launch_key(slug.to_string(), installed, spare.is_none()));
+    let refusal = match tokio::time::timeout(wait, asked).await {
+        Ok(Ok(Ok(args))) => return Ok(args),
+        Ok(Ok(Err(refusal))) => refusal,
+        Ok(Err(e)) => {
+            eprintln!("[pack] launch key for {}: the request task failed: {}", slug, e);
+            outage_refusal()
+        }
+        Err(_) => {
+            eprintln!("[pack] launch key for {}: no answer in {} ms", slug, wait.as_millis());
+            outage_refusal()
+        }
+    };
+    match spare {
+        // Сбой сервера или сети — не отказ в доступе. 11.10.2026 база API десять
+        // минут не принимала записи, и платные сборки не запускались ни у кого.
+        // Ключ, выданный этому ПК за последние дни, пускает в игру и сейчас.
+        Some(spare) if refusal.outage => Ok(spare),
+        _ => Err(refusal),
+    }
+}
+
+async fn ask_launch_key(slug: String, installed: Option<Value>, patient: bool) -> Result<Vec<String>, KeyRefusal> {
+    let path = format!("/catalog/packs/{}/launch-token", slug);
+    let deadline = std::time::Instant::now() + KEY_BUDGET;
     let mut tries = 0u32;
     let res = loop {
-        match millida_api_auth(format!("/catalog/packs/{}/launch-token", slug), "POST".into(), installed.clone()).await {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let failure = match millida_api_auth_within(&path, "POST", installed.as_ref(), left).await {
             Ok(v) => break v,
-            // Сбой сервера или сети — не отказ в доступе. 11.10.2026 база API десять
-            // минут не принимала записи, и платные сборки не запускались ни у кого.
-            // Ключ, выданный этому ПК за последние дни, пускает в игру и сейчас.
-            Err(e) if transient_failure(&e) => {
-                if let Some(spare) = cached_launch_token(slug, now_secs()) {
-                    return Ok(spare);
-                }
-                // Одноразовый ключ (Arcania) в запас не кладётся: без повтора одна
-                // потерянная секунда сети заканчивала запуск словами «нет связи»
-                // (жалоба 17.11.2026 «на проверке файлов говорит, что нет интернета»).
-                tries += 1;
-                if tries >= LAUNCH_KEY_TRIES {
-                    return Err(format!("Не удалось получить ключ запуска сборки: {}", e));
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(LAUNCH_KEY_PAUSE_MS * u64::from(tries))).await;
-            }
-            Err(e) => {
-                return Err(match e.as_str() {
-                    "unauthorized" => "Войди в аккаунт Millida — эта сборка запускается по доступу".to_string(),
-                    other if other.contains("403") => "У этого аккаунта нет доступа к сборке".to_string(),
-                    other => other.to_string(),
-                })
-            }
+            Err(failure) => failure,
+        };
+        let refusal = key_refusal(&failure);
+        // Одноразовый ключ (Arcania) в запас не кладётся: без повтора одна
+        // потерянная секунда сети заканчивала запуск словами «нет связи»
+        // (жалоба 17.11.2026 «на проверке файлов говорит, что нет интернета»).
+        tries += 1;
+        let pause = std::time::Duration::from_millis(LAUNCH_KEY_PAUSE_MS * u64::from(tries));
+        if !refusal.outage
+            || !patient
+            || tries >= LAUNCH_KEY_TRIES
+            || std::time::Instant::now() + pause >= deadline
+            || !spare_api_attempt()
+        {
+            eprintln!("[pack] launch key for {}: {}", slug, failure.text());
+            return Err(refusal);
         }
+        tokio::time::sleep(pause).await;
     };
     let args: Vec<String> = res["jvmArgs"]
         .as_array()
@@ -547,14 +570,14 @@ pub async fn pack_launch_token(slug: &str, installed: Option<Value>) -> Result<V
         .unwrap_or_default();
     let kept = allowed_pack_args(args);
     if kept.is_empty() {
-        return Err("Сервер не выдал ключ запуска сборки".into());
+        return Err(KeyRefusal { outage: false, text: "Сервер не выдал ключ запуска сборки".into() });
     }
     if keeps_launch_spare(&res) {
-        remember_launch_token(slug, &kept, now_secs());
-        note_one_shot(slug, None);
+        remember_launch_token(&slug, &kept, now_secs());
+        note_one_shot(&slug, None);
     } else {
-        forget_launch_token(slug);
-        note_one_shot(slug, Some(std::time::Instant::now()));
+        forget_launch_token(&slug);
+        note_one_shot(&slug, Some(std::time::Instant::now()));
     }
     Ok(kept)
 }
@@ -562,6 +585,61 @@ pub async fn pack_launch_token(slug: &str, installed: Option<Value>) -> Result<V
 /// Попыток получить ключ, когда запасного нет, и шаг паузы между ними (1 с, 2 с).
 const LAUNCH_KEY_TRIES: u32 = 3;
 const LAUNCH_KEY_PAUSE_MS: u64 = 1000;
+
+/// How long Play waits for the key while a spare issued to this PC is on disk.
+const KEY_WAIT_WITH_SPARE: std::time::Duration = std::time::Duration::from_secs(4);
+/// The whole wait for a key without a spare, its repeats included.
+const KEY_BUDGET: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Why Play got no launch key. An outage says nothing about the account: an access check after
+/// it would only wait on the same dead service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyRefusal {
+    pub outage: bool,
+    pub text: String,
+}
+
+fn outage_refusal() -> KeyRefusal {
+    KeyRefusal { outage: true, text: format!("Не удалось получить ключ запуска сборки: {}", TRY_AGAIN) }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyVerdict {
+    Outage,
+    SignIn,
+    NoAccess,
+    Answered,
+}
+
+const NO_ACCESS_CODE: &str = "NO_ACCESS";
+
+/// Only our API's own word on access refuses the pack: the shield answers a suspicious address
+/// with a 403 that carries no code of ours, and 5xx, 429 or no answer at all are an outage.
+fn key_verdict(status: Option<u16>, code: Option<&str>) -> KeyVerdict {
+    match status {
+        None => KeyVerdict::Outage,
+        Some(401) => KeyVerdict::SignIn,
+        Some(402) => KeyVerdict::NoAccess,
+        Some(403) if code == Some(NO_ACCESS_CODE) => KeyVerdict::NoAccess,
+        Some(403 | 408 | 429) => KeyVerdict::Outage,
+        Some(s) if s >= 500 => KeyVerdict::Outage,
+        Some(_) => KeyVerdict::Answered,
+    }
+}
+
+fn key_refusal(failure: &ApiFailure) -> KeyRefusal {
+    let verdict = key_verdict(failure.status, failure.code.as_deref());
+    if verdict == KeyVerdict::Outage {
+        return outage_refusal();
+    }
+    let text = match (verdict, failure.message.as_deref()) {
+        (KeyVerdict::SignIn, _) => "Войди в аккаунт Millida — эта сборка запускается по доступу".to_string(),
+        (KeyVerdict::NoAccess, None) => "У этого аккаунта нет доступа к сборке".to_string(),
+        (_, Some(message)) => message.to_string(),
+        (_, None) => failure.text().to_string(),
+    };
+    KeyRefusal { outage: false, text }
+}
 
 /// Когда выдан одноразовый ключ каждой сборки. Ключ просят при нажатии «Играть»,
 /// а игра стартует после Java, файлов и ассетов: на первой установке это минуты,
@@ -595,7 +673,7 @@ pub(crate) async fn fresh_launch_token(slug: &str, issued: Vec<String>, installe
     match pack_launch_token(slug, installed).await {
         Ok(fresh) => fresh,
         Err(e) => {
-            eprintln!("[pack] fresh launch key for {}: {}", slug, e);
+            eprintln!("[pack] fresh launch key for {}: {}", slug, e.text);
             issued
         }
     }
@@ -725,6 +803,17 @@ pub async fn pack_access(slug: &str) -> Result<Option<PackAccess>, String> {
     Ok(pack_access_from(&res))
 }
 
+/// The access check as Play waits for it: no longer than the gate, and as its own task, so the
+/// cap never cuts a session renewal on the way.
+pub(crate) async fn pack_access_for_launch(slug: &str) -> Option<PackAccess> {
+    let slug = slug.to_string();
+    let asked = tauri::async_runtime::spawn(async move { pack_access(&slug).await });
+    match tokio::time::timeout(std::time::Duration::from_secs(LAUNCH_GATE_WAIT_SECS), asked).await {
+        Ok(Ok(Ok(access))) => access,
+        _ => None,
+    }
+}
+
 const LAUNCH_GATE_WAIT_SECS: u64 = 6;
 
 /// An explicit "yes" from the access check stands for this long: a player who presses Play on the
@@ -786,13 +875,13 @@ pub async fn pack_launch_gate(slug: &str) -> Result<(), String> {
             _ => Ok(()),
         };
     }
-    match tokio::time::timeout(wait, pack_access(slug)).await {
-        Ok(Ok(Some(PackAccess::Lost(reason)))) => Err(format!("{}{}", PACK_ACCESS_PREFIX, reason)),
-        Ok(Ok(Some(PackAccess::Allowed { .. }))) => {
+    match pack_access_for_launch(slug).await {
+        Some(PackAccess::Lost(reason)) => Err(format!("{}{}", PACK_ACCESS_PREFIX, reason)),
+        Some(PackAccess::Allowed { .. }) => {
             remember_gate_allowed(slug);
             Ok(())
         }
-        _ => Ok(()),
+        None => Ok(()),
     }
 }
 
@@ -894,19 +983,32 @@ pub async fn forfeit_pack(app: &AppHandle, profile: &str, slug: &str, reason: &s
 /// takes effect within one interval instead of at the next launch, which for a
 /// launcher left open for days might never come.
 pub async fn watch_pack_access(app: AppHandle, profile: String, slug: String, pid: u32) {
-    let mut wait = RECHECK_DEFAULT_SECS;
+    let mut every = std::time::Duration::from_secs(RECHECK_DEFAULT_SECS);
+    let mut wait = every;
+    let mut fails = 0u32;
     loop {
-        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        tokio::time::sleep(wait).await;
         if !pid_running(pid) {
             return;
         }
         match pack_access(&slug).await {
-            Ok(Some(PackAccess::Allowed { recheck_in })) => wait = recheck_in,
+            Ok(Some(PackAccess::Allowed { recheck_in })) => {
+                fails = 0;
+                every = std::time::Duration::from_secs(recheck_in);
+                wait = every;
+            }
             Ok(Some(PackAccess::Lost(reason))) => {
                 forfeit_pack(&app, &profile, &slug, &reason).await;
                 return;
             }
-            Ok(None) | Err(_) => wait = RECHECK_RETRY_SECS,
+            Ok(None) => wait = std::time::Duration::from_secs(RECHECK_RETRY_SECS),
+            // A check that did not get through waits at least its usual interval: a shorter retry asked a failing API
+            // more often than a working one.
+            Err(e) => {
+                fails = fails.saturating_add(1);
+                let cap = std::time::Duration::from_secs(RECHECK_MAX_SECS);
+                wait = pause_after_failures(every, fails, jitter_unit(), server_wait(&e), cap);
+            }
         }
     }
 }
@@ -989,6 +1091,32 @@ mod tests {
         for (e, want, why) in cases {
             assert_eq!(transient_failure(e), want, "{}", why);
         }
+    }
+
+    #[test]
+    fn only_our_word_on_access_refuses_the_launch_key() {
+        use KeyVerdict::{Answered, NoAccess, Outage, SignIn};
+        // (status, server code, verdict, why this case is pinned)
+        let cases: [(Option<u16>, Option<&str>, KeyVerdict, &str); 12] = [
+            (None, None, Outage, "no answer at all: the network, a hung server or the budget"),
+            (Some(503), None, Outage, "the seller's ticket service is down"),
+            (Some(503), Some("LAUNCH_TICKET_UNAVAILABLE"), Outage, "a 503 with a JSON body used to read as a refusal"),
+            (Some(500), None, Outage, "a server error is no word on access"),
+            (Some(429), None, Outage, "the rate limiter means wait, not buy again"),
+            (Some(408), None, Outage, "a timeout at the edge"),
+            (Some(403), None, Outage, "the shield answers a suspicious address with a 403 that carries no code of ours"),
+            (Some(403), Some("NO_ACCESS"), NoAccess, "our API's refusal carries its code"),
+            (Some(402), None, NoAccess, "not paid"),
+            (Some(401), None, SignIn, "the session is gone"),
+            (Some(409), Some("PACK_OUTDATED"), Answered, "an outdated build is the server's own answer, shown as it put it"),
+            (Some(404), None, Answered, "a pack that was taken down"),
+        ];
+        for (status, code, want, why) in cases {
+            assert_eq!(key_verdict(status, code), want, "{status:?} {code:?}: {why}");
+        }
+        let down = outage_refusal();
+        assert!(down.outage, "an outage never triggers the access check that would wait on the same service");
+        assert!(down.text.ends_with(TRY_AGAIN), "a one-shot key with no spare asks to try again, never says that access is gone");
     }
 
     /// Слаг из файла настроек -> пойдёт ли он в адрес проверки доступа.

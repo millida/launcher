@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
-import { t, tx, useT } from '../i18n'
+import { loadCapeCatalog, loadMojangCapes } from '../lib/capeText'
+import { t, tx, useLocale, useT } from '../i18n'
+import { LoadFail } from '../components/loadfail/LoadFail'
+import { loadState } from '../components/loadfail/loadState'
 import { PixelField } from '../components/lobby/PixelField'
 import { SKINS_IMPORT_EVENT, SKINS_TAKE_OFF_EVENT, SKINS_UPLOAD_EVENT, useTopBar } from '../state/topbar'
 import { HEAD_FROM_CPU, getAccount, lookOwner, useAccounts } from '../state/accounts'
@@ -48,8 +51,6 @@ import {
   loadWornCosmetics,
   applyWardrobeItem,
   claimReward,
-  loadCapeCatalog,
-  loadMojangCapes,
   loadRewards,
   loadWardrobe,
   removeWardrobeItem,
@@ -136,12 +137,10 @@ import {
   TURN_PER_PIXEL,
   between,
   cosmeticModel,
-  nickSkinUrl,
   releaseEngine,
   tagBox,
 } from '../lib/characterStage'
-import { duoClipName, duoScene } from '../lib/duoEmotes'
-import { DUO_PARTNER_NICK, duoStage, soloSequence } from '../lib/duoStage'
+import { duoPair, showPartner } from '../lib/duoPreview'
 import '../styles/pixel/character.css'
 import { showReward } from '../components/reward/RewardReveal'
 import { normRarity, rarityOfPrice } from '../components/shop/rarity'
@@ -913,7 +912,7 @@ export function Skins({ on }: { on: boolean }) {
    * показываем первый экран и раскрываем по просьбе.
    */
   const [shownPerSlot, setShownPerSlot] = useState<Record<string, number>>({})
-  const [rubies, setRubies] = useState(0)
+  const [rubies, setRubies] = useState<number | null>(null)
   const [cosmeticBusy, setCosmeticBusy] = useState('')
   // Все плащи лицензии по аккаунтам: сессионный профиль отдаёт только надетый,
   // из-за чего «на аккаунте» помечался ровно один плащ.
@@ -1138,7 +1137,7 @@ export function Skins({ on }: { on: boolean }) {
 
   const refreshPlus = () => loadPlus().then(setPlus).catch(() => setPlus(null))
 
-  const refreshRubies = () => loadBalance().then((b) => setRubies(b.balance)).catch(() => setRubies(0))
+  const refreshRubies = () => loadBalance().then((b) => setRubies(b.balance)).catch(() => setRubies(null))
 
   /** Выбранный цвет вещи и его картинка: по умолчанию тот же, что на картинке. */
   const variantOf = (item: CosmeticItem) => {
@@ -1551,6 +1550,7 @@ export function Skins({ on }: { on: boolean }) {
     }
   }
 
+  const locale = useLocale()
   // Каталог плащей: без аккаунта Millida его некому персонализировать
   // (прогресс и «открыт/закрыт» считает сервер по текущему пользователю).
   useEffect(() => {
@@ -1564,7 +1564,7 @@ export function Skins({ on }: { on: boolean }) {
     return () => {
       alive = false
     }
-  }, [])
+  }, [locale])
 
   /// Плащи Mojang приходят с сервера, а не из кода лаунчера: новые плащи
   /// появляются без выпуска новой версии.
@@ -1578,7 +1578,7 @@ export function Skins({ on }: { on: boolean }) {
     return () => {
       alive = false
     }
-  }, [])
+  }, [locale])
 
   const gameNick = useGameNick()
   useEffect(() => {
@@ -2066,6 +2066,7 @@ export function Skins({ on }: { on: boolean }) {
         autoDetectModel: false,
         transparent: true,
         enableControls: false,
+        premultipliedAlpha: true,
       })
     } catch {
       canvas.removeEventListener('webglcontextlost', onLost)
@@ -2179,11 +2180,9 @@ export function Skins({ on }: { on: boolean }) {
         // Вступление, потом петля - как в игре и у Essential: один клип из
         // каталога обрывал эмоцию на вступлении.
         const chosen = emote?.file ? emoteClip(emoteClips, emote.item.animation) : null
-        // A paired emote plays each half alone and without the model's skeleton,
-        // as the mod does: the other clips in its file belong to other scenes.
-        const duo = duoScene(emote?.item.id)
-        const sequence = duo ? soloSequence(chosen) : emote?.file ? emoteSequence(emoteClips, chosen) : null
-        const playing = sequence ? new CosmeticEmote(sequence, duo ? undefined : emote?.file?.geometry) : null
+        const pair = duoPair(emote?.item.id, emoteClips, chosen)
+        const sequence = pair ? pair.sequence : emote?.file ? emoteSequence(emoteClips, chosen) : null
+        const playing = pair ? pair.playing : sequence ? new CosmeticEmote(sequence, emote?.file?.geometry) : null
         if (playing && sequence) {
           engine.setAnimation(playing as unknown as SkinAnimation)
           engine.setCursorFollow(false)
@@ -2202,23 +2201,8 @@ export function Skins({ on }: { on: boolean }) {
         } else {
           setEmoting(false)
         }
-        const partnerSequence = duo && playing ? soloSequence(emoteClips[duoClipName(duo, 'b')] ?? null) : null
-        if (duo && playing && sequence && partnerSequence && partnerReady) {
-          const partner = new CosmeticEmote(partnerSequence)
-          void textureSource(nickSkinUrl(DUO_PARTNER_NICK))
-            .then((src) =>
-              alive
-                ? engine.setPartner({
-                    skin: src,
-                    slim: false,
-                    animation: partner as unknown as SkinAnimation,
-                    stage: () => {
-                      const stage = duoStage(duo, sequence.timeAt(playing.progress))
-                      return { main: stage.a, partner: stage.b }
-                    },
-                  })
-                : undefined,
-            )
+        if (pair)
+          void showPartner(engine, pair, () => alive)
             .then(() => {
               if (alive) fitViewer()
             })
@@ -2226,7 +2210,6 @@ export function Skins({ on }: { on: boolean }) {
               console.warn('[skins] duo partner', e)
               if (alive) showToast(t('Второй участник эмоции не загрузился — видна только твоя половина'), 'error')
             })
-        }
         const emoteProps: { object: { parent: { remove(o: unknown): void } | null } }[] = []
         const still = particlesStill(liteOn())
         for (const got of loaded) {
@@ -2256,7 +2239,7 @@ export function Skins({ on }: { on: boolean }) {
           const { item } = got
           void particlesOf(item.model).then((raw) => {
             if (!alive) return
-            const show = wearParticles(raw, geometry, skin, item.animation, still, (anchor, object) => engine.attachCosmetic(anchor, object))
+            const show = wearParticles(raw, geometry, skin, item.animation, { still }, (anchor, object) => engine.attachCosmetic(anchor, object))
             if (show) shows.push(show)
           })
         }
@@ -3081,7 +3064,7 @@ export function Skins({ on }: { on: boolean }) {
     const price = way?.price ?? offer.price
     if (price <= 0) return
     const result = purchaseFlow('bundle', offer.setId + (offer.colorway ? '~' + offer.colorway : ''), price, 'rubies')
-    if (price > rubies) {
+    if (rubies !== null && price > rubies) {
       result(false, 'insufficient')
       showToast(t('Не хватает {price}', { price: rubyCount(price - rubies) }), 'error')
       return setScreen('rubies')
@@ -3426,10 +3409,13 @@ export function Skins({ on }: { on: boolean }) {
     </div>
   )
 
+  const cosmeticsState = loadState(cosmetics.length, cosmeticsFailed)
   const catalogBroken =
-    cosmetics.length === 0 ? (
+    cosmeticsState === 'failed' ? (
+      <LoadFail shape="section" retryKey="skins:cosmetics" onRetry={refreshCosmetics} />
+    ) : cosmeticsState === 'empty' ? (
       <div className="load-again">
-        <span>{cosmeticsFailed ? t('Каталог не загрузился') : t('Каталог пока пуст')}</span>
+        <span>{t('Каталог пока пуст')}</span>
         <button className="btn sm secondary" onClick={() => void refreshCosmetics()}>
           <Icon id="i-restart" />
           {t('Повторить')}
@@ -3605,24 +3591,10 @@ export function Skins({ on }: { on: boolean }) {
               }}
             />
           </ItemGrid>
-          {wardrobeFailed && hasMillidaAccount() ? (
-            <div className="load-again">
-              <span>{t('Каталог не загрузился')}</span>
-              <button className="btn sm secondary" onClick={() => void refreshWardrobe()}>
-                <Icon id="i-restart" />
-                {t('Повторить')}
-              </button>
-            </div>
-          ) : null}
+          {wardrobeFailed && hasMillidaAccount() ? <LoadFail shape="inline" retryKey="skins:wardrobe" onRetry={refreshWardrobe} /> : null}
         </>
       ) : catFailed ? (
-        <div className="load-again">
-          <span>{t('Каталог не загрузился')}</span>
-          <button className="btn sm secondary" onClick={() => void loadCatalog(catKind)}>
-            <Icon id="i-restart" />
-            {t('Повторить')}
-          </button>
-        </div>
+        <LoadFail shape="section" retryKey={'skins:catalog:' + catKind} onRetry={() => loadCatalog(catKind)} />
       ) : catFound.length || NICK_RE.test(catQuery.trim()) ? (
         <ItemGrid>
           {NICK_RE.test(catQuery.trim()) ? (

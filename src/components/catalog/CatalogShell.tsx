@@ -3,6 +3,7 @@ import { Icon } from '../Icon'
 import { CatalogSkeleton } from './CatalogRow'
 import '../../styles/pixel/catalog2.css'
 import { useT } from '../../i18n'
+import { LoadFail } from '../loadfail/LoadFail'
 
 /*
  * Millida Каталог — один компонент на два места. В лаунчере он показывает
@@ -20,11 +21,9 @@ export interface CatalogTab {
 export type CatalogStatus = 'ok' | 'loading' | 'empty' | 'error' | 'app'
 
 /** Что показать вместо списка. Технический текст сюда не попадает — он в консоль. */
-export interface CatalogNote {
-  icon: string
-  title: string
-  action?: { label: string; primary?: boolean; icon?: string; onClick: () => void }
-}
+export type CatalogNote =
+  | { icon: string; title: string; action?: { label: string; primary?: boolean; icon?: string; onClick: () => void } }
+  | { fail: () => unknown; retryKey: string }
 
 export function CatalogSearch({
   value,
@@ -86,6 +85,7 @@ export function CatalogTabs({
 }
 
 export function CatalogNotice({ note }: { note: CatalogNote }) {
+  if ('fail' in note) return <LoadFail shape="page" retryKey={note.retryKey} track="notice_action" onRetry={note.fail} />
   return (
     <div className="cat-empty">
       <span className="cat-empty-ic">

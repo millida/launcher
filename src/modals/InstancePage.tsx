@@ -131,7 +131,7 @@ import '../styles/pixel/build-page.css'
 import { AUTO_LOADER_VERSION, hasLoaderVersions, useLoaderBuilds } from '../lib/loaderBuilds'
 import { loaderPinFollowsGame, useCoreUpdate } from '../lib/coreUpdate'
 import { incompatibleWith } from '../lib/compat'
-import { fixItems, issueInstall } from '../lib/deps'
+import { fixItems, issueInstall, missingKindLabel } from '../lib/deps'
 import { installExtras } from '../lib/install'
 import { ensureMcVersionList, useMcVersionList, versionOptions } from '../state/mcVersionList'
 import { useGuarded, useProfiles } from '../state/profiles'
@@ -1808,7 +1808,7 @@ export function InstancePage() {
                         <Icon id={it.kind === 'missing' ? 'i-download' : 'i-alert'} />
                         <span className="bpg-problem-t">
                           <b>{it.title}</b>
-                          <span className={'bpg-tag' + (it.kind === 'missing' ? '' : ' bad')}>{auditLabel()[it.kind]}</span>
+                          <span className={'bpg-tag' + (it.kind === 'missing' ? '' : ' bad')}>{missingKindLabel(it) ?? auditLabel()[it.kind]}</span>
                           <small>{tx(it.detail)}</small>
                         </span>
                         {issueInstall(it) ? (

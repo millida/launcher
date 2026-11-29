@@ -28,12 +28,8 @@ pub async fn share_log(profile: String, name: String) -> Result<String, String> 
     // path arrives over IPC and is uploaded publicly, so confine it to the profile
     let path = safe_join(&profile_dir(&profile), &name)?;
     if !is_log_path(&name) { return Err("Делиться можно только логами сборки".into()); }
-    let mut content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    if content.len() > SHARE_LOG_MAX_BYTES {
-        let cut = content.len() - SHARE_LOG_MAX_BYTES;
-        let start = (cut..content.len()).find(|i| content.is_char_boundary(*i)).unwrap_or(content.len());
-        content = content[start..].to_string();
-    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let content = shareable_text(&bytes);
     // The service rejects an empty text with 400, and the interface needs EMPTY_LOG to try the next log.
     if content.trim().is_empty() { return Err(EMPTY_LOG.into()); }
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
@@ -46,11 +42,29 @@ pub async fn share_log(profile: String, name: String) -> Result<String, String> 
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS { return Err(SHARE_TOO_OFTEN.into()); }
     if !status.is_success() {
         // 413 and proxy errors come as HTML, so a body that is not JSON only loses the server's wording.
-        let body: Value = res.json().await.unwrap_or(Value::Null);
+        // The player reads one translated line; the status and the head of the answer go to the
+        // launcher log, which is where support learns which of them it was (27.11.2026, winstt).
+        let raw = res.text().await.unwrap_or_default();
+        eprintln!("[sharelog] {} ответил {} на лог {} байт: {}", SHARE_HOST, status, content.len(), raw.chars().take(200).collect::<String>());
+        let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
         return Err(rejection_message(&body).unwrap_or_else(|| SHARE_REJECTED.to_string()));
     }
     let body: Value = res.json().await.map_err(|e| net_err(&e))?;
-    share_url(&body).ok_or_else(|| SHARE_REJECTED.to_string())
+    share_url(&body).ok_or_else(|| {
+        eprintln!("[sharelog] {} вернул ссылку не на себя: {}", SHARE_HOST, body["url"]);
+        SHARE_REJECTED.to_string()
+    })
+}
+
+/// The tail of the file as text the service accepts. A Windows log can hold cp1251 bytes, which
+/// `read_to_string` refused outright, and a crash report can hold NUL: logs.millida.net answers
+/// that with 500 «Внутренняя ошибка сервера» (checked 26.11.2026), so NUL is dropped here.
+pub(crate) fn shareable_text(bytes: &[u8]) -> String {
+    let tail = &bytes[bytes.len().saturating_sub(SHARE_LOG_MAX_BYTES)..];
+    let text = String::from_utf8_lossy(tail);
+    // A cut inside a multibyte char leaves one U+FFFD at the very start: drop it.
+    let text = if tail.len() < bytes.len() { text.trim_start_matches('\u{FFFD}') } else { &*text };
+    text.replace('\0', "")
 }
 
 /// The link is opened in the browser, so only an https page on the service itself is accepted.
@@ -291,8 +305,23 @@ fn hide_flag_value(text: &str, flag: &str) -> String {
 
 #[cfg(test)]
 mod redact_tests {
-    use super::{redact_live_line, redact_log, rejection_message, replace_ci, share_url, EMPTY_LOG};
+    use super::{redact_live_line, redact_log, rejection_message, replace_ci, share_url, shareable_text, EMPTY_LOG, SHARE_LOG_MAX_BYTES};
     use serde_json::json;
+
+    #[test]
+    fn a_log_with_nul_or_foreign_bytes_still_goes_out() {
+        // NUL made the service answer 500; cp1251 bytes made the launcher refuse the file.
+        assert_eq!(shareable_text(b"[main/ERROR] crash\0\0 here\n"), "[main/ERROR] crash here\n");
+        assert_eq!(shareable_text(b"\xcf\xf0\xe8 ok"), "\u{FFFD}\u{FFFD}\u{FFFD} ok");
+        // A big log keeps its tail, and a cut in the middle of «Ж» does not leave garbage in front.
+        let mut big = vec![b'a'; 10];
+        big.extend("Ж".repeat(SHARE_LOG_MAX_BYTES).bytes());
+        big.extend(b"END");
+        let out = shareable_text(&big);
+        assert!(out.ends_with("END"));
+        assert!(out.starts_with('Ж'), "{}", &out[..8]);
+        assert!(out.len() <= SHARE_LOG_MAX_BYTES);
+    }
 
     #[test]
     fn only_a_service_page_is_handed_to_the_browser() {
