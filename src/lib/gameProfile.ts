@@ -245,6 +245,8 @@ export interface CosmeticItem {
   /// Метки подборок каталога: `TREND` — эмоции из трендов (чип гардероба и раздел магазина).
   tags?: string[]
   priceRise?: { at: string; pct: number }
+  /// Вещь отдаёт только календарь сезона: цены нет, вместо неё — день клетки.
+  calendar?: { tier: string; day: number }
   /// v3.1: код исходной вещи у вещи-расцветки («ANGEL_WINGS» у «ANGEL_WINGS~red»).
   baseId?: string
   /// v3.1: цвет своей расцветки и базовой — превью перекрашивается из второго в первый.

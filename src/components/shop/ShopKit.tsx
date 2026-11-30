@@ -6,11 +6,12 @@ import {
   buyPack,
   buySet,
   buyShopCard,
-  quoteWardrobe,
+  quoteWardrobeWhy,
   giftQuote,
   giftShopItem,
   newRequestId,
   type GiftQuote,
+  type QuoteWhy,
   claimPackQuest,
   loadCases,
   loadPackQuests,
@@ -368,7 +369,18 @@ export function useShop(on: boolean) {
   }
 
   /** Вещь витрины: окно с вещью на игроке, после оплаты — вспышка и «Надеть». */
+  // Пока тянем расцветки и цену службы, карточка занята: без этого нажатие молчало секунды, и вещь жали повторно.
   const doBuy = async (shown: ShopCard, source: ShopSource, after?: () => void) => {
+    if (!signedIn) return showLogin()
+    setBusy(shown.item.code)
+    try {
+      await doBuyInner(shown, source, after)
+    } finally {
+      setBusy((b) => (b === shown.item.code ? '' : b))
+    }
+  }
+
+  const doBuyInner = async (shown: ShopCard, source: ShopSource, after?: () => void) => {
     if (!signedIn) return showLogin()
     if (shown.owned) return doOwned(shown, source)
     // Другие расцветки и всё, что покупается из гардероба, стоят столько, сколько скажет служба
@@ -376,7 +388,8 @@ export function useShop(on: boolean) {
     const ways = await colorwaysOf(shown.item.code)
     const others = ways.filter((w) => w.id !== shown.item.code).map((w) => w.id)
     const ask = source === 'wardrobe' ? [shown.item.code, ...others] : others
-    const quoted = ask.length ? await quoteWardrobe(ask).catch(() => null) : new Map<string, number | null>()
+    const answer = ask.length ? await quoteWardrobeWhy(ask).catch(() => null) : { prices: new Map<string, number | null>(), why: new Map<string, QuoteWhy>() }
+    const quoted = answer?.prices ?? null
     let card = shown
     if (source === 'wardrobe') {
       if (!quoted) {
@@ -385,7 +398,11 @@ export function useShop(on: boolean) {
       }
       const price = quoted.get(shown.item.code)
       if (price == null) {
-        showToast(t('Эта вещь уже твоя или снята с продажи'), 'error')
+        const reason = answer?.why.get(shown.item.code)
+        showToast(
+          reason === 'owned' ? t('Уже есть у тебя') : reason === 'calendar' ? t('Только в календаре') : reason === 'off' ? t('Снята с продажи') : t('Эта вещь уже твоя или снята с продажи'),
+          'error',
+        )
         void reloadShop()
         return
       }

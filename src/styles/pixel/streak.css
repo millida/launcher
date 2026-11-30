@@ -1,0 +1,251 @@
+/* Новогодний календарь v3: огонёк и лестница вех (StreakPass.tsx).
+   Сцена, стрелки, кнопки «Забрать» и PLUS — из pass.css. Рамки со срезом — общий слой
+   «Слои рамки» из 12-pixel.css (.sp-card, .sp-node b, .sp-take, .sp-late, .sp-out-box, .sp-diamond, .sp-diamond-btn, .sp-flag). */
+
+.sp { --sp-w: 150px; --sp-free-h: 182px; --sp-plus-h: 192px; --sp-fire: #ff8a2a; --sp-gem: #7fd8ff; }
+.sp.compact { --sp-w: 140px; }
+.sp-main { grid-column: 1; grid-row: 1; display: grid; gap: 10px; min-width: 0; }
+
+/* Иконка рядом с текстом (огонёк в подписях). */
+.sp-ic { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; }
+.sp-ic > svg.icon { width: 14px; height: 14px; }
+.sp-ic.off > svg.icon { filter: grayscale(1); opacity: 0.6; }
+
+/* ---------- Шапка: огонёк крупно, легенда, действие ---------- */
+.sp-head {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto;
+  column-gap: 16px; row-gap: 8px; align-items: center; padding: 0 48px 0 4px;
+}
+.sp-fire { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sp-flame { display: grid; place-items: center; width: 52px; height: 52px; filter: drop-shadow(0 0 12px rgba(255, 138, 42, 0.55)); }
+.sp-flame > svg.icon { width: 46px; height: 46px; }
+.sp-flame.out { filter: grayscale(1); opacity: 0.45; }
+.sp-fire-n { font-size: 52px; line-height: 1; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.5); }
+.sp-fire-t { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 24px; font-weight: 900; line-height: 1.1; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); white-space: nowrap; }
+.sp-fire-t > i { font-style: normal; color: var(--m-fg-faint); }
+.sp-goal { overflow: hidden; text-overflow: ellipsis; }
+.sp-goal.ahead, .sp-goal.ready { color: #fff1b0; }
+.sp-goal.got { color: var(--m-accent); }
+.sp-goal.lost { color: var(--m-fg-muted); }
+
+.sp-sub { grid-column: 1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.sp-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+.sp-legend > li { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--m-fg); }
+.sp-legend > li > svg.icon { width: 16px; height: 16px; }
+.sp-legend > .got > svg.icon { color: var(--m-accent); }
+.sp-legend > .shut, .sp-legend > .lost { color: var(--m-fg-muted); }
+
+.sp-cta { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 10px; align-items: stretch; }
+.sp-claim { min-width: 170px; height: 58px; font-size: 22px; gap: 10px; }
+.sp-claim .px-icon { animation: bp-hop 1.4s steps(1, end) infinite; }
+.sp-cta .bp-timer > svg.icon { width: 22px; height: 22px; }
+
+.sp-late {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 3px 10px 6px; border: 0; cursor: pointer; font: inherit; white-space: nowrap;
+  background-color: #4a1e06; color: #fff; font-size: 13px; font-weight: 900;
+  --px-n: 4px; clip-path: var(--px-4);
+  --px-ol: var(--sp-fire); --px-ol-w: 2px; --px-ft: transparent; --px-fb: rgba(0, 0, 0, 0.35); --px-fb-w: 3px; --px-fl: transparent; --px-fr: transparent;
+}
+.sp-late > b { color: var(--m-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .sp-late:hover:not(:disabled) { background-color: #5e2808; }
+}
+.sp-late:active:not(:disabled) { transform: translateY(2px); }
+.sp-late:disabled { opacity: 0.6; cursor: default; }
+
+/* ---------- Diamond — всё сразу ---------- */
+.sp-diamond {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px 10px 12px;
+  background-color: rgba(18, 40, 62, 0.92); color: #fff;
+  --px-n: 5px; clip-path: var(--px-5);
+  --px-ol: var(--sp-gem); --px-ol-w: 2px; --px-ft: transparent; --px-fb: rgba(0, 0, 0, 0.35); --px-fb-w: 4px; --px-fl: transparent; --px-fr: transparent;
+}
+.sp-diamond > b { font-size: 16px; font-weight: 900; white-space: nowrap; }
+/* Камень Diamond — голубой, как тариф, а не красный рубин. */
+.sp-diamond > .px-icon, .sp-in-diamond > .px-icon { filter: hue-rotate(185deg) saturate(1.2) brightness(1.2); }
+.sp-diamond-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 800; color: #b8e6ff; }
+.sp-diamond.on { background-color: rgba(18, 52, 40, 0.92); --px-ol: var(--m-accent); }
+.sp-diamond-btn {
+  display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; height: 38px; padding: 4px 14px 7px; border: 0; cursor: pointer; font: inherit;
+  background-color: var(--sp-gem); color: #082436; font-size: 15px; font-weight: 900; white-space: nowrap;
+  --px-n: 5px; clip-path: var(--px-5);
+  --px-ol: transparent; --px-ft: #d6f3ff; --px-ft-w: 2px; --px-fb: #2b8cbf; --px-fb-w: 4px; --px-fl: transparent; --px-fr: transparent;
+}
+.sp-diamond-btn > small { font-size: 12px; font-weight: 800; opacity: 0.8; }
+@media (hover: hover) and (pointer: fine) {
+  .sp-diamond-btn:hover { background-color: #a6e6ff; }
+}
+.sp-diamond-btn:active { transform: translateY(2px); }
+
+/* ---------- Лента вех ---------- */
+.sp-rail { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 6px; min-width: 0; }
+.sp-rows { display: grid; grid-template-rows: var(--sp-free-h) 44px var(--sp-plus-h); gap: 8px; padding: 30px 0 10px; }
+.sp-rows > span { display: grid; place-items: center; clip-path: var(--px-5); }
+.sp-rows > .free { grid-row: 1; background: rgba(20, 16, 30, 0.82); }
+.sp-rows > .plus { grid-row: 3; background: #ffc933; color: #3a2400; }
+.sp-rows > .plus .plus-mark { transform: rotate(-90deg); }
+
+.sp-view { position: relative; min-width: 0; }
+.sp-scroll {
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+  scrollbar-width: none; cursor: grab; user-select: none; padding: 30px 0 10px; scroll-padding-inline: 40px;
+}
+.sp-scroll::-webkit-scrollbar { display: none; }
+.sp-scroll.drag { cursor: grabbing; scroll-snap-type: none; }
+.sp-scroll img { -webkit-user-drag: none; }
+.sp-track { display: flex; gap: 8px; width: max-content; padding: 0 20px 0 2px; }
+.sp-col { position: relative; display: grid; grid-template-rows: var(--sp-free-h) 44px var(--sp-plus-h); gap: 8px; width: var(--sp-w); scroll-snap-align: center; }
+
+/* Флажок над следующей вехой: «Следующая · через N дн.», уголок-стрелка вниз. */
+.sp-flag {
+  position: absolute; z-index: 3; left: 50%; top: -26px; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 5px; white-space: nowrap;
+  background-color: var(--sp-fire); color: #2a1200; font-size: 12px; font-weight: 900; line-height: 1.1;
+  --px-n: 4px; clip-path: var(--px-4);
+  --px-ol: transparent; --px-ft: #ffc08a; --px-ft-w: 2px; --px-fb: #a0480a; --px-fb-w: 3px; --px-fl: transparent; --px-fr: transparent;
+}
+.sp-flag > i { font-style: normal; opacity: 0.6; }
+.sp-flag.fin { background-color: #fff1b0; color: #3a2400; --px-fb: #c98a00; }
+.sp-col.next::before, .sp-col.fin:not(.next)::before {
+  content: ''; position: absolute; z-index: 3; left: 50%; top: -7px; width: 12px; height: 6px; margin-left: -6px; background: var(--sp-fire);
+  clip-path: polygon(0 0, 100% 0, 100% 34%, 67% 34%, 67% 67%, 33% 67%, 33% 34%, 0 34%);
+}
+.sp-col.fin:not(.next)::before { background: #fff1b0; }
+.sp-col.fin:not(.next):has(.sp-card.free.claimed)::before { display: none; }
+
+/* Карточка награды: картинка, название, зачёркнутая цена, состояние. */
+.sp-card {
+  position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto auto auto; justify-items: center; align-items: end; gap: 5px;
+  min-width: 0; padding: 10px 8px 10px; border: 0; font: inherit; color: var(--m-fg); text-align: center;
+  background-color: rgba(22, 18, 32, 0.92);
+  --px-n: 10px; clip-path: var(--px-10);
+  --px-ol: transparent; --px-ol-w: 3px; --px-ft: rgba(255, 255, 255, 0.06); --px-ft-w: 2px; --px-fb: rgba(0, 0, 0, 0.4); --px-fb-w: 5px; --px-fl: transparent; --px-fr: transparent;
+  transition: background-color 120ms var(--m-ease-smooth), transform 120ms var(--m-ease-smooth);
+}
+.sp-card.plus { background-color: #5a3e12; --px-ol: #ffc933; --px-ft: #ffe79a; --px-ft-w: 3px; --px-fb: #8a5a06; --px-fb-w: 6px; }
+.sp-card.fin { --px-ol: #fff1b0; --px-ol-w: 4px; }
+.sp-card.free.fin { background-color: #2a2250; }
+.sp-card.ready { cursor: pointer; background-color: color-mix(in srgb, var(--m-accent) 32%, #16121f); --px-ol: var(--m-accent); }
+.sp-card.plus.ready { background-color: #6a5a14; --px-ol: var(--m-accent); }
+.sp-card.locked { cursor: pointer; }
+.sp-card.claimed { background-color: rgba(16, 14, 22, 0.88); --px-ol: transparent; --px-ft: transparent; }
+.sp-card.claimed .sp-art, .sp-card.claimed .sp-price { opacity: 0.5; }
+.sp-card.missed { background-color: rgba(12, 10, 18, 0.9); --px-ol: transparent; --px-ft: transparent; --px-fb: rgba(0, 0, 0, 0.3); }
+.sp-card.missed .sp-art { opacity: 0.4; filter: grayscale(1); }
+.sp-card.missed .sp-name, .sp-card.missed .sp-price { opacity: 0.5; }
+/* Закрыто: картинка затемнена, сверху крупный замок. */
+.sp-card.shut .sp-art { opacity: 0.38; filter: brightness(0.55) saturate(0.5); }
+.sp-card.shut .sp-name { color: var(--m-fg-muted); }
+.sp-card.plus.shut .sp-name { color: #e0c88a; }
+/* Следующая веха: рамка по ступенькам пульсирует. */
+.sp-col.next .sp-card.free { animation: sp-pulse 1.4s steps(2, jump-none) infinite; }
+@keyframes sp-pulse {
+  0%, 100% { --px-ol: color-mix(in srgb, var(--sp-fire) 55%, transparent); --px-ol-w: 3px; }
+  50% { --px-ol: #ffd08a; --px-ol-w: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-col.next .sp-card.free { animation: none; --px-ol: var(--sp-fire); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .sp-card.ready:hover { background-color: color-mix(in srgb, var(--m-accent) 44%, #16121f); transform: translateY(-3px); }
+  .sp-card.locked:hover { background-color: #6e4c14; transform: translateY(-3px); }
+}
+.sp-card.ready:active, .sp-card.locked:active { transform: translateY(2px); }
+.sp-card.ready .sp-art { animation: bp-hop 1.4s steps(1, end) infinite; }
+
+.sp-art-box { position: relative; display: grid; place-items: end center; min-height: 0; }
+.sp-art { display: flex; align-items: flex-end; justify-content: center; gap: 2px; min-height: 0; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.35)); }
+.sp-card.plus:not(.shut) .sp-art { filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.35)) drop-shadow(0 0 10px rgba(255, 210, 110, 0.4)); }
+.sp-lock { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.6)); }
+.sp-lock > svg.icon { width: 34px; height: 34px; }
+.sp-got {
+  position: absolute; top: -4px; right: -8px; display: grid; place-items: center; width: 24px; height: 24px;
+  background: var(--m-accent); color: var(--px-on-accent); clip-path: var(--px-4);
+}
+.sp-got > svg.icon { width: 15px; height: 15px; }
+
+.sp-name {
+  display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-wrap: balance;
+  font-size: 13px; font-weight: 900; line-height: 1.15; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.sp-card.plus .sp-name { color: #fff6d8; }
+
+.sp-price { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 900; line-height: 1; white-space: nowrap; }
+.sp-price > s { display: inline-flex; align-items: center; gap: 2px; color: rgba(255, 255, 255, 0.6); text-decoration-thickness: 2px; text-decoration-color: #ff5a5a; }
+.sp-price > s > i { font-style: normal; }
+.sp-price > b { color: var(--m-accent); }
+.sp-card.plus .sp-price > b { color: #ffe79a; }
+
+.sp-tag {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 8px 5px; overflow: hidden; white-space: nowrap;
+  background: rgba(0, 0, 0, 0.5); color: var(--m-fg-muted); font-size: 12px; font-weight: 900; line-height: 1; clip-path: var(--px-4);
+}
+.sp-tag > svg.icon { flex: none; width: 13px; height: 13px; }
+.sp-tag.got { color: var(--m-accent); }
+.sp-tag.lost { color: var(--m-fg-faint); }
+.sp-tag.need { color: #ffd9b0; }
+.sp-tag.plus { background: #ffc933; color: #3a2400; }
+.sp-take {
+  padding: 6px 14px 8px; background: var(--m-accent); color: var(--px-on-accent); font-size: 15px; font-weight: 900; line-height: 1;
+  --px-n: 4px; clip-path: var(--px-4); --px-fb: rgba(0, 0, 0, 0.25); --px-fb-w: 3px;
+}
+
+/* Огонёк вехи на линии: горит — пройдено, серый — потеряно, крупный — сегодня; камень — «есть в Diamond». */
+.sp-node { position: relative; display: grid; grid-auto-flow: column; place-content: center; align-items: center; gap: 2px; }
+.sp-node::before { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 8px; margin-top: -4px; background: rgba(0, 0, 0, 0.6); }
+.sp-node.on::before { background: var(--sp-fire); }
+.sp-node > svg.icon { position: relative; z-index: 1; width: 22px; height: 22px; filter: grayscale(1); opacity: 0.55; }
+.sp-node.on > svg.icon { filter: none; opacity: 1; }
+.sp-node > b {
+  position: relative; z-index: 1; display: grid; place-items: center; min-width: 34px; height: 30px; padding: 0 6px;
+  background-color: #1a1626; color: var(--m-fg-muted); font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums;
+  --px-n: 4px; clip-path: var(--px-4);
+  --px-ol: transparent; --px-ft: var(--px-plate-t); --px-ft-w: 2px; --px-fb: rgba(0, 0, 0, 0.35); --px-fb-w: 3px; --px-fl: transparent; --px-fr: transparent;
+}
+.sp-node.on > b { background-color: #5a2a08; color: #fff; }
+.sp-node.lost > b { color: var(--m-fg-faint); }
+.sp-node.now > b { background-color: var(--sp-fire); color: #2a1200; --px-fb: #a0480a; }
+.sp-in-diamond { position: relative; z-index: 1; display: grid; place-items: center; width: 18px; height: 18px; background: rgba(8, 30, 46, 0.9); clip-path: var(--px-4); }
+.sp-node > small {
+  position: absolute; z-index: 2; left: 50%; bottom: -6px; transform: translateX(-50%); padding: 2px 6px 3px;
+  background: var(--sp-fire); color: #2a1200; font-size: 11px; font-weight: 900; line-height: 1; white-space: nowrap; clip-path: var(--px-4);
+}
+.sp-col.fin .sp-node > b { min-width: 44px; height: 36px; font-size: 20px; background-color: #fff1b0; color: #3a2400; --px-fb: #c98a00; }
+
+/* ---------- «Огонёк погас» ---------- */
+.sp-out { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: rgba(8, 6, 14, 0.82); clip-path: var(--px-10); }
+.sp-out-box {
+  display: grid; justify-items: center; gap: 10px; width: min(560px, 100%); padding: 22px 20px 20px; text-align: center;
+  background-color: #1a1626;
+  --px-n: 10px; clip-path: var(--px-10);
+  --px-ol: var(--sp-fire); --px-ol-w: 3px; --px-ft: transparent; --px-fb: rgba(0, 0, 0, 0.4); --px-fb-w: 6px; --px-fl: transparent; --px-fr: transparent;
+}
+.sp-out-flame > svg.icon { width: 56px; height: 56px; filter: grayscale(1); opacity: 0.55; }
+.sp-out-box > h3 { margin: 0; font-size: 28px; font-weight: 900; line-height: 1.1; color: #fff; }
+.sp-out-sub { margin: 0; font-size: 15px; font-weight: 800; color: var(--m-fg-muted); }
+.sp-out-lost { display: grid; gap: 8px; width: 100%; }
+.sp-out-head { display: inline-flex; justify-content: center; align-items: center; gap: 8px; font-size: 13px; font-weight: 900; color: var(--m-fg); }
+.sp-out-head > s { display: inline-flex; align-items: center; gap: 2px; color: rgba(255, 255, 255, 0.6); text-decoration-color: #ff5a5a; text-decoration-thickness: 2px; }
+.sp-out-items { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.sp-out-item { display: grid; justify-items: center; gap: 4px; }
+.sp-out-item .ra { filter: grayscale(1); opacity: 0.55; }
+.sp-out-item > small { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 900; color: var(--m-fg-faint); }
+.sp-out-how { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 15px; font-weight: 900; color: #fff; }
+.sp-out-how > i { font-style: normal; color: var(--m-fg-faint); }
+.sp-out-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 2px; }
+.sp-restore-btn { gap: 10px; }
+.sp-cost { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.sp-restore-btn > .sp-cost { padding: 4px 8px; background: #06200e; color: var(--m-accent); font-size: 16px; clip-path: var(--px-4); }
+.sp-out-plus { height: 48px; grid-template-rows: auto; }
+
+/* ---------- Узко ---------- */
+@media (max-width: 1060px) {
+  .sp { --sp-w: 138px; }
+  .sp-fire-n { font-size: 44px; }
+  .sp-fire-t { font-size: 20px; }
+  .sp-diamond-sub { display: none; }
+}
+@media (max-width: 760px) {
+  .sp-head { grid-template-columns: minmax(0, 1fr); padding-right: 44px; }
+  .sp-cta { grid-column: 1; grid-row: 3; flex-wrap: wrap; }
+}
