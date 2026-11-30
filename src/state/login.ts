@@ -19,6 +19,7 @@ import { apiErrorText, isTransientApiError } from '../lib/apiError'
 import { loginPollDelayMs, pokeGate, readLoginChannel } from '../lib/realtimePace'
 import { watchLoginChannel, type LoginWatch } from '../lib/loginRealtime'
 import { withInviteRef } from '../lib/referrals'
+const checkOfflineEntry = () => import('../lib/offlineEntry').then((m) => m.checkOfflineEntry())
 import { t, useI18n } from '../i18n'
 
 interface LauncherInit {
@@ -38,6 +39,8 @@ interface LoginState {
   hintText: string
   userCode: string
   verifyUrl: string
+  /** Grows with every finished sign-in: the same account again does not change the list. */
+  done: number
   set: (patch: Partial<LoginState>) => void
 }
 
@@ -55,6 +58,7 @@ export const useLogin = create<LoginState>((set) => ({
   hintText: '',
   userCode: '',
   verifyUrl: '',
+  done: 0,
   set: (patch) => set(patch as LoginState),
 }))
 
@@ -162,6 +166,7 @@ export async function startWebLogin(reopen = false) {
     return
   }
   s.set({ webBusy: true, webLabel: t('Ждём подтверждения…') })
+  const flow = loginFlow
   let init: LauncherInit
   const reused = reusableInit()
   if (reused) {
@@ -173,12 +178,16 @@ export async function startWebLogin(reopen = false) {
         body: JSON.stringify({ clientName: 'Millida Launcher' }),
       })
     } catch (e) {
+      if (flow !== loginFlow) return
       resetLogin()
       trackFailure('login', e, { provider: 'millida', step: 'init' })
       showToast(loginStartError(e), 'error')
+      if (isTransientApiError(e)) void checkOfflineEntry()
       return
     }
     issued = { init, deadline: Date.now() + Math.max(60, init.expiresInSec) * 1000 }
+    // Cancelled while the code was on its way: it is kept for the next try, the browser stays closed.
+    if (flow !== loginFlow) return
   }
 
   // Show the code before touching the clipboard: the webview clipboard can hang.
@@ -196,7 +205,6 @@ export async function startWebLogin(reopen = false) {
 
   const deadline = issued ? issued.deadline : Date.now() + Math.max(60, init.expiresInSec) * 1000
   const intervalMs = Math.max(2, init.intervalSec || 3) * 1000
-  const flow = loginFlow
   let polling = false
   const schedule = () => {
     if (pollTimer) clearTimeout(pollTimer)
@@ -223,6 +231,7 @@ export async function startWebLogin(reopen = false) {
       r = await millidaLoginPoll(init.deviceCode)
     } catch (e) {
       polling = false
+      if (flow !== loginFlow) return
       if (isTransientApiError(e)) {
         pollTimer = setTimeout(() => void poll(), intervalMs)
         return
@@ -242,6 +251,7 @@ export async function startWebLogin(reopen = false) {
       markMillidaEver()
       useAccounts.getState().add({ nick, kind: 'millida' })
       resetLogin(undefined, true)
+      useLogin.getState().set({ done: useLogin.getState().done + 1 })
       if (gameStepDue({ returning, state: firstRunState(), hasGame: hasGameAccount() })) startGameStep()
       else enterApp()
       track('account_link', { kind: 'millida' })
@@ -250,6 +260,7 @@ export async function startWebLogin(reopen = false) {
       showToast(t('Вход выполнен: {nick}', { nick }))
       return
     }
+    if (flow !== loginFlow) return
     if (r.status === 'denied') {
       resetLogin(t('Вход отклонён на сайте.'), true)
       showToast(t('Вход отклонён'))
@@ -260,7 +271,6 @@ export async function startWebLogin(reopen = false) {
       return
     }
     polling = false
-    if (flow !== loginFlow) return
     const channel = readLoginChannel(r.channel)
     if (channel && !loginWatch)
       loginWatch = watchLoginChannel(channel, gate.poke, () => {

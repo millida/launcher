@@ -5,12 +5,14 @@ import { PxIcon } from '../PxIcon'
 import { PlusCelebration } from '../PlusCelebration'
 import { backdropClose } from '../../lib/dismiss'
 import { openExt, PLUS_MANAGE_URL } from '../../lib/api'
-import type { GrantedReward, Reward } from '../../lib/rubies'
+import { FRAGMENTS_CHANGED, type GrantedReward, type Reward, type RewardItem } from '../../lib/rubies'
 import { useDaily } from '../../state/daily'
+import { showToast } from '../../state/ui'
 import { usePlus } from '../../state/plus'
 import { showReward, type RewardEntry } from '../reward/RewardReveal'
 import { shardWord, word as rubyWord } from '../shop/rarity'
 import {
+  isNewYear,
   nextResetAt,
   passCols,
   readyCells,
@@ -31,19 +33,14 @@ import { MyChests } from './MyChests'
 import { ChestOpenHost } from './ChestOpen'
 import { PlusCard } from './PlusCard'
 import { SeasonPass } from './SeasonPass'
-import { CHEST_NAME, dayChestTier } from './rewards'
-import { isAdvent } from './advent'
-import { liteOn } from '../../lib/liteMode'
+import { CHEST_NAME, dayChestTier, itemArt } from './rewards'
 import '../../styles/pixel/daily.css'
 import { wearNow } from '../../state/wearIntent'
 import { intlTag, t, useT } from '../../i18n'
 import { plusPrice, useMoney } from '../../lib/useMoney'
 
-/** Новогодний календарь — свой чанк: в остальные месяцы его не качают. */
-const AdventCalendar = lazy(() => import('./AdventCalendar'))
-
-/** Календарь: миг награды — после того, как снимется крышка (AdventCalendar, LID_MS). */
-const ADVENT_ANNOUNCE_MS = 700
+/** Следующий сезон: свой чанк, виден только до его начала. */
+const NextSeason = lazy(() => import('./NextSeason').catch(() => ({ default: () => null })))
 
 const real = (list: TrackReward[]) => list.filter((r): r is Reward => r.kind !== 'MYSTERY')
 
@@ -53,11 +50,22 @@ const endDate = (iso: string) => {
 }
 
 /** Вещь награды — плашка мига награды. */
-const itemEntry = (it: { name: string; preview: string | null; rarity?: string }): RewardEntry => ({
+const itemEntry = (it: { code?: string; name: string; preview: string | null; rarity?: string }): RewardEntry => ({
   name: it.name,
-  preview: it.preview,
+  preview: itemArt(it),
   rarity: it.rarity,
 })
+
+/** Фрагменты забора по вещам; у собранных вещей отдельной строки нет. */
+function fragmentSums(granted: GrantedReward[], built: RewardItem[]): { item: RewardItem; amount: number }[] {
+  const out = new Map<string, { item: RewardItem; amount: number }>()
+  for (const g of granted) {
+    if (g.kind !== 'FRAGMENTS' || !g.item || built.some((b) => b.code === g.item?.code)) continue
+    const was = out.get(g.item.code)
+    out.set(g.item.code, { item: g.item, amount: (was?.amount ?? 0) + g.amount })
+  }
+  return [...out.values()]
+}
 
 /**
  * Забранные клетки — общий миг награды. Сундуки — большой миг: сундуки
@@ -71,9 +79,24 @@ function announce(granted: GrantedReward[]) {
   const sh = sum('SHARDS')
   const chests = granted.filter((g): g is GrantedReward & { kind: 'CHEST' } => g.kind === 'CHEST')
   const items = granted.flatMap((g) => (g.kind === 'ITEM' && g.item ? [itemEntry(g.item)] : []))
+  // Вещь сезона собрана последним фрагментом: большой миг, остальное — строкой или следующим мигом.
+  const built = granted.flatMap((g) => (g.kind === 'FRAGMENTS' && g.unlocked && g.item ? [g.item] : []))
   const cur: RewardEntry[] = []
   if (rub) cur.push({ name: '+' + rub.toLocaleString(intlTag()) + ' ' + rubyWord(rub), rubies: rub })
   if (sh) cur.push({ name: '+' + sh + ' ' + shardWord(sh), icon: 'shard' })
+  for (const f of fragmentSums(granted, built)) cur.push({ name: t('{n} фрагм. «{name}»', { n: f.amount, name: f.item.name }), preview: f.item.preview, rarity: f.item.rarity })
+  if (granted.some((g) => g.kind === 'FRAGMENTS')) window.dispatchEvent(new Event(FRAGMENTS_CHANGED))
+  if (built.length)
+    showReward({
+      level: 'big',
+      items: built.map(itemEntry),
+      kicker: t('Собрано!'),
+      sub: !chests.length && cur.length ? cur.map((c) => c.name).join(', ') : undefined,
+      onWear: () => {
+        useDaily.getState().setModal(false)
+        wearNow(built.map((it) => ({ code: it.code, variant: it.variant })))
+      },
+    })
   const kicker = granted.every((g) => g.source === 'plus') ? 'PLUS' : t('Бонус за вход')
   if (chests.length) {
     const size = chests.length > 1 ? 88 : 150
@@ -90,24 +113,28 @@ function announce(granted: GrantedReward[]) {
     })
     return
   }
+  const wearable = granted.flatMap((g) => (g.kind === 'ITEM' && g.item?.preview ? [{ code: g.item.code, variant: g.item.variant }] : []))
   if (items.length) {
     showReward({
       items,
       kicker,
       sub: cur.length ? cur.map((c) => c.name).join(', ') : undefined,
-      onWear: () => {
-        useDaily.getState().setModal(false)
-        wearNow(granted.flatMap((g) => (g.kind === 'ITEM' && g.item ? [{ code: g.item.code, variant: g.item.variant }] : [])))
-      },
+      // Вещь без модели (заглушка календаря, превью нет) в гардероб ещё не попала: надеть можно только вещи с моделью.
+      onWear: wearable.length
+        ? () => {
+            useDaily.getState().setModal(false)
+            wearNow(wearable)
+          }
+        : undefined,
     })
     return
   }
-  if (!cur.length) return
+  if (!cur.length || built.length) return
   showReward({ level: 'mid', items: cur, kicker, title: cur.map((c) => c.name).join(' ' + t('и') + ' ') })
 }
 
 /**
- * Battle Pass: сезон на 28 клеток. Каждый день входа открывает следующую
+ * Battle Pass: сезон на 28 клеток (новогодний — 31). Каждый день входа открывает следующую
  * клетку; открытое можно забрать когда угодно до конца сезона — каждую
  * отдельно, кликом по клетке. В клетке сама награда: осколки, рубины или
  * вещь (сундуков нет — правка владельца 23.09.2026, 22:22). Строка PLUS без
@@ -166,7 +193,6 @@ export function PassBody({
   const hasFuture = cols.some((c) => c.freeState === 'future')
   const left = useCountdown(nextResetAt(status), active && !!status && hasFuture, () => void useDaily.getState().load())
   const track = status?.track?.length ? status.track : null
-  const advent = isAdvent(status)
 
   useEffect(() => {
     if (!active) {
@@ -196,9 +222,7 @@ export function PassBody({
     setClaiming(false)
     const granted = reveal ? grantedOf(reveal) : []
     useDaily.getState().clearReveal()
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || liteOn()
-    if (advent && !calm) window.setTimeout(() => announce(granted), ADVENT_ANNOUNCE_MS)
-    else announce(granted)
+    announce(granted)
   }, [claiming, busy, reveal])
 
   const season = status ? seasonOf(status) : null
@@ -206,12 +230,24 @@ export function PassBody({
   const got = real(shot.got)
   const price = !own && plusInfo && plusInfo.priceKopecks > 0 ? plusInfo.priceKopecks : 0
   // Закрытая клетка PLUS и «Оформить PLUS» — карточка с ценой, не сразу оплата.
-  const plus = () => (onPlus ? onPlus() : useDaily.getState().setPlusCard(true))
+  // With PLUS on, a closed cell is the service's word: selling PLUS here would be wrong. The launcher may already
+  // see the subscription while the pass answer does not, so the status is read again.
+  const plus = () => {
+    if (!own) return onPlus ? onPlus() : useDaily.getState().setPlusCard(true)
+    showToast(t('Эта клетка пока закрыта'))
+    void useDaily.getState().load()
+  }
   const claim = (day: number, row: Row) => void useDaily.getState().claim({ day, row })
   const endReveal = () => {
     setRevealing(false)
     useDaily.getState().clearReveal()
   }
+
+  const nextSeason = (
+    <Suspense fallback={inline ? <div className="ns-hold" aria-hidden="true" /> : null}>
+      <NextSeason active={active} hold={inline} />
+    </Suspense>
+  )
 
   if (mini) {
     const can = ready.length > 0 || !!extra
@@ -219,21 +255,6 @@ export function PassBody({
       <>
         {!status ? (
           <span className="skel dp-skel bp-skel" aria-hidden="true" />
-        ) : advent ? (
-          <Suspense fallback={<span className="skel dp-skel bp-skel" aria-hidden="true" />}>
-            <AdventCalendar
-              compact
-              cols={cols}
-              own={own}
-              left={left}
-              busy={!!busy}
-              season={season}
-              price={price}
-              extra={extra}
-              onClaim={claim}
-              onPlus={plus}
-            />
-          </Suspense>
         ) : track ? (
           <SeasonPass
             compact
@@ -244,6 +265,7 @@ export function PassBody({
             focus={claiming}
             endsAt={season && !legacy ? season.endsAt : null}
             streak={status.streak}
+            newyear={isNewYear(status)}
             price={price}
             extra={extra}
             onClaim={claim}
@@ -270,6 +292,7 @@ export function PassBody({
             </button>
           </div>
         )}
+        {nextSeason}
         {status && (status.chests || pending) ? <MyChests /> : null}
         {revealing && !track ? (
           <Reveal
@@ -290,35 +313,6 @@ export function PassBody({
     )
   }
 
-  if (track && status && advent) {
-    return (
-      <>
-        <Suspense fallback={<span className="skel dp-skel bp-skel" aria-hidden="true" />}>
-          <AdventCalendar
-            compact={inline}
-            cols={cols}
-            own={own}
-            left={left}
-            busy={!!busy}
-            season={season}
-            price={price}
-            onClaim={claim}
-            onPlus={plus}
-            onClose={onClose}
-            below={status.chests || pending ? (
-              <div className="bp-below">
-                <MyChests />
-              </div>
-            ) : null}
-          />
-        </Suspense>
-        {plusJoy != null && mine ? <PlusCelebration items={plusJoy} onDone={() => useDaily.getState().endPlusJoy()} /> : null}
-        {mine ? <PlusCard cols={cols} /> : null}
-        <ChestOpenHost />
-      </>
-    )
-  }
-
   if (track && status) {
     return (
       <>
@@ -331,17 +325,19 @@ export function PassBody({
           focus={claiming}
           endsAt={season && !legacy ? season.endsAt : null}
           streak={status.streak}
+          newyear={isNewYear(status)}
           price={price}
           onClaim={claim}
           onClaimAll={() => void useDaily.getState().claim(legacy ? undefined : 'all')}
           onPlus={plus}
           onClose={onClose}
-          below={status.weekItem || status.chests || pending ? (
+          below={
             <div className="bp-below">
+              {nextSeason}
               {status.weekItem ? <WeekItem item={status.weekItem} /> : null}
               {status.chests || pending ? <MyChests /> : null}
             </div>
-          ) : null}
+          }
         />
         {plusJoy != null && mine ? <PlusCelebration items={plusJoy} onDone={() => useDaily.getState().endPlusJoy()} /> : null}
         {mine ? <PlusCard cols={cols} /> : null}

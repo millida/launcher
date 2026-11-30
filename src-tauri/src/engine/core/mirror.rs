@@ -48,7 +48,18 @@ const MOJANG_HOSTS: [&str; 6] = [
     "resources.download.minecraft.net",
 ];
 
+/// Asset objects come from their own CDN, not from piston-meta: a probe of the version
+/// manifest said nothing about it, and a reset on libraries demoted the assets with it.
+/// Behind our mirror (a per-address limit of ~200 requests a minute) the ~4000 objects of
+/// a fresh version took ~20 minutes (complaints of 23-26.11.2026), so this host is judged alone.
+const ASSET_HOST: &str = "resources.download.minecraft.net";
+
 const PROBE_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// A probe that failed is asked again after this long. Cached for the whole run, one probe
+/// made while the network was still waking up (DNS, DoH, a VPN coming up) sent every file
+/// of the session through the mirror and its rate limit.
+const PROBE_RECHECK: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
@@ -57,13 +68,46 @@ enum Source {
     Loader,
     Java,
     Mojang,
+    Assets,
 }
 
-static MODRINTH_DIRECT: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
-static FORGE_DIRECT: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
-static LOADER_DIRECT: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
-static JAVA_DIRECT: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
-static MOJANG_DIRECT: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
+/// The answer of one availability probe. A working road is remembered for the run (a later
+/// block demotes it, see `abandon_direct`); a failed one only for `PROBE_RECHECK`.
+struct Probe {
+    url: &'static str,
+    last: tokio::sync::Mutex<Option<(bool, std::time::Instant)>>,
+}
+
+impl Probe {
+    const fn new(url: &'static str) -> Self {
+        Probe { url, last: tokio::sync::Mutex::const_new(None) }
+    }
+
+    async fn works(&self) -> bool {
+        // Held across the probe: calls that arrive meanwhile wait for its answer instead of probing too.
+        let mut last = self.last.lock().await;
+        if let Some((ok, at)) = *last {
+            if !needs_recheck(ok, at.elapsed()) {
+                return ok;
+            }
+        }
+        let ok = direct_works(self.url).await;
+        *last = Some((ok, std::time::Instant::now()));
+        ok
+    }
+}
+
+fn needs_recheck(ok: bool, age: Duration) -> bool {
+    !ok && age >= PROBE_RECHECK
+}
+
+static MODRINTH_DIRECT: Probe = Probe::new("https://api.modrinth.com/v2/tag/loader");
+static FORGE_DIRECT: Probe = Probe::new("https://edge.forgecdn.net/");
+static LOADER_DIRECT: Probe = Probe::new("https://meta.fabricmc.net/v2/versions/loader");
+static JAVA_DIRECT: Probe = Probe::new("https://api.adoptium.net/v3/info/available_releases");
+static MOJANG_DIRECT: Probe = Probe::new("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
+/// Any answer counts (the root is a 403 or 404): only a timeout or a dropped connection means blocked.
+static ASSETS_DIRECT: Probe = Probe::new("https://resources.download.minecraft.net/");
 
 /// The startup probe is a HEAD to one host; a filter that lets it through can
 /// still stall file bodies on the CDN. One stalled direct transfer moves the
@@ -74,6 +118,7 @@ static FORGE_DEMOTED: AtomicBool = AtomicBool::new(false);
 static LOADER_DEMOTED: AtomicBool = AtomicBool::new(false);
 static JAVA_DEMOTED: AtomicBool = AtomicBool::new(false);
 static MOJANG_DEMOTED: AtomicBool = AtomicBool::new(false);
+static ASSETS_DEMOTED: AtomicBool = AtomicBool::new(false);
 
 fn demoted(source: Source) -> &'static AtomicBool {
     match source {
@@ -82,6 +127,7 @@ fn demoted(source: Source) -> &'static AtomicBool {
         Source::Loader => &LOADER_DEMOTED,
         Source::Java => &JAVA_DEMOTED,
         Source::Mojang => &MOJANG_DEMOTED,
+        Source::Assets => &ASSETS_DEMOTED,
     }
 }
 
@@ -108,18 +154,28 @@ fn host_of(url: &str) -> Option<String> {
     url::Url::parse(url).ok()?.host_str().map(|h| h.to_ascii_lowercase())
 }
 
+/// Horizon's archives: GitHub releases of this one repository. The API relays
+/// exactly this path (millida-services edge-api `SCOPED_HOSTS`), nothing else on GitHub.
+const HORIZON_RELEASES: &str = "/horizon-rust/horizon/releases/download/";
+
 /// The path is taken from the parsed address, so `/adoptium/../other/` does
 /// not pass for Adoptium's.
-fn adoptium_release(url: &str) -> bool {
+fn github_path(url: &str, prefix: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| {
         u.scheme() == "https"
             && u.host_str().is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
-            && u.path().starts_with(JAVA_GITHUB_OWNER)
+            && u.path().starts_with(prefix)
     })
 }
 
+fn adoptium_release(url: &str) -> bool {
+    github_path(url, JAVA_GITHUB_OWNER)
+}
+
+/// GitHub is cut on the same networks as Adoptium's API, so Horizon's archive
+/// takes the Java road: same probe, same mirror.
 fn java_source(url: &str, host: &str) -> bool {
-    JAVA_HOSTS.contains(&host) || adoptium_release(url)
+    JAVA_HOSTS.contains(&host) || adoptium_release(url) || github_path(url, HORIZON_RELEASES)
 }
 
 fn source_of(url: &str) -> Option<Source> {
@@ -138,6 +194,9 @@ fn source_of(url: &str) -> Option<Source> {
     }
     if java_source(url, &host) {
         return Some(Source::Java);
+    }
+    if host == ASSET_HOST {
+        return Some(Source::Assets);
     }
     if MOJANG_HOSTS.contains(&host.as_str()) {
         return Some(Source::Mojang);
@@ -170,33 +229,15 @@ async fn direct_works(probe: &str) -> bool {
 }
 
 async fn direct_available(source: Source) -> bool {
-    match source {
-        Source::Modrinth => {
-            *MODRINTH_DIRECT
-                .get_or_init(|| direct_works("https://api.modrinth.com/v2/tag/loader"))
-                .await
-        }
-        Source::Forge => {
-            *FORGE_DIRECT
-                .get_or_init(|| direct_works("https://edge.forgecdn.net/"))
-                .await
-        }
-        Source::Loader => {
-            *LOADER_DIRECT
-                .get_or_init(|| direct_works("https://meta.fabricmc.net/v2/versions/loader"))
-                .await
-        }
-        Source::Java => {
-            *JAVA_DIRECT
-                .get_or_init(|| direct_works("https://api.adoptium.net/v3/info/available_releases"))
-                .await
-        }
-        Source::Mojang => {
-            *MOJANG_DIRECT
-                .get_or_init(|| direct_works("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
-                .await
-        }
-    }
+    let probe = match source {
+        Source::Modrinth => &MODRINTH_DIRECT,
+        Source::Forge => &FORGE_DIRECT,
+        Source::Loader => &LOADER_DIRECT,
+        Source::Java => &JAVA_DIRECT,
+        Source::Mojang => &MOJANG_DIRECT,
+        Source::Assets => &ASSETS_DIRECT,
+    };
+    probe.works().await
 }
 
 /// Адреса одного и того же ресурса в порядке попыток. Проверка доступности
@@ -346,6 +387,28 @@ mod tests {
         assert!(MODRINTH_DEMOTED.swap(false, Ordering::Relaxed), "отказ прямого пути обязан пометить источник");
     }
 
+    /// Asset objects are judged apart from the rest of Mojang: a reset on libraries must not
+    /// send ~4000 objects through the mirror's per-address limit.
+    #[test]
+    fn a_wall_on_libraries_does_not_move_the_assets_behind_the_mirror() {
+        let lib = "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar";
+        let asset = "https://resources.download.minecraft.net/ab/abcdef";
+        assert!(source_of(asset) == Some(Source::Assets));
+        assert!(source_of(lib) == Some(Source::Mojang));
+        assert!(proxy_url(asset).is_some(), "the asset host keeps its mirror");
+        assert!(abandon_direct(lib, "x: нет связи (connection reset)"));
+        assert!(!ASSETS_DEMOTED.load(Ordering::Relaxed), "the asset CDN is a different road");
+        assert!(MOJANG_DEMOTED.swap(false, Ordering::Relaxed));
+    }
+
+    /// A failed probe is asked again; a working road is kept (a later block demotes it).
+    #[test]
+    fn only_a_failed_probe_is_asked_again_and_not_at_once() {
+        assert!(!needs_recheck(false, Duration::from_secs(5)), "no probe storm right after a failure");
+        assert!(needs_recheck(false, PROBE_RECHECK), "one bad moment must not pin the whole run to the mirror");
+        assert!(!needs_recheck(true, Duration::from_secs(3600)));
+    }
+
     #[test]
     fn round_trip_returns_to_the_first_route() {
         let two = vec!["https://maven.minecraftforge.net/a".to_string(), "https://api.millida.net/v2/launcher/dl?url=a".to_string()];
@@ -356,6 +419,23 @@ mod tests {
         );
         let one = vec!["https://garage.millida.net/x.json".to_string()];
         assert_eq!(with_return(one.clone()), one, "без зеркала повторять нечего");
+    }
+
+    #[test]
+    fn horizon_releases_are_mirrored_and_nothing_else_of_its_owner() {
+        let ok = "https://github.com/horizon-rust/horizon/releases/download/v0.2.93/horizon-windows-x64.zip";
+        assert_eq!(
+            proxy_url(ok).as_deref(),
+            Some("https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fgithub.com%2Fhorizon-rust%2Fhorizon%2Freleases%2Fdownload%2Fv0.2.93%2Fhorizon-windows-x64.zip")
+        );
+        for bad in [
+            "https://github.com/horizon-rust/other/releases/download/v1/x.zip",
+            "https://github.com/horizon-rust/horizon/archive/main.zip",
+            "https://github.com/horizon-rust/horizon/releases/download/../../../someone/x.zip",
+            "https://github.com/horizon-rust-evil/horizon/releases/download/v1/x.zip",
+        ] {
+            assert_eq!(proxy_url(bad), None, "{bad}");
+        }
     }
 
     /// Хост проверяется разбором адреса, а не поиском подстроки: иначе чужой

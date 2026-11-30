@@ -3,9 +3,12 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { PlusMark } from '../premium/PlusMark'
-import { CYCLE_DAYS, TRACK_DAYS, timerText, type CellState, type PassCol, type Row, type TrackReward } from './track'
+import { seasonEnd } from '../../lib/festive'
+import { useCountdown } from './useCountdown'
+import { eventLeft, milestonesOf, TRACK_DAYS, timerText, type CellState, type PassCol, type Row, type TrackReward } from './track'
 import { useRail } from './useRail'
-import { rarityTone, rewardLabel, rewardTitle, RewardArt } from './rewards'
+import { fragmentCount, rarityTone, rewardLabel, rewardRarity, rewardTitle, RewardArt } from './rewards'
+import type { Rarity } from '../../lib/rubies'
 import '../../styles/pixel/pass.css'
 import { intlTag, useT } from '../../i18n'
 import { plusPrice, useMoney } from '../../lib/useMoney'
@@ -13,15 +16,12 @@ import { liteOn as liteNow } from '../../lib/liteMode'
 
 /**
  * Пропуск сезона v4 (06.10.2026, «как в Brawl Stars и на Majestic»):
- * герой сезона с персонажем и шкалой 28 дней, под ним лента крупных карточек —
+ * герой сезона со шкалой дней, под ним лента крупных карточек —
  * сверху бесплатная награда, по центру номер дня на линии прогресса, снизу
  * PLUS (золото, у закрытых — корона-замок). Сегодняшний столбец светится,
  * забранное — с галочкой. Забор: награда летит в баланс, дальше общий миг.
  * Данные и запросы — прежние (`useDaily`), компонент только рисует.
  */
-
-/** Вехи сезона — конец каждой недели: карточка крупнее и золотая подложка. */
-const milestone = (n: number) => n % CYCLE_DAYS === 0
 
 type Fly = { id: number; reward: TrackReward; x: number; y: number; dx: number; dy: number; delay: number }
 
@@ -38,8 +38,8 @@ function flyTarget(r: TrackReward): DOMRect | null {
 
 let flyId = 0
 
-/** Полёт наград к балансу: картинка награды по дуге, у цели — вспышка. Его же берёт новогодний календарь. */
-export function useFlights() {
+/** Полёт наград к балансу: картинка награды по дуге, у цели — вспышка. */
+function useFlights() {
   const [flights, setFlights] = useState<Fly[]>([])
   const launch = (items: { el: HTMLElement | null; reward: TrackReward }[]) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || liteNow()) return
@@ -91,12 +91,29 @@ export function useFlights() {
   return { launch, layer }
 }
 
+/** Сила свечения клетки: легендарное — золото, эпическое — сильное, редкое — тёплый отсвет. Валюта и фрагменты не светятся. */
+type Glow = 'rare' | 'epic' | 'legend'
+const GLOW_RANK: Partial<Record<Rarity, Glow>> = { RARE: 'rare', EPIC: 'epic', LEGENDARY: 'legend', MYTHIC: 'legend', RELIC: 'legend' }
+const GLOW_ORDER: Glow[] = ['rare', 'epic', 'legend']
+function glowOf(list: TrackReward[]): Glow | undefined {
+  let best: Glow | undefined
+  for (const r of list) {
+    if (r.kind === 'RUBIES' || r.kind === 'SHARDS' || r.kind === 'FRAGMENTS') continue
+    const g = GLOW_RANK[rewardRarity(r)]
+    if (g && (!best || GLOW_ORDER.indexOf(g) > GLOW_ORDER.indexOf(best))) best = g
+  }
+  return best
+}
+
 function Card({
   col,
   row,
   state,
   soon,
   big,
+  own,
+  fin,
+  daysLeft,
   onClaim,
   onLocked,
 }: {
@@ -105,6 +122,12 @@ function Card({
   state: CellState
   soon: string | null
   big: boolean
+  /** Есть подписка PLUS: тогда пропущенная клетка PLUS сгорела, а не «только для PLUS». */
+  own: boolean
+  /** Финал новогоднего календаря: 1 — 29-е и 30-е (эпики), 2 — 31-е, «Новогодний салют». */
+  fin: 0 | 1 | 2
+  /** Дней до этого дня календаря; 0 — сегодня или уже было. */
+  daysLeft: number
   onClaim: (el: HTMLElement) => void
   onLocked: () => void
 }) {
@@ -113,19 +136,51 @@ function Card({
   const first = list[0]
   const style = first ? ({ '--ra-tone': rarityTone(first) } as CSSProperties) : undefined
   const many = list.length > 1
+  // Финал календаря светится сильнее всех: фиолетовым (29, 30) и золотым (31).
+  const glow: Glow | undefined = fin === 2 ? 'legend' : fin === 1 ? 'epic' : glowOf(list)
+  // Вещь сезона собирается по фрагментам: у каждой награды клетки свой счёт под картинкой.
+  const counted = list.some((r) => fragmentCount(r) !== null)
+  const built = list.some((r) => r.kind === 'FRAGMENTS' && r.assembles)
+  const exclusive = list.some((r) => r.kind === 'FRAGMENTS' && r.assembles && r.exclusive)
+  // Зимний эксклюзив платной строки: подпись, кому он достаётся.
+  const only = list.find((r) => r.kind === 'ITEM' && r.only)
+  const onlyTier = only && only.kind === 'ITEM' ? only.only : undefined
+  const tag = (r: TrackReward) => (state === 'claimed' && r.kind === 'FRAGMENTS' && r.assembles ? t('Собрано!') : rewardLabel(r))
   // PLUS — крупнее и богаче, бесплатная — скромнее (владелец 06.10.2026).
-  const size = (row === 'plus' ? (big ? 116 : 104) : big ? 76 : 68) - (many ? (row === 'plus' ? 56 : 24) : 0)
-  const title = list.map(rewardTitle).join(', ')
-  const label = list.map(rewardLabel).join(' + ')
-  const cls = 'bp-card ' + row + ' ' + state + (milestone(col.n) ? ' ms' : '')
+  const size = counted
+    ? many
+      ? 44
+      : row === 'plus'
+        ? 88
+        : exclusive
+          ? 36
+          : 56
+    : (row === 'plus' ? (big ? 116 : 104) : big ? 76 : 68) - (many ? (row === 'plus' ? 56 : 24) : 0)
+  const title = list.map(rewardTitle).join(', ') + (exclusive ? '. ' + t('Эксклюзив') : '') + (onlyTier ? '. ' + (onlyTier === 'DIAMOND' ? t('Только Diamond') : t('Только PLUS')) : '')
+  const label = list.map(tag).join(' + ')
+  // Новогодний календарь: день прошёл, забрать нельзя. Бесплатная клетка и клетка подписчика сгорели (пламя);
+  // у игрока без PLUS пропущенная клетка PLUS остаётся «только для PLUS» (корона).
+  const burned = state === 'missed' && (row === 'free' || own)
+  const cls = 'bp-card ' + row + ' ' + state + (big ? ' ms' : '') + (built ? ' built' : '') + (burned ? ' burned' : '') + (fin ? ' fin' + fin : '')
   const inner = (
     <>
       {row === 'plus' && state !== 'claimed' ? <i className="bp-shine" aria-hidden="true" /> : null}
       <span className={'bp-art' + (many ? ' many' : '')}>
-        {list.map((r, i) => (
-          <RewardArt key={i} reward={r} size={size} />
-        ))}
+        {list.map((r, i) =>
+          counted ? (
+            <span key={i} className="bp-part">
+              <RewardArt reward={r} size={size} />
+              <small>{tag(r)}</small>
+            </span>
+          ) : (
+            <RewardArt key={i} reward={r} size={size} />
+          ),
+        )}
       </span>
+      {fin === 2 && row === 'free' ? <span className="bp-excl fin">{t('31 декабря')}</span> : null}
+      {fin === 2 && row === 'plus' && daysLeft > 0 ? <span className="bp-excl fin">{t('через {n} дн.', { n: daysLeft })}</span> : null}
+      {exclusive ? <span className="bp-excl">{t('Эксклюзив')}</span> : null}
+      {onlyTier ? <span className="bp-excl">{onlyTier === 'DIAMOND' ? t('Только Diamond') : t('Только PLUS')}</span> : null}
       {state === 'ready' ? (
         <b className="bp-take">{t('Забрать')}</b>
       ) : soon ? (
@@ -133,10 +188,14 @@ function Card({
           <Icon id="i-clock" />
           {soon}
         </b>
-      ) : (
+      ) : counted ? null : (
         <b className={'bp-tag' + (many ? ' many' : '')}>{label || '—'}</b>
       )}
-      {state === 'locked' ? (
+      {burned ? (
+        <span className="bp-mark burn">
+          <Icon id="i-flame" />
+        </span>
+      ) : state === 'locked' || state === 'missed' ? (
         <span className="bp-mark lock">
           <Icon id="i-crown" />
         </span>
@@ -147,11 +206,13 @@ function Card({
       ) : null}
     </>
   )
-  const aria = row === 'plus' ? t('PLUS, день {n}: {title}', { n: col.n, title }) : t('день {n}: {title}', { n: col.n, title })
+  const day = row === 'plus' ? t('PLUS, день {n}: {title}', { n: col.n, title }) : t('день {n}: {title}', { n: col.n, title })
+  const aria = burned ? t('{what}, сгорело', { what: day }) : state === 'missed' ? t('{what}, сейчас не открыть', { what: day }) : day
   const slot = 'bp-slot ' + row + ' ' + state
+  const glowAttr = state === 'claimed' ? undefined : glow
   if (state === 'ready' || state === 'locked') {
     return (
-      <span className={slot}>
+      <span className={slot} data-glow={glowAttr}>
         <button
           type="button"
           className={cls}
@@ -168,8 +229,8 @@ function Card({
     )
   }
   return (
-    <span className={slot}>
-      <span className={cls} style={style} aria-label={aria}>
+    <span className={slot} data-glow={glowAttr}>
+      <span className={cls} style={style} aria-label={aria} title={burned ? t('Сгорело') : state === 'missed' ? t('Сейчас не открыть') : undefined}>
         {inner}
       </span>
     </span>
@@ -185,17 +246,21 @@ const EMBERS = Array.from({ length: 18 }, (_, i) => ({
   t: 5 + (i % 4) * 1.3,
 }))
 
+/** Слои сцены: новогодний сезон — зимняя ночь с ёлкой и снегом, остальные — закат. */
+const sceneDir = (newyear: boolean) => (newyear ? '/season/newyear/' : '/season/')
+
 /**
  * Сцена сезона: пиксельный закат слоями (scripts/season-art.py) — небо с
  * солнцем и лучами, горы, холмы с замком, передний край; искры поднимаются,
  * слои чуть смещаются за курсором (параллакс через --mx/--my героя).
  */
-function SeasonScene() {
+function SeasonScene({ newyear }: { newyear: boolean }) {
+  const dir = sceneDir(newyear)
   return (
     <span className="bp-scene" aria-hidden="true">
-      <img className="bp-l sky" src="/season/sky.png" alt="" draggable={false} />
-      <img className="bp-l far" src="/season/far.png" alt="" draggable={false} />
-      <img className="bp-l mid" src="/season/mid.png" alt="" draggable={false} />
+      <img className="bp-l sky" src={dir + 'sky.png'} alt="" draggable={false} />
+      <img className="bp-l far" src={dir + 'far.png'} alt="" draggable={false} />
+      <img className="bp-l mid" src={dir + 'mid.png'} alt="" draggable={false} />
       <span className="bp-embers">
         {EMBERS.map((e, i) => (
           <i
@@ -213,20 +278,26 @@ function SeasonScene() {
           />
         ))}
       </span>
-      <img className="bp-l near" src="/season/near.png" alt="" draggable={false} />
+      <img className="bp-l near" src={dir + 'near.png'} alt="" draggable={false} />
     </span>
   )
 }
 
+// The offset goes on the scene alone: set on the stage, it restyled every card of the track on each mouse move.
+const sceneOf = (e: RPointerEvent<HTMLDivElement>) => e.currentTarget.querySelector<HTMLElement>('.bp-scene')
+
 const parallax = (e: RPointerEvent<HTMLDivElement>) => {
   if (e.pointerType !== 'mouse') return
+  const scene = sceneOf(e)
+  if (!scene) return
   const r = e.currentTarget.getBoundingClientRect()
-  e.currentTarget.style.setProperty('--mx', ((e.clientX - r.left) / r.width - 0.5).toFixed(3))
-  e.currentTarget.style.setProperty('--my', ((e.clientY - r.top) / r.height - 0.5).toFixed(3))
+  scene.style.setProperty('--mx', ((e.clientX - r.left) / r.width - 0.5).toFixed(3))
+  scene.style.setProperty('--my', ((e.clientY - r.top) / r.height - 0.5).toFixed(3))
 }
 const parallaxOff = (e: RPointerEvent<HTMLDivElement>) => {
-  e.currentTarget.style.setProperty('--mx', '0')
-  e.currentTarget.style.setProperty('--my', '0')
+  const scene = sceneOf(e)
+  scene?.style.setProperty('--mx', '0')
+  scene?.style.setProperty('--my', '0')
 }
 
 export function SeasonPass({
@@ -239,6 +310,7 @@ export function SeasonPass({
   streak,
   price,
   compact,
+  newyear = false,
   extra,
   onClaim,
   onClaimAll,
@@ -258,6 +330,8 @@ export function SeasonPass({
   price: number
   /** Магазин: ниже герой и карточки. */
   compact?: boolean
+  /** Новогодний сезон: зимняя сцена и своё название. */
+  newyear?: boolean
   /** Забрать есть что-то ещё (неделя, задания), когда клетки пусты. */
   extra?: { busy: boolean; onClaim: () => void } | null
   onClaim: (day: number, row: Row) => void
@@ -279,8 +353,14 @@ export function SeasonPass({
   const focusN =
     (cols.find((c) => c.freeState === 'ready' || c.plusState === 'ready') ?? cols.find((c) => c.n === nextN) ?? cols[cols.length - 1])?.n
   const total = cols.length || TRACK_DAYS
+  const marks = milestonesOf(cols)
+  // Новогодний календарь: 29, 30 и 31 декабря — финал, крупные клетки.
+  const finOf = (n: number): 0 | 1 | 2 => (newyear && cols.length === 31 && n >= 29 ? (n === 31 ? 2 : 1) : 0)
+  for (const c of cols) if (finOf(c.n)) marks.add(c.n)
   const can = ready.length > 0 || !!extra
   const end = endsAt ? new Date(endsAt) : null
+  const endMs = end && Number.isFinite(end.getTime()) ? end.getTime() : seasonEnd(Date.now())
+  const untilEnd = useCountdown(endMs, newyear)
   const endText = end && Number.isFinite(end.getTime()) ? end.toLocaleDateString(intlTag(), { day: 'numeric', month: 'long' }) : ''
 
   const claimCell = (day: number, row: Row, el: HTMLElement) => {
@@ -306,10 +386,10 @@ export function SeasonPass({
   }
 
   return (
-    <div className={'bp' + (compact ? ' compact' : '') + (own ? ' own' : '')}>
+    <div className={'bp' + (compact ? ' compact' : '') + (own ? ' own' : '') + (newyear ? ' newyear' : '')}>
       <div className="bp-stage" onPointerMove={parallax} onPointerLeave={parallaxOff}>
         {/* Героя сезона нет (замечания по магазину 13.11.2026): его колонна отдана ленте наград. */}
-        <SeasonScene />
+        <SeasonScene newyear={newyear} />
         <div className="bp-main">
       <div className="bp-hero">
         <div className="bp-hero-main">
@@ -323,7 +403,13 @@ export function SeasonPass({
               </i>
             ) : null}
           </span>
-          <h2 className="bp-title">{t('Пропуск сезона')}</h2>
+          <h2 className="bp-title">{newyear ? t('Новогодний календарь') : t('Пропуск сезона')}</h2>
+          {newyear ? (
+            <p className="bp-left">
+              <span>{t('До конца события')}</span>
+              <b>{eventLeft(untilEnd)}</b>
+            </p>
+          ) : null}
           <div className="bp-progress" aria-label={t('Открыто дней: {n} из {total}', { n: open, total })}>
             <b className="bp-progress-n">
               {open}
@@ -338,7 +424,7 @@ export function SeasonPass({
                       ? 'got'
                       : c.freeState === 'ready'
                         ? 'now'
-                        : milestone(c.n)
+                        : marks.has(c.n)
                           ? 'ms'
                           : ''
                   }
@@ -398,7 +484,7 @@ export function SeasonPass({
                       (c.n === open ? ' today' : '') +
                       (done ? ' done' : '') +
                       (c.n === open + 1 || c.n === 1 ? ' edge' : '') +
-                      (milestone(c.n) ? ' ms' : '')
+                      (marks.has(c.n) ? ' ms' : '')
                     }
                   >
                     <Card
@@ -406,7 +492,10 @@ export function SeasonPass({
                       row="free"
                       state={c.freeState}
                       soon={c.n === nextN && left > 0 ? timerText(left) : null}
-                      big={milestone(c.n)}
+                      big={marks.has(c.n)}
+                      own={own}
+                      fin={finOf(c.n)}
+                      daysLeft={Math.max(0, c.n - open)}
                       onClaim={(el) => claimCell(c.n, 'free', el)}
                       onLocked={onPlus}
                     />
@@ -418,7 +507,10 @@ export function SeasonPass({
                       row="plus"
                       state={c.plusState}
                       soon={null}
-                      big={milestone(c.n)}
+                      big={marks.has(c.n)}
+                      own={own}
+                      fin={finOf(c.n)}
+                      daysLeft={Math.max(0, c.n - open)}
                       onClaim={(el) => claimCell(c.n, 'plus', el)}
                       onLocked={onPlus}
                     />

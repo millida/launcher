@@ -6,7 +6,7 @@
 import type { CrashInfo } from '../ipc/events'
 import { t } from '../i18n'
 
-const MOD_KINDS = ['conflict', 'mixin', 'missing_deps', 'wrong_mc', 'wrong_loader', 'api_mismatch', 'old_loader', 'missing_renderer']
+const MOD_KINDS = ['conflict', 'mixin', 'missing_deps', 'wrong_mc', 'wrong_loader', 'api_mismatch', 'old_loader', 'missing_renderer', 'mod_loading']
 
 /** «sodium-fabric-0.5.13+mc1.20.1.jar» → «sodium-fabric». */
 export function modTitle(file: string): string {

@@ -1,4 +1,5 @@
 // Mod search and list: requests go to our API (/launcher/mr and the Millida catalog), results are cached in memory.
+import { horizonFits } from '../lib/horizon'
 import { create } from 'zustand'
 import { hasTauri } from '../ipc/tauri'
 import { cfSearch, listContent, listWorldInstalls, millidaPacks, packReviewQueue } from '../ipc/commands'
@@ -6,6 +7,7 @@ import type { MillidaPack } from '../ipc/commands'
 import { clipWords, fmt } from '../lib/format'
 import { MODRINTH_API, mirrorAsset, sharedFetch } from '../lib/api'
 import { cachedCatalog } from '../lib/catalogCache'
+import { langKey } from '../lib/langKey'
 import { mergeSources } from '../lib/modMerge'
 import { pickTargetName } from '../lib/installKeys'
 import { useProfiles } from './profiles'
@@ -212,6 +214,8 @@ function scopeFilters(build: string | null): { fVer: string; fLoader: string } {
   const pr = build ? useProfiles.getState().profiles.find((p) => p.name === build) : null
   if (!pr) return { fVer: ANY_VERSION, fLoader: ANY_LOADER }
   const loader = pr.loader || (pr.fabric ? 'fabric' : 'vanilla')
+  // Сборка Horizon: каталог сразу на загрузчике Horizon.
+  if (horizonFits(pr.version, loader)) return { fVer: pr.version, fLoader: 'horizon' }
   return {
     fVer: pr.version || ANY_VERSION,
     fLoader: F_LOADERS.includes(loader) ? loader : ANY_LOADER,
@@ -341,7 +345,7 @@ async function loadPacks(): Promise<MillidaPack[]> {
   // живёт долго, а версия на проверке появляется в середине дня, и ждать
   // протухания кэша проверяющему незачем.
   const [packs] = await Promise.all([
-    cachedCatalog('millida:packs', async () => (await millidaPacks()) || []),
+    cachedCatalog(langKey('millida:packs'), async () => (await millidaPacks()) || []),
     refreshReviewQueue(),
   ])
   return packs

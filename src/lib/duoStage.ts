@@ -1,5 +1,5 @@
 import type { AnimationClip } from './cosmeticAnimation'
-import type { DuoScene } from './duoEmotes'
+import type { DuoScene } from './duoScenes'
 import { emoteSequence } from './emoteSequence'
 import type { EmoteSequence } from './emoteSequence'
 
@@ -49,6 +49,12 @@ export function duoStage(scene: DuoScene, seconds: number): DuoStage {
   }
 }
 
-/** One half of a paired emote on its own: no wind-up or loop is borrowed from the other scenes in the file. */
-export const soloSequence = (clip: AnimationClip | null): EmoteSequence | null =>
-  clip ? emoteSequence({ [clip.name]: clip }, clip) : null
+/**
+ * One half of a paired emote on its own: no wind-up or loop is borrowed from the other scenes in the file. It repeats:
+ * the clips are short and end in the rest pose, a preview played once showed two figures standing still.
+ */
+export const soloSequence = (clip: AnimationClip | null): EmoteSequence | null => {
+  if (!clip) return null
+  const again = { ...clip, loop: true }
+  return emoteSequence({ [again.name]: again }, again)
+}

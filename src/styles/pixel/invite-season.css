@@ -1,0 +1,6 @@
+/* Вещь месяца за друга (friends/SeasonGift.tsx): свой чанк. */
+/* Вещь месяца за друга (InviteTab, SeasonGift). */
+.inv-season { display: flex; align-items: center; gap: 14px; background-color: color-mix(in srgb, var(--sh-tone, var(--m-accent)) 18%, var(--m-panel, #1c1a24)); }
+.inv-season-txt { display: grid; gap: 4px; min-width: 0; }
+.inv-season-txt b { font-size: 17px; font-weight: 900; }
+.inv-season-txt small { color: var(--m-fg-muted); font-size: 13px; }

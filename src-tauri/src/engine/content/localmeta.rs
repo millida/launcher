@@ -18,7 +18,7 @@ const NESTED_DEPTH: u32 = 3;
 /// Bumped whenever the parser starts extracting a new field: cache entries are
 /// keyed by (size, mtime), so without it an old cache would keep answering with
 /// fields the previous version never filled in.
-const META_REV: u32 = 11;
+const META_REV: u32 = 13;
 
 /// A `breaks` entry as the mod author wrote it: which mod, and under what
 /// version range. `"breaks": {"fabric-api": "<0.144.3+26.1"}` means "needs a
@@ -48,6 +48,11 @@ pub struct LoaderRelations {
     /// requirement written as a list of alternatives is kept as `*`.
     #[serde(default)]
     pub require_ranges: Vec<BreakRule>,
+    /// The game version this manifest accepts, as its author wrote it: a Fabric/Quilt predicate list
+    /// (alternatives joined by `||`) or a Maven range from mods.toml. Empty when it names none,
+    /// or only a bare version, which Forge reads as «recommended» and not as a requirement.
+    #[serde(default)]
+    pub game_range: String,
 }
 
 /// Metadata read from the content file itself (fabric.mod.json, mods.toml,
@@ -445,6 +450,33 @@ fn forge_relations(text: &str) -> (String, Vec<String>, Vec<BreakRule>) {
     (own, requires, breaks)
 }
 
+/// The versions a mods.toml asks of the mods it requires, in predicate syntax (`>=1.5.2`): the
+/// Forge twin of fabric.mod.json's `depends`. The launch moves a mod that does not meet them to a
+/// file that does, before the loader refuses the build. A list of alternative ranges and the
+/// environment ids are left out: those are the loader's to judge.
+fn forge_require_ranges(text: &str) -> Vec<BreakRule> {
+    let mut out: Vec<BreakRule> = vec![];
+    for (header, kv) in toml_sections(text) {
+        if !header.starts_with("dependencies.") {
+            continue;
+        }
+        let Some(id) = kv.get("modId") else { continue };
+        let ty = kv.get("type").map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+        let mandatory = match kv.get("mandatory") {
+            Some(v) => v.trim() == "true",
+            None => ty.is_empty() || ty == "required",
+        };
+        let range = kv.get("versionRange").map(|r| r.trim().to_string()).unwrap_or_default();
+        let one_range = !range.contains("],") && !range.contains("),");
+        let environment = matches!(id.as_str(), "minecraft" | "forge" | "neoforge");
+        if ty == "incompatible" || !mandatory || environment || range.is_empty() || range == "*" || !one_range || out.iter().any(|b| &b.id == id) {
+            continue;
+        }
+        out.push(BreakRule { id: id.clone(), range: maven_range(&range) });
+    }
+    out
+}
+
 /// The range a mods.toml puts on the loader itself. The loader is never a
 /// dependency to install, so `forge_relations` drops it with the other
 /// environment ids; this is the one place its version survives.
@@ -455,6 +487,38 @@ fn forge_loader_range(text: &str, loader: &str) -> String {
         .find(|(_, kv)| kv.get("modId").is_some_and(|id| id == loader) && kv.get("type").is_none_or(|t| !t.eq_ignore_ascii_case("incompatible")))
         .and_then(|(_, kv)| kv.get("versionRange").cloned())
         .map(|r| r.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// What a mods.toml asks of the game itself: the `minecraft` dependency, when it is a range.
+fn forge_game_range(text: &str) -> String {
+    toml_sections(text)
+        .into_iter()
+        .filter(|(header, _)| header.starts_with("dependencies."))
+        .find(|(_, kv)| kv.get("modId").is_some_and(|id| id == "minecraft") && kv.get("type").is_none_or(|t| !t.eq_ignore_ascii_case("incompatible")))
+        .and_then(|(_, kv)| kv.get("versionRange").cloned())
+        .map(|r| r.trim().to_string())
+        .filter(|r| r.starts_with(['[', '(']))
+        .unwrap_or_default()
+}
+
+/// The game range of a fabric.mod.json (`depends.minecraft`) or quilt.mod.json (the `minecraft`
+/// entry of `quilt_loader.depends`); a list is alternatives.
+fn fabric_game_range(v: &Value, quilt: bool) -> String {
+    let versions = |x: &Value| -> String {
+        match x {
+            Value::String(s) => s.trim().to_string(),
+            Value::Array(a) => a.iter().filter_map(|i| i.as_str()).map(str::trim).collect::<Vec<_>>().join(" || "),
+            _ => String::new(),
+        }
+    };
+    if !quilt {
+        return versions(&v["depends"]["minecraft"]);
+    }
+    v["quilt_loader"]["depends"]
+        .as_array()
+        .and_then(|a| a.iter().find(|d| d["id"].as_str() == Some("minecraft")))
+        .map(|d| versions(&d["versions"]))
         .unwrap_or_default()
 }
 
@@ -477,7 +541,7 @@ fn loader_relations(jar: &mut Jar) -> Vec<LoaderRelations> {
         let (requires, breaks) = fabric_rules(&v, quilt);
         let loader_range = if quilt { String::new() } else { fabric_loader_range(&v) };
         let require_ranges = if quilt { vec![] } else { break_list(&v["depends"]) };
-        out.push(LoaderRelations { loader: (if quilt { "quilt" } else { "fabric" }).into(), requires, breaks, loader_range, require_ranges });
+        out.push(LoaderRelations { loader: (if quilt { "quilt" } else { "fabric" }).into(), requires, breaks, loader_range, require_ranges, game_range: fabric_game_range(&v, quilt) });
     }
     for file in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
         let Some(text) = entry_text(jar, file) else { continue };
@@ -488,7 +552,8 @@ fn loader_relations(jar: &mut Jar) -> Vec<LoaderRelations> {
         }
         let (_, requires, breaks) = forge_relations(&text);
         let loader_range = forge_loader_range(&text, loader);
-        out.push(LoaderRelations { loader: loader.into(), requires, breaks, loader_range, require_ranges: vec![] });
+        let require_ranges = forge_require_ranges(&text);
+        out.push(LoaderRelations { loader: loader.into(), requires, breaks, loader_range, require_ranges, game_range: forge_game_range(&text) });
     }
     out
 }
@@ -958,8 +1023,31 @@ pub fn fabric_bridge_installed(profile: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forge_version_ranges_of_required_mods_are_kept() {
+        let toml = "[[dependencies.sb]]\n modId=\"sophisticatedcore\"\n mandatory=true\n versionRange=\"[1.5.2,)\"\n[[dependencies.sb]]\n modId=\"minecraft\"\n mandatory=true\n versionRange=\"[1.21.1]\"\n[[dependencies.sb]]\n modId=\"opt\"\n mandatory=false\n versionRange=\"[2,)\"\n";
+        let got = forge_require_ranges(toml);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].id.as_str(), got[0].range.as_str()), ("sophisticatedcore", ">=1.5.2"));
+    }
     use std::io::Write;
     use zip::write::SimpleFileOptions;
+
+    /// The game a manifest accepts, as each loader's file spells it.
+    #[test]
+    fn game_range_is_read_from_each_manifest() {
+        let fabric = |text: &str| fabric_game_range(&lenient_json(text).unwrap(), false);
+        assert_eq!(fabric(r#"{"depends":{"minecraft":">=1.20 <1.21"}}"#), ">=1.20 <1.21");
+        assert_eq!(fabric(r#"{"depends":{"minecraft":["1.21","1.21.1"]}}"#), "1.21 || 1.21.1", "a list is alternatives");
+        assert_eq!(fabric(r#"{"depends":{"fabric-api":"*"}}"#), "", "no requirement on the game");
+        let quilt = lenient_json(r#"{"quilt_loader":{"depends":[{"id":"minecraft","versions":">=1.20"},"fabric-api"]}}"#).unwrap();
+        assert_eq!(fabric_game_range(&quilt, true), ">=1.20");
+        let toml = "[[dependencies.sodium]]\nmodId=\"minecraft\"\ntype=\"required\"\nversionRange=\"[1.21,1.22)\"\n";
+        assert_eq!(forge_game_range(toml), "[1.21,1.22)");
+        let bare = "[[dependencies.sodium]]\nmodId=\"minecraft\"\nversionRange=\"1.20.1\"\n";
+        assert_eq!(forge_game_range(bare), "", "a bare version is only «recommended» to Forge");
+    }
 
     /// The bridge is recognised by file name too, because a jar the metadata
     /// reader could not open is exactly the one that would silently turn the

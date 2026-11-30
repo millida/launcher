@@ -21,7 +21,7 @@ import { FriendRow } from '../components/friends/FriendRow'
 import { AddRows, exactOf, isTechnicalNick, requestFor, sendRequest, useNickLookup } from '../components/friends/FriendSearch'
 import { FriendsEmpty } from '../components/friends/FriendsEmpty'
 import { unreadText } from '../components/friends/ChatRow'
-import { PlayTogether } from '../components/friends/PlayTogether'
+import { PlayWithFriends } from '../components/friends/PlayWithFriends'
 import { RequestsTab } from '../components/friends/RequestsTab'
 import { InviteTab } from '../components/friends/InviteTab'
 import { useFriendStreaks } from '../state/friendStreaks'
@@ -70,6 +70,7 @@ export function Friends({ on }: { on: boolean }) {
   const friends = useFriends((s) => s.friends)
   const reqIn = useFriends((s) => s.reqIn)
   const reqOut = useFriends((s) => s.reqOut)
+  const failed = useFriends((s) => s.failed)
   const rooms = useRooms((s) => s.rooms)
   const millida = useHasMillida()
   const [tab, setTabState] = useState<FriendsTab>(loadTab)
@@ -263,7 +264,7 @@ export function Friends({ on }: { on: boolean }) {
 
   const friendsTab = () => {
     if (loading) return <Skeleton />
-    if (!friends.length) return needle ? null : <FriendsEmpty myNick={myNick} onFind={() => findRef.current?.focus()} />
+    if (!friends.length) return needle ? null : failed ? <Skeleton /> : <FriendsEmpty myNick={myNick} onFind={() => findRef.current?.focus()} />
     if (!visible.length) return needle && !candidate ? <p className="faint-note fr-none">{t('Никого не нашли')}</p> : null
     if (view === 'hours') return byHours.map((f, i) => row(f, i + 1))
     return (
@@ -417,7 +418,7 @@ export function Friends({ on }: { on: boolean }) {
 
           <div className="stack fr-list" id="frList" data-private data-section="friends_list">
             {addFirst ? addRows : null}
-            {tab === 'friends' && !needle && friends.length ? <PlayTogether /> : null}
+            {tab === 'friends' && !needle ? <PlayWithFriends onFind={() => findRef.current?.focus()} /> : null}
             {tab === 'friends' ? (
               friendsTab()
             ) : tab === 'invite' ? (

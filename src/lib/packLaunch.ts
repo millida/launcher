@@ -7,7 +7,8 @@ import type { InstallTask } from '../state/installs'
 import { useProfiles } from '../state/profiles'
 import { showToast } from '../state/ui'
 import { keyCatalogPack } from './installKeys'
-import { catalogPackSlug, packLaunchStep, packNeedsCheck, packUpdateFor } from './packUpdate'
+import { catalogPackSlug, packCardWanted, packLaunchStep, packNeedsCheck, packUpdateFor } from './packUpdate'
+import { inTime } from './deadline'
 import type { PackCard, PackLaunchStep, PackUpdate, PackUpdateOutcome } from './packUpdate'
 import { t } from '../i18n'
 
@@ -49,6 +50,9 @@ export const packAutoUpdateOn = (profile: string): Promise<boolean> =>
     () => false,
   )
 
+/** Past this the installed version starts; the card keeps loading into the cache for the next Play. */
+export const PACK_CARD_WAIT_MS = 4_000
+
 /** What Play does with a catalogue build before the game starts. */
 export async function packStepForLaunch(profile: string): Promise<PackLaunchStep> {
   if (!hasTauri() || !profile) return { kind: 'launch' }
@@ -56,15 +60,15 @@ export async function packStepForLaunch(profile: string): Promise<PackLaunchStep
   const settings = await loadProfileSettings(profile).catch(() => null)
   const slug = catalogPackSlug(settings)
   if (!slug || !packNeedsCheck(settings)) return { kind: 'launch' }
-  // The card is the slow part (a network round trip): it is asked for while the local switch is read.
-  const cardAsked: Promise<PackCard> = loadPackView(slug).then(
-    (view) => ({ view }),
-    (error: unknown) => ({ error }),
-  )
   const state = await packAutoUpdate(profile).catch(() => null)
   const autoUpdate = !!state?.catalog && state.on
   const forced = !!state?.catalog && state.forced
-  return packLaunchStep(settings, await cardAsked, autoUpdate, forced)
+  if (!packCardWanted(settings, autoUpdate, forced)) return { kind: 'launch' }
+  const card: PackCard = await inTime(loadPackView(slug), PACK_CARD_WAIT_MS).then(
+    (view) => ({ view }),
+    (error: unknown) => ({ error }),
+  )
+  return packLaunchStep(settings, card, autoUpdate, forced)
 }
 
 /**

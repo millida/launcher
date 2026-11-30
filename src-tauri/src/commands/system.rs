@@ -381,10 +381,17 @@ pub async fn show_after_update() -> Result<(), String> {
     super::blocking(engine::mark_show_after_update).await?
 }
 
+/// How the window got open: `emergency` when a rescue had to turn the GPU off (the page says so in a toast).
+#[derive(serde::Serialize)]
+pub struct PageMode {
+    pub emergency: bool,
+}
+
 /// Liveness ping from the webview; without it the self-heal path kicks in.
 #[tauri::command]
-pub fn frontend_ready(app: tauri::AppHandle) {
+pub fn frontend_ready(app: tauri::AppHandle) -> PageMode {
     engine::mark_frontend_ready();
+    let emergency = crate::webview_health::page_came_up();
     crate::background::replay(&app);
     // Started with the system and still in the tray a minute later: the page has
     // sent its start and checked for updates, the window is no longer needed.
@@ -401,6 +408,7 @@ pub fn frontend_ready(app: tauri::AppHandle) {
             }
         });
     }
+    PageMode { emergency }
 }
 
 #[tauri::command]
@@ -422,6 +430,13 @@ pub async fn cache_size() -> Result<u64, String> {
 // Clears the launcher cache (the cache folder inside the launcher data, not the game folder).
 pub async fn clear_cache() -> Result<u64, String> {
     super::blocking(engine::clear_cache).await
+}
+
+/// Free bytes on the disk that holds the game folder; `None` when the system does not say.
+#[tauri::command]
+pub async fn free_disk_space() -> Option<u64> {
+    super::blocking(|| engine::free_disk_bytes(&engine::game_root())).await.ok()
+        .flatten()
 }
 
 /// Settings → «Место на диске»: what every build takes, by folder. Walks the whole game folder.

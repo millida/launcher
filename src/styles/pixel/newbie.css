@@ -1,0 +1,41 @@
+/* Первые шаги: компактная карточка справа под панелью аккаунта. Срез 10, сплошная рамка общим слоем (--px-ol). */
+.newbie {
+  position: absolute; z-index: 5; right: 20px; top: 124px; width: 330px; padding: 12px 12px 8px;
+  display: flex; flex-direction: column; gap: 8px; color: #fff;
+  background: rgba(10, 30, 16, 0.84);
+  --px-n: 10px; clip-path: var(--px-10);
+  --px-ol: rgba(0, 0, 0, 0.5); --px-ol-w: 3px;
+  --px-ft: rgba(255, 255, 255, 0.12); --px-ft-w: 3px; --px-fb: rgba(0, 0, 0, 0.35); --px-fb-w: 5px;
+  animation: newbie-in 320ms var(--m-ease-smooth) both;
+}
+.newbie.fold { padding-bottom: 12px; }
+@keyframes newbie-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+.newbie-head { display: flex; align-items: center; gap: 8px; height: 22px; }
+.newbie-head b { flex: 1; min-width: 0; font: 900 16px/1 var(--m-font); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+.newbie-n { font: 800 13px/1 var(--m-font); color: #ffd23f; }
+.newbie-x { display: grid; place-items: center; width: 22px; height: 22px; color: rgba(255, 255, 255, 0.55); background: none; border: 0; cursor: pointer; }
+.newbie-x:hover { color: #fff; }
+.newbie-x svg { width: 12px; height: 12px; }
+.newbie-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.newbie-bar i { height: 6px; background: rgba(255, 255, 255, 0.16); }
+.newbie-bar i.half { background: #ffd23f; }
+.newbie-bar i.on { background: var(--m-accent); }
+.newbie-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* Все строки одной высоты, колонки фиксированы: номер, название, награда, кнопка 72px. */
+.newbie-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) 40px 64px; align-items: center; column-gap: 8px; height: 32px; opacity: 0.55; }
+.newbie-row.cur, .newbie-row.got { opacity: 1; }
+.newbie-no { display: grid; place-items: center; width: 16px; height: 16px; font: 800 12px/1 var(--m-font); color: rgba(255, 255, 255, 0.6); }
+.newbie-row.got .newbie-no { color: var(--m-accent); }
+.newbie-no svg { width: 14px; height: 14px; }
+.newbie-lab { font: 700 14px/1 var(--m-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.newbie-row.got .newbie-lab { color: rgba(255, 255, 255, 0.55); }
+.newbie-gain { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; font: 800 13px/1 var(--m-font); color: #ffd23f; }
+.newbie-btn { width: 64px; min-width: 64px; height: 26px; padding: 0; justify-content: center; font-size: 12px; }
+.newbie-btn:disabled { opacity: 0.5; }
+/* Манекен без своего скина: кнопка в лобби на месте гардероба, чуть выше (под ногами фигуры). */
+.lobby-skin-cta { animation: newbie-nudge 2.4s var(--m-ease-smooth) infinite; }
+@keyframes newbie-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .newbie, .lobby-skin-cta { animation: none; } }
+@media (max-width: 1100px) { .newbie { width: 300px; right: 12px; } }
+/* Низкое окно: остаётся одна строка - текущий шаг, баннер справа не задеваем. */
+@media (max-height: 800px) { .newbie-row:not(.cur) { display: none; } }

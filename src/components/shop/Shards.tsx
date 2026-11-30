@@ -3,7 +3,7 @@ import { Head, Shard, toneStyle } from './parts'
 import { Ruby } from '../Ruby'
 import { ItemShot } from './Today'
 import { FragBar } from './rarityUi'
-import { fragmentTopUp } from '../daily/chestDrops'
+import { topUpOf } from '../daily/chestDrops'
 import { intlTag, useT } from '../../i18n'
 
 /**
@@ -44,7 +44,7 @@ export function ShardsSection({
       <div className="td-grid is-row">
         {items.map((w) => {
           const prog = started.get(w.item.code)
-          const price = prog ? (prog.topUp ?? fragmentTopUp(w.item.rarity, prog.have)) : 0
+          const price = prog ? topUpOf(prog, w.item.rarity) : 0
           const topUp = prog && prog.have > 0 && prog.have < prog.need && onTopUp && price > 0 ? { ...prog, topUp: price } : null
           return (
             <div key={w.item.code} className="sh-card td-tile" style={toneStyle(w.item)} data-kind="craft" data-id={w.item.code}>

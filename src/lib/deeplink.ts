@@ -181,6 +181,10 @@ function handle(raw: string) {
     setScreen('skins')
     return
   }
+  if (action === 'shop') {
+    setScreen('rubies')
+    return
+  }
   if (action === 'friends') {
     setScreen('friends')
     return

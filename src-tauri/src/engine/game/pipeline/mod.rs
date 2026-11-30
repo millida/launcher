@@ -206,7 +206,7 @@ async fn mods_step(
                     forget_no_mod_notice(&profile);
                 }
                 Ok(ModPlaced::Absent(why)) => {
-                    out.no_mod = why.code();
+                    out.no_mod = why.telemetry_code();
                     // Without a Millida login there are no purchases to miss.
                     if millida_token().is_some() {
                         if let Some(text) = take_no_mod_notice(&profile, why) {
@@ -278,7 +278,7 @@ async fn mods_step(
 }
 
 /// Longest the launch looks for the mods the build is missing before it starts without them.
-const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Missing dependencies of the build's mods, put in before the game: a mod that requires another
 /// one the build does not have stops the loader before the window (17.5 % of all crashes).
@@ -292,13 +292,35 @@ async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) ->
                 .collect::<Vec<_>>().join("; ");
             Err(format!("Нельзя запустить сборку после удаления мода: {}. Отключи зависящий мод или установи удалённый снова.", details))
         }
-        Ok(found) if !found.installed.is_empty() => {
-            warn(&app, &format!("Доставили моды, без которых сборка не запустится: {}", found.installed.join(", ")));
+        Ok(found) => {
+            report_dep_steps(&app, &found.steps);
+            if !found.installed.is_empty() {
+                warn(&app, &format!("Доставили зависимость: {}", found.installed.join(", ")));
+            }
+            // A build the loader will refuse is not started into the crash: the window offers to find
+            // the mod, update the one built for another game, or switch it off. Asked once; Play
+            // again starts it as it is.
+            if !found.refitted.is_empty() {
+                warn(&app, &format!("Подобрали версию: {}", found.refitted.join(", ")));
+            }
+            let problems = found.problems();
+            if !problems.is_empty() && problems_first_time(&profile, &problems) {
+                let game_version = load_profiles().into_iter().find(|p| p.name == profile).map(|p| p.version).unwrap_or_default();
+                warn_mod_problems(&app, &ModProblemsNotice { profile: profile.clone(), game_version, problems });
+                return Err("Запуск отменён: в сборке есть моды, с которыми игра не запустится".into());
+            }
             Ok(found.installed.len() as u32)
         }
-        _ => Ok(0),
+        Err(_) => {
+            // Out of time: what was written ahead of the network is good for two minutes, so the next
+            // Play looks again instead of waiting a day.
+            retry_soon(&profile);
+            report_dep_steps(&app, &[DepStep { id: String::new(), result: "timeout", source: "none", ms: DEPS_BUDGET.as_millis() as u64 }]);
+            Ok(0)
+        }
     }
 }
+
 
 /// What Start needs from Prepare.
 struct Ready {
@@ -347,7 +369,7 @@ fn prepare_pack(
     app: &AppHandle,
     profile: &str,
     spec: &PackLaunch,
-    token_job: Option<super::launch_pre::Job<Result<Vec<String>, String>>>,
+    token_job: Option<super::launch_pre::Job<Result<Vec<String>, KeyRefusal>>>,
     java_pick: Node<Option<PathBuf>>,
 ) -> (Node<Arc<Ready>>, Node<()>) {
     let game_dir = profile_dir(profile);
@@ -364,11 +386,12 @@ fn prepare_pack(
             };
             match got {
                 Ok(t) => Ok(t),
-                Err(e) => {
-                    if let Ok(Some(PackAccess::Lost(reason))) = pack_access(&slug).await {
+                Err(refusal) if refusal.outage => Err(refusal.text),
+                Err(refusal) => {
+                    if let Some(PackAccess::Lost(reason)) = pack_access_for_launch(&slug).await {
                         return Err(forfeit_pack(&app, &profile, &slug, &reason).await);
                     }
-                    Err(e)
+                    Err(refusal.text)
                 }
             }
         })
@@ -693,7 +716,8 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         Some(sv) => Some(server_join_target(&game_version, sv).await),
         None => None,
     };
-    let args = jvm_args(&ArgsInput {
+    let java_major = java_major_of_bin(&ready.java);
+    let mut args = jvm_args(&ArgsInput {
         v: &ready.v,
         main_class: &ready.main_class,
         classpath: &ready.classpath,
@@ -711,13 +735,23 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         auto_tune: heap.auto_tune,
         world: quick.world.as_deref(),
         server: join_target.as_deref().map(|sv| (game_version.as_str(), sv)),
-        java_major: java_major_of_bin(&ready.java),
+        java_major,
         platform: &platform,
     });
+    // The class archive of the JVM (Java 19+): the game reads it on every start after the first.
+    // A catalogue pack keeps its own arguments and is left alone.
+    if pack.is_none()
+        && !super::cds::blocked_by_agent(&args)
+        && super::cds::wanted(&settings, java_major, settings["jvmArgs"].as_str().unwrap_or(""))
+    {
+        if let (Some(major), Some(dir)) = (java_major, super::cds::folder()) {
+            super::cds::add_to(&mut args, &super::cds::archive_path(&dir, &profile, &game_version, &loader_id, major));
+        }
+    }
     // Токен для мода — узкий, из /launcher/mod-session; нет его — мод без входа.
     // Millida mod token: short, separate from the Microsoft account token, taken from the Millida API (/launcher/mod-session).
     let mod_token = if mods.own_mod {
-        let got = pre.mod_token().await;
+        let got = pre.mod_token(pending && who.auth.token.is_empty()).await;
         perf.mod_token(got.code());
         note_mod_token(&profile, got.code());
         if got == ModToken::Failed {

@@ -11,13 +11,12 @@ import { word } from '../shop/rarity'
 import { DAILY_CONFIG } from './config'
 import { t } from '../../i18n'
 import { plural } from '../../lib/format'
-import { adventCols, isAdvent } from './advent'
 
 export type CycleDay = DailyStatus['cycle'][number]
 
 /** Ответ службы плюс поле, которого старая служба ещё не шлёт. */
 export type DailyView = DailyStatus & {
-  /** ISO-время, когда откроется следующий сундук. Нет — считаем по UTC. */
+  /** ISO-время, когда откроется следующий сундук. Нет — считаем по Москве. */
   nextAt?: string | null
 }
 
@@ -78,14 +77,13 @@ export function dayState(status: DailyView | null, day: number): DayState {
   return status.cycleDay + 1 === day ? 'next' : ''
 }
 
-/** Когда откроется следующая клетка: поле сезона, поле службы или ближайшая полночь UTC. */
+/** Когда откроется следующая клетка: поле сезона, поле службы или ближайшая полночь по Москве (граница суток службы). */
 export function nextResetAt(status: DailyView | null, now = Date.now()): number {
   const season = status?.season?.nextUnlockAt ? Date.parse(status.season.nextUnlockAt) : NaN
   if (Number.isFinite(season) && season > now) return season
   const fromServer = status?.nextAt ? Date.parse(status.nextAt) : NaN
   if (Number.isFinite(fromServer) && fromServer > now) return fromServer
-  const d = new Date(now)
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)
+  return (Math.floor((now + MSK_MS) / DAY_MS) + 1) * DAY_MS - MSK_MS
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -116,12 +114,28 @@ export function daysWord(n: number): string {
    Две копии таблицы держатся равными руками: поменял там — поменяй тут.
    ============================================================ */
 
-/** Сколько дней показывает лента. */
+/** Сколько дней в обычном сезоне. */
 export const TRACK_DAYS = 28
+
+/** A season never runs past two months: a bigger number from the service would build that many cells and hang the pass and the shop. */
+export const SEASON_MAX_DAYS = 62
+
+/** Сколько клеток в этом сезоне: число службы, иначе сколько клеток она прислала, но не меньше обычного. */
+export function seasonDays(status: DailyView | null | undefined): number {
+  const sent = status?.season?.cells
+  const days = typeof sent === 'number' && Number.isInteger(sent) && sent > 0 ? sent : Math.max(TRACK_DAYS, status?.track?.length ?? 0)
+  return Math.min(days, SEASON_MAX_DAYS)
+}
+
+/** Новогодний сезон: зимняя сцена и свои клетки, прогноза по обычной таблице у него нет. */
+export const isNewYear = (status: DailyView | null | undefined): boolean => status?.season?.theme === 'newyear'
+
 /** Дней в неделе трека. */
 export const CYCLE_DAYS = 7
 
 const DAY_MS = 86_400_000
+/** МСК — UTC+3 круглый год. */
+const MSK_MS = 3 * 3_600_000
 
 const shards = (amount: number): Reward => ({ kind: 'SHARDS', amount })
 const rubies = (amount: number): Reward => ({ kind: 'RUBIES', amount })
@@ -166,10 +180,10 @@ export function seasonCell(n: number): { free: Reward[]; plus: Reward[] } {
   }
 }
 
-/** Номер суток UTC «сегодня»: по `nextAt` службы, иначе по часам. */
+/** Номер московских суток «сегодня»: по `nextAt` службы, иначе по часам. */
 export function todayKey(status: DailyView | null, now = Date.now()): number {
   const next = status?.nextAt ? Date.parse(status.nextAt) : NaN
-  return Number.isFinite(next) ? Math.round(next / DAY_MS) - 1 : Math.floor(now / DAY_MS)
+  return Number.isFinite(next) ? Math.round(next / DAY_MS) - 1 : Math.floor((now + MSK_MS) / DAY_MS)
 }
 
 /**
@@ -186,8 +200,18 @@ export type TrackReward =
       rarity?: Rarity
     }
 
+const EMPTY_CELL: { free: Reward[]; plus: Reward[] } = { free: [], plus: [] }
+
+const assembles = (list: TrackReward[]) => list.some((r) => r.kind === 'FRAGMENTS' && !!r.assembles)
+
+/** Вехи — крупные карточки: клетки, где собирается вещь, а без таких — конец каждой недели. */
+export function milestonesOf(cols: TrackCol[]): Set<number> {
+  const built = cols.filter((c) => assembles(c.free) || assembles(c.plus)).map((c) => c.n)
+  return new Set(built.length ? built : cols.filter((c) => c.n % CYCLE_DAYS === 0).map((c) => c.n))
+}
+
 export interface TrackCol {
-  /** Сквозной номер дня ленты, 1…28. */
+  /** Сквозной номер дня ленты, с 1. */
   n: number
   /** День недели 1…7. */
   cycleDay: number
@@ -200,15 +224,15 @@ export interface TrackCol {
 }
 
 /**
- * Лента на 28 дней. Служба прислала всё — берём как есть; прислала меньше —
- * остальное по таблице сезона (прогноз клиента).
+ * Лента сезона. Служба прислала всё — берём как есть; прислала меньше —
+ * остальное по таблице обычного сезона (прогноз клиента), у новогоднего — пусто.
  */
-export function longTrack(status: DailyView | null, days = TRACK_DAYS): TrackCol[] {
+export function longTrack(status: DailyView | null, days = seasonDays(status)): TrackCol[] {
   const src = status?.track
   if (!status || !src?.length) return []
   return Array.from({ length: days }, (_, i) => {
     const d: DailyTrackDay | undefined = src[i]
-    const cell = d ?? seasonCell(i + 1)
+    const cell = d ?? (isNewYear(status) || i >= TRACK_DAYS ? EMPTY_CELL : seasonCell(i + 1))
     return {
       n: i + 1,
       cycleDay: (i % CYCLE_DAYS) + 1,
@@ -253,16 +277,17 @@ export function seasonOf(status: DailyView): DailySeason {
   return {
     id: 'legacy',
     day: status.cycleDay,
-    endsAt: new Date((start + TRACK_DAYS) * DAY_MS).toISOString(),
+    endsAt: new Date((start + seasonDays(status)) * DAY_MS).toISOString(),
     nextUnlockAt: new Date(nextResetAt(status)).toISOString(),
   }
 }
 
+/** Служба без `missed` шлёт подписчику `future` и для дня, который уже прошёл: его видно по бесплатной строке. */
+const pastPlus = (plus: CellState, free: CellState): CellState => (plus === 'future' && free !== 'future' ? 'missed' : plus)
+
 /** Лента с состояниями клеток. `own` — есть подписка PLUS. */
 export function passCols(status: DailyView | null, own: boolean): PassCol[] {
   if (!status) return []
-  // Декабрь: новогодний календарь, свои правила (advent.ts).
-  if (isAdvent(status)) return adventCols(status, own)
   const open = seasonOf(status).day
   const legacy = !seasonal(status)
   const guess = (n: number): CellState => {
@@ -273,8 +298,17 @@ export function passCols(status: DailyView | null, own: boolean): PassCol[] {
   return longTrack(status).map((c) => {
     const src = c.forecast ? undefined : status.track?.[c.n - 1]
     const freeState = src?.freeState ?? guess(c.n)
-    const plusRaw = src?.plusState && src.plusState !== 'locked' ? src.plusState : legacy ? guess(c.n) : freeState === 'future' ? 'future' : 'ready'
-    return { ...c, freeState, plusState: own ? plusRaw : 'locked' }
+    // Состояние PLUS решает служба; сами додумываем, только когда она поля не прислала.
+    const plusState = src?.plusState
+      ? pastPlus(src.plusState, freeState)
+      : !own
+        ? 'locked'
+        : legacy
+          ? guess(c.n)
+          : freeState === 'future'
+            ? 'future'
+            : 'ready'
+    return { ...c, freeState, plusState }
   })
 }
 
@@ -323,4 +357,10 @@ export function rowTotals(cols: TrackCol[], row: Row) {
     }
   }
   return { shards, rubies, chests }
+}
+
+/** «30 д 12 ч», а в последние сутки — «12:34:56»: сколько осталось до конца события. */
+export function eventLeft(ms: number): string {
+  if (ms >= DAY_MS) return t('{d} д {h} ч', { d: Math.floor(ms / DAY_MS), h: Math.floor((ms % DAY_MS) / 3_600_000) })
+  return timerText(ms)
 }

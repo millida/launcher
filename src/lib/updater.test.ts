@@ -21,6 +21,8 @@ let manifest = { version: '2.0.302', critical: false }
 let stageFails = false
 let pluginFindsVersion: string | null = '2.0.302'
 let pluginHangs = false
+let pluginFailsTimes = 0
+const reported: unknown[] = []
 let games: string[] = []
 const pluginCheckOptions: Array<{ timeout?: number } | undefined> = []
 const toasts: Array<[string, string | undefined]> = []
@@ -54,6 +56,10 @@ mock.module('@tauri-apps/plugin-updater', () => ({
   check: async (opts?: { timeout?: number }) => {
     calls.pluginCheck++
     pluginCheckOptions.push(opts)
+    if (pluginFailsTimes > 0) {
+      pluginFailsTimes--
+      throw new Error('error sending request for url (https://launcher-storage.millida.net/v2/latest.json)')
+    }
     if (pluginHangs) return new Promise(() => {})
     if (!pluginFindsVersion) return null
     return {
@@ -72,7 +78,7 @@ mock.module('@tauri-apps/plugin-process', () => ({
 mock.module('./prefs', () => ({ readPref: (_k: string, d: string) => d, writePref: () => {}, hydratePrefs: async () => {} }))
 mock.module('../state/ui', () => ({ showToast: (text: string, kind?: string) => void toasts.push([text, kind]) }))
 mock.module('./api', () => ({ openExt: () => {} }))
-mock.module('./crash', () => ({ reportError: async () => {} }))
+mock.module('./crash', () => ({ reportError: async (_w: string, e: unknown) => void reported.push(e) }))
 mock.module('./telemetry', () => ({
   cancelAppExit: () => {},
   track: () => {},
@@ -93,6 +99,8 @@ describe('обновление лаунчера лежит на диске у я
     manifest = { version: '2.0.302', critical: false }
     pluginFindsVersion = '2.0.302'
     pluginHangs = false
+    pluginFailsTimes = 0
+    reported.length = 0
     games = []
     pluginCheckOptions.length = 0
     toasts.length = 0
@@ -212,5 +220,28 @@ describe('обновление лаунчера лежит на диске у я
     const res = await U.checkForUpdate(true)
     expect(res).toBeNull()
     expect(toasts).toEqual([['Сервер не ответил вовремя — повтори попытку', 'error']])
+  })
+
+  test('один обрыв проверки плагина — тихий повтор, ошибки игроку и в отчёт нет', async () => {
+    pluginFailsTimes = 1
+    const res = await U.autoUpdate()
+    expect(res?.version).toBe('2.0.302')
+    expect(calls.pluginCheck, 'вторая попытка прошла').toBe(2)
+    expect(reported).toEqual([])
+  })
+
+  test('плагин не достучался дважды — проверку делает ядро, и сбоя плагина в отчёте нет', async () => {
+    pluginFailsTimes = 2
+    const res = await U.autoUpdate()
+    expect(res?.version, 'ядро нашло ту же версию по своему каналу').toBe('2.0.302')
+    expect(reported, 'ядро ответило — жаловаться не на что').toEqual([])
+    expect(useUpdate.getState().version).toBe('2.0.302')
+  })
+
+  test('при запуске обрыв проверки не мешает: лаунчер открывается, проверка идёт в фоне', async () => {
+    pluginFailsTimes = 1
+    expect(await U.bootUpdate()).toBe(false)
+    expect(useUpdate.getState().bootPhase).toBe('idle')
+    expect(reported).toEqual([])
   })
 })
