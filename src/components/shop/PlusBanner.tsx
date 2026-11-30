@@ -3,7 +3,6 @@ import { Ruby } from '../Ruby'
 import { ChestArt } from '../daily/ChestArt'
 import { PLUS_PASS } from '../daily/chestDrops'
 import { usePlusPass } from '../daily/passTotals'
-import { daysWord } from '../daily/track'
 import { DIAMOND_ITEM_PCT, PLUS_ITEM_PCT, type PlusEconomy, type ShopTier } from '../../lib/rubies'
 import type { PlusTier } from '../../lib/gameProfile'
 import { Shard } from './parts'
@@ -75,21 +74,20 @@ export function TierBtn({ tier, label, onClick, track, size = 'lg' }: { tier: Pl
  */
 export function PlanCard({ tier }: { tier: PlusTier }) {
   const t = useT()
-  const pass = usePlusPass()
   const diamond = tier === 'DIAMOND'
   return (
     <span className={'pl-plan' + (diamond ? ' is-diamond' : '')}>
       {diamond ? (
         <span className="pl-now">
           <BoltArt size={16} />
-          {t('без ожидания')}
+          {t('сразу всё')}
         </span>
       ) : null}
       <span className="pl-plan-art">
         <PlusMark tier={tier} height={diamond ? 34 : 46} shine />
       </span>
       <PlusChips tier={tier} />
-      {diamond ? <b className="pl-all">+ {t('без ожидания')}</b> : <small className="pl-month">{t('награды по дням, {days}', { days: daysWord(pass.days), n: pass.days })}</small>}
+      {diamond ? <b className="pl-all">+ {t('сразу всё')}</b> : <small className="pl-month">{t('награды по дням, 28 дней')}</small>}
     </span>
   )
 }

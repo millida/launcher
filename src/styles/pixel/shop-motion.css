@@ -8,8 +8,8 @@
 [data-off] *, [data-off] *::before, [data-off] *::after { animation-play-state: paused !important; }
 
 /* Скидки дня: карточки въезжают по очереди одной кривой. */
-/* Одно появление: общий fly-in (12-pixel.css); лесенка ≤ 40 мс на карточку и только для первых шести. td-rise убран: две анимации на одной карточке накладывались. */
-:root:root .screen.on .td-card { animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
+:root .td-card { animation: td-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(min(var(--i, 0), 6) * 60ms); }
+@keyframes td-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 /* Вещь парит без наклона: поворот пиксельной картинки рвал пиксели («кривые»). */
 :root .td-rail.is-live .td-card .sv-shot > img, 
 :root .td-rail.is-live .td-card .sv-shot .sh-art { animation: td-hover 3.6s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.7s); will-change: transform; }
@@ -39,7 +39,7 @@
 @keyframes pb-glint { 0%, 64% { transform: translateX(-200%) skewX(-18deg); } 92%, 100% { transform: translateX(700%) skewX(-18deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-:root .td-shot > img, :root .td-rail.is-live .td-card .sv-shot > img, :root .td-rail.is-live .td-card .sv-shot .sh-art, 
+:root .td-card, :root .td-shot > img, :root .td-rail.is-live .td-card .sv-shot > img, :root .td-rail.is-live .td-card .sv-shot .sh-art, 
 :root .td-rail.is-live .td-card .sv-card-pick::after, :root .bn-claim, :root .pb::after { animation: none !important; }
 }
 
@@ -55,16 +55,3 @@
 .bs .sd-got { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .bs .sd-got > span { font-size: 12px; color: var(--m-fg-muted); max-width: 280px; }
 .bs .sd-got .rar-fbar { width: 220px; }
-
-/* Лента события: пока грузится — место зарезервировано (недельный путь 495 + «Подарить другу» 87 + зазор 44). */
-.sh-event-slot { display: flex; flex-direction: column; gap: 44px; }
-.sh-event-slot[data-hold] { min-height: 626px; }
-@media (max-width: 1100px) { .sh-event-slot { gap: 22px; } }
-
-/* Заглушка высоты под «Следующий сезон», пока правила грузятся (без скачка макета). */
-.ns-hold { height: 277px; margin-top: 12px; background: var(--m-surface-2); --px-n: 10px; clip-path: var(--px-10); }
-/* Узкая витрина (≤ 1100 px): «Следующий сезон» в одну колонку выше, недельный путь ниже. */
-@container shop (max-width: 1100px) {
-  .ns-hold { height: 339px; }
-  .sh-event-slot[data-hold] { min-height: 608px; }
-}

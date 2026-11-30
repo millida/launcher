@@ -254,12 +254,9 @@ fn runtime_base(major: u64, arch: Option<&str>) -> String {
 /// Иначе каждая попытка упиралась в «Папка не пуста (os error 145)» (273
 /// игрока за две недели, телеметрия 25.09.2026). Новые запасные идут первыми.
 fn runtime_dirs(base: &str) -> Vec<PathBuf> {
-    java_roots().iter().flat_map(|root| runtime_dirs_in(root, base)).collect()
-}
-
-fn runtime_dirs_in(root: &Path, base: &str) -> Vec<PathBuf> {
+    let root = data_dir().join("java");
     let prefix = format!("{}~", base);
-    let mut alts: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(root)
+    let mut alts: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&root)
         .map(|rd| {
             rd.flatten()
                 .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix) && e.path().is_dir())
@@ -384,7 +381,7 @@ async fn install_runtime_as(app: &AppHandle, major: u64, arch: Option<&'static s
     if let Some(d) = managed_runtime(&base) {
         return Ok(d);
     }
-    let root = java_root();
+    let root = data_dir().join("java");
     std::fs::create_dir_all(&root).map_err(|e| io_fail("Установка Java", &root, &e))?;
     sweep_leftovers(&root, &base);
     let staging = root.join(format!(".{}-new-{}", base, unique_tag()));
@@ -431,11 +428,8 @@ pub(crate) fn managed_runtime_home(bin: &Path) -> Option<PathBuf> {
 
 /// Наш ли это рантайм и какой: (major, arch) по имени его папки.
 fn managed_identity(bin: &Path) -> Option<(PathBuf, u64, Option<&'static str>)> {
-    java_roots().iter().find_map(|root| managed_identity_in(root, bin))
-}
-
-fn managed_identity_in(root: &Path, bin: &Path) -> Option<(PathBuf, u64, Option<&'static str>)> {
-    let rel = bin.strip_prefix(root).ok()?;
+    let root = data_dir().join("java");
+    let rel = bin.strip_prefix(&root).ok()?;
     let name = rel.components().next()?.as_os_str().to_str()?.to_string();
     let base = name.split('~').next()?;
     let (num, arch) = match base.strip_suffix("-x64") {
@@ -458,25 +452,6 @@ pub(crate) async fn reinstall_managed_java(app: &AppHandle, bin: &Path) -> Optio
     Some(install_runtime(app, major, arch).await.map(|d| java_bin(&d)))
 }
 
-fn auto_picked_system_major(bin: &Path) -> Option<u64> {
-    let major = u64::from(java_major_of_bin(bin)?);
-    (JAVA_MAJORS.contains(&major) && java_present(major).as_deref() == Some(bin)).then_some(major)
-}
-
-pub(crate) fn java_replaceable(bin: &Path) -> bool {
-    managed_identity(bin).is_some() || auto_picked_system_major(bin).is_some()
-}
-
-pub(crate) async fn replace_damaged_java(app: &AppHandle, bin: &Path) -> Result<PathBuf, String> {
-    if let Some(reinstalled) = reinstall_managed_java(app, bin).await {
-        return reinstalled;
-    }
-    let Some(major) = auto_picked_system_major(bin) else {
-        return Ok(bin.to_path_buf());
-    };
-    install_managed_java(app, major).await
-}
-
 pub(crate) async fn ensure_java(app: &AppHandle, major: u64) -> Result<PathBuf, String> {
     let major = if major == 16 { 17 } else { major };
     if let Some(bin) = bundled_java(major) {
@@ -489,31 +464,6 @@ pub(crate) async fn ensure_java(app: &AppHandle, major: u64) -> Result<PathBuf, 
         return Ok(sys);
     }
     install_managed_java(app, major).await
-}
-
-/// The Java a Forge/NeoForge installer runs on. On Linux a distribution OpenJDK links the system
-/// zlib, and zlib-ng (Fedora 40+, Arch) compresses to other bytes: the jarsplitter and binarypatcher
-/// outputs then fail the installer's own «Expected/Actual» check (markerM2, DotG on Forge 1.20.1,
-/// 26.11.2026). Our Temurin carries its own zlib, so the installer gets it; the game itself still
-/// runs on the Java the build picked. A failed download keeps the picked Java: an install that
-/// may still pass is better than one refused before it starts.
-pub(crate) async fn installer_java(app: &AppHandle, picked: PathBuf) -> PathBuf {
-    if !cfg!(target_os = "linux") || is_flatpak() || managed_identity(&picked).is_some() {
-        return picked;
-    }
-    let Some(major) = java_major_of_bin(&picked).map(u64::from).filter(|m| JAVA_MAJORS.contains(m)) else {
-        return picked;
-    };
-    if let Some(d) = managed_runtime(&runtime_base(major, None)) {
-        return java_bin(&d);
-    }
-    match install_managed_java(app, major).await {
-        Ok(bin) => bin,
-        Err(e) => {
-            eprintln!("[java] установщик загрузчика пойдёт на выбранной Java {}: своя не скачалась ({})", picked.display(), e);
-            picked
-        }
-    }
 }
 
 /// `ensure_java` without the download: the Java it would answer with, if that is already on this
@@ -1135,7 +1085,7 @@ fn required_majors() -> std::collections::HashSet<u32> {
 pub fn list_java_runtimes() -> Vec<JavaRuntime> {
     let need = required_majors();
     let mut out: Vec<JavaRuntime> = vec![];
-    for rd in java_roots().iter().filter_map(|root| std::fs::read_dir(root).ok()) {
+    if let Ok(rd) = std::fs::read_dir(data_dir().join("java")) {
         for e in rd.flatten() {
             // «21» и запасные «21~метка» — одна и та же Java.
             let name = e.file_name().to_string_lossy().to_string();
@@ -1191,18 +1141,9 @@ pub(crate) fn java_major_at(path: &Path) -> Option<u32> {
     parse_major(&java_version_of(path)?)
 }
 
-/// `java -version` answers within a second; a cold disk with an antivirus takes longer, a hung binary forever.
-const VERSION_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
-
 pub(crate) fn java_version_of(path: &Path) -> Option<String> {
-    let mut cmd = Command::new(ansi_safe_path(path));
-    quiet(&mut cmd).arg("-version");
-    // A java.exe an antivirus holds never answers; without a limit the whole launch waited for it.
-    let deadline = std::time::Instant::now() + VERSION_LIMIT;
-    match output_unless_stopped(&mut cmd, || std::time::Instant::now() > deadline) {
-        Ok(Ran::Done(out)) => version_line(&String::from_utf8_lossy(&out.stderr)),
-        _ => None,
-    }
+    let out = quiet(&mut Command::new(ansi_safe_path(path))).arg("-version").output().ok()?;
+    version_line(&String::from_utf8_lossy(&out.stderr))
 }
 
 /// Java binaries the launcher discovered on its own: managed runtimes under the
@@ -1210,7 +1151,7 @@ pub(crate) fn java_version_of(path: &Path) -> Option<String> {
 fn java_candidates() -> Vec<PathBuf> {
     let mut cands: Vec<PathBuf> = vec![];
     let bin_name = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
-    for rd in java_roots().iter().filter_map(|root| std::fs::read_dir(root).ok()) {
+    if let Ok(rd) = std::fs::read_dir(data_dir().join("java")) {
         // временные папки распаковки («.21-new-…») рантаймами не считаются
         for e in rd.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')) {
             let b = if cfg!(target_os = "macos") { e.path().join("Contents/Home/bin").join(bin_name) }
@@ -1472,7 +1413,7 @@ mod tests {
 
     #[test]
     fn managed_runtime_is_recognised_by_its_folder() {
-        let root = java_root();
+        let root = data_dir().join("java");
         let bin = |dir: &str| root.join(dir).join("bin").join("java");
         let id = |dir: &str| managed_identity(&bin(dir)).map(|(_, m, a)| (m, a));
         assert_eq!(id("21"), Some((21, None)));
@@ -1480,22 +1421,6 @@ mod tests {
         assert_eq!(id("8-x64"), Some((8, Some("x64"))), "Intel-сборка под Rosetta");
         assert_eq!(id("99"), None, "версию вне списка лаунчер не ставит");
         assert_eq!(managed_identity(Path::new("/usr/lib/jvm/java-21/bin/java")), None, "системную Java не трогаем");
-    }
-
-    /// Java downloaded before the game folder took its own `java` stays ours: found, allowed, reused.
-    #[test]
-    fn java_in_the_old_root_is_still_managed() {
-        let old = std::env::temp_dir().join(format!("millida-java-old-{}", unique_tag()));
-        let new = std::env::temp_dir().join(format!("millida-java-new-{}", unique_tag()));
-        std::fs::create_dir_all(old.join("21~a")).unwrap();
-        std::fs::create_dir_all(new.join("21")).unwrap();
-        let bin = old.join("21").join("bin").join("java");
-        assert_eq!(managed_identity_in(&old, &bin).map(|(_, m, _)| m), Some(21));
-        assert_eq!(managed_identity_in(&new, &bin), None);
-        let found: Vec<PathBuf> = [&new, &old].iter().flat_map(|r| runtime_dirs_in(r, "21")).collect();
-        assert_eq!(found, vec![new.join("21"), old.join("21"), old.join("21~a")], "the new root first, the old one still searched");
-        let _ = std::fs::remove_dir_all(&old);
-        let _ = std::fs::remove_dir_all(&new);
     }
 
     #[test]

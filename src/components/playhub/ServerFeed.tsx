@@ -4,7 +4,6 @@ import { Icon } from '../Icon'
 import type { SnapshotServer } from '../../lib/snapshot'
 import { loadFeedPage, type FeedSort } from './data'
 import { useT } from '../../i18n'
-import { LoadFail } from '../loadfail/LoadFail'
 
 /**
  * Бесконечная лента серверов рейтинга (правка владельца 23.09.2026, 19:42):
@@ -103,7 +102,11 @@ export function ServerFeed({
           <Icon id="i-search" /> {t('Ничего не нашли')}
         </span>
       ) : null}
-      {failed ? <LoadFail shape={list.length ? 'inline' : 'section'} retryKey="server-feed" track="retry" onRetry={() => more(offset)} /> : null}
+      {failed ? (
+        <button className="btn md secondary ph-feed-retry" data-track="retry" onClick={() => more(offset)}>
+          <Icon id="i-restart" /> {t('Повторить')}
+        </button>
+      ) : null}
       <div ref={tail} className="ph-feed-tail" aria-hidden="true"></div>
     </div>
   )

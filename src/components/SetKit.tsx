@@ -114,17 +114,15 @@ export function Segs<T extends string | number>({
   value,
   options,
   onPick,
-  disabled,
 }: {
   value: T
   options: [T, string][]
   onPick: (v: T) => void
-  disabled?: (v: T) => boolean
 }) {
   return (
     <div className="segs">
       {options.map(([v, label]) => (
-        <button key={String(v)} data-nosound className={'seg' + (value === v ? ' on' : '')} disabled={disabled?.(v)} onClick={() => onPick(v)}>
+        <button key={String(v)} data-nosound className={'seg' + (value === v ? ' on' : '')} onClick={() => onPick(v)}>
           {label}
         </button>
       ))}

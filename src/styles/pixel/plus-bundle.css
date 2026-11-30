@@ -43,7 +43,7 @@ html.m-lite .nf { display: inline-flex; gap: 10px; }
 html.m-lite .nf-face { animation: none; }
 
 /* ---------- Плитки ---------- */
-.pb2 .pb-body { grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: 14px; padding: 10px 16px 14px; }
+.pb2 .pb-body { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; padding: 10px 16px 14px; }
 .pb2 .pb-parts { grid-template-columns: 1fr 2fr 1.2fr 1fr 1fr; gap: 8px; overflow: visible; }
 .pb2 .pb-part { position: relative; min-height: 132px; justify-content: flex-end; gap: 2px; padding: 8px 6px 9px; }
 .pb2 .pb-part-art { height: 70px; overflow: visible; }
@@ -51,10 +51,7 @@ html.m-lite .nf-face { animation: none; }
 .pb2 .pb-part-art .shard, .pb2 .pb-part-art > svg { max-height: 60px; }
 .pb2 .pb-part-n { display: inline-flex; align-items: center; gap: 4px; font-size: 19px; }
 .pb-part-cap { font-size: 12px; font-weight: 800; color: var(--m-fg-muted); }
-.pb2 .pb-buy { flex-direction: row; width: auto; min-width: 0; }
-.pb2 .pb-buy > .pb-btn { flex: 1 1 0; min-width: 0; }
-:root:root .pb2 .pb-gift { flex: none; width: 58px; height: 58px; padding: 0; }
-:root:root .pb2 .pb-gift > svg.icon { width: 24px; height: 24px; }
+.pb2 .pb-buy { min-width: 180px; }
 :root:root .pb2 .pb-btn { height: 54px; font-size: 19px; }
 .pb-stamp {
   position: absolute; top: 5px; right: 5px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px;
@@ -113,6 +110,8 @@ html.m-lite .nf-face { animation: none; }
 
 /* Узкий контейнер (гардероб, окно 1280): плитка — компактный ряд, кнопка под плитками. */
 @container shop (max-width: 1180px) {
+  .pb2 .pb-body { grid-template-columns: 1fr; justify-items: stretch; }
+  .pb2 .pb-buy { width: auto; min-width: 0; }
   :root:root .pb2 .pb-btn { height: 46px; font-size: 17px; }
   .pb2 .pb-head .pm, .pb2 .pb-head svg, .pb2 .pb-head img { max-height: 34px; width: auto; }
   .pb2 .pb-part { min-height: 104px; padding: 6px 4px 7px; }
@@ -156,14 +155,8 @@ html.m-lite .nf-face { animation: none; }
   background: color-mix(in srgb, #e8364f 26%, var(--m-surface-2)); --px-n: 10px; clip-path: var(--px-10);
 }
 .mo-art { display: grid; place-items: center; width: 168px; height: 132px; padding: 0; border: 0; cursor: pointer; background: rgba(0, 0, 0, .3); --px-n: 5px; clip-path: var(--px-5); }
-.mo-art img { width: 124px; height: 124px; object-fit: contain; transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
-.mo-art:hover:not(:disabled) img { transform: scale(1.06); }
-.mo-art:active:not(:disabled) img { transform: scale(0.98); }
-/* Одно появление при заходе: transform/opacity, один раз; повторный рендер её не перезапускает. */
-.mo { animation: mo-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-@keyframes mo-in { from { opacity: 0; transform: translateY(10px); } }
-.mo .sh-timer b { font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .mo { animation: none; } }
+.mo-art img { width: 150px; height: 150px; object-fit: contain; }
+.mo-art:hover:not(:disabled) { filter: brightness(1.12); }
 .mo-mid { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .mo-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mo-once {
@@ -177,7 +170,7 @@ html.m-lite .nf-face { animation: none; }
 @container shop (max-width: 960px) {
   .mo { gap: 14px; padding: 8px 14px 8px 8px; }
   .mo-art { width: 110px; height: 92px; }
-  .mo-art img { width: 84px; height: 84px; }
+  .mo-art img { width: 100px; height: 100px; }
   .mo-n { font-size: 36px; }
   :root:root .mo-btn { min-width: 150px; height: 50px; font-size: 19px; }
 }

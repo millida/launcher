@@ -56,7 +56,7 @@ export function FreeDaily() {
 
   const r = view.reward
   const amount = r && 'amount' in r && typeof r.amount === 'number' ? r.amount : 0
-  // Награда неизвестна — подарок.
+  // Календарь прячет содержимое клетки до забора: вместо награды — подарок.
   const art = !r ? (
     <PxIcon name="gift" size={84} />
   ) :

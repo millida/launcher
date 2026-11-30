@@ -1,5 +1,4 @@
 import { MODRINTH_API, api, mirrorAsset, sharedFetch } from '../../lib/api'
-import { isServerTrouble } from '../../lib/net/backoff'
 import type { PremiumPack } from '../../lib/premium'
 import { hasTauri } from '../../ipc/tauri'
 import { millidaPacks } from '../../ipc/commands'
@@ -8,7 +7,7 @@ import { toCard } from '../../state/servers'
 import type { RatingServer } from '../../state/servers'
 import type { SnapshotServer } from '../../lib/snapshot'
 import { ANARCHY, ONEBLOCK_PACK, OWN_SERVER_ADDR, OWN_SERVER_MODE, OWN_SERVER_SLUG } from '../../lib/ownServer'
-import { getLocale, t } from '../../i18n'
+import { t } from '../../i18n'
 import { marketPacks } from '../../lib/paidPacks'
 
 /**
@@ -191,34 +190,21 @@ async function modesFromSummary(): Promise<LiveMode[]> {
     .sort((a, b) => b.stats.online - a.stats.online)
 }
 
-/** An empty shelf is asked again only after this: retrying on every open hit an ailing API with ~30 requests. */
-export const MODES_EMPTY_TTL_MS = 5 * 60_000
-
-/** The per-category fallback is for a service without the summary, never for one that is down. */
-export const modesFallbackAllowed = (err: unknown): boolean => !isServerTrouble(err)
-
-let modesCache: { list: Promise<LiveMode[]>; until: number } | null = null
+let modesCache: Promise<LiveMode[]> | null = null
 export function loadLiveModes(): Promise<LiveMode[]> {
-  if (modesCache && Date.now() < modesCache.until) return modesCache.list
-  const entry = { list: Promise.resolve<LiveMode[]>([]), until: Infinity }
-  entry.list = modesFromSummary()
-    .then(
-      (l) => (l.length ? l : modesByCategory()),
-      (e: unknown) => {
-        if (modesFallbackAllowed(e)) return modesByCategory()
-        throw e
-      },
-    )
+  if (modesCache) return modesCache
+  modesCache = modesFromSummary()
+    .then((l) => (l.length ? l : modesByCategory()))
+    .catch(() => modesByCategory())
     .catch((e): LiveMode[] => {
       console.error('[playhub] modes', e)
       return []
     })
     .then((l) => {
-      if (!l.length) entry.until = Date.now() + MODES_EMPTY_TTL_MS
+      if (!l.length) modesCache = null
       return l
     })
-  modesCache = entry
-  return entry.list
+  return modesCache
 }
 
 function modesByCategory(): Promise<LiveMode[]> {
@@ -279,23 +265,17 @@ export async function loadFeedPage(
 }
 
 /** Наш каталог сборок: в приложении — своя команда, в браузере — тот же адрес. */
-let packsCache: { key: string; p: Promise<MillidaPack[]> } | null = null
+let packsCache: Promise<MillidaPack[]> | null = null
 export function loadCatalogPacks(): Promise<MillidaPack[]> {
-  const key = getLocale()
-  if (packsCache?.key !== key) {
-    const mine = {
-      key,
-      p: (hasTauri() ? millidaPacks() : api<MillidaPack[]>('/catalog/packs'))
-        .then((l) => (Array.isArray(l) ? l : []))
-        .catch((e) => {
-          console.error('[playhub] packs', e)
-          if (packsCache === mine) packsCache = null
-          return [] as MillidaPack[]
-        }),
-    }
-    packsCache = mine
-  }
-  return packsCache.p.then(marketPacks)
+  if (!packsCache)
+    packsCache = (hasTauri() ? millidaPacks() : api<MillidaPack[]>('/catalog/packs'))
+      .then((l) => (Array.isArray(l) ? l : []))
+      .catch((e) => {
+        console.error('[playhub] packs', e)
+        packsCache = null
+        return []
+      })
+  return packsCache.then(marketPacks)
 }
 
 /**

@@ -803,6 +803,7 @@
 .hi-warn { font-size: 12.5px; color: var(--m-warning); }
 .hi-hint { font-size: 12.5px; color: var(--m-fg-subtle); }
 .hi-err { font-size: 12.5px; color: var(--m-danger); }
+.hi-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--m-fg-subtle); }
 .hi-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .hi-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 6px; text-align: center; }
 .hi-empty > svg { width: 32px; height: 32px; color: var(--m-accent); }
@@ -899,9 +900,13 @@
 .ph-card.act:hover .ph-act-ic { color: var(--px-on-accent, #06200e); background-color: var(--m-accent); }
 
 /* Чипы всех режимов на экране «Режимы». */
+.ph-feed-retry { align-self: center; }
 .ph-feed-tail { height: 1px; }
 
 .ph-mine-art { background: color-mix(in srgb, var(--m-bg) 55%, #000); }
+.ph-noans { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 16px; color: var(--m-fg-subtle); background-color: var(--m-surface); --px-n: 10px; clip-path: var(--px-10); }
+.ph-noans > svg { width: 18px; height: 18px; color: var(--m-warning); }
+.ph-noans b { flex: 1; font-size: 14px; color: var(--m-fg); }
 /* «Импорт» и «Новая сборка» в верхней полосе экрана (правка 23.09.2026, 21:10). */
 .ph-bar { display: inline-flex; gap: 8px; align-items: center; }
 
@@ -2071,7 +2076,7 @@ button.ph-hs:hover > .ph-hs-img { transform: scale(1.03); }
 .ph-list.ph-st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .ph-list.ph-st-grid.is-shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 760px) { .ph-list.ph-st-grid.is-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.ph-st-grid > :is(.ph-feed-tail, .hs-none) { grid-column: 1 / -1; }
+.ph-st-grid > :is(.ph-feed-tail, .ph-feed-retry, .hs-none) { grid-column: 1 / -1; }
 .ph-st { cursor: pointer; }
 .ph-st.off .ph-st-media > :is(img, .ph-st-fb) { opacity: 0.6; }
 .ph-st-fb { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: var(--m-inset); }

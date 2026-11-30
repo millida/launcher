@@ -50,12 +50,6 @@ export interface WeeklyPath {
   plusHoursBoost: number
   /** Докупить недостающие звёзды: только когда пройдено ≥ 70 % пути. */
   boost: { available: boolean; missing: number; pricePerStar: number; price: number } | null
-  /** `workshop` — «Мастерская Деда Мороза» (декабрь 2026). */
-  theme?: string
-  /** Вещи недель события, которые уже собраны. */
-  collected?: string[]
-  /** Собраны все вещи события: золотая расцветка одной из них на выбор. null — выбирать нечего. */
-  gold?: { choices: ItemRef[] } | null
 }
 
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
@@ -80,14 +74,14 @@ export type WeeklyAny = { path: WeeklyPath; parcel?: undefined } | { parcel: Wee
 export const loadWeeklyAny = (): Promise<WeeklyAny> =>
   api<unknown>('/rubies/weekly').then((d) => {
     const x = d as Partial<WeeklyPath> | null
-    if (x && Array.isArray(x.steps) && Array.isArray(x.tasks)) return { path: d as WeeklyPath }
+    if (x && Array.isArray(x.steps) && Array.isArray(x.tasks ?? [])) return { path: d as WeeklyPath }
     if (isParcel(d)) return { parcel: { ...d, choices: Array.isArray(d.choices) ? d.choices : null } }
     return null
   })
 
 export const loadWeeklyPath = () =>
   api<WeeklyPath>('/rubies/weekly').then((d) =>
-    d && Array.isArray((d as Partial<WeeklyPath>).steps) && Array.isArray((d as Partial<WeeklyPath>).tasks) ? d : null,
+    d && Array.isArray((d as Partial<WeeklyPath>).steps) && Array.isArray((d as Partial<WeeklyPath>).tasks ?? []) ? d : null,
   )
 export const claimWeeklyStep = (at: number) =>
   api<{ path: WeeklyPath; balance: number; shards: number; granted: WeeklyReward }>('/rubies/weekly/claim', post({ at }))

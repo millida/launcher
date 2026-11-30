@@ -2,7 +2,6 @@
 // The Millida token goes into the Authorization header only for api.millida.net. Microsoft and Ely.by tokens never get here.
 use crate::engine::*;
 use serde_json::Value;
-use std::time::Duration;
 
 pub const MILLIDA_API: &str = "https://api.millida.net/v2";
 
@@ -20,7 +19,7 @@ pub fn api_error_message(text: &str) -> Option<String> {
         _ => return None,
     };
     let out = out.trim();
-    if out.is_empty() || out.chars().count() > 400 {
+    if out.is_empty() || out.len() > 400 {
         return None;
     }
     Some(out.to_string())
@@ -40,10 +39,6 @@ fn is_dot_segment(segment: &str) -> bool {
 /// bearer token for endpoints outside the launcher API.
 // The request path is checked: it must stay inside /v2/ on the same server, no .. and no swapped host.
 fn api_url(path: &str) -> Result<url::Url, String> {
-    api_url_at(MILLIDA_API, path)
-}
-
-fn api_url_at(root: &str, path: &str) -> Result<url::Url, String> {
     if !path.starts_with('/') || path.contains(['\r', '\n', '\0']) {
         return Err("bad path".into());
     }
@@ -51,7 +46,7 @@ fn api_url_at(root: &str, path: &str) -> Result<url::Url, String> {
     if segments.split(['/', '\\']).any(is_dot_segment) {
         return Err("bad path".into());
     }
-    let base = url::Url::parse(&format!("{}/", root)).map_err(|_| "bad path".to_string())?;
+    let base = url::Url::parse(&format!("{}/", MILLIDA_API)).map_err(|_| "bad path".to_string())?;
     let resolved = base.join(&path[1..]).map_err(|_| "bad path".to_string())?;
     let same_origin = resolved.scheme() == base.scheme()
         && resolved.host() == base.host()
@@ -183,83 +178,6 @@ fn remember_in(cache: &mut std::collections::BTreeMap<String, Tagged>, key: Stri
     }
 }
 
-const CATALOG_ROUTE: &str = "/cosmetics/catalog";
-
-/// One file for one answer: the size on disk is bounded by a single catalog.
-const CATALOG_COPY: &str = "cache/cosmetics-catalog.etag";
-
-/// First line of the copy, the body follows. `sum` covers the ETag and the body: a damaged copy
-/// under a live ETag would be confirmed by every 304.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct CatalogMark {
-    key: String,
-    etag: String,
-    sum: String,
-}
-
-/// Which request the copy on disk answers; None for any other address. The account is named by its
-/// id and not by the token, which is replaced by every renewal, and only as a hash: the server hides
-/// partner items from some accounts and shows unreleased ones to others.
-fn catalog_key(
-    method: &str,
-    path: &str,
-    token: Option<&String>,
-    url: &str,
-    market: Option<&str>,
-    lang: Option<&str>,
-    tz: Option<&str>,
-) -> Option<String> {
-    if method != "GET" || path.split('?').next() != Some(CATALOG_ROUTE) {
-        return None;
-    }
-    let account = match token {
-        Some(t) => Some(format!("account:{}", token_claims(t)?["sub"].as_str().filter(|id| !id.is_empty())?)),
-        None => None,
-    };
-    Some(sha256_hex(etag_key(account.as_ref(), url, market, lang, tz).as_bytes()))
-}
-
-fn catalog_sum(etag: &str, body: &str) -> String {
-    sha256_hex(format!("{}\n{}", etag, body).as_bytes())
-}
-
-fn read_catalog_copy(root: &std::path::Path, key: &str) -> Option<Tagged> {
-    let file = safe_join(root, CATALOG_COPY).ok()?;
-    let limit = (ETAG_CACHE_BUDGET / 4 + 1024) as u64;
-    if std::fs::metadata(&file).ok()?.len() > limit {
-        return None;
-    }
-    let text = std::fs::read_to_string(&file).ok()?;
-    let (head, body) = text.split_once('\n')?;
-    let mark: CatalogMark = serde_json::from_str(head).ok()?;
-    let usable = mark.key == key
-        && mark.sum == catalog_sum(&mark.etag, body)
-        && reqwest::header::HeaderValue::from_str(&mark.etag).is_ok();
-    usable.then(|| Tagged { etag: mark.etag, body: body.to_string() })
-}
-
-fn write_catalog_copy(root: &std::path::Path, key: &str, etag: &str, body: &str) -> Result<(), String> {
-    if body.len() > ETAG_CACHE_BUDGET / 4 {
-        return Ok(());
-    }
-    let mark = CatalogMark { key: key.to_string(), etag: etag.to_string(), sum: catalog_sum(etag, body) };
-    let head = serde_json::to_string(&mark).map_err(|e| e.to_string())?;
-    write_bytes_atomic(&safe_join(root, CATALOG_COPY)?, format!("{}\n{}", head, body).as_bytes())
-}
-
-async fn stored_catalog(key: String) -> Option<Tagged> {
-    tokio::task::spawn_blocking(move || read_catalog_copy(&data_dir(), &key)).await.ok().flatten()
-}
-
-fn store_catalog(key: String, etag: String, body: String) {
-    // The answer is already in hand: a failed write only means the next start downloads it again.
-    tokio::task::spawn_blocking(move || {
-        if let Err(e) = write_catalog_copy(&data_dir(), &key, &etag, &body) {
-            eprintln!("[api] the cosmetics catalog copy was not saved: {e}");
-        }
-    });
-}
-
 /// Сколько ждать ответа (заголовков) до дубля: каталог отвечает за 0,3–0,6 с,
 /// холодный запрос сервера — до нескольких секунд; дубль — только хвосту.
 const HEDGE_AFTER: std::time::Duration = std::time::Duration::from_millis(2500);
@@ -272,27 +190,11 @@ where
     Fut1: std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
     Fut2: std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
 {
-    hedged_if(|| true, first, second).await
-}
-
-/// The hedge goes out only if `allowed` says so at the moment it is due: on our own API the duplicate is paid from
-/// the spare budget, so a slow or failing service is not handed twice the requests.
-async fn hedged_if<A, F1, F2, Fut1, Fut2>(allowed: A, first: F1, second: F2) -> Result<reqwest::Response, reqwest::Error>
-where
-    A: FnOnce() -> bool,
-    F1: FnOnce() -> Fut1,
-    F2: FnOnce() -> Fut2,
-    Fut1: std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
-    Fut2: std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
-{
     let a = first();
     tokio::pin!(a);
     tokio::select! {
         r = &mut a => return r,
         _ = tokio::time::sleep(HEDGE_AFTER) => {}
-    }
-    if !allowed() {
-        return a.await;
     }
     let b = second();
     tokio::pin!(b);
@@ -347,134 +249,6 @@ fn repeatable(method: &str, path: &str) -> bool {
             && (READ_ONLY_POSTS.contains(&route) || SPARE_ANSWER_POSTS.contains(&route) || idempotent_post(route)))
 }
 
-/// Polls the server holds open on purpose until something happens (call signals up to 45 s).
-fn long_poll(path: &str) -> bool {
-    let (route, query) = path.split_once('?').unwrap_or((path, ""));
-    route.trim_end_matches('/').ends_with("/call/poll") || query.split('&').any(|pair| pair.starts_with("wait="))
-}
-
-/// A held poll is silent by design: a duplicate after the hedge delay would only keep a second
-/// connection hanging next to the first for every open launcher.
-fn hedgeable(method: &str, path: &str) -> bool {
-    repeatable(method, path) && !long_poll(path)
-}
-
-/// One call as a whole: the hedged send, the repeat on the spare pool and the body. The client's
-/// limits count per read, so a hung server used to hold a caller for over a minute.
-pub const API_BUDGET: Duration = Duration::from_secs(20);
-
-/// The client's read limit, the one the server sizes its held polls against.
-const HELD_BUDGET: Duration = Duration::from_secs(60);
-
-/// A read is cut at the budget. A held poll, and a write the server may still be working on
-/// (an assistant's reply takes up to 25 s, a pack review 35 s), get the read limit: cutting a
-/// write leaves the player not knowing whether it happened.
-fn budget_for(method: &str, path: &str) -> Duration {
-    if long_poll(path) || !repeatable(method, path) { HELD_BUDGET } else { API_BUDGET }
-}
-
-/// A failed call before it is spelled for the webview, so the core can judge it by its status
-/// and the server's code rather than by words of the text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ApiFailure {
-    /// None when no answer came: the network, a dead server, the budget.
-    pub status: Option<u16>,
-    /// The `code` of the server's JSON body.
-    pub code: Option<String>,
-    /// The server's own explanation.
-    pub message: Option<String>,
-    text: String,
-}
-
-impl ApiFailure {
-    fn unanswered(text: String) -> Self {
-        ApiFailure { status: None, code: None, message: None, text }
-    }
-
-    fn answered(status: u16, body: &str, server_wait: Option<u64>) -> Self {
-        ApiFailure { status: Some(status), code: error_code(body), message: api_error_message(body), text: failure_text(status, body, server_wait) }
-    }
-
-    fn session_over() -> Self {
-        ApiFailure { status: Some(401), code: None, message: None, text: UNAUTHORIZED.into() }
-    }
-
-    fn renewal_unreachable() -> Self {
-        ApiFailure { status: Some(503), code: None, message: None, text: REFRESH_UNAVAILABLE.into() }
-    }
-
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-
-    /// The wait a busy server (429/503) named in its Retry-After, in seconds.
-    pub fn retry_after_secs(&self) -> Option<u64> {
-        retry_after_of(&self.text)
-    }
-}
-
-/// The `; Retry-After: <s>` tail `failure_text` puts on a busy server's answer.
-pub(crate) fn retry_after_of(text: &str) -> Option<u64> {
-    let tail = text.rsplit_once("; Retry-After:")?.1.trim();
-    tail.parse::<u64>().ok()
-}
-
-impl From<ApiFailure> for String {
-    fn from(failure: ApiFailure) -> String {
-        failure.text
-    }
-}
-
-fn error_code(body: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    v.get("code")?.as_str().map(str::trim).filter(|c| !c.is_empty()).map(str::to_string)
-}
-
-/// The webview reads `http <status>` or `http <status>: <message>`, then `; Retry-After: <s>`
-/// when the server named its wait. A 401 stays bare: it asks for a renewal, not for words. The
-/// marketplace guard and a shortfall keep their own markers, which the webview matches first.
-fn failure_text(status: u16, body: &str, server_wait: Option<u64>) -> String {
-    if status == 401 {
-        return "http 401".into();
-    }
-    if let Some(reason) = off_platform_reason(body) {
-        return format!("{}{}", OFF_PLATFORM_PREFIX, reason);
-    }
-    if let Some(detail) = insufficient_funds_detail(body) {
-        return format!("{}{}", INSUFFICIENT_FUNDS_PREFIX, detail);
-    }
-    let failure = match api_error_message(body) {
-        Some(message) => format!("http {status}: {message}"),
-        None => format!("http {status}"),
-    };
-    match server_wait {
-        Some(s) => format!("{failure}; Retry-After: {s}"),
-        None => failure,
-    }
-}
-
-/// A call refused with 401 whose session could not be renewed. Only a dead session sends the
-/// player to sign in; a renewal that never reached the server is an outage, so the page's polls
-/// pause instead of asking again every few seconds.
-pub const REFRESH_UNAVAILABLE: &str = "http 503: refresh-unavailable";
-
-#[derive(Clone, Copy)]
-struct Call<'a> {
-    path: &'a str,
-    method: &'a str,
-    body: Option<&'a Value>,
-    market: Option<&'static str>,
-    lang: Option<&'static str>,
-    tz: Option<&'a str>,
-    budget: Duration,
-}
-
-impl<'a> Call<'a> {
-    fn new(path: &'a str, method: &'a str, body: Option<&'a Value>) -> Self {
-        Call { path, method, body, market: None, lang: None, tz: None, budget: budget_for(method, path) }
-    }
-}
-
 pub async fn millida_api(
     path: String,
     method: String,
@@ -493,53 +267,18 @@ pub async fn millida_api_in(
     lang: Option<&'static str>,
     tz: Option<&str>,
 ) -> Result<Value, String> {
-    let method = method.to_uppercase();
-    let call = Call { market, lang, tz, ..Call::new(&path, &method, body.as_ref()) };
-    exchange(&call, token).await.map_err(String::from)
-}
-
-async fn exchange(call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
-    exchange_at(MILLIDA_API, call, token).await
-}
-
-async fn exchange_at(base: &str, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
-    let done = match tokio::time::timeout(call.budget, exchange_unbounded(base, call, token)).await {
-        Ok(done) => done,
-        Err(_) => Err(ApiFailure::unanswered(no_answer_within(call.budget))),
-    };
-    note_api(match &done {
-        Ok(_) => ApiOutcome::Answered,
-        Err(failure) => outcome_of(failure.status),
-    });
-    done
-}
-
-/// The token never leaves this module: only a call without one can be aimed at a test server.
-#[cfg(test)]
-pub(crate) async fn anonymous_exchange_at(base: &str, path: &str, budget: Duration) -> Result<Value, ApiFailure> {
-    exchange_at(base, &Call { budget, ..Call::new(path, "GET", None) }, None).await
-}
-
-async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
-    let Call { path, method, body, market, lang, tz, .. } = *call;
-    let resolved = api_url_at(base, path).map_err(ApiFailure::unanswered)?;
+    let resolved = api_url(&path)?;
     let url = resolved.as_str();
-    if !matches!(method, "GET" | "POST" | "PATCH" | "PUT" | "DELETE") {
-        return Err(ApiFailure::unanswered("bad method".into()));
+    let m = method.to_uppercase();
+    if !matches!(m.as_str(), "GET" | "POST" | "PATCH" | "PUT" | "DELETE") {
+        return Err("bad method".into());
     }
-    let shared = shared_answer(method, path);
+    let shared = shared_answer(&m, &path);
     let token = token.filter(|t| !t.is_empty() && !shared);
-    let conditional = (method == "GET").then(|| etag_key(token.as_ref(), url, market, lang, tz));
-    let mut known = conditional.as_deref().and_then(remembered);
-    let on_disk = catalog_key(method, path, token.as_ref(), url, market, lang, tz);
-    if let (None, Some(key)) = (&known, &on_disk) {
-        known = stored_catalog(key.clone()).await;
-        if let (Some(memory), Some(k)) = (&conditional, &known) {
-            remember(memory.clone(), k.etag.clone(), k.body.clone());
-        }
-    }
+    let conditional = (m == "GET").then(|| etag_key(token.as_ref(), url, market, lang, tz));
+    let known = conditional.as_deref().and_then(remembered);
     let build_on = |c: reqwest::Client| {
-        let mut req = match method {
+        let mut req = match m.as_str() {
             "GET" => c.get(url),
             "POST" => c.post(url),
             "PATCH" => c.patch(url),
@@ -559,7 +298,7 @@ async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>) 
         if let Some(z) = tz {
             req = req.header(TZ_HEADER, z);
         }
-        if let Some(b) = body {
+        if let Some(b) = body.as_ref() {
             req = req.json(b);
         }
         match known.as_ref() {
@@ -573,31 +312,23 @@ async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>) 
     // GET без ответа за HEDGE_AFTER дублируется вторым пулом соединений: зависший
     // сокет или медленный узел больше не держат каталог десятки секунд. Запись
     // (POST/PUT…) не дублируем — она не идемпотентна.
-    let sent = if hedgeable(method, path) {
-        hedged_if(spare_api_attempt, || build().send(), || build_on(spare_client()).send()).await
-    } else {
-        build().send().await
-    };
+    let sent = if repeatable(&m, &path) { hedged(|| build().send(), || build_on(spare_client()).send()).await } else { build().send().await };
     // a connect/timeout error means the request never reached the server, so
     // retrying is safe for any method
     let res = match sent {
         Ok(r) => r,
-        Err(e) if (e.is_connect() || e.is_timeout()) && spare_api_attempt() => {
-            tokio::time::sleep(Duration::from_millis(600)).await;
-            build_on(spare_client()).send().await.map_err(|e| ApiFailure::unanswered(net_err(&e)))?
+        Err(e) if e.is_connect() || e.is_timeout() => {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            build_on(spare_client()).send().await.map_err(|e| net_err(&e))?
         }
-        Err(e) => return Err(ApiFailure::unanswered(net_err(&e))),
+        Err(e) => return Err(net_err(&e)),
     };
     let status = res.status();
     if status == reqwest::StatusCode::NOT_MODIFIED {
         if let Some(k) = known {
-            return parse_api_body(&k.body).map_err(ApiFailure::unanswered);
+            return parse_api_body(&k.body);
         }
     }
-    // A busy server names its own wait; it rides in the failure text so the page's polling loops can honour it.
-    let server_wait = (status.as_u16() == 429 || status.as_u16() == 503)
-        .then(|| res.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()))
-        .flatten();
     let etag = res
         .headers()
         .get(reqwest::header::ETAG)
@@ -605,21 +336,32 @@ async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>) 
         .map(str::to_string);
     let text = match read_capped(res, JSON_MAX_BYTES).await {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
-        Err(e) if status.is_success() => return Err(ApiFailure::unanswered(e)),
+        Err(e) if status.is_success() => return Err(e),
         Err(_) => String::new(),
     };
+    if status.is_success() {
+        if let (Some(key), Some(tag)) = (conditional, etag) {
+            remember(key, tag, text.clone());
+        }
+    }
     if !status.is_success() {
-        return Err(ApiFailure::answered(status.as_u16(), &text, server_wait));
+        // 401 is returned as a code so callers know to refresh the session;
+        // other failures carry the server's own explanation
+        if status.as_u16() == 401 {
+            return Err("http 401".into());
+        }
+        // A message held by the marketplace guard must not offer a retry, so
+        // the verdict travels with the text and the webview explains why.
+        if let Some(reason) = off_platform_reason(&text) {
+            return Err(format!("{}{}", OFF_PLATFORM_PREFIX, reason));
+        }
+        // The top-up is sized by the server; the bare message would leave the webview guessing the sum.
+        if let Some(detail) = insufficient_funds_detail(&text) {
+            return Err(format!("{}{}", INSUFFICIENT_FUNDS_PREFIX, detail));
+        }
+        return Err(api_error_message(&text).unwrap_or_else(|| format!("http {}", status.as_u16())));
     }
-    if let (Some(key), Some(tag)) = (conditional, etag.clone()) {
-        remember(key, tag, text.clone());
-    }
-    // A shield's challenge page answered with 200 is no answer of ours.
-    let answer = parse_api_body(&text).map_err(ApiFailure::unanswered)?;
-    if let (Some(key), Some(tag)) = (on_disk, etag) {
-        store_catalog(key, tag, text);
-    }
-    Ok(answer)
+    parse_api_body(&text)
 }
 
 fn parse_api_body(text: &str) -> Result<Value, String> {
@@ -710,22 +452,8 @@ fn save_pair(access: &str, refresh: &str) -> Result<(), String> {
     ])
 }
 
-/// The vault is often busy for a moment (antivirus right after a write): a few quick retries keep
-/// the rotated pair on disk instead of only in memory, where closing the launcher loses it.
-fn save_pair_patiently(access: &str, refresh: &str) -> Result<(), String> {
-    let mut last = save_pair(access, refresh);
-    for pause_ms in [80u64, 250, 600] {
-        if last.is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(pause_ms));
-        last = save_pair(access, refresh);
-    }
-    last
-}
-
 fn keep_pair(access: &str, refresh: &str) {
-    match save_pair_patiently(access, refresh) {
+    match save_pair(access, refresh) {
         Ok(()) => set_unsaved_pair(None),
         Err(e) => {
             eprintln!("[auth] новая сессия Millida не записана на диск, держим её в памяти до следующей попытки: {e}");
@@ -794,35 +522,18 @@ static REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Set when a refresh fails for a reason that is not the session's fault (5xx,
 /// 429, a dropped connection). Without it every background poll retries the
 /// same refresh seconds apart for as long as the launcher stays open.
-struct RefreshPause {
-    until: Option<std::time::Instant>,
-    failures: u32,
-}
-
-static REFRESH_PAUSE: std::sync::Mutex<RefreshPause> = std::sync::Mutex::new(RefreshPause { until: None, failures: 0 });
-const REFRESH_PAUSE_FIRST: Duration = Duration::from_secs(30);
-const REFRESH_PAUSE_MAX: Duration = Duration::from_secs(10 * 60);
-
-/// Doubles from the first pause to the ceiling and spreads each by ±20%: launchers that lost
-/// the server together must not come back to it together. `jitter` is uniform in [0, 1).
-fn refresh_pause(failures: u32, jitter: f64) -> Duration {
-    let doubling = REFRESH_PAUSE_FIRST.saturating_mul(1u32 << failures.saturating_sub(1).min(5));
-    doubling.min(REFRESH_PAUSE_MAX).mul_f64(0.8 + 0.4 * jitter.clamp(0.0, 1.0))
-}
+static REFRESH_BLOCKED_UNTIL: std::sync::Mutex<Option<std::time::Instant>> =
+    std::sync::Mutex::new(None);
+const REFRESH_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(30);
 
 fn refresh_on_cooldown() -> bool {
-    let guard = REFRESH_PAUSE.lock().unwrap_or_else(|e| e.into_inner());
-    guard.until.is_some_and(|until| std::time::Instant::now() < until)
+    let guard = REFRESH_BLOCKED_UNTIL.lock().unwrap_or_else(|e| e.into_inner());
+    guard.is_some_and(|until| std::time::Instant::now() < until)
 }
 
 fn set_refresh_cooldown(on: bool) {
-    let mut guard = REFRESH_PAUSE.lock().unwrap_or_else(|e| e.into_inner());
-    *guard = if on {
-        let failures = guard.failures.saturating_add(1);
-        RefreshPause { until: Some(std::time::Instant::now() + refresh_pause(failures, jitter_unit())), failures }
-    } else {
-        RefreshPause { until: None, failures: 0 }
-    };
+    let mut guard = REFRESH_BLOCKED_UNTIL.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = on.then(|| std::time::Instant::now() + REFRESH_COOLDOWN);
 }
 
 /// What a failed refresh says about the stored token pair. Only the server's
@@ -907,17 +618,14 @@ async fn refresh_session(used: Option<String>) -> Refreshed {
     }
 }
 
-/// The claims are read without checking the signature: the server checks it.
-fn token_claims(jwt: &str) -> Option<Value> {
+/// When an access token ends: its `exp` claim, read without checking the signature (the server
+/// checks it; this only decides whether to renew early).
+pub(crate) fn token_expiry(jwt: &str) -> Option<u64> {
     use base64::Engine as _;
     let payload = jwt.split('.').nth(1)?;
     let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
-    serde_json::from_slice(&raw).ok()
-}
-
-/// When an access token ends: its `exp` claim, which only decides whether to renew early.
-pub(crate) fn token_expiry(jwt: &str) -> Option<u64> {
-    token_claims(jwt)?["exp"].as_u64()
+    let claims: Value = serde_json::from_slice(&raw).ok()?;
+    claims["exp"].as_u64()
 }
 
 /// Renews the account's token ahead of Play when it ends within `window`. Otherwise the first
@@ -947,37 +655,16 @@ pub async fn millida_api_auth_in(
     lang: Option<&'static str>,
     tz: Option<&str>,
 ) -> Result<Value, String> {
-    let method = method.to_uppercase();
-    let call = Call { market, lang, tz, ..Call::new(&path, &method, body.as_ref()) };
-    authed(&call).await.map_err(String::from)
-}
-
-/// A signed-in call that may hold its caller no longer than `budget` per request, with the
-/// failure kept apart for callers that judge it by status. A renewal of the session in between
-/// is not cut by the budget: a rotated pair dropped half-way signs the player out.
-pub(crate) async fn millida_api_auth_within(path: &str, method: &str, body: Option<&Value>, budget: Duration) -> Result<Value, ApiFailure> {
-    authed(&Call { budget, ..Call::new(path, method, body) }).await
-}
-
-async fn authed(call: &Call<'_>) -> Result<Value, ApiFailure> {
     let token = millida_token();
-    let refused = match exchange(call, token.clone()).await {
-        Err(failure) if failure.status == Some(401) => failure,
-        done => return done,
-    };
-    match refresh_session(token).await {
-        Refreshed::Token(fresh) => exchange(call, Some(fresh)).await,
-        other => Err(unrenewed(&other).unwrap_or(refused)),
+    let first = millida_api_in(path.clone(), method.clone(), body.clone(), token.clone(), market, lang, tz).await;
+    let Err(e) = first else { return first };
+    if e != "http 401" {
+        return Err(e);
     }
-}
-
-/// What a call refused with 401 reports when its session was not renewed; None keeps the
-/// refusal itself, for a player who is not signed in at all.
-fn unrenewed(outcome: &Refreshed) -> Option<ApiFailure> {
-    match outcome {
-        Refreshed::Dead => Some(ApiFailure::session_over()),
-        Refreshed::Unavailable => Some(ApiFailure::renewal_unreachable()),
-        Refreshed::SignedOut | Refreshed::Token(_) => None,
+    match refresh_session(token).await {
+        Refreshed::Token(fresh) => millida_api_in(path, method, body, Some(fresh), market, lang, tz).await,
+        Refreshed::Dead => Err(UNAUTHORIZED.into()),
+        Refreshed::SignedOut | Refreshed::Unavailable => Err(e),
     }
 }
 
@@ -1322,23 +1009,18 @@ async fn refresh_once(
     if !res.status().is_success() {
         return Err(RefreshFailure::Answered(format!("http {}", res.status().as_u16())));
     }
-    let cookie = res
+    let next = res
         .headers()
         .get_all(reqwest::header::SET_COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
-        .find_map(|c| cookie_value(c, REFRESH_COOKIE));
+        .find_map(|c| cookie_value(c, REFRESH_COOKIE))
+        .unwrap_or_else(|| refresh_token.to_string());
     let body: Value = res.json().await.map_err(|e| RefreshFailure::Unanswered(e.to_string()))?;
     let access = body["accessToken"].as_str().unwrap_or_default().to_string();
     if access.is_empty() {
         return Err(RefreshFailure::Answered("в ответе нет accessToken".into()));
     }
-    // The server also puts the rotated token in the body for a client without a cookie jar. A shield
-    // or proxy that eats Set-Cookie must not leave us holding the spent token: the next refresh with
-    // it is judged reuse and ends the whole session (prod 27-30.11: ~1200 launcher sessions).
-    let next = cookie
-        .or_else(|| body["refreshToken"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string))
-        .unwrap_or_else(|| refresh_token.to_string());
     Ok((access, next))
 }
 
@@ -1383,13 +1065,6 @@ pub async fn millida_login_poll(device_code: String) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_busy_server_names_its_wait_in_the_failure() {
-        assert_eq!(retry_after_of(&failure_text(429, "", Some(7))), Some(7));
-        assert_eq!(retry_after_of(&failure_text(503, "", None)), None, "no header, no wait");
-        assert_eq!(retry_after_of("http 429: Слишком часто; Retry-After: 30"), Some(30));
-    }
-
-    #[test]
     fn raw_upload_only_reaches_the_hosting_upload_routes() {
         assert!(upload_route_allowed("/hosting/servers/abc-1/files/upload?path=%2Fworld.zip&offset=0", "POST"));
         assert!(upload_route_allowed("/hosting/servers/abc-1/resource-pack?name=a.zip", "PUT"));
@@ -1403,7 +1078,7 @@ mod tests {
     }
 
     use super::{
-        api_url, catalog_key, catalog_sum, etag_key, failure_text, retry_after_of, insufficient_funds_detail, read_catalog_copy, write_catalog_copy, CatalogMark, CATALOG_COPY, lang_header, tz_header, login_poll_answer, market_header, refresh_on_cooldown, remember_in, repeatable, webview_path_allowed, set_refresh_cooldown,
+        api_url, etag_key, insufficient_funds_detail, lang_header, tz_header, login_poll_answer, market_header, refresh_on_cooldown, remember_in, repeatable, webview_path_allowed, set_refresh_cooldown,
         upload_route_allowed, verdict_for, without_refresh_token, mod_token_of, ModToken, RefreshVerdict, Refreshed, Tagged, ETAG_CACHE_BUDGET, MILLIDA_API, UNAUTHORIZED,
     };
     use std::collections::BTreeMap;
@@ -1487,91 +1162,6 @@ mod tests {
         );
     }
 
-    fn jwt(sub: &str, exp: u64) -> String {
-        use base64::Engine as _;
-        let claims = serde_json::json!({ "sub": sub, "exp": exp }).to_string();
-        format!("h.{}.s", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims))
-    }
-
-    fn catalog_root(name: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("millida-catalog-copy-{}-{}", std::process::id(), name));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("temp root");
-        root
-    }
-
-    #[test]
-    fn the_catalog_copy_survives_a_restart_for_its_own_request_only() {
-        let root = catalog_root("owner");
-        let path = "/cosmetics/catalog?lang=ru";
-        let url = "https://api.millida.net/v2/cosmetics/catalog?lang=ru";
-        let (alice, renewed, bob, opaque) = (jwt("alice", 1), jwt("alice", 2), jwt("bob", 1), "opaque-token".to_string());
-        let key = |token: Option<&String>, url: &str, market: Option<&str>, lang: Option<&str>, tz: Option<&str>| {
-            catalog_key("GET", path, token, url, market, lang, tz).unwrap_or_default()
-        };
-        let own = key(Some(&alice), url, None, Some("ru"), None);
-        write_catalog_copy(&root, &own, "\"v1\"", "{\"items\":[]}").expect("write");
-        // (key asked for, answered, why this case is pinned)
-        let cases: [(String, bool, &str); 8] = [
-            (own.clone(), true, "the next start asks with the stored ETag and a 304 replaces the whole catalog"),
-            (key(Some(&renewed), url, None, Some("ru"), None), true, "a renewed token is the same account, or every renewal downloads the catalog again"),
-            (key(Some(&bob), url, None, Some("ru"), None), false, "the catalog differs per account and must not cross to another one"),
-            (key(None, url, None, Some("ru"), None), false, "a signed-out call is a different audience from a signed-in one"),
-            (key(Some(&alice), "https://api.millida.net/v2/cosmetics/catalog?lang=de", None, Some("de"), None), false, "names in one language never stand in for another"),
-            (key(Some(&alice), url, Some("EN"), Some("ru"), None), false, "another market is another answer"),
-            (key(Some(&alice), url, None, Some("ru"), Some("Asia/Kolkata")), false, "another price region is another answer"),
-            (key(Some(&opaque), url, None, Some("ru"), None), false, "a token without an account id has no copy at all"),
-        ];
-        for (asked, answered, why) in cases {
-            let got = read_catalog_copy(&root, &asked).map(|t| (t.etag, t.body));
-            let want = answered.then(|| ("\"v1\"".to_string(), "{\"items\":[]}".to_string()));
-            assert_eq!(got, want, "{}", why);
-        }
-        assert_eq!(catalog_key("GET", path, Some(&opaque), url, None, Some("ru"), None), None, "an unreadable token must not fall into the anonymous copy");
-        for (method, path) in [("POST", path), ("GET", "/cosmetics/owned"), ("GET", "/cosmetics/catalogue"), ("GET", "/rubies/balance")] {
-            assert_eq!(catalog_key(method, path, None, url, None, None, None), None, "{method} {path}: only the catalog is written to disk");
-        }
-        let file = std::fs::read_to_string(root.join(CATALOG_COPY)).expect("copy");
-        assert!(!file.contains(&alice) && !file.contains("alice"), "neither the token nor the account id may reach the disk");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_damaged_catalog_copy_is_a_miss() {
-        let root = catalog_root("damaged");
-        let file = root.join(CATALOG_COPY);
-        assert!(read_catalog_copy(&root, "k").is_none(), "no file is a miss");
-        write_catalog_copy(&root, "k", "\"v1\"", "{\"items\":[1]}").expect("write");
-        let good = std::fs::read_to_string(&file).expect("copy");
-        let big = "x".repeat(ETAG_CACHE_BUDGET / 4 + 2048);
-        let mark = CatalogMark { key: "k".into(), etag: "\"v1\"".into(), sum: catalog_sum("\"v1\"", &big) };
-        let oversized = format!("{}
-{}", serde_json::to_string(&mark).expect("mark"), big);
-        // (file content, why this case is pinned)
-        let cases: [(Vec<u8>, &str); 7] = [
-            (Vec::new(), "an empty file"),
-            (b"garbage".to_vec(), "a file of something else"),
-            (good.as_bytes()[..good.len() - 3].to_vec(), "a truncated body would be confirmed by every 304"),
-            (good.replace("[1]", "[2]").into_bytes(), "a changed body is not what the ETag describes"),
-            (good.replace("v1", "v9").into_bytes(), "a changed ETag would pin the old body"),
-            (vec![0xff, 0xfe, b'\n', b'{', b'}'], "bytes that are not text"),
-            (oversized.into_bytes(), "a file over the limit is not read into memory"),
-        ];
-        for (content, why) in cases {
-            std::fs::write(&file, content).expect("damage");
-            assert!(read_catalog_copy(&root, "k").is_none(), "{}", why);
-        }
-        write_catalog_copy(&root, "k", "\"v\r1\"", "{}").expect("write");
-        assert!(read_catalog_copy(&root, "k").is_none(), "an ETag that cannot be a header would fail the whole request");
-        write_catalog_copy(&root, "k", "\"v2\"", "{\"items\":[3]}").expect("write");
-        assert_eq!(read_catalog_copy(&root, "k").map(|t| t.etag).as_deref(), Some("\"v2\""), "a new answer repairs the file");
-        write_catalog_copy(&root, "k", "\"v3\"", &"x".repeat(ETAG_CACHE_BUDGET / 4 + 1)).expect("write");
-        assert_eq!(read_catalog_copy(&root, "k").map(|t| t.etag).as_deref(), Some("\"v2\""), "an oversized answer is not written");
-        let names: Vec<_> = std::fs::read_dir(root.join("cache")).expect("dir").flatten().map(|e| e.file_name()).collect();
-        assert_eq!(names, ["cosmetics-catalog.etag"], "no temporary files are left behind");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     type MarketCase<'a> = (Option<&'a str>, Result<Option<&'a str>, ()>, &'a str);
 
     #[test]
@@ -1621,20 +1211,6 @@ mod tests {
         ];
         for (input, want, why) in cases {
             assert_eq!(tz_header(input), want, "{:?}: {}", input, why);
-        }
-    }
-
-    #[test]
-    fn a_refusal_is_measured_in_characters_not_bytes() {
-        let cases = [
-            ("я".repeat(285), true, "a Russian refusal of 285 characters takes 570 bytes and still reaches the player"),
-            ("я".repeat(400), true, "the limit itself is kept"),
-            ("я".repeat(401), false, "a wall of text is dropped"),
-            ("a".repeat(401), false, "the limit is the same for Latin text"),
-        ];
-        for (text, kept, why) in cases {
-            let body = serde_json::json!({ "statusCode": 400, "message": text }).to_string();
-            assert_eq!(super::api_error_message(&body).is_some(), kept, "{why}");
         }
     }
 
@@ -1833,8 +1409,6 @@ mod tests {
         Lost,
         Status(u16),
         Rotated,
-        /// A client without a cookie jar (or behind a proxy that eats Set-Cookie) gets the new token in the body.
-        RotatedInBody,
     }
 
     async fn refresh_server(script: Vec<Reply>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
@@ -1865,13 +1439,6 @@ mod tests {
                     }
                     Reply::Status(code) => {
                         format!("HTTP/1.1 {code} Nope\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}")
-                    }
-                    Reply::RotatedInBody => {
-                        let body = r#"{"accessToken":"fresh-access","refreshToken":"fresh-refresh"}"#;
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.len()
-                        )
                     }
                     Reply::Rotated => {
                         let body = r#"{"accessToken":"fresh-access"}"#;
@@ -1908,12 +1475,6 @@ mod tests {
             ),
             (vec![Reply::Rotated], ok.clone(), 1, "an answered refresh is sent exactly once"),
             (
-                vec![Reply::RotatedInBody],
-                ok.clone(),
-                1,
-                "a rotated token that arrives only in the body must be kept: holding the spent one ends the session at the next refresh",
-            ),
-            (
                 vec![Reply::Status(401), Reply::Rotated],
                 Err("http 401".to_string()),
                 1,
@@ -1945,93 +1506,6 @@ mod tests {
         assert!(
             super::REFRESH_ATTEMPT * 2 < std::time::Duration::from_secs(60),
             "two refresh attempts must fit inside the server's 60 s rotation grace, otherwise the resend revokes the session",
-        );
-    }
-
-    #[test]
-    fn a_failure_always_names_its_status() {
-        let wait = Some(30);
-        // (status, body, server wait, text the webview reads, why this case is pinned)
-        let cases: [(u16, &str, Option<u64>, &str, &str); 7] = [
-            (503, r#"{"statusCode":503,"message":"Storage is down"}"#, None, "http 503: Storage is down", "a server message used to replace the status, and the page's polls could not tell an outage from a refusal"),
-            (503, "", wait, "http 503; Retry-After: 30", "the server's wait rides after the status for the page's back-off"),
-            (429, r#"{"message":"ThrottlerException: Too Many Requests"}"#, wait, "http 429: ThrottlerException: Too Many Requests; Retry-After: 30", "status, message and wait together"),
-            (403, "<html>blocked</html>", None, "http 403", "a shield's page is no message of ours"),
-            (404, r#"{"message":["a","b"]}"#, None, "http 404: a, b", "validator lists are joined"),
-            (401, r#"{"message":"Unauthorized"}"#, None, "http 401", "a 401 stays bare: callers renew the session on exactly this text"),
-            (403, r#"{"code":"OFF_PLATFORM_BLOCKED","message":"held"}"#, None, "off-platform: held", "the marketplace guard keeps its own marker"),
-        ];
-        for (status, body, server_wait, want, why) in cases {
-            assert_eq!(super::failure_text(status, body, server_wait), want, "{why}");
-        }
-        assert!(
-            super::failure_text(402, r#"{"code":"INSUFFICIENT_FUNDS","missingKopecks":100}"#, None).starts_with(super::INSUFFICIENT_FUNDS_PREFIX),
-            "a shortfall keeps its own marker, which the webview reads before the status",
-        );
-        let refusal = super::ApiFailure::answered(403, r#"{"code":"NO_ACCESS","access":"expired","message":"Expired"}"#, None);
-        assert_eq!(
-            (refusal.status, refusal.code.as_deref(), refusal.message.as_deref()),
-            (Some(403), Some("NO_ACCESS"), Some("Expired")),
-            "the access code travels apart from the text, so a refusal is told from a shield's 403 without reading words",
-        );
-    }
-
-    #[test]
-    fn a_call_refused_with_401_reports_why_the_session_was_not_renewed() {
-        // (renewal outcome, text of the failure, why this case is pinned)
-        let cases: [(Refreshed, Option<&str>, &str); 3] = [
-            (Refreshed::Dead, Some(UNAUTHORIZED), "a dead session sends the player to sign in"),
-            (Refreshed::Unavailable, Some(super::REFRESH_UNAVAILABLE), "an unreachable renewal is an outage: a bare 401 kept the page's polls from pausing"),
-            (Refreshed::SignedOut, None, "nobody signed in keeps the server's own 401"),
-        ];
-        for (outcome, want, why) in cases {
-            assert_eq!(super::unrenewed(&outcome).map(String::from).as_deref(), want, "{why}");
-        }
-        assert!(super::REFRESH_UNAVAILABLE.starts_with("http 503: "), "the page's polls pause on a 5xx status");
-    }
-
-    #[test]
-    fn the_refresh_pause_grows_to_ten_minutes_with_a_spread() {
-        let secs = |failures: u32, jitter: f64| super::refresh_pause(failures, jitter).as_secs_f64();
-        // (failures in a row, middle of the spread in seconds, why this case is pinned)
-        let cases: [(u32, f64, &str); 7] = [
-            (1, 30.0, "the first pause stays inside the server's 60 s rotation grace"),
-            (2, 60.0, "a second failure doubles it"),
-            (3, 120.0, "and so on"),
-            (5, 480.0, "a long outage is asked rarely"),
-            (6, 600.0, "ten minutes is the ceiling"),
-            (40, 600.0, "a launcher open for days never waits longer"),
-            (0, 30.0, "a counter that was never raised cannot shorten the first pause"),
-        ];
-        for (failures, middle, why) in cases {
-            assert!((secs(failures, 0.5) - middle).abs() < 0.01, "{failures} failures: {why}");
-            assert!((secs(failures, 0.0) - middle * 0.8).abs() < 0.01, "{failures} failures: the spread reaches 20% below");
-            assert!((secs(failures, 0.999_999) - middle * 1.2).abs() < 0.01, "{failures} failures: and 20% above");
-        }
-        assert_eq!(super::refresh_pause(1, 7.0), super::refresh_pause(1, 1.0), "a jitter out of range is clamped, not trusted");
-    }
-
-    #[test]
-    fn a_held_poll_is_neither_doubled_nor_cut_by_the_budget() {
-        // (method, path, hedged, budget in seconds, why this case is pinned)
-        let cases: [(&str, &str, bool, u64, &str); 9] = [
-            ("GET", "/friends/poll?wait=1&since=5", false, 60, "the server holds it 20 s: a hedge kept a second poll hanging per player"),
-            ("GET", "/friends/call/poll?after=3", false, 60, "call signals are held up to 45 s without any wait parameter"),
-            ("GET", "/friends/call/poll?after=3&wait=0", false, 60, "an explicit wait is a held poll too"),
-            ("GET", "/friends/poll?since=5", true, 20, "a plain read is still hedged against a hung socket and cut at the budget"),
-            ("GET", "/cosmetics/catalog?awaited=1", true, 20, "only a parameter named wait marks a held poll"),
-            ("POST", "/cosmetics/equipped", true, 20, "a read by POST keeps its hedge and the read budget"),
-            ("POST", "/launcher/game-session", true, 20, "the spare session is a read in effect: a hung socket must not outlast the launch"),
-            ("POST", "/rubies/chests/abc/reroll", false, 60, "a write is never doubled, and cutting it would leave the player unsure it happened"),
-            ("POST", "/catalog/milli/messages", false, 60, "the assistant's reply takes the server up to 25 s: the read budget would cut every long answer"),
-        ];
-        for (method, path, hedged, budget, why) in cases {
-            assert_eq!(super::hedgeable(method, path), hedged, "{method} {path}: {why}");
-            assert_eq!(super::budget_for(method, path).as_secs(), budget, "{method} {path}: {why}");
-        }
-        assert!(
-            super::API_BUDGET < std::time::Duration::from_secs(30),
-            "a hung server must cost a caller less than the old 60 s read plus a repeat",
         );
     }
 

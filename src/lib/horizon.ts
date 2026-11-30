@@ -1,5 +1,5 @@
 import { horizonJavaOnce } from '../ipc/commands'
-import { track } from './telemetry'
+import { uiConfirm } from '../state/confirm'
 import { showToast } from '../state/ui'
 import { apiErrorText } from './apiError'
 import { t, tx } from '../i18n'
@@ -10,15 +10,20 @@ export const horizonFits = (version: string, loader: string) => version === HORI
 
 export { horizonReason } from './horizonError'
 
-/** Horizon did not start: no question, the same build starts at once on Java; the core stops defaulting to Horizon after two such failures. */
-export async function javaFallback(profile: string, reason: string, relaunch: () => void) {
-  track('perf', { what: 'horizon_fallback', reason: tx(reason).slice(0, 120) })
+/** Horizon did not start: say why and offer this one Play on the usual Java game. */
+export async function offerJavaStart(profile: string, reason: string, relaunch: () => void) {
+  const yes = await uiConfirm(tx(reason), {
+    title: t('Horizon не запустился'),
+    confirmLabel: t('Запустить на Java'),
+    cancelLabel: t('Закрыть'),
+    danger: false,
+  })
+  if (!yes) return
   try {
     await horizonJavaOnce(profile)
   } catch (e) {
     showToast(apiErrorText(e, t('Не удалось сохранить настройку')), 'error')
     return
   }
-  showToast(t('Horizon не запустился — играем на Java'), 'ok')
   relaunch()
 }

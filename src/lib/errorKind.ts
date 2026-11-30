@@ -19,15 +19,11 @@ export type ErrorKind =
   | 'http_5xx'
   | 'http_4xx'
   | 'rate_limited'
-  | 'window_detached'
   | 'other'
 
 // Порядок важен: сначала то, что игрок чинит сам (место, права), потом
 // сценарий (Java, загрузчик, ранний выход JVM), потом сеть.
 const RULES: Array<[ErrorKind, RegExp]> = [
-  // Tauri's answer to a call from a window it no longer lists (two windows under one label, background.rs):
-  // every call of that page fails the same way, whatever it was doing.
-  ['window_detached', /failed to acquire webview reference/i],
   ['cancelled', /отмен[аеиё]н|отменил|cancell?ed|aborted by user/i],
   ['disk_full', /os error (?:112|28)\b|недостаточно места|no space left|not enough space|disk (?:is )?full|ENOSPC/i],
   ['access_denied', /os error (?:5|13|1|32)\)|отказано в доступе|access is denied|permission denied|operation not permitted|EACCES|EPERM|процесс не может получить доступ/i],

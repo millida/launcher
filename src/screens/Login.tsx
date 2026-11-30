@@ -11,8 +11,6 @@ import { isGameAccountKind, useAccounts } from '../state/accounts'
 import { refreshGameNick } from '../state/gameNick'
 import { openExt } from '../lib/api'
 import { PixelField } from '../components/lobby/PixelField'
-import { useOfflineEntry, type OfflinePick } from '../lib/offlineEntry'
-import { showToast } from '../state/ui'
 import '../styles/pixel/login.css'
 
 const SAFETY_URL = 'https://millida.net/launcher/bezopasnost'
@@ -57,61 +55,6 @@ function GameAccountStep() {
   )
 }
 
-function OfflineEntryBlock() {
-  const t = useT()
-  const entry = useOfflineEntry()
-  const [open, setOpen] = useState(false)
-  const [typed, setTyped] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  if (!entry.allowed) return null
-  const nick = typed ?? entry.lastNick
-
-  const play = async (pick: OfflinePick) => {
-    if (busy) return
-    setBusy(true)
-    const refused = await entry.enter(pick)
-    setBusy(false)
-    if (refused) showToast(refused, 'error')
-  }
-
-  return (
-    <div className="lg2-down">
-      {open ? (
-        <>
-          {entry.licences.map((a) => (
-            <button key={a.id} className="btn md secondary" disabled={busy} data-track="offline_entry_licence" onClick={() => void play({ accountId: a.id })}>
-              <PxIcon name="mc-grass" size={18} />
-              {a.nick}
-            </button>
-          ))}
-          <div className="input">
-            <input
-              placeholder={t('Ник в игре (латиница, 3–16)')}
-              maxLength={16}
-              autoFocus={!entry.licences.length}
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              value={nick}
-              onChange={(e) => setTyped(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void play({ nick })
-              }}
-            />
-          </div>
-          <button className="btn md primary" disabled={busy} data-track="offline_entry_nick" onClick={() => void play({ nick })}>
-            {busy ? t('Проверяем…') : t('Играть')}
-          </button>
-        </>
-      ) : (
-        <button className="btn md secondary" data-track="offline_entry_open" onClick={() => setOpen(true)}>
-          {t('Играть без входа')}
-        </button>
-      )}
-    </div>
-  )
-}
-
 export function Login({ on }: { on: boolean }) {
   const t = useT()
   const login = useLogin()
@@ -121,8 +64,9 @@ export function Login({ on }: { on: boolean }) {
   const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const r = e.currentTarget.getBoundingClientRect()
-    const x = ((e.clientX - r.left) / r.width - 0.5) * 14
-    if (artRef.current) artRef.current.style.transform = 'translateX(' + x + 'px)'
+    const x = ((e.clientX - r.left) / r.width - 0.5) * 14,
+      y = ((e.clientY - r.top) / r.height - 0.5) * 8
+    if (artRef.current) artRef.current.style.transform = 'translate(' + x + 'px,' + y + 'px)'
   }
 
   return (
@@ -173,30 +117,24 @@ export function Login({ on }: { on: boolean }) {
                 )}
               </button>
               <div className="login-code-actions">
-                {login.userCode ? (
-                  <>
-                    <button className="btn sm secondary" onClick={() => void startWebLogin(true)}>
-                      {t('Открыть страницу')}
-                    </button>
-                    <button className="btn sm ghost" onClick={copyVerifyLink}>
-                      {t('Копировать ссылку')}
-                    </button>
-                  </>
-                ) : null}
+                <button className="btn sm secondary" onClick={() => void startWebLogin(true)}>
+                  {t('Открыть страницу')}
+                </button>
+                <button className="btn sm ghost" onClick={copyVerifyLink}>
+                  {t('Копировать ссылку')}
+                </button>
                 <button className="btn sm ghost" onClick={cancelWebLogin}>
                   {t('Отмена')}
                 </button>
               </div>
               {/* Браузер открывается не всегда: адрес для ручного ввода кода обязан быть виден. */}
-              {login.userCode ? <div className="login-reg">{t('Не открылось — {url}', { url: 'millida.net/auth/launcher' })}</div> : null}
+              <div className="login-reg">{t('Не открылось — {url}', { url: 'millida.net/auth/launcher' })}</div>
             </div>
           ) : (
             <div className="login-reg" id="tgHint" style={{ display: login.hintShown ? 'block' : 'none' }}>
               {login.hintText}
             </div>
           )}
-
-          <OfflineEntryBlock />
 
           <div className="trust">
             <Icon id="i-shield" />
@@ -205,7 +143,7 @@ export function Login({ on }: { on: boolean }) {
         </div>
         )}
         <div className="login-art lg2-art">
-          <img ref={artRef} src="/plus/hero-gold.webp" alt="" />
+          <img ref={artRef} src="/lobby/duo@2x.webp" alt="" />
           <span className="lg2-shadow" aria-hidden="true" />
         </div>
       </div>

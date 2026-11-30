@@ -17,7 +17,7 @@ import { isPaymentUrl } from '../lib/payHosts'
 import { openPaymentUrl } from '../lib/openPayment'
 import { MILLIDA_USER_KEY } from './accounts'
 import { apiErrorText } from '../lib/apiError'
-import { buyPlusMonth, loadPlus, subscribePlus, type PlusStatus, type PlusTermMonths, type PlusTier } from '../lib/gameProfile'
+import { buyPlusMonth, loadPlus, subscribePlus, type PlusStatus, type PlusTier } from '../lib/gameProfile'
 import { showLogin } from '../lib/session'
 import { watchPlusPurchase } from './plusWatch'
 import { purchaseFlow } from '../lib/purchaseTrack'
@@ -60,12 +60,12 @@ interface DailyState {
    */
   plusCard: boolean
   /** Ссылка последней неоплаченной подписки: повторное «Оформить» в 15 минут открывает её же. */
-  pay: SavedPay | null
+  pay: { url: string; at: number; tier?: PlusTier } | null
 
   load: () => Promise<void>
   /** Забрать клетку сезона или всё открытое; без цели — первую открытую. */
   claim: (target?: ClaimTarget) => Promise<void>
-  startPlus: (tier?: PlusTier, gateway?: 'stripe', months?: PlusTermMonths) => Promise<void>
+  startPlus: (tier?: PlusTier, gateway?: 'stripe') => Promise<void>
   setPlusCard: (open: boolean) => void
   /**
    * Неоткрытые сундуки службы (GET /rubies/chests): за часы игры, промокод,
@@ -81,8 +81,6 @@ interface DailyState {
 }
 
 let seq = 0
-
-type SavedPay = { url: string; at: number; tier?: PlusTier; months?: PlusTermMonths }
 
 export type ChestOpenAnswer =
   | { ok: ChestOpenResult }
@@ -146,21 +144,21 @@ const payKey = (): string | null => {
   return uid ? 'm-plus-pay:' + uid : null
 }
 
-function savedPay(): SavedPay | null {
+function savedPay(): { url: string; at: number; tier?: PlusTier } | null {
   try {
     localStorage.removeItem('m-plus-pay')
     const key = payKey()
     if (!key) return null
-    const v = JSON.parse(localStorage.getItem(key) || 'null') as { url?: unknown; at?: unknown; tier?: unknown; months?: unknown } | null
+    const v = JSON.parse(localStorage.getItem(key) || 'null') as { url?: unknown; at?: unknown; tier?: unknown } | null
     if (v && typeof v.url === 'string' && isPaymentUrl(v.url) && typeof v.at === 'number' && Date.now() - v.at < PAY_TTL)
-      return { url: v.url, at: v.at, tier: v.tier === 'DIAMOND' ? 'DIAMOND' : 'PLUS', months: v.months === 3 ? 3 : v.months === 12 ? 12 : 1 }
+      return { url: v.url, at: v.at, tier: v.tier === 'DIAMOND' ? 'DIAMOND' : 'PLUS' }
   } catch {
     /* хранилище недоступно — просто без запоминания */
   }
   return null
 }
 
-function keepPay(pay: SavedPay | null) {
+function keepPay(pay: { url: string; at: number; tier?: PlusTier } | null) {
   try {
     const key = payKey()
     if (!key) return
@@ -225,7 +223,6 @@ export const useDaily = create<DailyState>((set, get) => ({
     const target: ClaimTarget | null = want ?? cells[0] ?? null
     if (!target || !cur) return
     seq++
-    let refused = false
     set({ busy: 'claim', reveal: null, target })
     if (SHOWCASE && cur.track?.length) {
       await new Promise((r) => setTimeout(r, 450))
@@ -243,18 +240,15 @@ export const useDaily = create<DailyState>((set, get) => ({
       seq++
       set({ status: res, reveal: res })
     } catch (e) {
-      refused = true
       trackFailure('daily_claim', e)
       showToast(apiErrorText(e, t('Служба рубинов не ответила, попробуй позже')), 'error')
     } finally {
       set({ busy: '' })
     }
-    // The cell on screen is out of date: without a fresh answer its button would offer the same refusal again.
-    if (refused) await get().load()
   },
 
   /** Тот же путь, что у кнопок PLUS в магазине и на «Персонаже». */
-  startPlus: async (tier = 'PLUS', gateway, months = 1) => {
+  startPlus: async (tier = 'PLUS', gateway) => {
     if (!hasMillidaAccount()) {
       showLogin()
       return
@@ -262,7 +256,7 @@ export const useDaily = create<DailyState>((set, get) => ({
     // Свежая неоплаченная ссылка — та же: новая подписка на каждый клик
     // плодила «ожидает оплаты» (разбор 24.09.2026).
     const fresh = get().pay && savedPay()
-    if (!gateway && fresh && (fresh.tier ?? 'PLUS') === tier && (fresh.months ?? 1) === months && Date.now() - fresh.at < PAY_TTL) {
+    if (!gateway && fresh && (fresh.tier ?? 'PLUS') === tier && Date.now() - fresh.at < PAY_TTL) {
       openPaymentUrl(fresh.url)
       return
     }
@@ -297,9 +291,8 @@ export const useDaily = create<DailyState>((set, get) => ({
     // Воронка PLUS: исход — только настоящая оплата (её ловит опрос ниже) или ошибка.
     const result = purchaseFlow('plus', 'plus')
     try {
-      const term = gateway ? 1 : months
-      const started = await subscribePlus(tier, gateway, term)
-      const pay = { url: started.paymentUrl, at: Date.now(), tier, months: term }
+      const started = await subscribePlus(tier, gateway)
+      const pay = { url: started.paymentUrl, at: Date.now(), tier }
       keepPay(pay)
       set({ pay })
       openPaymentUrl(started.paymentUrl)

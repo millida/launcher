@@ -6,10 +6,6 @@ use std::collections::{HashMap, HashSet};
 use futures::StreamExt;
 use tauri::AppHandle;
 
-mod launch_fix;
-pub(crate) use launch_fix::{retry_soon, DepStep};
-use launch_fix::*;
-
 /// Dotted-numeric precedence, ignoring `+build.metadata` — enough to tell
 /// `0.155.2+26.1.2` is newer than `0.144.3+26.1` the way Fabric mod authors mean
 /// it, without pulling in a full semver crate for four comparison operators.
@@ -219,9 +215,6 @@ pub struct AuditIssue {
     /// could not resolve a fix, so one click can try again.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub dep: String,
-    /// What a missing dependency installs as: mod, resourcepack, shader or datapack.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub dep_kind: String,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -238,7 +231,6 @@ pub(crate) struct RawDep {
     pub relation: String,
 }
 
-#[derive(Clone)]
 pub(crate) struct Ctx {
     pub profile: String,
     pub kind: String,
@@ -261,24 +253,6 @@ pub(crate) fn ctx_of(profile: &str, kind: &str) -> Ctx {
         loaders: modrinth_loaders(&loader_id, kind),
         bridge: bridge_loaders(profile, &loader_id, kind),
         loader_id,
-    }
-}
-
-impl Ctx {
-    /// The same build as content of another kind sees it: a resource pack or a
-    /// shader fits by the game version alone, the mod loader is not its filter.
-    pub(crate) fn for_kind(&self, kind: &str) -> Ctx {
-        if kind == self.kind {
-            return self.clone();
-        }
-        Ctx {
-            profile: self.profile.clone(),
-            kind: kind.to_string(),
-            game_version: self.game_version.clone(),
-            loader_id: self.loader_id.clone(),
-            loaders: modrinth_loaders(&self.loader_id, kind),
-            bridge: bridge_loaders(&self.profile, &self.loader_id, kind),
-        }
     }
 }
 
@@ -402,31 +376,6 @@ fn cf_mod_id(project_id: &str) -> Option<u32> {
     project_id.strip_prefix("cf:").and_then(|s| s.parse().ok())
 }
 
-/// What a dependency installs as. A dependency names a project and not its
-/// type: Punchy! Moves requires Fluid & Foolish, a resource pack without a
-/// Fabric file, and resolving it as a mod found nothing and reported a missing
-/// mod. None for a project no build takes in as a dependency.
-pub(crate) async fn dep_kind(source: &str, project_id: &str) -> Option<&'static str> {
-    let cf_id = cf_mod_id(project_id).or_else(|| if source == "curseforge" { project_id.parse().ok() } else { None });
-    let catalogue = match cf_id {
-        Some(id) => cf_get(&format!("v1/mods/{}", id), &[]).await.ok().and_then(|j| j["data"]["classId"].as_u64()).map(cf_class_kind),
-        None if is_modrinth_project(project_id) => fetch_project_card(project_id).await.ok().map(|c| c.kind),
-        None => None,
-    };
-    dep_install_kind(catalogue)
-}
-
-/// The catalogue's kind of a dependency -> the kind it is installed as. A
-/// project the catalogue did not describe is taken for a mod, as nearly every
-/// dependency is one; a modpack or a world is a build of its own and never
-/// goes into another one.
-pub(crate) fn dep_install_kind(catalogue: Option<&'static str>) -> Option<&'static str> {
-    match catalogue.unwrap_or("mod") {
-        kind @ ("mod" | "resourcepack" | "shader" | "datapack") => Some(kind),
-        _ => None,
-    }
-}
-
 /// Titles are the only bridge between the two catalogs: the same mod carries
 /// different ids on Modrinth and CurseForge, so "Sodium" installed from one must
 /// not be offered again by the other.
@@ -439,8 +388,6 @@ pub(crate) struct Installed {
     ids: HashSet<String>,
     titles: HashSet<String>,
     pub mod_ids: HashSet<String>,
-    /// Resource packs, shaders and data packs, by kind.
-    packs: HashMap<String, Installed>,
 }
 
 impl Installed {
@@ -454,35 +401,13 @@ impl Installed {
         let t = norm_title(title);
         !t.is_empty() && (self.titles.contains(&t) || self.mod_ids.iter().any(|id| norm_title(id) == t))
     }
-
-    /// `has` among content of one kind: a dependency on a resource pack is met
-    /// only by a resource pack, never by a mod of the same name.
-    pub(crate) fn has_as(&self, kind: &str, project_id: &str, title: &str) -> bool {
-        if kind == "mod" {
-            return self.has(project_id, title);
-        }
-        self.packs.get(kind).is_some_and(|p| p.has(project_id, title))
-    }
-
-    fn of_kind(&mut self, kind: &str) -> &mut Installed {
-        if kind == "mod" { self } else { self.packs.entry(kind.to_string()).or_default() }
-    }
-
-    fn note(&mut self, kind: &str, project_id: &str, title: &str) {
-        let idx = self.of_kind(kind);
-        idx.ids.insert(project_id.to_string());
-        idx.titles.insert(norm_title(title));
-    }
 }
 
 /// Mod ids that are not the catalog slug of the project publishing them. A jar
 /// declares `depends: {"fabric": "*"}`, and asking Modrinth for a project called
 /// "fabric" gets a 404 — so the launcher listed "нужен мод «fabric»" and had
 /// nothing to offer, on the single most common missing dependency there is.
-const ID_TO_SLUG: [(&str, &str); 13] = [
-    ("yet_another_config_lib_v3", "yacl"),
-    ("cloth_config", "cloth-config"),
-    ("sophisticatedcore", "sophisticated-core"),
+const ID_TO_SLUG: [(&str, &str); 10] = [
     ("fabric", "fabric-api"),
     ("architectury", "architectury-api"),
     ("forgeconfigapiport", "forge-config-api-port"),
@@ -505,37 +430,30 @@ pub(crate) fn catalog_slug(mod_id: &str) -> &str {
         .unwrap_or(mod_id)
 }
 
-const DEP_PACK_KINDS: [&str; 3] = ["resourcepack", "shader", "datapack"];
-
 pub(crate) fn installed_index(profile: &str) -> Installed {
     let mut idx = Installed::default();
     for e in load_content_manifest(profile) {
-        if e.kind != "mod" && !DEP_PACK_KINDS.contains(&e.kind.as_str()) {
+        if e.kind != "mod" {
             continue;
         }
-        let into = idx.of_kind(&e.kind);
         if !e.project_id.is_empty() {
-            into.ids.insert(e.project_id);
+            idx.ids.insert(e.project_id);
         }
         let t = norm_title(&e.title);
         if !t.is_empty() {
-            into.titles.insert(t);
+            idx.titles.insert(t);
         }
     }
-    for m in load_local_meta(profile) {
-        if m.kind != "mod" && !DEP_PACK_KINDS.contains(&m.kind.as_str()) {
-            continue;
-        }
-        let into = idx.of_kind(&m.kind);
+    for m in local_meta_map(profile, "mod").into_values() {
         let t = norm_title(&m.title);
         if !t.is_empty() {
-            into.titles.insert(t);
+            idx.titles.insert(t);
         }
         if !m.mod_id.is_empty() {
-            into.mod_ids.insert(m.mod_id);
+            idx.mod_ids.insert(m.mod_id);
         }
         for p in m.provides {
-            into.mod_ids.insert(p);
+            idx.mod_ids.insert(p);
         }
     }
     idx
@@ -545,8 +463,6 @@ struct Pick {
     node: DepNode,
     deps: Vec<RawDep>,
     raw: Value,
-    /// The kind the file was picked for, and so the folder it goes into.
-    kind: String,
 }
 
 fn mr_node(project_id: &str, meta: &MetaTriple, version: &Value) -> DepNode {
@@ -582,7 +498,7 @@ async fn pick_modrinth(ctx: &Ctx, project_id: &str, version_id: &str) -> Result<
         None => best_version_bridged(project_id, &ctx.game_version, &ctx.loaders, &ctx.bridge).await?,
     };
     let meta = fetch_project_meta(project_id).await;
-    Ok(Pick { node: mr_node(project_id, &meta, &version), deps: mr_deps(&version), raw: version, kind: ctx.kind.clone() })
+    Ok(Pick { node: mr_node(project_id, &meta, &version), deps: mr_deps(&version), raw: version })
 }
 
 async fn pick_curseforge(ctx: &Ctx, mod_id: u32, file_id: Option<u64>) -> Result<Pick, String> {
@@ -625,7 +541,7 @@ async fn pick_curseforge(ctx: &Ctx, mod_id: u32, file_id: Option<u64>) -> Result
         size: file["fileLength"].as_u64().unwrap_or(0),
         ..Default::default()
     };
-    Ok(Pick { node, deps: cf_deps(&file), raw: file, kind: ctx.kind.clone() })
+    Ok(Pick { node, deps: cf_deps(&file), raw: file })
 }
 
 async fn pick_any(ctx: &Ctx, source: &str, project_id: &str, version_id: &str) -> Result<Pick, String> {
@@ -646,17 +562,9 @@ async fn pick_any(ctx: &Ctx, source: &str, project_id: &str, version_id: &str) -
 
 async fn install_pick(ctx: &Ctx, p: &Pick) -> Result<String, String> {
     match cf_mod_id(&p.node.project_id) {
-        Some(id) => cf_install_file(&ctx.profile, &p.kind, id, &p.raw).await,
-        None => install_project_version(&ctx.profile, &p.kind, &p.node.project_id, &p.raw).await,
+        Some(id) => cf_install_file(&ctx.profile, &ctx.kind, id, &p.raw).await,
+        None => install_project_version(&ctx.profile, &ctx.kind, &p.node.project_id, &p.raw).await,
     }
-}
-
-/// A dependency picked as what it is, see `dep_kind`. None for a project no
-/// build takes in as a dependency.
-async fn pick_as_own(ctx: &Ctx, source: &str, project_id: &str, version_id: &str) -> Option<(&'static str, Result<Pick, String>)> {
-    let kind = dep_kind(source, project_id).await?;
-    let picked = pick_any(&ctx.for_kind(kind), source, project_id, version_id).await;
-    Some((kind, picked))
 }
 
 /// Walks the graph without touching disk. `seen` starts from what the build
@@ -699,10 +607,10 @@ pub async fn dep_plan(
             }
             continue;
         }
-        let Some((as_kind, picked)) = pick_as_own(&ctx, &dep.source, &dep.project_id, &dep.version_id).await else { continue };
+        let picked = pick_any(&ctx, &dep.source, &dep.project_id, &dep.version_id).await;
         match picked {
             Ok(p) => {
-                if installed.has_as(as_kind, &p.node.project_id, &p.node.title) {
+                if installed.has(&p.node.project_id, &p.node.title) {
                     continue;
                 }
                 let mut node = p.node.clone();
@@ -722,7 +630,7 @@ pub async fn dep_plan(
                     continue;
                 }
                 let title = fetch_project_meta(&dep.project_id).await.1;
-                if installed.has_as(as_kind, &dep.project_id, &title) {
+                if installed.has(&dep.project_id, &title) {
                     continue;
                 }
                 plan.missing.push(DepNode {
@@ -896,14 +804,12 @@ pub(crate) async fn settle_installed_jar(profile: &str, file_name: &str) -> JarB
     }
 }
 
-type PickedDep = (RawDep, &'static str, Result<Pick, String>);
-
 /// Installs every hard dependency the given relations pull in, transitively.
 /// Returns the ones nothing could be found for, so the caller can say so instead
 /// of leaving a build that will not start.
-async fn pick_dep(ctx: &Ctx, dep: RawDep) -> Option<PickedDep> {
-    let (kind, p) = pick_as_own(ctx, &dep.source, &dep.project_id, &dep.version_id).await?;
-    Some((dep, kind, p))
+async fn pick_dep(ctx: &Ctx, dep: RawDep) -> (RawDep, Result<Pick, String>) {
+    let p = pick_any(ctx, &dep.source, &dep.project_id, &dep.version_id).await;
+    (dep, p)
 }
 
 async fn install_one(ctx: &Ctx, p: Pick) -> (Pick, Result<String, String>) {
@@ -916,7 +822,7 @@ async fn install_item(app: &AppHandle, job: &Job, ctx: &Ctx, it: &PlanItem, read
     if job.check().is_err() {
         return Err(format!("{}: отменено", it.project_id));
     }
-    let out = match pick_item(ctx, it).await {
+    let out = match pick_any(ctx, &it.source, &it.project_id, &it.version_id).await {
         Ok(p) => match install_pick(ctx, &p).await {
             Ok(file) => Ok((file, p.deps)),
             Err(e) => Err(format!("{}: {}", p.node.title, e)),
@@ -926,20 +832,6 @@ async fn install_item(app: &AppHandle, job: &Job, ctx: &Ctx, it: &PlanItem, read
     let n = ready.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     job.emit(app, 5.0 + 80.0 * (n as f32 / total as f32), &format!("Ставим {}/{}…", n, total));
     out
-}
-
-/// A mod call carries dependencies and the fixes a plan, an audit or a crash
-/// fix offered, and those name a project, not its type: each is installed as
-/// what its catalogue says it is. A call for another kind (a template's
-/// resource packs) already says what its items are.
-async fn pick_item(ctx: &Ctx, it: &PlanItem) -> Result<Pick, String> {
-    if ctx.kind != "mod" {
-        return pick_any(ctx, &it.source, &it.project_id, &it.version_id).await;
-    }
-    match pick_as_own(ctx, &it.source, &it.project_id, &it.version_id).await {
-        Some((_, picked)) => picked,
-        None => Err("Этот раздел в сборку не ставится".into()),
-    }
 }
 
 pub(crate) async fn install_required(ctx: &Ctx, deps: Vec<RawDep>) -> Vec<String> {
@@ -961,19 +853,19 @@ pub(crate) async fn install_required(ctx: &Ctx, deps: Vec<RawDep>) -> Vec<String
         // Будущие — заранее списком, а не замыканием в map: иначе rustc не докажет Send
         // для запуска игры, где это тоже вызывается («Send is not general enough»).
         let picks: Vec<_> = wave.into_iter().map(|dep| pick_dep(ctx, dep)).collect();
-        let picked: Vec<Option<PickedDep>> = futures::stream::iter(picks).buffer_unordered(PARALLEL).collect().await;
+        let picked: Vec<(RawDep, Result<Pick, String>)> = futures::stream::iter(picks).buffer_unordered(PARALLEL).collect().await;
         let mut to_install: Vec<Pick> = vec![];
-        for (dep, kind, p) in picked.into_iter().flatten() {
+        for (dep, p) in picked {
             match p {
                 Ok(p) => {
-                    if installed.has_as(kind, &p.node.project_id, &p.node.title) || !seen_pick.insert(p.node.project_id.clone()) {
+                    if installed.has(&p.node.project_id, &p.node.title) || !seen_pick.insert(p.node.project_id.clone()) {
                         continue;
                     }
                     to_install.push(p);
                 }
                 Err(_) => {
                     let title = fetch_project_meta(&dep.project_id).await.1;
-                    if installed.has_as(kind, &dep.project_id, &title) {
+                    if installed.has(&dep.project_id, &title) {
                         continue;
                     }
                     missed.push(if title.is_empty() { dep.project_id.clone() } else { title });
@@ -985,7 +877,8 @@ pub(crate) async fn install_required(ctx: &Ctx, deps: Vec<RawDep>) -> Vec<String
         for (p, r) in done {
             match r {
                 Ok(_) => {
-                    installed.note(&p.kind, &p.node.project_id, &p.node.title);
+                    installed.ids.insert(p.node.project_id.clone());
+                    installed.titles.insert(norm_title(&p.node.title));
                     level.extend(p.deps);
                 }
                 Err(e) => missed.push(format!("{} ({})", p.node.title, e)),
@@ -1157,7 +1050,7 @@ pub(crate) fn relations_on<'a>(m: &'a LocalMeta, runs: &[String]) -> Option<(&'a
     })
 }
 
-pub(crate) fn manifest_on<'a>(m: &'a LocalMeta, runs: &[String]) -> Option<&'a LoaderRelations> {
+fn manifest_on<'a>(m: &'a LocalMeta, runs: &[String]) -> Option<&'a LoaderRelations> {
     runs.iter().find_map(|build| {
         m.relations
             .iter()
@@ -1178,7 +1071,7 @@ pub(crate) struct VersionClash {
 /// Whether a `depends` range is one `version_satisfies` reads exactly: plain
 /// comparisons of dotted versions. Wildcards, carets and tildes are left to
 /// the loader, so a requirement that cannot be read never refuses an install.
-pub(crate) fn exact_range(range: &str) -> bool {
+fn exact_range(range: &str) -> bool {
     let range = range.trim();
     !range.is_empty()
         && range.split_whitespace().all(|clause| {
@@ -1190,7 +1083,7 @@ pub(crate) fn exact_range(range: &str) -> bool {
         })
 }
 
-pub(crate) fn version_demands<'a>(m: &'a LocalMeta, runs: &[String]) -> &'a [BreakRule] {
+fn version_demands<'a>(m: &'a LocalMeta, runs: &[String]) -> &'a [BreakRule] {
     match (relations_on(m, runs), manifest_on(m, runs)) {
         (Some(_), Some(r)) => &r.require_ranges,
         _ => &[],
@@ -1300,7 +1193,7 @@ fn ids_of(m: &LocalMeta) -> impl Iterator<Item = &str> {
     std::iter::once(m.mod_id.as_str()).chain(m.provides.iter().map(String::as_str)).filter(|id| !id.is_empty())
 }
 
-pub(crate) fn shown_title(m: &LocalMeta) -> String {
+fn shown_title(m: &LocalMeta) -> String {
     if m.title.is_empty() { m.file_name.clone() } else { m.title.clone() }
 }
 
@@ -1425,7 +1318,6 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
                 file_name: m.file_name.clone(),
                 fix: None,
                 dep: String::new(),
-                dep_kind: String::new(),
             });
         }
         let Some((requires, breaks)) = relations_on(m, &runs) else {
@@ -1438,7 +1330,6 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
                 file_name: m.file_name.clone(),
                 fix: None,
                 dep: String::new(),
-                dep_kind: String::new(),
             });
             continue;
         };
@@ -1460,7 +1351,6 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
                     file_name: m.file_name.clone(),
                     fix: None,
                     dep: String::new(),
-                    dep_kind: String::new(),
                 });
             }
         }
@@ -1487,7 +1377,6 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
                         file_name: e.file_name.clone(),
                         fix: None,
                         dep: String::new(),
-                        dep_kind: String::new(),
                     });
                 }
                 continue;
@@ -1495,19 +1384,17 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
             if dep.relation != "required" {
                 continue;
             }
-            let Some(as_kind) = dep_kind(&dep.source, &dep.project_id).await else { continue };
             let title = fetch_project_meta(&dep.project_id).await.1;
-            if installed.has_as(as_kind, &dep.project_id, &title) {
+            if installed.has(&dep.project_id, &title) {
                 continue;
             }
-            let own = ctx.for_kind(as_kind);
-            let picked = pick_modrinth(&own, &dep.project_id, &dep.version_id).await.map(|p| p.node);
-            if other_loader_dep(v, &own.loaders, &own.bridge, &picked) {
+            let picked = pick_modrinth(&ctx, &dep.project_id, &dep.version_id).await.map(|p| p.node);
+            if other_loader_dep(v, &ctx.loaders, &ctx.bridge, &picked) {
                 continue;
             }
             let retry = retry_dep(&picked, &dep.project_id);
             let named = if title.is_empty() { dep.project_id.clone() } else { title };
-            push_missing(&mut audit, e.title.clone(), named, as_kind, picked.ok(), retry);
+            push_missing(&mut audit, e.title.clone(), named, picked.ok(), retry);
         }
     }
 
@@ -1530,7 +1417,6 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
             file_name: String::new(),
             fix,
             dep: retry,
-            dep_kind: "mod".into(),
         });
     }
     Ok(audit)
@@ -1586,7 +1472,7 @@ pub(crate) fn launch_missing(locals: &[LocalMeta], runs: &[String], loader_id: &
 
 /// Fewest-first cap on what one launch looks for: a build that misses more than this is broken in
 /// a way a launch should not try to repair on its own.
-pub(crate) const LAUNCH_DEPS_MAX: usize = 6;
+const LAUNCH_DEPS_MAX: usize = 6;
 /// A dependency nothing could be found for is not asked about again for this long, as long as the
 /// mods of the build stay the same.
 const LAUNCH_DEPS_MISS_TTL: u64 = 24 * 3600;
@@ -1603,24 +1489,6 @@ pub(crate) struct LaunchDeps {
     /// A removed mod is still required by an enabled mod. The player must
     /// choose which of those mods to keep; launch must not restore it silently.
     pub removed_required: Vec<(String, String)>,
-    /// Required mods nothing could be found for (id, title of the mod that asks): the loader will
-    /// refuse the build, so the player is told before the start and not after the crash.
-    pub unfound: Vec<MissingDep>,
-    /// Mods whose manifest does not accept the game of the build.
-    pub wrong_game: Vec<GameMismatch>,
-    /// Titles of the mods moved to a version another mod of the build asks for.
-    pub refitted: Vec<String>,
-    /// What was done about each dependency, for telemetry.
-    pub steps: Vec<DepStep>,
-}
-
-impl LaunchDeps {
-    /// Something the game cannot start with, as the player is shown it.
-    pub(crate) fn problems(&self) -> Vec<ModProblem> {
-        let missing = self.unfound.iter().map(|m| ModProblem { kind: "missing_dep", file: m.by_file.clone(), title: m.by_title.clone(), need: m.id.clone() });
-        let wrong = self.wrong_game.iter().map(|g| ModProblem { kind: "wrong_game", file: g.file.clone(), title: g.title.clone(), need: g.range.clone() });
-        missing.chain(wrong).collect()
-    }
 }
 
 fn removed_requirements(missing: Vec<(String, String)>, removed: &std::collections::BTreeSet<String>) -> Vec<(String, String)> {
@@ -1687,23 +1555,9 @@ pub(crate) fn known_misses(record: &Value, key: &str, now: u64) -> HashSet<Strin
     record["ids"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
 }
 
-/// What the build's enabled mods need: the requirements nothing answers for, and the mods that
-/// refuse the game of the build.
-struct LaunchReqs {
-    ctx: Ctx,
-    missing: Vec<(String, String)>,
-    /// File of the mod behind each title in `missing`.
-    files: HashMap<String, String>,
-    wrong_game: Vec<GameMismatch>,
-    /// Mods another enabled mod refuses the version of.
-    demands: Vec<VersionDemand>,
-    /// What the enabled mods ask of the version of each missing id.
-    ranges: HashMap<String, String>,
-}
-
 /// The build's enabled mods and what they require that nothing answers for. None for a build that
 /// is not ours to complete (a catalogue build) or loads no mods.
-async fn launch_requirements(profile: &str) -> Option<LaunchReqs> {
+async fn launch_requirements(profile: &str) -> Option<(Ctx, Vec<(String, String)>)> {
     if is_catalog_pack(profile) {
         return None;
     }
@@ -1716,11 +1570,7 @@ async fn launch_requirements(profile: &str) -> Option<LaunchReqs> {
     let enabled = enabled_mod_files(profile);
     let locals: Vec<LocalMeta> = scan_mods(profile).await.into_iter().filter(|m| enabled.contains(&m.file_name)).collect();
     let missing = launch_missing(&locals, &runs, &ctx.loader_id, loader_version.as_deref());
-    let files = locals.iter().map(|m| (shown_title(m), m.file_name.clone())).collect();
-    let wrong_game = wrong_game_mods(&locals, &runs, &ctx.game_version);
-    let demands = unmet_launch_demands(&locals, &runs);
-    let ranges = missing.iter().map(|(id, _)| (id.clone(), demanded_range(&locals, &runs, id))).collect();
-    Some(LaunchReqs { ctx, missing, files, wrong_game, demands, ranges })
+    Some((ctx, missing))
 }
 
 /// How many requirements of the build's mods are missing, from the jars alone (no network): the
@@ -1730,7 +1580,7 @@ pub(crate) async fn missing_launch_deps(profile: &str) -> u32 {
     if known_complete(profile, &key) {
         return 0;
     }
-    let missing = launch_requirements(profile).await.map(|r| (r.missing.len() + r.wrong_game.len()) as u32).unwrap_or(0);
+    let missing = launch_requirements(profile).await.map(|(_, m)| m.len() as u32).unwrap_or(0);
     if missing == 0 {
         mark_complete(profile, key);
     }
@@ -1747,45 +1597,28 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
     if known_complete(profile, &key) {
         return out;
     }
-    // A mod the player took out while another one still needs it: the build cannot start without it,
-    // so it comes back (and stops counting as removed) rather than the launch being refused.
     let removed = removed_mod_ids(profile);
-    let mut restore: Vec<(String, String)> = vec![];
-    let Some(reqs) = launch_requirements(profile).await else { return out };
     if !removed.is_empty() {
-        restore = removed_requirements(reqs.missing.clone(), &removed);
+        if let Some((_, missing)) = launch_requirements(profile).await {
+            out.removed_required = removed_requirements(missing, &removed);
+            if !out.removed_required.is_empty() { return out; }
+        }
     }
-    let LaunchReqs { ctx, missing, files, wrong_game, demands, ranges } = reqs;
-    out.wrong_game = wrong_game;
-    let unfound_of = |id: &str, by: &str| MissingDep { id: id.to_string(), by_file: files.get(by).cloned().unwrap_or_default(), by_title: by.to_string() };
-    // A mod that is there in a version another mod refuses stops the loader the same way a missing one
-    // does: it is moved to the file the asking mods take, and what no file meets is told before the start.
-    if !demands.is_empty() {
-        let (moved, stuck, steps) = settle_version_demands(profile, demands).await;
-        out.refitted = moved;
-        out.steps.extend(steps);
-        out.unfound.extend(stuck.into_iter().map(|d| MissingDep { id: d.on_id, by_file: d.by_file, by_title: d.by_title }));
-    }
+    let Some((ctx, missing)) = launch_requirements(profile).await else { return out };
     // Switched off on purpose while other mods need it: the player chose that, a copy must not come back.
     let kept_off = kept_off_mod_ids(profile);
     let missing: Vec<(String, String)> = missing.into_iter().filter(|(id, _)| !kept_off.contains(&id.to_ascii_lowercase())).collect();
     if missing.is_empty() {
-        // What is left to say (a mod for another game) is said once: the same folder is not judged
-        // again, so a player who starts the game as it is gets the start he asked for.
-        mark_complete(profile, if out.refitted.is_empty() { key } else { folder_key(profile) });
+        mark_complete(profile, key);
         return out;
     }
     let miss_path = profile_dir(profile).join(LAUNCH_DEPS_MISS_FILE);
     let record: Value = std::fs::read(&miss_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let known = known_misses(&record, &key, now_secs());
-    let wanted_back = |id: &str| restore.iter().any(|(r, _)| r.eq_ignore_ascii_case(id));
-    let todo: Vec<(String, String)> = missing.into_iter().filter(|(id, _)| wanted_back(id) || !known.contains(id)).take(LAUNCH_DEPS_MAX).collect();
+    let todo: Vec<(String, String)> = missing.into_iter().filter(|(id, _)| !known.contains(id)).take(LAUNCH_DEPS_MAX).collect();
     if todo.is_empty() {
-        // Everything missing was looked for in vain lately: nothing to do for this folder, unless the
-        // looking ran out of time and is only waiting a couple of minutes to be done again.
-        if record["soon"].as_bool() != Some(true) {
-            mark_complete(profile, key);
-        }
+        // Everything missing was looked for in vain lately: nothing to do for this folder.
+        mark_complete(profile, key);
         return out;
     }
     // Written before the network is asked, as if nothing will be found: a launch that runs out of
@@ -1798,21 +1631,12 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
     let mut pessimistic: Vec<String> = known.iter().cloned().chain(todo.iter().map(|(id, _)| id.clone())).collect();
     record_misses(&mut pessimistic);
     let installed = installed_index(profile);
-    let picks: Vec<_> = todo.iter().map(|(id, _)| pick_launch_dep(&ctx, id, ranges.get(id).map(String::as_str).unwrap_or("*"))).collect();
-    type Picked = (Result<(Pick, &'static str), String>, u64);
-    let picked: Vec<Picked> = futures::stream::iter(picks).buffered(PARALLEL).collect().await;
-    for ((id, needed_by), (pick, ms)) in todo.iter().zip(picked) {
-        let (p, source) = match pick {
-            Ok(found) => found,
-            Err(e) => {
-                out.steps.push(DepStep { id: id.clone(), result: failed_result(&e), source: "modrinth", ms });
-                out.unresolved.push(id.clone());
-                out.unfound.push(unfound_of(id, needed_by));
-                if let Some(r) = restore.iter().find(|(r, _)| r.eq_ignore_ascii_case(id)) {
-                    out.removed_required.push(r.clone());
-                }
-                continue;
-            }
+    let picks: Vec<_> = todo.iter().map(|(id, _)| pick_modrinth(&ctx, catalog_slug(id), "")).collect();
+    let picked: Vec<Result<Pick, String>> = futures::stream::iter(picks).buffered(PARALLEL).collect().await;
+    for ((id, _needed_by), pick) in todo.iter().zip(picked) {
+        let Ok(p) = pick else {
+            out.unresolved.push(id.clone());
+            continue;
         };
         // Already in the build under another name, or switched off by the player: theirs to decide,
         // and not looked for again while the mods stay the same.
@@ -1822,19 +1646,10 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
         }
         emit(app, "mod", 50.0, &format!("Ставим {}…", p.node.title));
         if install_pick(&ctx, &p).await.is_ok() {
-            if wanted_back(id) {
-                let _ = forget_removed_mod_ids(profile, std::slice::from_ref(id));
-            }
-            out.steps.push(DepStep { id: id.clone(), result: "installed", source, ms });
             out.installed.push(p.node.title.clone());
             install_required(&ctx, p.deps).await;
         } else {
-            out.steps.push(DepStep { id: id.clone(), result: "error", source, ms });
             out.unresolved.push(id.clone());
-            out.unfound.push(unfound_of(id, needed_by));
-            if let Some(r) = restore.iter().find(|(r, _)| r.eq_ignore_ascii_case(id)) {
-                out.removed_required.push(r.clone());
-            }
         }
     }
     if out.unresolved.is_empty() && known.is_empty() {
@@ -1845,13 +1660,6 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
         record_misses(&mut ids);
     }
     out
-}
-
-/// «Вернуть»: the launch refused the build because a mod the player removed is still required.
-/// Puts it back (the launch does the same once more, now by the player's word) and says whether
-/// nothing required stays missing.
-pub async fn restore_removed_deps(app: &AppHandle, profile: &str) -> bool {
-    settle_launch_deps(app, profile).await.removed_required.is_empty()
 }
 
 /// A catalogue pack is judged by its author, not by the files in `mods/`: a
@@ -1873,29 +1681,17 @@ fn loader_provides(loader_id: &str, loader_version: Option<&str>, mod_id: &str) 
         && !loader_version.is_some_and(|v| cmp_version(v, FABRIC_BUNDLES_MIXINEXTRAS) == Ordering::Less)
 }
 
-/// The line names what is missing: «нужен мод» about a resource pack sent the
-/// player looking for a mod that does not exist.
-fn missing_text(kind: &str, title: &str) -> String {
-    match kind {
-        "resourcepack" => format!("нужен ресурспак «{}», в сборке его нет", title),
-        "shader" => format!("нужен шейдер «{}», в сборке его нет", title),
-        "datapack" => format!("нужен дата-пак «{}», в сборке его нет", title),
-        _ => format!("нужен мод «{}», в сборке его нет", title),
-    }
-}
-
-fn push_missing(audit: &mut DepAudit, needed_by: String, missing: String, kind: &str, fix: Option<DepNode>, dep: String) {
+fn push_missing(audit: &mut DepAudit, needed_by: String, missing: String, fix: Option<DepNode>, dep: String) {
     if audit.issues.iter().any(|i| i.kind == "missing" && i.detail.contains(&missing)) {
         return;
     }
     audit.issues.push(AuditIssue {
         kind: "missing".into(),
         title: needed_by,
-        detail: missing_text(kind, &missing),
+        detail: format!("нужен мод «{}», в сборке его нет", missing),
         file_name: String::new(),
         fix,
         dep,
-        dep_kind: kind.into(),
     });
 }
 
@@ -2587,117 +2383,5 @@ mod tests {
         assert!(fabric_api_pinned("no-such-profile", &bridged, FORGIFIED_FABRIC_API), "the Forge port is the same pin");
         assert!(!fabric_api_pinned("no-such-profile", &bridged, "sodium"), "only Fabric API is pinned, not the whole build");
         assert!(!fabric_api_pinned("no-such-profile", &no_bridge, FABRIC_API), "a hand-built Fabric instance updates Fabric API freely");
-    }
-
-    /// (catalogue answer about a dependency) -> what it is installed as.
-    /// Punchy! Moves requires Fluid & Foolish, a resource pack: resolved as a
-    /// mod it had no Fabric file and the audit listed «нужен мод» (launcher#40).
-    #[test]
-    fn a_dependency_is_installed_as_the_kind_its_catalogue_names() {
-        let mr = |project_type: &str, loaders: &[&str]| json!({ "project_type": project_type, "loaders": loaders });
-        type Case<'a> = (Option<&'static str>, Option<&'a str>, &'a str);
-        let cases: [Case; 14] = [
-            (Some(mr_project_kind(&mr("resourcepack", &["minecraft"]))), Some("resourcepack"), "Fluid & Foolish, the dependency of Punchy! Moves"),
-            (Some(mr_project_kind(&mr("shader", &["iris", "optifine"]))), Some("shader"), "a shader pack goes to shaderpacks, not mods"),
-            (Some(mr_project_kind(&mr("mod", &["datapack"]))), Some("datapack"), "Modrinth v2 files a pure data pack under mod, with datapack as its only loader"),
-            (Some(mr_project_kind(&mr("mod", &["datapack", "fabric", "forge"]))), Some("mod"), "Terralith ships a mod build too, and the mod asking for it loads that"),
-            (Some(mr_project_kind(&mr("mod", &["fabric"]))), Some("mod"), "an ordinary library stays a mod"),
-            (Some(mr_project_kind(&mr("mod", &[]))), Some("mod"), "a project without loaders is not taken for a data pack"),
-            (Some(mr_project_kind(&mr("modpack", &["fabric"]))), None, "a modpack is a build of its own and never goes into another one"),
-            (Some(cf_class_kind(12)), Some("resourcepack"), "the CurseForge resource pack class"),
-            (Some(cf_class_kind(6552)), Some("shader"), "the CurseForge shader class"),
-            (Some(cf_class_kind(6945)), Some("datapack"), "the CurseForge data pack class"),
-            (Some(cf_class_kind(6)), Some("mod"), "the CurseForge mod class"),
-            (Some(cf_class_kind(4471)), None, "a CurseForge modpack is not installed as a dependency"),
-            (Some(cf_class_kind(17)), None, "nor is a CurseForge world"),
-            (None, Some("mod"), "the catalogue did not answer: a dependency is nearly always a mod, as it was taken before"),
-        ];
-        for (catalogue, want, why) in cases {
-            assert_eq!(dep_install_kind(catalogue), want, "{:?}: {}", catalogue, why);
-        }
-    }
-
-    /// (kind a dependency installs as) -> (folder, loaders its file is matched
-    /// by) on a Fabric 26.2 build. Fluid & Foolish publishes for the loader
-    /// `minecraft` only: matched by Fabric it has no file at all, and installed
-    /// with the kind of the mod that asks for it, it would land in mods/.
-    #[test]
-    fn a_resource_pack_dependency_is_picked_and_placed_as_a_resource_pack() {
-        let fabric = Ctx {
-            profile: "p".into(),
-            kind: "mod".into(),
-            game_version: "26.2".into(),
-            loader_id: "fabric".into(),
-            loaders: vec!["fabric".into()],
-            bridge: vec![],
-        };
-        let fluid_foolish = json!({ "game_versions": ["26.2", "26.3"], "loaders": ["minecraft"] });
-        assert!(
-            !fits_build(&fluid_foolish, &fabric.game_version, &fabric.loaders, &fabric.bridge),
-            "matched as a mod the resource pack has no file for the build: the lookup that ended in «нужен мод»"
-        );
-        let as_pack = fabric.for_kind("resourcepack");
-        assert!(
-            fits_build(&fluid_foolish, &as_pack.game_version, &as_pack.loaders, &as_pack.bridge),
-            "matched as a resource pack it has a file for 26.2"
-        );
-        let cases: [(&str, &str, &[&str], &str); 4] = [
-            ("resourcepack", "resourcepacks", &[], "a resource pack has no mod loader to match"),
-            ("shader", "shaderpacks", &[], "a shader pack is matched by the game version, as its own install is"),
-            ("datapack", "datapacks", &[], "a data pack likewise"),
-            ("mod", "mods", &["fabric"], "a mod dependency keeps the loader of the build"),
-        ];
-        for (kind, folder, loaders, why) in cases {
-            let own = fabric.for_kind(kind);
-            let own_loaders: Vec<&str> = own.loaders.iter().map(String::as_str).collect();
-            assert_eq!((own.kind.as_str(), content_dir(&own.kind)), (kind, folder), "{kind}: the file goes where its kind lives. {why}");
-            assert_eq!(own_loaders, loaders, "{kind}: {why}");
-            assert_eq!(own.game_version, "26.2", "{kind}: the game version of the build still decides");
-        }
-        let resolved = Ctx { loaders: vec!["quilt".into(), "fabric".into()], ..fabric.clone() };
-        assert_eq!(resolved.for_kind("mod").loaders, resolved.loaders, "a dependency of the same kind keeps the loaders its caller resolved");
-    }
-
-    /// (what the build has) -> whether a dependency of that kind is met, and
-    /// how the audit words one that is not. A resource pack is never a missing
-    /// mod: the tag and the text name it a resource pack, with its fix attached.
-    #[test]
-    fn a_missing_resource_pack_is_not_reported_as_a_missing_mod() {
-        let mut build = Installed::default();
-        build.note("mod", "mzgtK8pY", "Punchy! Moves");
-        let mut lookalike = Installed::default();
-        lookalike.note("mod", "other-mod", "Fluid & Foolish");
-        type Case<'a> = (&'a Installed, &'a str, &'a str, &'a str, bool, &'a str);
-        let cases: [Case; 3] = [
-            (&build, "resourcepack", "fQdwNxte", "Fluid & Foolish", false, "the build has the mod and not the resource pack it requires"),
-            (&lookalike, "resourcepack", "fQdwNxte", "Fluid & Foolish", false, "a mod of the same name does not answer for a resource pack"),
-            (&build, "mod", "mzgtK8pY", "", true, "a mod dependency is still met by the mod"),
-        ];
-        for (idx, kind, id, title, want, why) in cases {
-            assert_eq!(idx.has_as(kind, id, title), want, "{kind} {id}: {why}");
-        }
-        build.note("resourcepack", "fQdwNxte", "Fluid & Foolish");
-        assert!(build.has_as("resourcepack", "fQdwNxte", ""), "installed by the launcher: met by its project id");
-        assert!(build.has_as("resourcepack", "", "Fluid & Foolish"), "a pack the player put in by hand: met by its title");
-        assert!(!build.has_as("mod", "fQdwNxte", "Fluid & Foolish"), "a resource pack never answers for a mod");
-        assert!(!build.has_as("shader", "fQdwNxte", "Fluid & Foolish"), "nor for a shader");
-
-        let mut audit = DepAudit::default();
-        let fix = DepNode { project_id: "fQdwNxte".into(), title: "Fluid & Foolish".into(), ..Default::default() };
-        push_missing(&mut audit, "Punchy! Moves".into(), "Fluid & Foolish".into(), "resourcepack", Some(fix), "fQdwNxte".into());
-        assert_eq!(audit.issues.len(), 1);
-        let issue = &audit.issues[0];
-        assert_eq!(issue.detail, "нужен ресурспак «Fluid & Foolish», в сборке его нет", "launcher#40: the line said «нужен мод» about a resource pack");
-        assert_eq!(issue.dep_kind, "resourcepack", "the problem tag reads «не хватает ресурспака», not «не хватает мода»");
-        assert_eq!((issue.kind.as_str(), issue.fix.as_ref().map(|f| f.project_id.as_str())), ("missing", Some("fQdwNxte")), "the issue keeps its one-click fix");
-        let texts: [(&str, &str); 4] = [
-            ("shader", "нужен шейдер «X», в сборке его нет"),
-            ("datapack", "нужен дата-пак «X», в сборке его нет"),
-            ("mod", "нужен мод «X», в сборке его нет"),
-            ("resourcepack", "нужен ресурспак «X», в сборке его нет"),
-        ];
-        for (kind, want) in texts {
-            assert_eq!(missing_text(kind, "X"), want, "{kind}: the line names what is missing");
-        }
     }
 }

@@ -443,7 +443,7 @@ async fn pack_detail(code: &str) -> Result<Value, String> {
     let path = format!("{}/{}", PACKS_PATH, code);
     let signed_in = millida_token().is_some();
     let res = match millida_api_auth(path.clone(), "GET".into(), None).await {
-        Err(e) if signed_in && ask_without_token(&e) => millida_api(path, "GET".into(), None, None).await,
+        Err(e) if signed_in && pack_refused(&e) => millida_api(path, "GET".into(), None, None).await,
         other => other,
     };
     res.map_err(|e| if pack_refused(&e) { CLOSED_PACK.to_string() } else { e })
@@ -452,11 +452,6 @@ async fn pack_detail(code: &str) -> Result<Value, String> {
 /// The server's "not for you": no session, a dead one, or a pack closed to this account.
 fn pack_refused(e: &str) -> bool {
     e == "http 401" || e == "http 403" || e == UNAUTHORIZED
-}
-
-/// A session that cannot be renewed right now is no reason for a link pack to fail either.
-fn ask_without_token(e: &str) -> bool {
-    pack_refused(e) || e == REFRESH_UNAVAILABLE
 }
 
 const CLOSED_PACK: &str = "Автор открыл эту сборку только себе или друзьям — войди в аккаунт Millida, если ты его друг";
@@ -1684,17 +1679,6 @@ mod tests {
         for e in ["http 404", "http 502", "Millida временно недоступна", ""] {
             assert!(!pack_refused(e), "{e}: это не отказ в доступе, повтор без токена не поможет");
         }
-        // (error of the signed request, asked again without the token, why this case is pinned)
-        let cases: [(&str, bool, &str); 4] = [
-            ("http 401", true, "a stale session answers 401 even for a public pack"),
-            (REFRESH_UNAVAILABLE, true, "a renewal that could not reach the server used to arrive as a bare 401 and still opened the link"),
-            ("http 502", false, "an outage of the server is not cured by dropping the token"),
-            ("http 404: gone", false, "a pack that is gone stays gone"),
-        ];
-        for (e, again, why) in cases {
-            assert_eq!(ask_without_token(e), again, "{e}: {why}");
-        }
-        assert!(!pack_refused(REFRESH_UNAVAILABLE), "an unrenewed session never reads as a closed pack");
     }
 
     /// A manifest with hostile entries must come back stripped, not rejected in

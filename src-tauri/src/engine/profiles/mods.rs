@@ -153,27 +153,6 @@ pub fn keep_mods_off(profile: &str, names: &[String]) -> Result<(), String> {
     set_kept_off_mod_ids(profile, &ids, true)
 }
 
-/// The launch refused a build because «A» needs a removed mod: switches off the enabled mods the
-/// error named, by title, file name or mod id. Returns how many it switched off.
-pub fn disable_mods_named(profile: &str, names: &[String]) -> Result<u32, String> {
-    let dir = profile_dir(profile).join(content_dir("mod"));
-    let files: Vec<String> = std::fs::read_dir(&dir)
-        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| !n.to_ascii_lowercase().ends_with(".disabled")).collect())
-        .unwrap_or_default();
-    let mut off = 0;
-    for file in files {
-        let m = read_file_meta(&dir.join(&file), "mod", &file);
-        let hit = names.iter().any(|n| {
-            n.eq_ignore_ascii_case(&file) || (!m.title.is_empty() && n.eq_ignore_ascii_case(&m.title)) || (!m.mod_id.is_empty() && n.eq_ignore_ascii_case(&m.mod_id))
-        });
-        if hit {
-            toggle_mod(profile, &file, false)?;
-            off += 1;
-        }
-    }
-    Ok(off)
-}
-
 pub fn toggle_mod(profile: &str, name: &str, enable: bool) -> Result<(), String> { toggle_content(profile, "mod", name, enable) }
 
 pub fn delete_content(profile: &str, kind: &str, name: &str) -> Result<(), String> {

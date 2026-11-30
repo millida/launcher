@@ -52,7 +52,7 @@ src-tauri/src/secrets.rs   хранилище токенов (в вебвью н
 | [dedup.rs](src-tauri/src/engine/core/dedup.rs) | общее хранилище файлов между сборками: `objects/<xx>/<sha1>`, жёсткие ссылки вместо копий, установка без скачивания уже известного файла, сборка мусора |
 | [proc.rs](src-tauri/src/engine/core/proc.rs) | запуск дочерних процессов без всплывающей консоли на Windows |
 | [selfupdate.rs](src-tauri/src/engine/core/selfupdate.rs) | запасной канал обновления: свой разбор манифеста и проверка minisign-подписи тем же ключом, что и у плагина |
-| [selfheal.rs](src-tauri/src/engine/core/selfheal.rs) | если вебвью не сообщил о готовности: ставится более новая сборка; если её нет, на Windows окно перезапускается с чистым профилем WebView2, затем без видеокарты (`webview_health.rs`), а в конце просит файл отчёта |
+| [selfheal.rs](src-tauri/src/engine/core/selfheal.rs) | если вебвью не сообщил о готовности, установка считается битой |
 
 ### game — [src-tauri/src/engine/game](src-tauri/src/engine/game)
 

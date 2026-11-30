@@ -8,7 +8,6 @@ import { sellsPaidPacks } from './paidPacks'
 import { shortfallMarker } from './money'
 import { webviewTimeZone } from './timeZone'
 import { DEMO_USER, ECONOMY_SHOWCASE, demoAnswer } from './demo'
-import { apiGate, backoffError, isPolledRoute } from './net/backoff'
 
 // Dev-приложение открыто с http://localhost:5173, а прод по CORS пускает только
 // tauri://localhost — прямые запросы (каталог Modrinth, скины в WebGL) падали.
@@ -102,47 +101,7 @@ export const SESSION_EXPIRED_EVENT = 'millida-session-expired'
  */
 export const isUnauthorized = (e: unknown): boolean => /^(error:\s*)?unauthorized$/i.test(String(e).trim())
 
-/**
- * Локальный режим новогоднего события (раздел «Новый год · тест», lib/nyLocal): запросы магазина,
- * сезона, письма и приглашения считает этот ПК, действия на сервер не уходят. Включает тестировщик;
- * флаг читается один раз — раздел перезапускает интерфейс при смене.
- */
-const NY_LOCAL_PATHS = /^\/(rubies|launcher\/(elf-letter|referrals\/me))(\/|\?|$)/
-let nyLocal: boolean | undefined
-function nyLocalOn(): boolean {
-  if (nyLocal === undefined) {
-    try {
-      nyLocal = localStorage.getItem('m-ny-local') !== null
-    } catch {
-      nyLocal = false
-    }
-  }
-  return nyLocal
-}
-
 export async function api<T = any>(pathname: string, opts?: RequestInit): Promise<T> {
-  if (nyLocalOn() && NY_LOCAL_PATHS.test(pathname))
-    return import('./nyLocal').then((m) => m.nyLocalAnswer<T>(pathname, opts, (p) => apiOnce<unknown>(p)))
-  const method = ((opts && opts.method) || 'GET').toUpperCase()
-  if (!isPolledRoute(pathname, method)) {
-    const r = await apiOnce<T>(pathname, opts)
-    apiGate.ok(pathname)
-    return r
-  }
-  // Фоновый адрес после ошибки сервера молчит, пока идёт растущая пауза: см. net/backoff.ts.
-  const wait = apiGate.wait(pathname)
-  if (wait > 0) throw backoffError(wait)
-  try {
-    const r = await apiOnce<T>(pathname, opts)
-    apiGate.ok(pathname)
-    return r
-  } catch (e) {
-    apiGate.fail(pathname, e, Date.now(), method)
-    throw e
-  }
-}
-
-async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T> {
   // Витрина экономики в dev-приложении (VITE_ECONOMY_SHOWCASE): на проде новых
   // адресов магазина ещё нет, поэтому подменяем их и в Tauri, а не только в
   // браузере — иначе магазин в приложении пустой. Только dev-сборка.
@@ -164,8 +123,7 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
       const market = marketFor(pathname)
       const lang = getLocale()
       const run = () => millidaApi<T>(pathname, method, body, market, lang, webviewTimeZone() ?? undefined)
-      // The core already hedges a hung request on its spare pool; a second copy from here would double the load.
-      return await (method === 'GET' ? sharedGet(pathname, (market ?? '') + '|' + (lang ?? ''), run, false) : run())
+      return await (method === 'GET' ? sharedGet(pathname, (market ?? '') + '|' + (lang ?? ''), run) : run())
     } catch (e) {
       if (isUnauthorized(e)) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
       throw e
@@ -191,8 +149,7 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
     })
     if (!r.ok) {
       const body = await r.json().catch(() => null)
-      const wait = r.headers.get('Retry-After')
-      throw new Error((shortfallMarker(body) ?? 'http ' + r.status) + (wait && (r.status === 429 || r.status === 503) && /^\d{1,6}$/.test(wait) ? '; Retry-After: ' + wait : ''))
+      throw new Error(shortfallMarker(body) ?? 'http ' + r.status)
     }
     return r.json()
   }
@@ -205,32 +162,17 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
 
 const SHARED_GET = /^\/(?:hosting|vds)\//
 const inflightGets = new Map<string, Promise<unknown>>()
-let sessionEpoch = 0
-
-/** A request started under the previous Millida session must never answer a caller of the next one. */
-export function forgetSharedGets(): void {
-  sessionEpoch++
-  inflightGets.clear()
-}
-
-const sharedRoute = (pathname: string): boolean => SHARED_GET.test(pathname) || isPolledRoute(pathname, 'GET')
-
-/** Each waiting caller keeps an answer of its own: one shared object would let one screen's edit leak into another. */
-const ownCopy = <T,>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T))
 
 /**
  * Хостинг: список и карточка сервера просят одни и те же адреса из нескольких мест сразу (родной экран,
  * экран с сайта, прогрев при наведении). Пока первый запрос в пути, остальные ждут его ответ, а не шлют свой.
- * Background routes join the same way: a catch-up after a reconnect fires several listeners of one address
- * at once, and a fixed-rate poll would otherwise stack a new request on top of a hung one.
  */
-export function sharedGet<T>(pathname: string, variant: string, run: () => Promise<T>, hedge = true): Promise<T> {
-  const send = () => (hedge ? hedged(run) : run())
-  if (!sharedRoute(pathname)) return send()
-  const key = sessionEpoch + '|' + variant + '|' + pathname
+export function sharedGet<T>(pathname: string, variant: string, run: () => Promise<T>): Promise<T> {
+  if (!SHARED_GET.test(pathname)) return hedged(run)
+  const key = variant + '|' + pathname
   const live = inflightGets.get(key)
-  if (live) return (live as Promise<T>).then(ownCopy)
-  const p = send().finally(() => inflightGets.delete(key))
+  if (live) return live as Promise<T>
+  const p = hedged(run).finally(() => inflightGets.delete(key))
   inflightGets.set(key, p)
   return p
 }

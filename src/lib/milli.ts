@@ -728,8 +728,6 @@ export interface MilliSendExtra {
   /** Факты о выбранной сборке на ПК (milliLocal.gatherFacts) — графика, бэкапы, доктор. */
   local?: unknown
   action?: MilliSendAction
-  /** One key per turn, repeated on every retry: the service answers a repeat without a second charge. */
-  requestId?: string
 }
 
 export type MilliSendAction = 'accept'
@@ -747,7 +745,6 @@ export const milliSend = (text: string, sessionId?: string | null, enhanced = fa
       ...(extra.pc && extra.pc.ramMb > 0 ? { pc: extra.pc } : {}),
       ...(extra.local ? { local: extra.local } : {}),
       ...(extra.action ? { action: extra.action } : {}),
-      ...(extra.requestId ? { requestId: extra.requestId } : {}),
     }),
   )
 

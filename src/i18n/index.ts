@@ -152,9 +152,6 @@ export function syncLocaleFromPrefs() {
   void activate(useI18n.getState().locale)
 }
 
-/// Text translated outside a component waits for the table: before it arrives t() answers in Russian.
-export const i18nReady = (): Promise<void> => activate(useI18n.getState().locale)
-
 export const getLocale = (): Locale => useI18n.getState().locale
 
 /// The one place that decides what a player's market is; screens ask this, never the language.

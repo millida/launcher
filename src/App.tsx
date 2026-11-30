@@ -71,11 +71,9 @@ import {
   ScreenshotsOverlay,
   ServerDetail,
   Tour,
-  LagCard,
   LobbyKeeper,
   McNewsModal,
   WallpaperLibrary,
-  WishWatch,
 } from './components/hosts'
 import { Installs } from './components/Installs'
 import { PackDrop } from './components/PackDrop'
@@ -91,7 +89,7 @@ import { parseInvite } from './lib/invite'
 import { parseCallLog } from './lib/call/callLog'
 import { markPreview, parseMark } from './lib/waypointShare'
 import { effectiveNick, getAccount, getMillidaAccount, restoreAccounts, useAccounts } from './state/accounts'
-import { markMillidaEver, millidaEver, useOnboarding } from './state/onboarding'
+import { markMillidaEver, useOnboarding } from './state/onboarding'
 import { useEverTrue } from './lib/everTrue'
 import { initAccent } from './lib/accent'
 import { initDensity } from './lib/density'
@@ -256,9 +254,9 @@ import { initAutostart } from './lib/autostart'
 import { initStreakActivity } from './lib/streakActivity'
 import { useMods } from './state/mods'
 import { refreshMsAccounts } from './state/msLogin'
-import { enterApp, noAccountReason, showLogin } from './lib/session'
+import { enterApp, showLogin } from './lib/session'
 import { initSecrets, refreshSessionState, type SessionCheck } from './lib/secure'
-import { listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
+import { listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenPackAccessLost, listenTrayExit } from './ipc/events'
 import { useCrash } from './state/crash'
 import { fixMark, forgetCrash, rememberCrash } from './lib/repair'
 import { tryAutoHeal } from './lib/autoHeal'
@@ -267,8 +265,11 @@ import { sendCompatSignal } from './lib/compatSignal'
 import { syncRunningGame, useGame } from './state/game'
 import { watchPromo } from './state/promo'
 import { watchArcania2 } from './lib/arcaniaRelease'
+import { warmArcaniaCover } from './components/arcania/ArcaniaCard'
 import { watchPromoServers } from './lib/promoServers'
+import { LagCard } from './components/LagCard'
 import { startLiveLog } from './components/liveLogStore'
+import { startLagHelp } from './lib/lagHelp'
 import { hideBoot } from './lib/boot'
 import { frontendReady } from './ipc/commands'
 import { initTelemetry, track, trackAppExit } from './lib/telemetry'
@@ -278,7 +279,6 @@ import { onRenderGate, renderLive } from './lib/renderGate'
 import { currentDeviceTier } from './lib/deviceTier'
 import { liteOn } from './lib/liteMode'
 import { flushPrefs, hydratePrefs } from './lib/prefs'
-const checkOfflineEntry = () => import('./lib/offlineEntry').then((m) => m.checkOfflineEntry())
 
 /// The window may be unloaded and rebuilt while the game runs (lib/window.ts): the
 /// start time has to outlive the page for the exit's duration and «calm» check.
@@ -286,8 +286,6 @@ const checkOfflineEntry = () => import('./lib/offlineEntry').then((m) => m.check
 const START_RECHECKS = 5
 const START_FIRST_RECHECK_MS = 1500
 const START_RECHECK_MS = 10_000
-// Alt-tabbing 30k launchers must not turn into a wave of /friends requests on an ailing API.
-const FRIENDS_ON_VISIBLE_GAP_MS = 60_000
 
 const GAME_START_KEY = 'm-game-started-at'
 const readGameStart = (): number => {
@@ -308,20 +306,14 @@ let gameStartedAt = readGameStart()
 /** Когда запускали в последний раз. Не обнуляется выходом: событие выхода приходит и раньше события вылета. */
 let lastGameStartAt = gameStartedAt
 import { flushNativeCrashes, installErrorHandlers, reportGameCrash } from './lib/crash'
-// The updater (~30 KB with its Tauri plugins) is its own chunk: the check never holds the first frame (updater.ts).
-// `updater` is filled once the chunk arrives (at boot, before any window close), so the exit handlers stay synchronous.
-let updater: typeof import('./lib/updater') | null = null
-const loadUpdater = () => import('./lib/updater').then((m) => (updater = m))
-const updateReady = () => !!updater && updater.updateReady()
-const installUpdateOnExit = () => (updater ? updater.installUpdateOnExit() : Promise.resolve(false))
+import { bootUpdate, checkForUpdate, installUpdateOnExit, pollUpdate, setUpdateBusyProbe, updateReady } from './lib/updater'
 import { pickReplies, replyText } from './lib/bugReplies'
 import { BootUpdate } from './components/BootUpdate'
 import { Welcome } from './components/Welcome'
 import { useSlidingSegs } from './lib/slidingSegs'
 import { adoptRunningGame, beatAfterReconnect, gameSession, gameWindowNever, gameWindowShown, heartbeat, launchInProgress, ramMbFor, reconcileGameSession, setGameSession, updateSessionServer } from './lib/launch'
 import { POLL_BASE_MS, pollIntervalFrom } from './lib/pollPace'
-import { retryAfterFrom } from './lib/net/backoff'
-import { catchUpDelayMs, fallbackDelayMs, friendsPollDelayMs, friendsPollWait, pokeGate, safetyRefresh } from './lib/realtimePace'
+import { friendsPollDelayMs, friendsPollWait, pokeGate, safetyRefresh } from './lib/realtimePace'
 import {
   isPresenceTracked,
   isRealtimeLive,
@@ -440,11 +432,8 @@ export function App() {
 
   useEffect(() => {
     // Until this lands, the native watchdog treats the window as blank and
-    // restarts it with a clean profile, then without the GPU.
-    void frontendReady().then((mode) => {
-      // Rare: the module stays out of the start bundle.
-      if (mode?.emergency) void import('./lib/emergencyMode').then((m) => m.enterEmergencyMode())
-    })
+    // reinstalls the launcher.
+    void frontendReady()
     installErrorHandlers()
     initChatScreen()
     void initAccent()
@@ -475,7 +464,7 @@ export function App() {
     const stopRelay = initRealtimeRelay()
     initCalls()
     const stopPromo = watchPromo()
-    const stopArcania2 = watchArcania2(() => void import('./components/arcania/ArcaniaCard').then((m) => m.warmArcaniaCover()))
+    const stopArcania2 = watchArcania2(warmArcaniaCover)
     const stopStreakReminder = initStreakReminder()
     // Its own chunk: the startup set is at its size budget (scripts/check-startup-budget.mjs).
     let stopPlusReminder: (() => void) | null = null
@@ -496,22 +485,19 @@ export function App() {
       .catch((err) => console.warn('[gifts] watch', err))
     // The update never holds the start: screens warm up at once, the check runs next to them,
     // and only a release the manifest calls critical takes the window over (updater.ts).
+    setUpdateBusyProbe(() => launchInProgress() || Object.values(useInstalls.getState().tasks).some((x) => x.state === 'run'))
     // По одному, в простое и после первого движения мыши; на слабом ПК — только два самых вероятных.
     preloadScreens(
       () => useUi.getState().screen,
       () => currentDeviceTier() === 'low' || liteOn(),
     )
-    void loadUpdater().then((m) => {
-      m.setUpdateBusyProbe(() => launchInProgress() || Object.values(useInstalls.getState().tasks).some((x) => x.state === 'run'))
-      void m.bootUpdate()
-    })
-    const updPoll = setInterval(() => updater?.pollUpdate(), 1_800_000)
+    void bootUpdate()
+    const updPoll = setInterval(pollUpdate, 1_800_000)
     // The launcher can sit in the tray longer than an MC token lives, so refresh
     // near-expiry accounts periodically.
     const msPoll = setInterval(() => {
       void refreshMsAccounts()
     }, 1_800_000)
-    let friendsAskedAt = -FRIENDS_ON_VISIBLE_GAP_MS
     const onVisible = () => {
       if (document.hidden) {
         void flushPrefs()
@@ -519,10 +505,7 @@ export function App() {
         return
       }
       setLauncherIdleMemory(false)
-      if (performance.now() - friendsAskedAt >= FRIENDS_ON_VISIBLE_GAP_MS) {
-        friendsAskedAt = performance.now()
-        void loadFriends()
-      }
+      void loadFriends()
       heartbeat()
     }
     document.addEventListener('visibilitychange', onVisible)
@@ -572,18 +555,16 @@ export function App() {
       if (millida && !hasMillidaAccount() && !preview) {
         showLogin('start-no-session')
         showToast(t('Сессия истекла — войди заново'), 'error')
-        void checkOfflineEntry()
       } else if (!millida && !preview) {
-        showLogin(noAccountReason(millidaEver()))
+        showLogin('start-no-account')
         if (acc) showToast(t('Войди в аккаунт Millida — это нужно один раз'), 'error')
-        void checkOfflineEntry()
       } else if (acc && gameStepPending() && !hasGameAccount()) {
         useUi.getState().setLogged(false)
         useFirstRun.setState({ open: true })
       } else if (acc) {
         enterApp(entered)
         entered = true
-      } else showLogin(noAccountReason(millidaEver()))
+      } else showLogin('start-no-account')
     }
     void Promise.all([initSecrets(), hydratePrefs()]).then(([check]) => {
       clearTimeout(safety)
@@ -703,25 +684,11 @@ export function App() {
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
     // The window lives in its own chunk: it is shown to a handful of builds, never at startup.
-    let unlistenProblems: UnlistenFn | null = null
-    let unlistenDeps: UnlistenFn | null = null
     void listenEarlyWindow((n) => void import('./lib/earlyWindow').then((m) => m.explainEarlyWindow(n))).then((u) => {
       unlisten = u
     })
-    // Same chunking: shown only to builds the loader would refuse.
-    void listenModProblems((n) => void import('./lib/modProblems').then((m) => m.explainModProblems(n))).then((u) => {
-      unlistenProblems = u
-    })
-    // Что этап deps сделал с каждой зависимостью: по этому видно, помогает ли он (content_install, stage=deps).
-    void listenDepSteps((steps) => {
-      for (const s of steps) track('content_install', { stage: 'deps', id: s.id, result: s.result, source: s.source }, { durationMs: s.ms, ok: s.result === 'installed' || s.result === 'refitted' })
-    }).then((u) => {
-      unlistenDeps = u
-    })
     return () => {
       if (unlisten) unlisten()
-      if (unlistenDeps) unlistenDeps()
-      if (unlistenProblems) unlistenProblems()
     }
   }, [])
 
@@ -753,12 +720,8 @@ export function App() {
       void reconcileGameSession().then(() => heartbeat('lobby'))
     }, 15000)
     const t0 = setTimeout(() => heartbeat('lobby'), 1500)
-    let settledBeat: ReturnType<typeof setTimeout> | undefined
     const offSettled = onRealtimeSettled(() => {
-      clearTimeout(settledBeat)
-      settledBeat = setTimeout(() => {
-        if (isPresenceTracked()) beatAfterReconnect()
-      }, catchUpDelayMs())
+      if (isPresenceTracked()) beatAfterReconnect()
     })
     // A rollback or a grant without socket presence hands the beat back to HTTP right away.
     const offPresenceMode = onPresenceModeChange((tracked) => {
@@ -779,7 +742,7 @@ export function App() {
         if (isPresenceTracked()) return
         lastBeat = Date.now()
         void reconcileGameSession().then(() => heartbeat('lobby'))
-      }, 10_000 + fallbackDelayMs())
+      }, 10_000)
     })
     void syncRunningGame().then(adoptRunningGame)
     let unlisten: (() => void) | null = null
@@ -794,7 +757,7 @@ export function App() {
     // минуту, а до сих пор интерфейс спрашивал только при выходе, и под
     // запущенной сборкой время не появлялось вовсе.
     watchPlaytimeWhileRunning(() => useGame.getState().list.length > 0)
-    void import('./lib/lagHelp').then((m) => m.startLagHelp())
+    startLagHelp()
     void import('./lib/worldAutoBackupToast').then((m) => m.watchWorldAutoBackups())
     startLiveLog()
     const stopJoinClaims = watchJoinClaims()
@@ -855,8 +818,6 @@ export function App() {
       // Отказ загрузчика на старте с точным планом чиним сами и запускаем снова; окно — для остального.
       // Вылет на проверке поиска виновника — ответ мастеру, а не окно вылета и не авто-починка.
       if (bisectTakesCrash(info?.profile ?? '')) return
-      // Игру закрыли снаружи (окно, диспетчер задач): ошибки нет, экран вылета не нужен; событие уже ушло в статистику.
-      if (info?.kind === 'closed_outside') return
       if (!tryAutoHeal(info, lastGameStartAt)) useCrash.getState().show(info)
       if (info && info.profile) {
         rememberCrash(info)
@@ -884,7 +845,6 @@ export function App() {
       clearInterval(beat)
       clearTimeout(t0)
       clearTimeout(dropTimer)
-      clearTimeout(settledBeat)
       offSettled()
       offPresenceMode()
       offLive()
@@ -909,7 +869,6 @@ export function App() {
     // жёсткое значение в клиенте нельзя пересмотреть без выпуска версии.
     let serverPollMs = POLL_BASE_MS
     let failures = 0
-    let retryAfterMs = 0
     let waited = false
     // Refocusing the window wakes the loop early; a second loop next to one still
     // waiting on the long poll would fetch the same messages and notify twice.
@@ -994,19 +953,13 @@ export function App() {
             chat.set({ chatTyping: (r.typing || []).includes(chat.chatWith) })
           }
           firstPass = false
-        } catch (e) {
+        } catch {
           failures += 1
           waited = false
-          retryAfterMs = retryAfterFrom(e) ?? 0
         }
       }
       inFlight = false
-      // Retry-After сервера (503/429) — нижняя граница паузы.
-      const pause = Math.max(
-        friendsPollDelayMs(isRealtimeLive(), serverPollMs, failures, document.hidden, Math.random, waited),
-        failures > 0 ? retryAfterMs : 0,
-      )
-      timer = setTimeout(loop, pause)
+      timer = setTimeout(loop, friendsPollDelayMs(isRealtimeLive(), serverPollMs, failures, document.hidden, Math.random, waited))
       if (gate.take()) fire()
     }
     const fire = () => {
@@ -1037,10 +990,8 @@ export function App() {
       const typing = readRoomTypingPush(data)
       if (typing) applyRoomTypingPush(typing)
     })
-    let fallback: ReturnType<typeof setTimeout> | undefined
     const offLive = onRealtimeLiveChange((live) => {
-      clearTimeout(fallback)
-      if (!live) fallback = setTimeout(gate.poke, fallbackDelayMs())
+      if (!live) gate.poke()
     })
     const wake = () => {
       if (document.hidden || inFlight || isRealtimeLive()) return
@@ -1052,7 +1003,6 @@ export function App() {
     return () => {
       stopped = true
       clearTimeout(timer)
-      clearTimeout(fallback)
       offPoke()
       offPresencePoke()
       offPresenceData()
@@ -1080,7 +1030,7 @@ export function App() {
             setTimeout(() => {
               showToast(replyText({ kind: 'fixed', workaround: null, version: it.version }, t), 'ok', undefined, {
                 label: t('Обновиться'),
-                run: () => void loadUpdater().then((m) => m.checkForUpdate(true)),
+                run: () => void checkForUpdate(true),
               })
             }, i * 8000),
           )
@@ -1090,56 +1040,6 @@ export function App() {
         })
         .catch(() => {})
     }, 20_000)
-    return () => {
-      off = true
-      clearTimeout(timer)
-    }
-  }, [logged])
-
-  // A burned SBP link of the last day (разбор денег 29.11.2026): one toast with "Новая ссылка" a while after login.
-  // The service hands each unpaid payment out once, so a restart does not repeat it.
-  useEffect(() => {
-    if (!logged) return
-    let off = false
-    const timer = setTimeout(() => {
-      if (!hasMillidaAccount()) return
-      void import('./lib/unfinishedPay')
-        .then(({ fetchUnfinishedPay, openFreshLink, unfinishedSum }) => fetchUnfinishedPay().then((p) => ({ p, openFreshLink, unfinishedSum })))
-        .then(({ p, openFreshLink, unfinishedSum }) => {
-          if (off || !p) return
-          showToast(t('Оплата на {sum} ₽ не завершена', { sum: unfinishedSum(p.amountKopecks) }), 'ok', undefined, {
-            label: t('Новая ссылка'),
-            run: () => void openFreshLink(p.topupId).catch(() => showToast(t('Не получилось открыть оплату'), 'error')),
-          })
-        })
-        .catch(() => {})
-    }, 25_000)
-    return () => {
-      off = true
-      clearTimeout(timer)
-    }
-  }, [logged])
-
-  // PLUS lapsed and the balance covers it: one toast with an explicit "Продлить с баланса" (the service never charges the wallet by itself while the SBP binding is alive).
-  useEffect(() => {
-    if (!logged) return
-    let off = false
-    const timer = setTimeout(() => {
-      if (!hasMillidaAccount()) return
-      void import('./lib/plusRenew')
-        .then(({ fetchRenewOffer, renewFromWallet }) => fetchRenewOffer().then((o) => ({ o, renewFromWallet })))
-        .then(({ o, renewFromWallet }) => {
-          if (off || !o) return
-          showToast(t('PLUS не продлён. Продлить с баланса за {sum} ₽?', { sum: Math.round(o.priceKopecks / 100).toLocaleString('ru-RU') }), 'ok', undefined, {
-            label: t('Продлить с баланса'),
-            run: () =>
-              void renewFromWallet()
-                .then(() => showToast(t('PLUS продлён'), 'ok'))
-                .catch(() => showToast(t('Не удалось продлить'), 'error')),
-          })
-        })
-        .catch(() => {})
-    }, 30_000)
     return () => {
       off = true
       clearTimeout(timer)
@@ -1342,7 +1242,6 @@ export function App() {
           <ChestOpenHost />
         </Suspense>
         <PixelTip />
-        <WishWatch />
       </div>
     </>
   )

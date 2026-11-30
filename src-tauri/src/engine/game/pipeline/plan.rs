@@ -150,11 +150,6 @@ pub(crate) fn fabric_plan(profile: &Value, loader: &str, vid: &str, libs_root: &
     let mut jobs: Vec<LibJob> = vec![];
     for lib in profile["libraries"].as_array().cloned().unwrap_or_default() {
         let Some(coord) = lib["name"].as_str() else { continue };
-        // A natives-only library (Legacy Fabric's lwjgl-platform) publishes no plain jar,
-        // only the per-system classifier ones, which `fabric_natives` plans.
-        if lib["natives"].is_object() {
-            continue;
-        }
         let base = lib["url"].as_str().unwrap_or(match loader {
             "quilt" => "https://maven.quiltmc.org/repository/release/",
             "legacyfabric" => "https://maven.legacyfabric.net/",
@@ -164,24 +159,6 @@ pub(crate) fn fabric_plan(profile: &Value, loader: &str, vid: &str, libs_root: &
         jobs.push(LibJob { url: format!("{}{}", base, rel), path: lib_path(libs_root, &rel)?, rel, sha1: lib["sha1"].as_str().map(String::from), size: None });
     }
     Ok((main_class, jobs))
-}
-
-/// The natives jars of a loader profile for one system: libraries that carry a
-/// `natives` map and publish only the classifier jar (Legacy Fabric's LWJGL 2).
-pub(crate) fn fabric_natives(profile: &Value, loader: &str, libs_root: &Path, platform: &Platform) -> Result<Vec<(LibJob, Value)>, String> {
-    let mut out = vec![];
-    for lib in profile["libraries"].as_array().cloned().unwrap_or_default() {
-        let (Some(coord), Some(tmpl)) = (lib["name"].as_str(), lib["natives"][platform.os].as_str()) else { continue };
-        let base = lib["url"].as_str().unwrap_or(match loader {
-            "quilt" => "https://maven.quiltmc.org/repository/release/",
-            "legacyfabric" => "https://maven.legacyfabric.net/",
-            _ => "https://maven.fabricmc.net/",
-        });
-        let rel = maven_path(&format!("{}:{}", coord, tmpl.replace("${arch}", platform.bits)));
-        let job = LibJob { url: format!("{}{}", base, rel), path: lib_path(libs_root, &rel)?, rel, sha1: lib["sha1"].as_str().map(String::from), size: None };
-        out.push((job, lib["extract"].clone()));
-    }
-    Ok(out)
 }
 
 /// Old Forge profiles name `files.minecraftforge.net/maven`, which stopped
@@ -608,22 +585,6 @@ mod tests {
         assert_eq!(on(&mac).natives[0].0.rel, "l/osx.jar");
         assert!(on(&linux).natives.is_empty(), "no classifier for Linux in this description");
         assert_eq!(on(&win).natives_stamp, "l/w64.jar:1");
-    }
-
-    #[test]
-    fn legacy_fabric_lwjgl_platform_is_natives_only() {
-        let profile = json!({"mainClass": "m", "libraries": [
-            {"name": "org.lwjgl.lwjgl:lwjgl:2.9.4+legacyfabric.17", "url": "https://maven.legacyfabric.net/"},
-            {"name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4+legacyfabric.17", "url": "https://maven.legacyfabric.net/",
-             "natives": {"linux": "natives-linux", "osx": "natives-osx", "windows": "natives-windows"}, "extract": {"exclude": ["META-INF/"]}},
-        ]});
-        let (_, jobs) = fabric_plan(&profile, "legacyfabric", "1.8.9", Path::new("/G/libraries")).unwrap();
-        assert_eq!(jobs.len(), 1, "no plain lwjgl-platform jar exists on the maven, so none is asked for");
-        let win = Platform { os: "windows", arch: "x86_64", bits: "64" };
-        let nat = fabric_natives(&profile, "legacyfabric", Path::new("/G/libraries"), &win).unwrap();
-        assert_eq!(nat.len(), 1);
-        assert_eq!(nat[0].0.rel, "org/lwjgl/lwjgl/lwjgl-platform/2.9.4+legacyfabric.17/lwjgl-platform-2.9.4+legacyfabric.17-natives-windows.jar");
-        assert!(nat[0].0.url.starts_with("https://maven.legacyfabric.net/org/lwjgl/"));
     }
 
     #[test]

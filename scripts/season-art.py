@@ -4,8 +4,7 @@
 Рисует четыре слоя 960x120 (небо с солнцем и лучами, дальние горы, холмы с
 замком, передний край) в public/season/. В интерфейсе слои масштабируются
 с image-rendering: pixelated. Палитра сезона — «закат углей»: фиолетовое
-небо, оранжевый горизонт, золотое солнце справа (за героем). Новогодний сезон
-(public/season/newyear/) — зимняя ночь: луна, снежные горы, деревня, ёлка с огнями.
+небо, оранжевый горизонт, золотое солнце справа (за героем).
 
 Запуск: python3 scripts/season-art.py
 """
@@ -154,127 +153,8 @@ def ground(im, ys):
             px[x, y + 1] = hexrgb('#3a1a30') + (255,)
 
 
-
-
-# ---------- Новогодний сезон: зимняя ночь ----------
-NY = OUT / 'newyear'
-NY.mkdir(parents=True, exist_ok=True)
-NY_SKY = ['#070d26', '#0a1230', '#0d183c', '#11204a', '#162a59', '#1c3668', '#254577', '#315686', '#416996', '#5480a6', '#6c98b6']
-MOON = (560, 40)
-SNOW = hexrgb('#f4f9ff')
-SNOW_SHADE = hexrgb('#b9cdec')
-
-
-def ny_sky():
-    rnd = random.Random(21)
-    im = Image.new('RGBA', (W, SH))
-    px = im.load()
-    bands = [hexrgb(c) for c in NY_SKY]
-    horizon = SH - 28
-    for y in range(SH):
-        f = min(1, y / horizon) * (len(bands) - 1)
-        base = int(f)
-        for x in range(W):
-            j = base + (1 if f - base > 0.65 or (f - base > 0.35 and (x + y) % 2 == 0) else 0)
-            c = bands[min(len(bands) - 1, j)]
-            glow = max(0, 1 - math.hypot(x - MOON[0], y - MOON[1]) / 150)
-            px[x, y] = mix(c, (190, 214, 255), round(glow * 6) / 6 * 0.3) + (255,)
-    for _ in range(360):
-        x, y = rnd.randrange(W), rnd.randrange(0, 230)
-        if math.hypot(x - MOON[0], y - MOON[1]) < 34:
-            continue
-        px[x, y] = mix(px[x, y][:3], (255, 255, 255), 0.4 + rnd.random() * 0.6) + (255,)
-    d = ImageDraw.Draw(im)
-    for r, col in [(19, '#cfdcf2'), (16, '#e6eefb'), (12, '#ffffff')]:
-        d.rectangle([MOON[0] - r, MOON[1] - r + 4, MOON[0] + r, MOON[1] + r - 4], fill=col)
-        d.rectangle([MOON[0] - r + 4, MOON[1] - r, MOON[0] + r - 4, MOON[1] + r], fill=col)
-    for cx, cy, cw in [(-8, -6, 5), (5, 4, 6), (-3, 8, 4)]:
-        d.rectangle([MOON[0] + cx, MOON[1] + cy, MOON[0] + cx + cw, MOON[1] + cy + cw - 2], fill='#d5e0f3')
-    im.save(NY / 'sky.png')
-
-
-def snowy(im, ys, depth):
-    px = im.load()
-    for x in range(W):
-        for k in range(depth + (x * 7 % 3)):
-            y = ys[x] + k
-            if y < H:
-                px[x, y] = (SNOW if k < depth - 1 else SNOW_SHADE) + (255,)
-
-
-def fir(d, x, g, h, col, dark):
-    """Ёлка ярусами, на каждом ярусе снег."""
-    d.rectangle([x - 1, g - 3, x + 1, g + 2], fill='#2a1a14')
-    tiers = max(3, h // 8)
-    step = (h - 3) / tiers
-    for k in range(tiers):
-        top = g - 3 - (tiers - k) * step
-        for row in range(int(step) + 1):
-            w = 1 + int((k * 0.6 + row / (step + 1)) * h / (tiers * 2.2))
-            y = int(top + row)
-            d.rectangle([x - w, y, x + w, y], fill=dark if row >= step - 1 else col)
-            if row < 2:
-                d.rectangle([x - w, y, x + w, y], fill='#e6f0ff')
-
-
-def ny_village(im, ys):
-    d = ImageDraw.Draw(im)
-    for x0, w, h in [(392, 34, 18), (436, 26, 14), (498, 30, 20), (540, 22, 13)]:
-        g = max(ys[x0:x0 + w]) + 2
-        d.rectangle([x0, g - h, x0 + w, g], fill='#33211f')
-        for k in range(w // 2 + 4):
-            y = g - h - k // 2
-            d.rectangle([x0 - 3 + k, y, x0 + w + 3 - k, y], fill='#f4f9ff' if k % 7 < 5 else '#b9cdec')
-        for wx in range(x0 + 4, x0 + w - 5, 10):
-            d.rectangle([wx, g - h + 6, wx + 4, g - h + 10], fill='#ffc45a')
-            d.rectangle([wx + 2, g - h + 6, wx + 2, g - h + 10], fill='#8a5a24')
-        d.rectangle([x0 + w - 9, g - h - w // 4 - 6, x0 + w - 6, g - h - 3], fill='#4a2f2a')
-        d.rectangle([x0 + w - 10, g - h - w // 4 - 7, x0 + w - 5, g - h - w // 4 - 6], fill='#f4f9ff')
-
-
-def ny_near(im, ys):
-    rnd = random.Random(31)
-    d = ImageDraw.Draw(im)
-    for _ in range(30):
-        x = rnd.randrange(0, W)
-        if 560 < x < 720:
-            continue
-        fir(d, x, ys[x], rnd.randint(14, 34), '#1d4a3c', '#143429')
-    # Большая ёлка с огнями и звездой.
-    x, g = 640, ys[640]
-    fir(d, x, g, 84, '#1f5a45', '#143f30')
-    colors = ['#ff5a5a', '#ffc933', '#5ad1ff', '#7dff8a']
-    for k in range(7):
-        y = g - 10 - k * 10
-        half = 22 - k * 3
-        for n, dx in enumerate(range(-half, half + 1, 7)):
-            cx, cy = x + dx, y + (abs(dx) % 5) - 2
-            if im.getpixel((cx, max(0, cy)))[3]:
-                d.rectangle([cx, cy, cx + 1, cy + 1], fill=colors[(n + k) % 4])
-    sx, sy = x, g - 88
-    d.rectangle([sx - 1, sy - 4, sx + 1, sy + 4], fill='#ffe27a')
-    d.rectangle([sx - 4, sy - 1, sx + 4, sy + 1], fill='#ffe27a')
-    for gx, col, rib in [(608, '#c8323a', '#ffe27a'), (622, '#2f6fd0', '#f4f9ff'), (660, '#2f9a5a', '#ff5a5a'), (674, '#8a3fc0', '#ffe27a')]:
-        gy = ys[gx] + 1
-        d.rectangle([gx, gy - 9, gx + 10, gy], fill=col)
-        d.rectangle([gx + 4, gy - 9, gx + 6, gy], fill=rib)
-        d.rectangle([gx + 2, gy - 11, gx + 8, gy - 10], fill=rib)
-    snowy(im, ys, 5)
-
-
-def newyear():
-    global OUT
-    was, OUT = OUT, NY
-    ny_sky()
-    layer('far.png', 3, 80, 26, 6, 4, '#3b5684', '#f4f9ff', lambda im, ys: snowy(im, ys, 6))
-    layer('mid.png', 5, 96, 16, 5, 3, '#24406c', '#e6f0ff', lambda im, ys: (snowy(im, ys, 4), ny_village(im, ys)))
-    layer('near.png', 9, 110, 8, 4, 2, '#cfe0f6', '#f4f9ff', ny_near)
-    OUT = was
-
-
 sky()
 layer('far.png', 3, 80, 26, 6, 4, '#5e2a63', '#7a3a6c')
 layer('mid.png', 5, 96, 16, 5, 3, '#38173f', '#4a2050', castle)
 layer('near.png', 9, 110, 8, 4, 2, '#1a0b22', '#2a1230', lambda im, ys: (trees(im, ys), ground(im, ys)))
-newyear()
 print('season art ->', OUT)

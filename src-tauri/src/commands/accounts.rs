@@ -110,12 +110,6 @@ pub fn session_status(account_ids: Vec<String>) -> Result<SessionStatus, String>
     Ok(SessionStatus { millida, accounts })
 }
 
-/// Whether our API answers, for playing without signing in while it is down: no token is sent.
-#[tauri::command]
-pub async fn api_reachability() -> engine::Reachability {
-    engine::api_reachability().await
-}
-
 #[tauri::command]
 pub async fn millida_login_poll(device_code: String) -> Result<serde_json::Value, String> {
     engine::millida_login_poll(device_code).await

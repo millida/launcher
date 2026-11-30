@@ -17,8 +17,8 @@ import { RadioToggle } from '../radio'
 import { initMusic } from '../../state/music'
 import { DailyChest } from './DailyChest'
 import type { DailyView } from './track'
-import { demoClaim, demoStatus } from './demoTrack'
-import { newYearCells } from './demoNewYear'
+import { demoStatus } from './demoTrack'
+import { demoAdventClaim, demoAdventStatus } from './demoAdvent'
 
 initMusic()
 void initAccent()
@@ -37,12 +37,11 @@ const fresh = demoStatus({
   have: q.has('have') ? Number(q.get('have')) : undefined,
   days: q.has('days') ? Number(q.get('days')) : undefined,
 })
-// `&newyear=1` — новогодний сезон: `&day=1..31` — сколько клеток открыто, `&diamond=1` — обе строки открыты целиком.
-const newyear = q.has('newyear')
-const diamond = q.has('diamond')
-const newYearStatus = (cat: { id: string; preview?: string | null }[] = []) =>
-  demoStatus({ day: Number(q.get('day')) || 5, plus: state === 'plus', claimed: state === 'claimed', diamond, newyear: newYearCells(cat) })
-const base: DailyView = newyear ? newYearStatus() : legacy ? { ...fresh, track: undefined, weekItem: undefined, plusMultiplier: 2 } : fresh
+// `&advent=1` — новогодний календарь: `&day=1..31` — день декабря, `&missed=3,7` — сгоревшие дни.
+const advent = q.has('advent')
+const adventStatus = () =>
+  demoAdventStatus({ day: Number(q.get('day')) || 5, plus: state === 'plus', missed: (q.get('missed') || '').split(',').filter(Boolean).map(Number) })
+const base: DailyView = advent ? adventStatus() : legacy ? { ...fresh, track: undefined, weekItem: undefined, plusMultiplier: 2 } : fresh
 if (state !== 'live') {
   useDaily.setState({ status: base, load: async () => {} })
   usePlus.setState({ load: async () => {}, active: state === 'plus' })
@@ -56,23 +55,18 @@ if (state !== 'live') {
     .catch(() => undefined)
 }
 if (q.has('modal')) useDaily.setState({ modal: true })
-// Новогодний сезон: картинки — из живого каталога, «Забрать» отвечает демо-службой на месте, с задержкой как у сети.
-if (newyear) {
-  fetch('/papi/v2/cosmetics/catalog')
-    .then((r) => r.json())
-    .then((r) => useDaily.setState({ status: newYearStatus(r?.items ?? []) }))
-    .catch(() => undefined)
+// Календарь: «Забрать» отвечает демо-службой на месте, с задержкой как у сети.
+if (advent)
   useDaily.setState({
     claim: async (target) => {
       const cur = useDaily.getState().status
       if (!cur || !target) return
       useDaily.setState({ busy: 'claim', reveal: null, target })
       await new Promise((r) => setTimeout(r, 450))
-      const res = demoClaim(cur, 0, target)
+      const res = demoAdventClaim(cur, 0, target)
       useDaily.setState({ status: res, reveal: res, busy: '' })
     },
   })
-}
 // `&hold=1` — «Забрать» не получает ответа: сундук трясётся, пока смотрим.
 if (q.has('hold')) useDaily.setState({ claim: async () => useDaily.setState({ busy: 'claim', reveal: null }) })
 if (q.has('claim')) setTimeout(() => void useDaily.getState().claim(), 600)

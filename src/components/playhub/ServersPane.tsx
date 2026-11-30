@@ -12,7 +12,6 @@ import { FriendServers } from './FriendServers'
 import { blockArt } from './data'
 import { trackFailure } from '../../lib/telemetry'
 import { t, useT } from '../../i18n'
-import { LoadFail } from '../loadfail/LoadFail'
 
 /**
  * Вкладка «Мои серверы» хаба: свои серверы хостинга Millida (статус, «Зайти»,
@@ -146,7 +145,13 @@ export function ServersPane({ on, onPlay, part }: { on: boolean; onPlay: (m: Lob
       {list === null ? (
         <span className="ph-card hsv skel" aria-hidden="true"></span>
       ) : list === 'error' ? (
-        <LoadFail shape="section" retryKey="hub:own" track="retry" onRetry={() => load()} />
+        <div className="ph-noans">
+          <Icon id="i-alert" />
+          <b>{t('Не загрузилось')}</b>
+          <button className="btn sm secondary" data-track="retry" onClick={() => void load()}>
+            <Icon id="i-restart" /> {t('Повторить')}
+          </button>
+        </div>
       ) : list === 'none' ? (
         <div className="ph-card hsv-new">
           <img className="hsv-new-art" src="/lobby/duo@2x.webp" alt="" draggable={false} />

@@ -96,15 +96,3 @@ test('ответ запроса, начатого до забывания, в к
   expect(await fresh).toBe('свежий')
   expect(peekCatalog<string>('k')).toBe('свежий')
 })
-
-// Вход → вердикт: ответ был, срок вышел, служба лежит → игрок видит прошлый ответ, а не ошибку.
-// Осмысленный отказ (сборку сняли) и забытый ключ устаревшую копию не получают.
-test('при сбое службы отдаётся устаревшая копия, при осмысленном отказе — нет', async () => {
-  await cachedCatalog('k', async () => 'старое', { ttlMs: 1 })
-  await wait(5)
-  expect(await cachedCatalog<string>('k', () => Promise.reject(new Error('http 503')))).toBe('старое')
-  expect(await cachedCatalog<string>('k', () => Promise.reject(new Error('нет связи (connection refused)')))).toBe('старое')
-  await expect(cachedCatalog('k', () => Promise.reject(new Error('http 404: Сборка снята')))).rejects.toThrow('http 404')
-  forgetCatalog('k')
-  await expect(cachedCatalog('k', () => Promise.reject(new Error('http 503')))).rejects.toThrow('http 503')
-})

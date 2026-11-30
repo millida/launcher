@@ -17,8 +17,7 @@ pub fn list_logs(profile: &str) -> Vec<String> {
 pub fn read_log(profile: &str, name: &str) -> String {
     if !is_log_path(name) { return String::new(); }
     let Ok(p) = safe_join(&profile_dir(profile), name) else { return String::new() };
-    // A cp1251 byte anywhere used to blank the whole viewer: show what can be read.
-    let data = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let data = std::fs::read_to_string(&p).unwrap_or_default();
     // tail only: log files can be huge
     let lines: Vec<&str> = data.lines().collect();
     let start = lines.len().saturating_sub(400);

@@ -444,33 +444,11 @@ pub(crate) fn tuned_flags_for(auto_tune: bool, own_args: &str, boost_on: bool, h
     let gc: &[&str] = if boost_on { &[] } else { GC_FLAGS };
     let jit: &[&str] = if heap_mb >= CODE_CACHE_MIN_HEAP_MB { &[CODE_CACHE_FLAG] } else { &[] };
     let taken: Vec<&str> = own_args.split_whitespace().collect();
-    let mut out: Vec<String> = gc
-        .iter()
+    gc.iter()
         .chain(jit)
         .filter(|f| !taken.iter().any(|a| flag_name(a) == flag_name(f)))
         .map(|f| f.to_string())
-        .collect();
-    // The start heap: a JVM that begins with 1/64 of the RAM grows it step by step while the mods
-    // load, and every step is a collection with the whole mod loader's data alive. Only with
-    // auto-tuning (the boost mode pre-touches the start heap, so a bigger one would slow its start),
-    // and never over the player's own -Xms or pre-touch.
-    if !boost_on && !taken.iter().any(|a| a.starts_with("-Xms") || flag_name(a) == PRETOUCH_FLAG) {
-        if let Some(mb) = start_heap_mb(heap_mb) {
-            out.push(format!("-Xms{mb}M"));
-        }
-    }
-    out
-}
-
-/// The heap the JVM starts with, for a heap ceiling: about half of it up to 2 GB, nothing below 2 GB
-/// (those machines have no room to spare). Address space only until the game fills it.
-pub(crate) fn start_heap_mb(heap_mb: u32) -> Option<u32> {
-    match heap_mb {
-        0..=2047 => None,
-        2048..=3071 => Some(1024),
-        3072..=4095 => Some(1536),
-        _ => Some(2048),
-    }
+        .collect()
 }
 
 /// `-XX:MaxGCPauseMillis=200` and `-XX:MaxGCPauseMillis=50` are the same flag
@@ -1089,22 +1067,6 @@ mod tests {
                 got.iter().filter(|f| f.starts_with("-XX:ReservedCodeCacheSize")).count() <= 1,
                 "the JVM keeps the last of two sizes, a duplicate would silently replace the player's: {got:?}",
             );
-        }
-    }
-
-    /// The start heap is added by auto-tuning only, stays under the ceiling and never beats the player's.
-    #[test]
-    fn the_start_heap_follows_auto_tuning_and_gives_way_to_the_player() {
-        let xms = |v: &[String]| v.iter().find(|f| f.starts_with("-Xms")).cloned();
-        assert_eq!(xms(&tuned_flags_for(true, "", false, 6144)).as_deref(), Some("-Xms2048M"));
-        assert_eq!(xms(&tuned_flags_for(true, "", false, 3072)).as_deref(), Some("-Xms1536M"));
-        assert_eq!(xms(&tuned_flags_for(true, "", false, 2048)).as_deref(), Some("-Xms1024M"));
-        assert_eq!(xms(&tuned_flags_for(true, "", false, 1536)), None, "a short heap keeps the JVM default");
-        assert_eq!(xms(&tuned_flags_for(true, "", true, 8192)), None, "the boost mode pre-touches the start heap");
-        assert_eq!(xms(&tuned_flags_for(true, "-Xms512M", false, 8192)), None, "the player's own -Xms stands");
-        assert_eq!(xms(&tuned_flags_for(false, "", false, 8192)), None, "auto-tuning off: the launcher adds nothing");
-        for heap in [2048u32, 2500, 3072, 4095, 4096, 12288] {
-            assert!(start_heap_mb(heap).is_none_or(|mb| mb <= heap / 2 + 512), "{heap}");
         }
     }
 

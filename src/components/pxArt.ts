@@ -1784,7 +1784,6 @@ const OFF: Record<string, string> = {
 /* Рисунки, которые повторяют другой: один и тот же предмет у разных id. */
 const SAME: Record<string, string> = {
   'box2': 'chest',
-  'ws-cases': 'chest',
   'server-cog': 'server',
   max: 'maximize',
   sticker: 'smile',
@@ -1884,6 +1883,18 @@ export function pxRects(name: string): PxRect[] {
   }
   cache.set(name, out)
   return out
+}
+
+/**
+ * Рисунки ленивого экрана: кладутся в таблицу, когда приходит его чанк, и не
+ * едут в стартовый набор (новогодние крышки календаря — daily/adventArt.ts).
+ */
+export function addPxArt(more: Record<string, Art>): void {
+  for (const [name, art] of Object.entries(more)) {
+    if (name in ART) continue
+    ART[name] = art
+    PX_NAMES.push(name)
+  }
 }
 
 /** Все имена, у которых есть рисунок. */

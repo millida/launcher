@@ -248,27 +248,17 @@ pub fn millida_yggdrasil() -> String {
 /// full connect timeouts here before the window opened.
 const SESSION_BUDGET: Duration = Duration::from_secs(12);
 
-/// With the account's game profile remembered an offline start is still the same player to
-/// every world, so the launch does not wait out a dead service for it.
-const SESSION_BUDGET_KNOWN: Duration = Duration::from_secs(5);
-
-fn session_budget(profile_remembered: bool) -> Duration {
-    if profile_remembered { SESSION_BUDGET_KNOWN } else { SESSION_BUDGET }
-}
-
 /// Our own Yggdrasil session, issued per launch and handed to authlib-injector.
 /// The request runs as its own task: dropping it on the budget could cut a token
 /// refresh after the server had already rotated the pair, and the reused
-/// refresh token then signs the player out. A late answer still remembers the
-/// game profile for the next launch.
+/// refresh token then signs the player out.
 async fn millida_launch_auth(app: &AppHandle) -> ResolvedAuth {
-    let budget = session_budget(known_millida_identity().is_some());
     let issued = tauri::async_runtime::spawn(issue_game_session());
-    let last = match tokio::time::timeout(budget, issued).await {
+    let last = match tokio::time::timeout(SESSION_BUDGET, issued).await {
         Ok(Ok(Ok(auth))) => return auth,
         Ok(Ok(Err(e))) => e,
         Ok(Err(e)) => e.to_string(),
-        Err(_) => format!("сервер не ответил за {} с", budget.as_secs()),
+        Err(_) => format!("сервер не ответил за {} с", SESSION_BUDGET.as_secs()),
     };
     crate::engine::warn(
         app,
@@ -353,13 +343,6 @@ fn known_identity_offline() -> ResolvedAuth {
     }
 }
 
-/// A dead session cannot be helped by another attempt, and a renewal that could not reach the
-/// server stays paused for half a minute or more: asking again in a second only adds requests to
-/// a service that is already down.
-fn no_second_attempt(e: &str) -> bool {
-    e == UNAUTHORIZED || e == REFRESH_UNAVAILABLE
-}
-
 // For a Millida account we ask api.millida.net for a one-time game session and give it to authlib-injector.
 async fn issue_game_session() -> Result<ResolvedAuth, String> {
     let mut last = String::new();
@@ -381,17 +364,14 @@ async fn issue_game_session() -> Result<ResolvedAuth, String> {
                 }
                 last = "в ответе нет accessToken".into();
             }
-            Err(e) if no_second_attempt(&e) => {
+            Err(e) if e == UNAUTHORIZED => {
                 last = e;
                 break;
             }
             Err(e) => last = e,
         }
-        // A repeat into an API that keeps failing only adds to its load: it is paid from the shared spare budget.
-        if attempt + 1 < SESSION_ATTEMPTS && spare_api_attempt() {
+        if attempt + 1 < SESSION_ATTEMPTS {
             tokio::time::sleep(Duration::from_millis(700 * (attempt as u64 + 1))).await;
-        } else {
-            break;
         }
     }
     Err(last)
@@ -508,32 +488,6 @@ mod tests {
         ];
         for (sub, uuid, name, kept, why) in cases {
             assert_eq!(remembered_profile_record(sub, uuid, name).is_some(), kept, "{why}");
-        }
-    }
-
-    #[test]
-    fn a_session_is_asked_again_only_when_a_repeat_can_help() {
-        // (failure of the attempt, stop asking, why this case is pinned)
-        let cases: [(&str, bool, &str); 4] = [
-            (UNAUTHORIZED, true, "the session is dead: the player has to sign in"),
-            (REFRESH_UNAVAILABLE, true, "the renewal is paused for half a minute or more: two more requests a second apart cannot get through"),
-            ("http 502", false, "a restart of the server is over in a moment"),
-            ("нет связи (connection reset — x)", false, "a dropped connection is worth one more try"),
-        ];
-        for (e, stop, why) in cases {
-            assert_eq!(no_second_attempt(e), stop, "{e}: {why}");
-        }
-    }
-
-    #[test]
-    fn a_remembered_profile_spares_the_launch_a_long_wait() {
-        // (game profile remembered, budget in seconds, why this case is pinned)
-        let cases: [(bool, u64, &str); 2] = [
-            (true, 5, "the offline start keeps the same uuid, so a dead service costs the player seconds, not twelve"),
-            (false, 12, "without it an offline start is a different player to every world: the session is worth the wait"),
-        ];
-        for (remembered, secs, why) in cases {
-            assert_eq!(session_budget(remembered), Duration::from_secs(secs), "{why}");
         }
     }
 

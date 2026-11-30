@@ -115,32 +115,10 @@ fn mend_loader_version_ids(all: &mut [Profile]) -> bool {
 pub(crate) fn profiles_path() -> PathBuf { data_dir().join("profiles.json") }
 
 fn read_profiles_file() -> Vec<Profile> {
-    let path = profiles_path();
-    let Ok(bytes) = std::fs::read(&path) else { return Vec::new() };
-    let (list, broken) = parse_profiles(&bytes);
-    if broken {
-        // The next save overwrites the file: the unreadable copy stays next to it for support.
-        let keep = path.with_extension("json.broken");
-        if !keep.exists() {
-            let _ = std::fs::copy(&path, &keep);
-        }
-        eprintln!("[profiles] profiles.json прочитан не целиком, сохранён как {}", keep.display());
-    }
-    list
-}
-
-/// One record the launcher cannot read must not take the whole list with it: before 27.11.2026 a
-/// single bad entry (or a cut write) read as an empty list, and builds only came back from disk.
-fn parse_profiles(bytes: &[u8]) -> (Vec<Profile>, bool) {
-    match serde_json::from_slice::<Vec<Value>>(bytes) {
-        Ok(rows) => {
-            let total = rows.len();
-            let list: Vec<Profile> = rows.into_iter().filter_map(|r| serde_json::from_value(r).ok()).collect();
-            let broken = list.len() != total;
-            (list, broken)
-        }
-        Err(_) => (Vec::new(), true),
-    }
+    std::fs::read(profiles_path())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn dir_slug(name: &str) -> String {
@@ -806,23 +784,6 @@ pub(crate) async fn download_pack_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn one_bad_record_keeps_the_rest_of_the_list() {
-        let good = br#"[{"name":"Arcania","version":"1.20.1","fabric":true},{"name":"Immortal","version":"1.20.1","fabric":false,"loader":"forge"}]"#;
-        let (list, broken) = parse_profiles(good);
-        assert_eq!(list.len(), 2);
-        assert!(!broken);
-
-        let one_bad = br#"[{"name":"Arcania","version":"1.20.1","fabric":true},{"name":"Immortal","fabric":"no"}]"#;
-        let (list, broken) = parse_profiles(one_bad);
-        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Arcania"]);
-        assert!(broken, "a dropped record is reported");
-
-        let (list, broken) = parse_profiles(br#"[{"name":"Arcania","vers"#);
-        assert!(list.is_empty());
-        assert!(broken, "a cut write is reported, not read as an empty list in silence");
-    }
 
     /// вход -> (MC, загрузчик, сборка): id папки загрузчика, попавший в поле
     /// версии игры при импорте из TLauncher, превращается обратно в версию MC.

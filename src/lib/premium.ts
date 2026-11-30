@@ -1,14 +1,11 @@
 import { api } from './api'
 import { marketPacks } from './paidPacks'
-import { loadOwnPacksRaw } from './ownPacks'
-import { localPackDetail, localShowcase, withCatalog } from './premiumLang'
-
+import { hasTauri } from '../ipc/tauri'
+import { millidaPacks } from '../ipc/commands'
 import type { MillidaPack } from '../ipc/commands'
 import { RU_LOADER } from './format'
-import { getLocale, intlTag, t } from '../i18n'
+import { intlTag, t } from '../i18n'
 import { catalogPrice } from './useMoney'
-
-export { packFacts } from './format'
 
 /// Витрина платных сборок (docs/REDESIGN-2026-09-22.md §2.2).
 ///
@@ -124,12 +121,14 @@ export interface PremiumShowcase {
   packs?: PremiumPack[]
 }
 
-/// Russian needs neither the dictionary nor the translated catalogue.
-const translated = <T>(ask: Promise<T>, put: (value: T, catalog: MillidaPack[]) => T): Promise<T> =>
-  getLocale() === 'ru' ? ask : withCatalog(ask, put)
-
 export function loadPremium(): Promise<PremiumShowcase> {
-  return translated(api<PremiumShowcase>('/launcher/premium'), localShowcase)
+  return api<PremiumShowcase>('/launcher/premium')
+}
+
+/// Наш каталог сборок. В приложении — своя команда, в браузере — тот же список
+/// адресом: каталог открыт и без Tauri.
+function loadCatalogPacks(): Promise<MillidaPack[]> {
+  return hasTauri() ? millidaPacks() : api<MillidaPack[]>('/catalog/packs')
 }
 
 /// Сборка каталога в виде карточки витрины. Ни цены, ни подписки в каталоге
@@ -159,7 +158,7 @@ export async function loadShowcase(): Promise<PremiumShowcase> {
   const shown = await loadPremium().catch(() => null)
   if (shown && shown.packs && shown.packs.length)
     return { ...shown, packs: shown.packs.map((x) => ({ source: 'premium' as const, ...x })) }
-  const list = await loadOwnPacksRaw()
+  const list = await loadCatalogPacks()
   const packs = marketPacks((Array.isArray(list) ? list : []).filter((p) => p && p.accessRequired)).map(packFromCatalog)
   return { subscription: (shown && shown.subscription) || null, plans: (shown && shown.plans) || [], packs }
 }
@@ -179,7 +178,7 @@ export function withStandardPlan(detail: PremiumPackDetail): PremiumPackDetail {
 }
 
 export function loadPremiumPack(id: string): Promise<PremiumPackDetail> {
-  return translated(api<PremiumPackDetail>('/launcher/premium/' + encodeURIComponent(id)), localPackDetail).then(withStandardPlan)
+  return api<PremiumPackDetail>('/launcher/premium/' + encodeURIComponent(id)).then(withStandardPlan)
 }
 
 /// Оформление: сервер возвращает адрес оплаты, лаунчер открывает его снаружи.
@@ -211,6 +210,15 @@ export function untilText(iso?: string | null): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleDateString(intlTag(), { day: 'numeric', month: 'long' })
+}
+
+/// Строка под названием: только живые числа сервера, через разделитель.
+export function packFacts(p: PremiumPack): string {
+  const parts: string[] = []
+  if (typeof p.modsCount === 'number' && p.modsCount > 0) parts.push(t('{n} модов', { n: p.modsCount.toLocaleString(intlTag()) }))
+  if (p.mcVersion) parts.push(p.mcVersion)
+  if (p.loader) parts.push(p.loader)
+  return parts.join(' · ')
 }
 
 /// Сборка ставится путём каталога: доступ проверяет сервер, ключ спрашивает

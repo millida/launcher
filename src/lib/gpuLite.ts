@@ -124,13 +124,6 @@ export function noteContextLost(now = Date.now()): void {
   if (verdict === 'repeat') enterLite(now)
 }
 
-/** Окно открылось без видеокарты (аварийный режим ядра): WebGL там программный и тянет весь интерфейс. На этот запуск, без записи. */
-export function runWithoutGpu(): void {
-  if (forced) return
-  forced = true
-  subs.forEach((f) => f())
-}
-
 /** Только для тестов. */
 export function _resetGpuLite() {
   forced = false

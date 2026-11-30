@@ -90,32 +90,6 @@ describe('emote skeleton', () => {
     expect(EmoteSkeleton.of(props)).toBeNull()
   })
 
-  it('a part the clip shrinks to nothing is gone, with everything under it, and comes back', () => {
-    const skeleton = EmoteSkeleton.of({
-      'minecraft:geometry': [
-        {
-          description: { identifier: 'geometry.swallowed' },
-          bones: [
-            { name: 'body_ext', pivot: [0, 12, 0] },
-            { name: 'head', parent: 'body_ext', pivot: [0, 24, 0] },
-            { name: 'leg_left', pivot: [1.9, 12, 0] },
-          ],
-        },
-      ],
-    })!
-    const clip = readAnimations({
-      'animation.test.swallow': {
-        animation_length: 3,
-        bones: { body_ext: { scale: { '0.0': 1, '1.0': { pre: 1, post: 0 }, '2.0': { pre: 0, post: 1 } } } },
-      },
-    })['animation.test.swallow']!
-
-    expect(skeleton.poseAt(clip, 0.5)['head']!.gone).toBe(false)
-    expect(skeleton.poseAt(clip, 1.5)['head']!.gone).toBe(true)
-    expect(skeleton.poseAt(clip, 1.5)['leg_left']!.gone).toBe(false)
-    expect(skeleton.poseAt(clip, 2.5)['head']!.gone).toBe(false)
-  })
-
   it('a parent loop in a broken file does not hang the viewer', () => {
     const looped = {
       'minecraft:geometry': [

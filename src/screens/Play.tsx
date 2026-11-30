@@ -1,13 +1,11 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
-import { tx, useLocale, useMarketOffers, useT } from '../i18n'
+import { tx, useMarketOffers, useT } from '../i18n'
 import { BuildIcon } from '../components/playhub/BuildIcon'
 import { Installs } from '../components/Installs'
 import { RunningGames } from '../components/lobby/RunningGames'
 import { LobbyFigure } from '../components/lobby/LobbyFigure'
 import { EmoteBubble } from '../components/lobby/EmoteBubble'
-import { NewbieCard } from '../components/hosts'
-import { SkinCta } from '../components/lobby/SkinCta'
 import { PartyBar } from '../components/lobby/PartyBar'
 import { PartyPanel } from '../components/lobby/PartyPanel'
 import { isLeader, leaveParty, loadParty, partyWithOthers, usePartyStore } from '../state/party'
@@ -18,10 +16,7 @@ import { AnarchyArt } from '../components/playhub/AnarchyTile'
 import { targetsAnarchy } from '../lib/ownServer'
 import { PixelField } from '../components/lobby/PixelField'
 import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
-import { festiveActive, useFestive } from '../lib/festiveStore'
-import { lazyHost } from '../lib/lateMount'
 import { HubTile } from '../components/lobby/HubTile'
-import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
 import { LOADER_NAME, fmtN, fmtPlaytime } from '../lib/format'
 import { VIDEOS } from '../lib/wallpaper'
@@ -60,9 +55,6 @@ import '../styles/pixel/party.css'
 import { TIERS_SECTION_PUBLIC } from '../lib/tiersSection'
 import { liveInterval } from '../lib/liveInterval'
 
-/** Плитка «Письмо эльфам» (ТЗ нового года, раздел 9): свой чанк, грузится только в новогодний сезон. */
-const ElfTile = lazyHost(() => import('../components/lobby/ElfTile'), () => useFestive((s) => s.season !== null))
-
 /* Разделы на лобби, как в Brawl Stars: у каждого ровно один вход (владелец
    23.09.2026: «всё дублируется»). Режимы и каталог открывает плашка «Что
    играем сегодня», гардероб — кнопка под персонажем, друзей — список справа,
@@ -92,27 +84,12 @@ function ModeReel() {
   return <img key={i} className="lobby-mode-reel" src={REEL[i]} alt="" />
 }
 
-
-/** Новогодняя тема: зимняя ночь вместо пиксельной сцены, отдельным чанком только в сезон; пока грузится — прежний фон. */
-const WinterNight = lazy(() => import('../components/festive/FestiveLayer').then((m) => ({ default: m.WinterNight })))
-
-function LobbyBackdrop({ on }: { on: boolean }) {
-  const festive = useFestive((s) => festiveActive(s) !== null)
-  if (!festive) return <PixelField on={on} />
-  return (
-    <Suspense fallback={<PixelField on={on} />}>
-      <WinterNight on={on} />
-    </Suspense>
-  )
-}
-
 export function Play({ on }: { on: boolean }) {
   const t = useT()
   const profiles = useProfiles((s) => s.profiles)
   const picked = useLobby((s) => s.picked)
   const lobbyServers = useLobby((s) => s.servers)
   const loadLobby = useLobby((s) => s.load)
-  const locale = useLocale()
   const wp = useWallpaper()
   // Обои убраны (владелец 23.09.2026): фон — только цветная сцена PixelField.
   const hero = useHeroWallpaper(false)
@@ -147,7 +124,7 @@ export function Play({ on }: { on: boolean }) {
 
   useEffect(() => {
     if (on) void loadLobby()
-  }, [on, locale])
+  }, [on])
 
   // Re-sync the party on every return to the lobby: a realtime «party» push can
   // be missed while another screen is open, and a stale figure left standing
@@ -278,13 +255,12 @@ export function Play({ on }: { on: boolean }) {
         onMouseMove={hero.onMouseMove}
         onMouseLeave={hero.onMouseLeave}
       >
-        <LobbyBackdrop on={on} />
+        <PixelField on={on} />
         <LobbyAmbience on={on} />
 
       </div>
       <LobbyFigure />
       <PartyBar on={on} />
-      {social ? null : <NewbieCard />}
       <EmoteBubble />
       {/* Баннер справа виден всем, и новичкам тоже: реклама на самом видном месте (владелец 11.10.2026). */}
       {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : <Recommend on={on} />}
@@ -299,13 +275,10 @@ export function Play({ on }: { on: boolean }) {
           {TIERS_SECTION_PUBLIC ? <HubTile kind="pvp" /> : null}
           <HubTile kind="wardrobe" />
           <HubTile kind="server" />
-          <ServersTile on={!!on} />
-          <ElfTile />
         </nav>
       </div>
       {/* Кнопки пати стоят над «Играть» всегда: «Найти пати» на том же месте становится «Отменой». */}
       <div className="lobby-who">
-        <SkinCta />
         <LobbyChips on={on} />
       </div>
 
@@ -420,7 +393,7 @@ export function Play({ on }: { on: boolean }) {
                       <span className="play-stage">{tx(btn.stage)}</span>
                       <span className="play-pct">
                         <span className="spin" aria-hidden="true"></span>
-                        {btn.pct + '%' + (btn.count ? ' · ' + btn.count : '')}
+                        {btn.pct + '%'}
                       </span>
                     </>
                   ) : inParty ? (

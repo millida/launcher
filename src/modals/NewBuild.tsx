@@ -3,8 +3,8 @@ import { Icon } from '../components/Icon'
 import { Select } from '../components/Select'
 import { BuildIcon, IconPicker } from '../components/playhub/BuildIcon'
 import { hasTauri } from '../ipc/tauri'
-import { applyBuildTemplate, createProfile, deleteBuildTemplate, horizonStateFor, listBuildTemplates, setFpsBoost, setHorizon } from '../ipc/commands'
-import type { BuildTemplate, HorizonState } from '../ipc/commands'
+import { applyBuildTemplate, createProfile, deleteBuildTemplate, listBuildTemplates, setFpsBoost, setHorizon } from '../ipc/commands'
+import type { BuildTemplate } from '../ipc/commands'
 import { apiErrorText } from '../lib/apiError'
 import '../styles/pixel/build-extras.css'
 import { hardwareVideo } from '../lib/perfTier'
@@ -30,7 +30,7 @@ import { aiPresetFor } from '../lib/aiBuilder'
 import { openMilli } from '../state/milli'
 import { openHubBuild } from '../components/playhub/hubTab'
 import { tx, useT } from '../i18n'
-import { HORIZON_VERSION } from '../lib/horizon'
+import { HorizonNewBuildRow, useHorizonFor } from '../components/build/HorizonBeta'
 
 /**
  * «Новая сборка» (правки владельца 23.09.2026, 19:40): иконка сборки как в
@@ -66,8 +66,7 @@ export function NewBuildModal() {
   const [icon, setIcon] = useState<string>(randomIcon)
   const [pickIcon, setPickIcon] = useState(false)
   const [fps, setFps] = useState(true)
-  // «Rust» стоит наравне с загрузчиками: ванильная 26.3 + Horizon.
-  const [rust, setRust] = useState(false)
+  const [horizon, setHorizonOn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [join, setJoin] = useState<JoinIntent | null>(null)
   const [query, setQuery] = useState('')
@@ -83,26 +82,14 @@ export function NewBuildModal() {
   const verKind = kindOf.get(ver) || 'release'
   const blocks = useLoaderBlocks(ver, verKind, modal.open)
   const lb = useLoaderBuilds(loader, ver, modal.open && !blocks[loader])
-  const [rustSt, setRustSt] = useState<HorizonState | null>(null)
-  useEffect(() => {
-    setRustSt(null)
-    if (!modal.open || !hasTauri()) return
-    let alive = true
-    horizonStateFor(HORIZON_VERSION, 'vanilla')
-      .then((x) => alive && setRustSt(x))
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [modal.open])
-  const rustWhy = rustSt && !rustSt.available ? tx(rustSt.reason || '') : ''
+  const horizonSt = useHorizonFor(ver, loader, modal.open)
 
   // По умолчанию — только релизы; «Снапшоты и беты» добавляет снапшоты,
   // pre-release, rc и старые beta/alpha из того же манифеста Mojang.
   const shown = useMemo<McVersion[]>(() => {
     const q = query.trim().toLowerCase()
-    return mcList.filter((v) => (rust ? v.id === HORIZON_VERSION : showAll || v.kind === 'release') && (!q || v.id.toLowerCase().includes(q)))
-  }, [mcList, showAll, query, rust])
+    return mcList.filter((v) => (showAll || v.kind === 'release') && (!q || v.id.toLowerCase().includes(q)))
+  }, [mcList, showAll, query])
 
   const autoName = useMemo(
     () =>
@@ -139,13 +126,11 @@ export function NewBuildModal() {
     setName(pre?.name || '')
     setNameTouched(!!pre?.name)
     setLoader(asLoader(pre?.loader))
-    // Выбор уже Vanilla — галочка включается сама, чтобы он не пропал.
-    if (asLoader(pre?.loader) === 'vanilla') useMcVersionList.getState().setShow(true)
     setJoin(pre?.join || null)
     setIcon(randomIcon())
     setPickIcon(false)
     setFps(true)
-    setRust(false)
+    setHorizonOn(false)
     setBusy(false)
     setQuery('')
     setVanillaAsk(false)
@@ -163,8 +148,6 @@ export function NewBuildModal() {
     setTpl(x)
     if (!x) return
     setVer(x.version)
-    setRust(false)
-    if (asLoader(x.loader) === 'vanilla') useMcVersionList.getState().setShow(true)
     setLoader(asLoader(x.loader))
     setLoaderVer(x.loaderVersion || AUTO_LOADER_VERSION)
     if (!nameTouched) {
@@ -184,18 +167,10 @@ export function NewBuildModal() {
   // 19:41): по умолчанию четыре загрузчика. Выключили — Vanilla меняем на Fabric.
   const snapOff = !showAll
   useEffect(() => {
-    if (!modal.open || !snapOff) return
-    if (rust) {
-      // Галочку выключили при выбранном Horizon — возвращаемся на Fabric.
-      setRust(false)
-      setLoader('fabric')
-      setLoaderVer(AUTO_LOADER_VERSION)
-      return
-    }
-    if (loader !== 'vanilla' || blocks.fabric) return
+    if (!modal.open || !snapOff || loader !== 'vanilla' || blocks.fabric) return
     setLoader('fabric')
     setLoaderVer(AUTO_LOADER_VERSION)
-  }, [modal.open, snapOff, rust, loader, blocks.fabric])
+  }, [modal.open, snapOff, loader, blocks.fabric])
   // Legacy Fabric takes Fabric's place on the old releases Fabric does not reach.
   const loaders = LOADERS.filter((l) => l.id !== 'vanilla' || showAll || loader === 'vanilla')
     .filter((l) => (l.id === 'legacyfabric' ? !!blocks.fabric : l.id !== 'fabric' || !blocks.fabric || !!blocks.legacyfabric))
@@ -239,7 +214,7 @@ export function NewBuildModal() {
               trackFailure('build_create', e, { step: 'fps', mc: ver, loader })
               showToast(t('Не удалось переключить буст FPS: {error}', { error: tx(e) }), 'error')
             })
-        if (rust)
+        if (horizon && horizonSt?.available)
           await setHorizon(p.name, true).catch((e) => showToast(apiErrorText(e, t('Не удалось сохранить настройку')), 'error'))
         await useProfiles.getState().refresh()
         showReward({ level: 'mid', items: [{ name: p.name, art: <BuildIcon icon={icon} size={60} /> }], title: t('Сборка создана'), sub: p.name })
@@ -351,23 +326,19 @@ export function NewBuildModal() {
 
         <div className="field nb-field">
           <label>{t('Загрузчик')}</label>
-          <div className="nb2-loaders" style={{ gridTemplateColumns: 'repeat(' + (loaders.length + (showAll || rust ? 1 : 0)) + ', minmax(0, 1fr))' }}>
+          <div className="nb2-loaders" style={{ gridTemplateColumns: 'repeat(' + loaders.length + ', minmax(0, 1fr))' }}>
             {loaders.map((l) => {
               const why = blocks[l.id]
               return (
                 <button
                   key={l.id}
                   type="button"
-                  className={'nb2-lt' + (!rust && loader === l.id ? ' on' : '')}
+                  className={'nb2-lt' + (loader === l.id ? ' on' : '')}
                   data-nbl={l.id}
-                  aria-pressed={!rust && loader === l.id}
+                  aria-pressed={loader === l.id}
                   disabled={!!why}
                   onClick={() => {
-                    if (l.id === 'vanilla' && (loader !== 'vanilla' || rust)) {
-                      setRust(false)
-                      return setVanillaAsk(true)
-                    }
-                    setRust(false)
+                    if (l.id === 'vanilla' && loader !== 'vanilla') return setVanillaAsk(true)
                     setLoader(l.id)
                     setLoaderVer(AUTO_LOADER_VERSION)
                   }}
@@ -378,27 +349,6 @@ export function NewBuildModal() {
                 </button>
               )
             })}
-            {showAll || rust ? (
-            <button
-              type="button"
-              className={'nb2-lt nb2-rust' + (rust ? ' on' : '')}
-              data-nbl="rust"
-              aria-pressed={rust}
-              disabled={!!rustWhy}
-              onClick={() => {
-                setRust(true)
-                setLoader('vanilla')
-                setLoaderVer(AUTO_LOADER_VERSION)
-                setVer(HORIZON_VERSION)
-                setQuery('')
-              }}
-            >
-              {/* Логотип Horizon: docs/media/icon-256.png из github.com/horizon-rust/horizon (MIT, Ludovic Marie и участники). */}
-              <img src="/loaders/horizon.png" alt="" draggable={false} />
-              <b>Horizon</b>
-              <span>{rustWhy || t('Minecraft на Rust') + ' · ' + t('бета')}</span>
-            </button>
-            ) : null}
           </div>
         </div>
 
@@ -418,7 +368,7 @@ export function NewBuildModal() {
               onClick={() => useMcVersionList.getState().setShow(!showAll)}
             ></span>
             <span id="nbSnapLab" className="nb2-tgl-lab" onClick={() => useMcVersionList.getState().setShow(!showAll)}>
-              {t('Снапшоты, бета, ванилла, Horizon')}
+              {t('Снапшоты, бета, ванила')}
             </span>
           </label>
           {verFailed ? (
@@ -491,7 +441,7 @@ export function NewBuildModal() {
             ></span>
           </div>
         </div>
-        
+        {horizonSt ? <HorizonNewBuildRow st={horizonSt} on={horizon} onChange={setHorizonOn} /> : null}
 
         <div className="nb-foot">
           <button

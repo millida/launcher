@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { autoItems, depSummary, issueInstall, missingKindLabel, planItem, planNeedsPrompt } from './deps'
+import { autoItems, depSummary, issueInstall, planItem, planNeedsPrompt } from './deps'
 import type { AuditIssue, DepNode, DepPlan } from '../ipc/commands'
 
 const node = (id: string, relation: string): DepNode => ({
@@ -100,24 +100,4 @@ test('one click on a missing dependency installs something real', () => {
     ['a conflict is never "installed"', issue({ kind: 'conflict', dep: 'x' }), null],
   ]
   for (const [why, input, want] of cases) expect(issueInstall(input), why).toEqual(want)
-})
-
-test('a missing dependency that is not a mod is never tagged as a missing mod', () => {
-  const issue = (over: Partial<AuditIssue>): AuditIssue => ({
-    kind: 'missing',
-    title: 'Punchy! Moves',
-    detail: 'нужен ресурспак «Fluid & Foolish», в сборке его нет',
-    file_name: '',
-    fix: null,
-    ...over,
-  })
-  const cases: Array<[string, AuditIssue, string | null]> = [
-    ['launcher#40: Fluid & Foolish is a resource pack', issue({ dep_kind: 'resourcepack' }), 'не хватает ресурспака'],
-    ['a shader pack is named a shader pack', issue({ dep_kind: 'shader' }), 'не хватает шейдера'],
-    ['a data pack is named a data pack', issue({ dep_kind: 'datapack' }), 'не хватает дата-пака'],
-    ['a mod keeps the tag of the issue kind', issue({ dep_kind: 'mod' }), null],
-    ['no kind given: the tag of the issue kind, as before', issue({}), null],
-    ['a conflict keeps its own tag', issue({ kind: 'conflict', dep_kind: 'resourcepack' }), null],
-  ]
-  for (const [why, input, want] of cases) expect(missingKindLabel(input), why).toBe(want)
 })

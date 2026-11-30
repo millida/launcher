@@ -1,11 +1,9 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Icon } from '../Icon'
-import type { CapeCatalogItem, MojangCape } from '../../lib/gameProfile'
-import { loadCapeCatalog, loadMojangCapes } from '../../lib/capeText'
+import { loadCapeCatalog, loadMojangCapes, type CapeCatalogItem, type MojangCape } from '../../lib/gameProfile'
 import { installFromCatalog } from '../../lib/catalogInstall'
 import { setScreen } from '../../state/ui'
-import { useLocale, useT } from '../../i18n'
-import { LoadFail } from '../loadfail/LoadFail'
+import { useT } from '../../i18n'
 
 /**
  * Раздел «Плащи» в каталоге (владелец 12.10.2026: «там нет плащей, там просто
@@ -84,7 +82,6 @@ export function CapesPane() {
   const [mojang, setMojang] = useState<MojangCape[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [turn, setTurn] = useState(0)
-  const locale = useLocale()
 
   useEffect(() => {
     let alive = true
@@ -98,7 +95,7 @@ export function CapesPane() {
     return () => {
       alive = false
     }
-  }, [turn, locale])
+  }, [turn])
 
   // Открытые — первыми: их можно надеть прямо сейчас.
   const mine = own ? [...own].sort((a, b) => Number(b.unlocked !== false) - Number(a.unlocked !== false)) : null
@@ -109,7 +106,12 @@ export function CapesPane() {
         <h1 className="mr-h1">{t('Плащи для Minecraft')}</h1>
       </header>
       {failed ? (
-        <LoadFail shape="section" retryKey="capes" onRetry={() => setTurn((n) => n + 1)} />
+        <div className="card cp-fail">
+          <b>{t('Плащи не загрузились')}</b>
+          <button className="btn sm primary" onClick={() => setTurn((n) => n + 1)}>
+            {t('Повторить')}
+          </button>
+        </div>
       ) : (
         <>
           <h2 className="cp-cap">

@@ -5,16 +5,14 @@ import { PxArt } from './px'
 import { PxIcon } from '../PxIcon'
 import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
-import { daysWord } from '../daily/track'
-import { useSeasonTotals } from '../daily/passTotals'
-import { chestCount } from '../daily/plusPass'
+import { seasonCell, TRACK_DAYS } from '../daily/track'
+import type { Reward } from '../../lib/rubies'
 import { useDaily } from '../../state/daily'
 import { closeMilli, useMilli } from '../../state/milli'
 import { useUi } from '../../state/ui'
 import { milliLook, milliPlanNumbers } from '../../lib/milli'
 import { loadCosmeticCatalog, type PlusTier } from '../../lib/gameProfile'
 import { plusPrice, useMoney } from '../../lib/useMoney'
-import { PlusTermSegs, plusTermMonths, plusTermPrice, resetPlusTerm, usePlusTerm } from '../shop/PlusTerms'
 import '../../styles/pixel/plus.css'
 import '../../styles/pixel/milli-plus.css'
 import { intlTag, t, useT } from '../../i18n'
@@ -25,7 +23,7 @@ import { liveInterval } from '../../lib/liveInterval'
  * PLUS и в магазине — полосы «Без PLUS / PLUS» (lp-bars, lp-kinds), карточки наград sh-perk-card
  * (рубины, сундук), золото --m-rarity-legendary, переключатель segs и кнопки лаунчера.
  * Милли в короне — тот же спрайт (crown). Цифры живые: лимиты /catalog/milli/limits,
- * рубины и сундук — дорожка PLUS текущего сезона (как Plus.tsx).
+ * рубины и сундук — дорожка PLUS за 28 дней (как Plus.tsx).
  */
 
 export const useMilliPlusSheet = create<{ open: boolean; src: string }>(() => ({ open: false, src: '' }))
@@ -35,6 +33,20 @@ export function openPlusSheet(src: string) {
 }
 
 const closeSheet = () => useMilliPlusSheet.setState({ open: false })
+
+/** Награды дорожки PLUS за 28 дней — тот же источник, что у экрана PLUS (Plus.tsx totals). */
+const PASS = (() => {
+  const t = { rubies: 0, chests: 0, legend: 0 }
+  for (let i = 1; i <= TRACK_DAYS; i++)
+    for (const r of seasonCell(i).plus as Reward[]) {
+      if (r.kind === 'RUBIES') t.rubies += r.amount
+      else if (r.kind === 'CHEST') {
+        t.chests += 1
+        if (r.tier === 'LEGEND') t.legend += 1
+      }
+    }
+  return t
+})()
 
 const fmt = (v: number) => v.toLocaleString(intlTag())
 
@@ -100,39 +112,30 @@ const kinds = () => [
   { icon: 'server', label: t('Сервер в 1 клик') },
 ]
 
-const planLabel = (tier: PlusTier, price = plusPrice(tier)): string => {
+const planLabel = (tier: PlusTier): string => {
   const name = tier === 'DIAMOND' ? 'Diamond' : 'PLUS'
+  const price = plusPrice(tier)
   return price ? name + ' · ' + price : name
 }
 
 export function MilliPlusSheet() {
   const t = useT()
-  const season = useSeasonTotals()
   useMoney()
   const open = useMilliPlusSheet((s) => s.open)
   const src = useMilliPlusSheet((s) => s.src)
   const plans = useMilli((s) => s.plans)
   const busy = useDaily((s) => s.busy === 'plus')
-  const status = useDaily((s) => s.plus)
-  const months = usePlusTerm((s) => s.months)
   // Уже с PLUS — сразу вкладка Diamond: PLUS ему продавать незачем.
   const [dia, setDia] = useState(false)
   useEffect(() => {
-    if (!open) return
-    setDia(src === 'head_diamond' || milliLook(useMilli.getState().status) === 'plus')
-    resetPlusTerm()
+    if (open) setDia(src === 'head_diamond' || milliLook(useMilli.getState().status) === 'plus')
   }, [open, src])
   const loot = useLoot()
   const shown = useShowcase(loot)
   if (!open) return null
   const n = milliPlanNumbers(plans)
   const per = dia ? n.diamond : n.plus
-  const tier: PlusTier = dia ? 'DIAMOND' : 'PLUS'
-  const pick = (diamond: boolean) => {
-    setDia(diamond)
-    resetPlusTerm()
-  }
-  const buy = () => void useDaily.getState().startPlus(tier, undefined, plusTermMonths(tier))
+  const buy = () => void useDaily.getState().startPlus((dia ? 'DIAMOND' : 'PLUS') as PlusTier)
   return (
     <div className={'mps lp' + (dia ? ' is-diamond' : '')} role="dialog" aria-label={t('Милли с PLUS')} data-src={src}>
       <button type="button" className="mps-x" aria-label={t('Закрыть')} onClick={closeSheet}>
@@ -149,23 +152,22 @@ export function MilliPlusSheet() {
       </h3>
 
       <div className="segs mps-segs" role="tablist" aria-label={t('Тариф')}>
-        <button type="button" role="tab" aria-selected={!dia} className={'seg' + (!dia ? ' on' : '')} onClick={() => pick(false)}>
+        <button type="button" role="tab" aria-selected={!dia} className={'seg' + (!dia ? ' on' : '')} onClick={() => setDia(false)}>
           <Icon id="i-crown" />
           {planLabel('PLUS')}
         </button>
-        <button type="button" role="tab" aria-selected={dia} className={'seg' + (dia ? ' on' : '')} onClick={() => pick(true)}>
+        <button type="button" role="tab" aria-selected={dia} className={'seg' + (dia ? ' on' : '')} onClick={() => setDia(true)}>
           <PxArt name="diamond" size={14} className="mci" />
           {planLabel('DIAMOND')}
         </button>
       </div>
-      <PlusTermSegs tier={tier} className="mps-segs" />
 
       {dia ? (
         <div className="mps-all">
           <PxArt name="diamond" size={22} className="mci" />
           <span>
             <b>{t('Все награды пропуска — сразу')}</b>
-            <small>{t('Не ждать {days}: рубины, сундуки и вещи в день покупки', { days: daysWord(season.days), n: season.days })}</small>
+            <small>{t('Не ждать 28 дней: рубины, сундуки и вещи в день покупки')}</small>
           </span>
         </div>
       ) : null}
@@ -186,7 +188,7 @@ export function MilliPlusSheet() {
         <div className="mps-cos-facts">
           <span>
             <PxArt name="chest" size={22} className="mci mps-shake" />
-            <b>{chestCount(season.plus)}</b>
+            <b>{PASS.chests}</b>
             <small>{t('сундуков')}</small>
           </span>
           <span>
@@ -196,7 +198,7 @@ export function MilliPlusSheet() {
           </span>
           <span>
             <Ruby size={20} />
-            <b>{fmt(season.plus.rubies)}</b>
+            <b>{fmt(PASS.rubies)}</b>
             <small>{t('рубинов')}</small>
           </span>
         </div>
@@ -235,7 +237,7 @@ export function MilliPlusSheet() {
       </div>
 
       <button type="button" className="btn lg primary mps-buy" data-track="milli_plus_buy" data-src={src} data-tier={dia ? 'diamond' : 'plus'} disabled={busy} aria-busy={busy || undefined} onClick={buy}>
-        {t('Оформить {plan}', { plan: planLabel(tier, plusTermPrice(status, tier, months)) })}
+        {t('Оформить {plan}', { plan: planLabel(dia ? 'DIAMOND' : 'PLUS') })}
       </button>
       <button
         type="button"

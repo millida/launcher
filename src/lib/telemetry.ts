@@ -4,7 +4,6 @@
 import { hasTauri } from '../ipc/tauri'
 import { appVersion, deviceSpecs, diskKind, millidaApi, rememberBeat, rememberInstallId, setGameTelemetry } from '../ipc/commands'
 import { LAUNCHER_API, apiHeaders } from './api'
-import { apiGate, createBackoff } from './net/backoff'
 import { detectGpu } from './gpu'
 import { errorCode, scrubText } from './telemetryPrivacy'
 import { classifyError, type ErrorKind } from './errorKind'
@@ -26,6 +25,7 @@ export type TelemetryEventType =
   | 'screen_view'
   | 'server_join'
   | 'skin_apply'
+  | 'skin_diag'
   | 'account_link'
   | 'hosting_open'
   | 'pvp_client_open'
@@ -37,8 +37,6 @@ export type TelemetryEventType =
   | 'shortfall_click'
   | 'pack_picker_open'
   | 'pack_bought'
-  | 'pay_step_open'
-  | 'pay_step_done'
   | 'afford_notice_shown'
   | 'afford_notice_click'
   | 'ui_click'
@@ -92,9 +90,6 @@ const QUEUE_KEY = 'm-telemetry-queue'
 const FORGET_KEY = 'm-telemetry-forget'
 const FLUSH_MS = 120_000
 const MAX_QUEUE = 200
-const TELEMETRY_PATH = '/launcher/telemetry'
-/** After a failed batch the next one waits at least a timer period, doubling up to this. */
-export const TELEMETRY_PAUSE_CAP_MS = 30 * 60_000
 const BEAT_MIN_MS = 40_000
 
 let device: Device | null = null
@@ -105,8 +100,6 @@ let loaded = false
 let unstamped: QueuedEvent[] = []
 let flushing: Promise<void> | null = null
 let flushAgain = false
-const sendRetry = createBackoff({ baseMs: FLUSH_MS, capMs: TELEMETRY_PAUSE_CAP_MS })
-let pausedUntil = 0
 let inited = false
 let exitTracked = false
 let exitEvent: QueuedEvent | null = null
@@ -306,46 +299,42 @@ function hasLicense(): boolean {
   }
 }
 
-async function send(events: QueuedEvent[]): Promise<void> {
+async function send(events: QueuedEvent[]): Promise<boolean> {
   const dev = await initDevice()
   const layout = readPref('m-layout', 'lobby') === 'classic' ? 'classic' : 'lobby'
   const payload = { device: { ...dev, ...APPEARANCE, layout, license: hasLicense() }, events }
   if (hasTauri()) {
-    await millidaApi(TELEMETRY_PATH, 'POST', payload)
-    return
+    try {
+      await millidaApi('/launcher/telemetry', 'POST', payload)
+      return true
+    } catch {
+      return false
+    }
   }
-  const res = await fetch(LAUNCHER_API + TELEMETRY_PATH, {
-    method: 'POST',
-    headers: apiHeaders(),
-    body: JSON.stringify(payload),
-    keepalive: events.length <= 20,
-  })
-  if (!res.ok) throw new Error('http ' + res.status)
-}
-
-const sendPaused = (): boolean => Date.now() < pausedUntil || apiGate.wait(TELEMETRY_PATH) > 0
-
-const trimQueue = () => {
-  if (queue.length > MAX_QUEUE) queue = queue.slice(queue.length - MAX_QUEUE)
+  try {
+    const res = await fetch(LAUNCHER_API + '/launcher/telemetry', {
+      method: 'POST',
+      headers: apiHeaders(),
+      body: JSON.stringify(payload),
+      keepalive: events.length <= 20,
+    })
+    return res.ok
+  } catch {
+    return false
+  }
 }
 
 async function flushOnce(): Promise<void> {
   ensureLoaded()
-  if (!telemetryEnabled() || queue.length === 0 || sendPaused()) return
+  if (!telemetryEnabled() || queue.length === 0) return
   const batch = queue.slice(0, 100)
-  try {
-    await send(batch)
-    sendRetry.ok()
-    pausedUntil = 0
-    apiGate.ok(TELEMETRY_PATH)
-    // Убираем именно отправленные: пока шёл запрос, очередь могла подрезаться.
+  const ok = await send(batch)
+  // Убираем именно отправленные: пока шёл запрос, очередь могла подрезаться.
+  if (ok) {
     const sent = new Set(batch)
     queue = queue.filter((e) => !sent.has(e))
-  } catch (e) {
-    pausedUntil = Date.now() + sendRetry.fail(e)
-    apiGate.fail(TELEMETRY_PATH, e)
   }
-  trimQueue()
+  if (queue.length > MAX_QUEUE) queue = queue.slice(queue.length - MAX_QUEUE)
   saveQueue()
 }
 
@@ -363,7 +352,7 @@ export function flushTelemetry(): Promise<void> {
       do {
         flushAgain = false
         await flushOnce()
-      } while (flushAgain && queue.length > 0 && telemetryEnabled() && !sendPaused())
+      } while (flushAgain && queue.length > 0 && telemetryEnabled())
     } finally {
       flushing = null
     }
@@ -439,14 +428,9 @@ export async function liveBeat(
   if (!payload) return
   if (hasTauri()) {
     void Promise.resolve(rememberBeat('/launcher/heartbeat', payload)).catch(noted('telemetry-beat'))
-    // Ядерный вызов идёт мимо api(), поэтому затвор паузы после ошибки (net/backoff.ts) здесь свой.
-    if (apiGate.wait('/launcher/heartbeat') > 0) return
     try {
       await millidaApi('/launcher/heartbeat', 'POST', payload)
-      apiGate.ok('/launcher/heartbeat')
-    } catch (e) {
-      apiGate.fail('/launcher/heartbeat', e)
-    }
+    } catch {}
     return
   }
   try {
@@ -480,8 +464,6 @@ function push(
   if (device) ev.appVersion = device.appVersion
   else unstamped.push(ev)
   queue.push(ev)
-  // A full queue drops its oldest events while sending is paused: a burst per event would hit an ailing API.
-  trimQueue()
   saveQueue()
   if (queue.length >= MAX_QUEUE) void flushTelemetry()
   return ev
@@ -589,9 +571,6 @@ export function __resetTelemetryForTests() {
   unstamped = []
   flushing = null
   flushAgain = false
-  sendRetry.ok()
-  pausedUntil = 0
-  apiGate.ok(TELEMETRY_PATH)
   inited = false
   exitTracked = false
   exitEvent = null

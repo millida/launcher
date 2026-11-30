@@ -1,5 +1,4 @@
 import { diskPeek, diskSet } from './diskCache'
-import { isServerTrouble } from './net/backoff'
 
 /**
  * Кэш ответов каталога контента: Modrinth, CurseForge и наши сборки.
@@ -74,22 +73,13 @@ export function cachedCatalog<T>(key: string, load: () => Promise<T>, opts?: { p
   // Сбой не кэшируем и промах снимаем в `finally`: иначе одна ошибка сети
   // заперла бы ключ до перезапуска лаунчера.
   const started = load()
-    .then(
-      (value) => {
-        if (inflight.get(key) !== started) return value
-        if (rows.size >= LIMIT && !rows.has(key)) evictOldest()
-        rows.set(key, { at: Date.now(), ttl: (opts && opts.ttlMs) || TTL_MS, value })
-        if (opts && opts.persist) diskSet(key, value)
-        return value
-      },
-      async (err: unknown) => {
-        // An outage answers with the last known copy; a meaningful refusal (404 of a removed pack) stays an error.
-        if (!isServerTrouble(err) || inflight.get(key) !== started) throw err
-        const stale = await staleCatalog<T>(key)
-        if (stale === undefined) throw err
-        return stale
-      },
-    )
+    .then((value) => {
+      if (inflight.get(key) !== started) return value
+      if (rows.size >= LIMIT && !rows.has(key)) evictOldest()
+      rows.set(key, { at: Date.now(), ttl: (opts && opts.ttlMs) || TTL_MS, value })
+      if (opts && opts.persist) diskSet(key, value)
+      return value
+    })
     .finally(() => {
       if (inflight.get(key) === started) inflight.delete(key)
     })

@@ -74,7 +74,7 @@ if (isOverlay) {
 } else {
   // Премиум-темы PLUS / Diamond: сохранённая рисуется сразу, дальше — по подписке.
   initPremiumTheme()
-  // Новогодняя тема: у всех с 01.12 по 20.01, в тестовой сборке 99.x — всегда.
+  // Новогодняя тема: только тестовая сборка 99.x, пока FESTIVE_IN_PROD = false.
   void import('./lib/festive').then((m) => m.initFestive())
   // Лёгкий режим по железу — класс на <html> до первого кадра.
   initLiteMode()

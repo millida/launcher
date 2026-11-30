@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { DUO_SCENES } from './duoScenes'
+import { DUO_SCENES } from './duoEmotes'
 import type { AnimationClip } from './cosmeticAnimation'
 import { duoSpin, duoStage, soloSequence, VIEWER_UNITS_PER_BLOCK } from './duoStage'
 
@@ -56,7 +56,7 @@ describe('расстановка пары в примерочной', () => {
     const clip: AnimationClip = { name: 'animation.duo.hug.b', length: 2.6, loop: false, endless: false, bones: {} }
     const sequence = soloSequence(clip)!
     expect(sequence.intro).toBeNull()
-    expect(sequence.main, 'клип короткий: в примерке он повторяется, а не застывает').toEqual({ ...clip, loop: true })
+    expect(sequence.main).toBe(clip)
     expect(sequence.timeAt(1.2)).toBe(1.2)
     expect(soloSequence(null)).toBeNull()
   })

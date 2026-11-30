@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import '../styles/pixel/plus.css'
 import { Icon } from '../components/Icon'
 import { intlTag, t, useT } from '../i18n'
@@ -7,11 +7,9 @@ import { Ruby } from '../components/Ruby'
 import { Shard } from '../components/shop/parts'
 import { ChestLive } from '../components/daily/ChestLive'
 import { Milli } from '../components/milli/Milli'
-import { daysWord } from '../components/daily/track'
-import { useSeasonTotals } from '../components/daily/passTotals'
-import { chestCount } from '../components/daily/plusPass'
+import { seasonCell, TRACK_DAYS } from '../components/daily/track'
 import { api, hasMillidaAccount } from '../lib/api'
-import { loadPlusEconomy, loadRules, type PlusEconomy, type Rules } from '../lib/rubies'
+import { loadPlusEconomy, loadRules, type PlusEconomy, type Reward, type Rules } from '../lib/rubies'
 import { plusPrice, rubyPackPrice, useMoney, worthPrice } from '../lib/useMoney'
 import { loadCosmeticCatalog } from '../lib/gameProfile'
 import { getAccount, isMillidaKind, useAccounts } from '../state/accounts'
@@ -23,8 +21,6 @@ import { liveInterval } from '../lib/liveInterval'
 import { showLogin } from '../lib/session'
 import { openProductGift } from '../components/shop/giftPick'
 import { GiftPickerHost } from '../components/shop/giftPickerHost'
-import { BadgeGlyph } from '../components/premium/StatusCompare'
-import { useFestive } from '../lib/festiveStore'
 
 /**
  * Экран Millida PLUS в лаунчере. Пересобран 30.09.2026 вместе с
@@ -40,7 +36,7 @@ import { useFestive } from '../lib/festiveStore'
  * осколки ×1,5 и потолок 150 — economy.catalog.ts, шанс целой вещи и пакеты
  * рубинов — живые из /rubies/rules, лимиты Милли и что она кладёт в сборку —
  * живые из /catalog/milli/limits, значок — launcher-cosmetics.service.ts и
- * картинка мода badge_plus.png, дни за друзей — friend-referral.rules.ts.
+ * глиф мода badge_plus.png (§6), дни за друзей — friend-referral.rules.ts.
  * Оплата — тот же путь, что у кнопки в магазине (state/daily.ts, startPlus).
  */
 
@@ -70,6 +66,25 @@ const PROMPTS = () => [t('Хоррор с зомби на 1.20.1'), t('Техн�
 const OTHERS = ['Kirill_2011', 'dasha_mc', 'Nagibator', 'xX_Pro_Xx', 'SanyaCraft']
 const API = 'https://api.millida.net/v2'
 
+type Row = 'free' | 'plus'
+const CELLS = Array.from({ length: TRACK_DAYS }, (_, i) => seasonCell(i + 1))
+
+function totals(row: Row) {
+  const t = { rubies: 0, chests: 0, rare: 0, epic: 0, legend: 0 }
+  for (const c of CELLS)
+    for (const r of c[row] as Reward[]) {
+      if (r.kind === 'RUBIES') t.rubies += r.amount
+      else if (r.kind === 'CHEST') {
+        t.chests += 1
+        if (r.tier === 'RARE') t.rare += 1
+        if (r.tier === 'EPIC') t.epic += 1
+        if (r.tier === 'LEGEND') t.legend += 1
+      }
+    }
+  return t
+}
+const FREE = totals('free')
+const PLUS = totals('plus')
 const n = (v: number) => v.toLocaleString(intlTag())
 
 interface MilliLimits {
@@ -89,15 +104,7 @@ interface ShopItem {
   price: number
 }
 
-/** Значок PLUS у ника. С 01.12 по 20.01 — золотая снежинка, как в моде (ТЗ нового года, раздел 3). */
 function Badge({ size = 16 }: { size?: number }) {
-  const snow = useFestive((s) => s.season !== null)
-  if (snow)
-    return (
-      <span className="lp-mc-badge" role="img" aria-label="PLUS">
-        <BadgeGlyph plus size={size} />
-      </span>
-    )
   return <img className="lp-mc-badge" src="/plus/badge-plus.png" alt="PLUS" width={size} height={size} draggable={false} />
 }
 
@@ -137,13 +144,6 @@ export function Plus({ on }: { on: boolean }) {
   const [stats, setStats] = useState<Stats | null>(null)
   const [prompt, setPrompt] = useState(0)
   const [hold, setHold] = useState(false)
-  const season = useSeasonTotals(rules?.season)
-  const snow = useFestive((s) => s.season !== null)
-  const days = { days: daysWord(season.days), n: season.days }
-  const freeChests = chestCount(season.free)
-  const plusChests = chestCount(season.plus)
-  const maxRubies = useRef(season.plus.rubies)
-  maxRubies.current = season.plus.rubies
   const busy = useDaily((s) => s.busy)
   const pay = useDaily((s) => s.pay)
   const stripeOffered = useDaily((s) => !!s.plus?.checkoutOptions?.includes('stripe'))
@@ -176,7 +176,7 @@ export function Plus({ on }: { on: boolean }) {
           if (i.channel !== 'SHOP' || i.staffOnly || !i.preview) continue
           if (!by.has(base)) by.set(base, i)
           const price = i.priceRubies
-          if (typeof price === 'number' && price > 350 && price <= maxRubies.current && SHOP_SLOTS.includes(i.slot) && !i.name.startsWith('(')) {
+          if (typeof price === 'number' && price > 350 && price <= PLUS.rubies && SHOP_SLOTS.includes(i.slot) && !i.name.startsWith('(')) {
             const list = slots.get(i.slot) || []
             if (!list.some((x) => x.id === base)) list.push({ id: base, name: i.name, preview: i.preview, price })
             slots.set(i.slot, list)
@@ -247,17 +247,17 @@ export function Plus({ on }: { on: boolean }) {
   )
 
   const chips: { art: ReactNode; title: string; sub: string }[] = [
-    { art: <Ruby size={34} />, title: t('{n} рубинов', { n: n(season.plus.rubies) }), sub: t('За {days} входа', days) },
-    { art: <ChestLive ready={false} tier="LEGEND" size={34} />, title: plural(plusChests, t('{n} сундук', { n: plusChests }), t('{n} сундука', { n: plusChests }), t('{n} сундуков', { n: plusChests })), sub: t('Легендарный — в конце') },
+    { art: <Ruby size={34} />, title: t('{n} рубинов', { n: n(PLUS.rubies) }), sub: t('За 28 дней входа') },
+    { art: <ChestLive ready={false} tier="LEGEND" size={34} />, title: plural(PLUS.chests, t('{n} сундук', { n: PLUS.chests }), t('{n} сундука', { n: PLUS.chests }), t('{n} сундуков', { n: PLUS.chests })), sub: t('Легендарный — в конце') },
     ...(milli ? [{ art: <Milli size={34} />, title: t('Милли: {n} в день', { n: milli.plus.day }), sub: t('Вместо {n}', { n: milli.free.day }) }] : []),
     { art: <Shard size={30} />, title: t('Осколки ×{n}', { n: SHARD_BOOST }), sub: t('{limit} в день вместо {base}', { limit: SHARD_LIMIT_PLUS, base: SHARD_LIMIT }) },
     ...(whole && loot[0] ? [{ art: <img src={loot[0].preview} alt="" draggable={false} />, title: t('Целая вещь'), sub: t('{chance} из сундука', { chance: whole }) }] : []),
-    { art: snow ? <BadgeGlyph plus size={34} /> : <img src="/plus/badge-plus.png" alt="" draggable={false} className="px" />, title: t('Значок PLUS'), sub: t('В табе и над головой') },
+    { art: <img src="/plus/badge-plus@8x.png" alt="" draggable={false} className="px" />, title: t('Значок PLUS'), sub: t('В табе и над головой') },
   ].slice(0, 6)
 
   const cmp: [string, string, string, boolean][] = [
-    [t('Рубины за {days}', days), n(season.free.rubies), n(season.free.rubies + season.plus.rubies), true],
-    [t('Сундуки за {days}', days), String(freeChests), String(freeChests + plusChests), true],
+    [t('Рубины за 28 дней'), n(FREE.rubies), n(FREE.rubies + PLUS.rubies), true],
+    [t('Сундуки за 28 дней'), String(FREE.chests), String(FREE.chests + PLUS.chests), true],
     ...(whole ? [[t('Целая вещь из сундука'), t('Нет'), whole, false] as [string, string, string, boolean]] : []),
     [t('Осколки в день'), String(SHARD_LIMIT), SHARD_LIMIT_PLUS + ', ×' + SHARD_BOOST, true],
     ...(milli ? [[t('Милли в день'), String(milli.free.day), String(milli.plus.day), true] as [string, string, string, boolean]] : []),
@@ -313,24 +313,24 @@ export function Plus({ on }: { on: boolean }) {
       {/* Рубины */}
       <Block
         title={
-          <Em text={t('[{n}] рубинов в месяц', { n: n(season.plus.rubies) })} />
+          <Em text={t('[{n}] рубинов в месяц', { n: n(PLUS.rubies) })} />
         }
         sub={small && smallPrice ? t('«{title}» за {price} — {n}', { title: small.title, price: smallPrice, n: n(small.rubies) }) : undefined}
       >
         <div className="lp-ruby-row">
           <div>
             <Ruby size={34} />
-            <b className="is-gold">{n(season.plus.rubies)}</b>
-            <small>{t('за {days} входа', days)}</small>
+            <b className="is-gold">{n(PLUS.rubies)}</b>
+            <small>{t('за 28 дней входа')}</small>
           </div>
-          {rate && worthPrice(Math.round(season.plus.rubies / rate) * 100) ? (
+          {rate && worthPrice(Math.round(PLUS.rubies / rate) * 100) ? (
             <div>
-              <b>{worthPrice(Math.round(season.plus.rubies / rate) * 100)}</b>
+              <b>{worthPrice(Math.round(PLUS.rubies / rate) * 100)}</b>
               <small>{t('по цене магазина')}</small>
             </div>
           ) : null}
           <div>
-            <b>+{n(season.free.rubies)}</b>
+            <b>+{n(FREE.rubies)}</b>
             <small>{t('бесплатная строка остаётся')}</small>
           </div>
         </div>
@@ -452,10 +452,10 @@ export function Plus({ on }: { on: boolean }) {
               <ChestLive ready={false} tier="EPIC" size={64} />
             </div>
             <b>
-              {plural(plusChests, t('{n} сундук', { n: plusChests }), t('{n} сундука', { n: plusChests }), t('{n} сундуков', { n: plusChests }))}
+              {plural(PLUS.chests, t('{n} сундук', { n: PLUS.chests }), t('{n} сундука', { n: PLUS.chests }), t('{n} сундуков', { n: PLUS.chests }))}
             </b>
             <small>
-              {t('{rare} редких · {epic} эпических · {legend} легендарный', { rare: season.plus.chests.RARE ?? 0, epic: season.plus.chests.EPIC ?? 0, legend: season.plus.chests.LEGEND ?? 0 })}
+              {t('{rare} редких · {epic} эпических · {legend} легендарный', { rare: PLUS.rare, epic: PLUS.epic, legend: PLUS.legend })}
             </small>
           </div>
           {whole ? (
@@ -607,7 +607,7 @@ export function Plus({ on }: { on: boolean }) {
               <div>
                 <b>{tier === 'PLUS' ? 'PLUS' : 'PLUS Diamond'}</b>
                 <strong className="lp-buy-price">{t('{price} / 28 дней', { price: plusPrice(tier) ?? '' })}</strong>
-                {tier === 'DIAMOND' ? <small>{t('Награды за все оплаченные дни — сразу')}</small> : <small>{t('Награды каждый день')}</small>}
+                {tier === 'DIAMOND' ? <small>{t('Все награды пропуска сразу')}</small> : <small>{t('Награды каждый день')}</small>}
               </div>
               {active ? (
                 cta
@@ -660,7 +660,7 @@ export function Plus({ on }: { on: boolean }) {
         <div className="lp-faq">
           {[
             [t('Сколько стоит?'), t('{price} за 28 дней. Автопродление выключается на millida.net в профиле, оплаченные дни остаются.', { price: plusPrice('PLUS') ?? '' })],
-            [t('Как приходят рубины и сундуки?'), t('Каждый день входа открывает клетку наград в бонусе за вход: за {days} это {rubies} рубинов и {chests} сундуков сверх бесплатных. Сундуки ждут в «Моих сундуках».', { rubies: n(season.plus.rubies), chests: plusChests, ...days })],
+            [t('Как приходят рубины и сундуки?'), t('Каждый день входа открывает клетку наград в бонусе за вход: за 28 дней это {rubies} рубинов и {chests} сундуков сверх бесплатных. Сундуки ждут в «Моих сундуках».', { rubies: n(PLUS.rubies), chests: PLUS.chests })],
             [t('Что, если пропустить день?'), t('Клетка открывается за день входа, пропуск клетку не добавляет. Забранное остаётся.')],
             ...(milli
               ? [[t('Что даёт PLUS в Милли?'), t('{day} запросов в день и {month} в месяц вместо {freeDay} и {freeMonth}. Милли кладёт в сборку шейдеры, ресурспаки и карты и ставит её на сервер одной кнопкой.', { day: milli.plus.day, month: n(milli.plus.month), freeDay: milli.free.day, freeMonth: milli.free.month })]]

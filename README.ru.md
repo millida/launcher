@@ -147,6 +147,4 @@ Rust-ядро (Tauri 2) и интерфейс на React, лицензия [GPL-
 
 Уведомления об авторских правах и DMCA: [dmca@millida.net](mailto:dmca@millida.net). Что должно быть в уведомлении: [DMCA.ru.md](DMCA.ru.md).
 
-<sub>Не является официальным продуктом Minecraft. Не одобрено Mojang или Microsoft и не связано с ними. Minecraft — товарный знак Mojang Synergies AB / Microsoft; все права на игру принадлежат их владельцам.
-
-NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</sub>
+<sub>Millida Launcher не связан с Mojang AB и Microsoft. Minecraft — товарный знак Mojang AB.</sub>

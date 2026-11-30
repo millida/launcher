@@ -3,7 +3,6 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { contentWidthCss } from './scripts/content-width-css.mjs'
 import { oldWebKitCss } from './scripts/old-webkit-css.mjs'
 import { devCosmeticModels } from './scripts/dev-cosmetic-models.mjs'
 
@@ -73,7 +72,6 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'MILLI_TEST_')
   return {
   plugins: [react(), oldWebKitCss(), devCosmeticModels(), devMedia(), bundledMedia()],
-  css: { postcss: { plugins: [contentWidthCss()] } },
   clearScreen: false,
   define: {
     __BUNDLED_VIDEOS__: JSON.stringify(bundledVideos),
@@ -125,11 +123,6 @@ export default defineConfig(({ mode }) => {
   },
   // The x64 bundle starts on macOS 10.13, whose WKWebView can be as old as Safari 13:
   // newer syntax there is a parse error and the window stays blank.
-  build: {
-    target: ['es2020', 'safari13'],
-    // Звонки (state/call + lib/call/*) нужны с первого кадра, но входной файл не их дом: отдельный стартовый чанк,
-    // как было, пока PartyHost не стал ленивым и сборщик не втянул звонки в index (бюджет index — scripts/check-startup-budget.mjs).
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'call', test: /src[\\/](state[\\/]call|lib[\\/]call[\\/])/ }] } } },
-  },
+  build: { target: ['es2020', 'safari13'] },
   }
 })

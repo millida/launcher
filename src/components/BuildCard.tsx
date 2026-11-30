@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Icon } from './Icon'
 import { BuildIcon } from './playhub/BuildIcon'
 import { ContextMenu, type ContextItem } from './ContextMenu'
-import { LOADER_NAME, fmtPlaytime, loaderId, whenText } from '../lib/format'
+import { LOADER_NAME, fmtPlaytime, whenText } from '../lib/format'
 import { useGuarded, useProfiles } from '../state/profiles'
 import { openBuildGraphics, openBuildSettings, openBuildShare, type InstanceTab } from '../state/instance'
 import { realLaunch } from '../lib/launch'
@@ -13,7 +13,6 @@ import { uiConfirm } from '../state/confirm'
 import { showToast } from '../state/ui'
 import { hasTauri } from '../ipc/tauri'
 import { deleteProfile, openProfileFolder, type PlayStats } from '../ipc/commands'
-import { RustBadge } from './build/RustBadge'
 import { useT } from '../i18n'
 
 type Profile = ReturnType<typeof useProfiles.getState>['profiles'][number]
@@ -166,10 +165,7 @@ export function BuildCard({
         </span>
         <span className="build-body">
           <b>{p.name}</b>
-          <span className="meta">
-            {LOADER_NAME(p) + ' · ' + p.version}
-            <RustBadge profile={p.name} version={p.version} loader={loaderId(p)} />
-          </span>
+          <span className="meta">{LOADER_NAME(p) + ' · ' + p.version}</span>
           {/* Рядом с «Играть» на обложке: сразу к пресетам графики сборки. */}
           {GRAPHICS_PRESETS_PUBLIC ? (
             <span className="build-gfx" data-nosound aria-label={t('Графика')}>

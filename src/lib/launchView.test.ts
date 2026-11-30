@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { PL_STAGES, REPAIR_STAGES, playButtonState, prelaunchCounter, prelaunchPct, prelaunchStageName } from './launchView'
+import { PL_STAGES, REPAIR_STAGES, playButtonState, prelaunchPct, prelaunchStageName } from './launchView'
 import type { PlayButtonInput, PlayButtonState } from './launchView'
 
 const idle = { open: false, stage: 0, pct: 0, mode: 'launch' as const }
@@ -40,19 +40,6 @@ describe('playButtonState — что показывает большая кно�
       expect(playButtonState(input), why).toEqual(want)
     })
   }
-})
-
-describe('счётчик файлов рядом с процентом', () => {
-  const cases: Array<[string | null | undefined, string]> = [
-    ['Ассеты 1200/3577', '1200/3577'],
-    ['Ставим загрузчик (может занять минуту)…', ''],
-    ['Minecraft 1.20.1 — клиент…', ''],
-    [null, ''],
-    [undefined, ''],
-  ]
-  for (const [msg, want] of cases) test(String(msg), () => expect(prelaunchCounter(msg)).toBe(want))
-  test('кнопка показывает его, пока он есть', () =>
-    expect(playButtonState({ modeKind: 'build', selected: 'A', running: [], prelaunch: { ...busy, msg: 'Ассеты 5/10' } })).toEqual({ kind: 'installing', stage: 'Ассеты и библиотеки', pct: 82, count: '5/10' }))
 })
 
 describe('prelaunchStageName и prelaunchPct — подпись и число в тосте и на кнопке', () => {

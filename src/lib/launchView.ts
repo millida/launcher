@@ -8,11 +8,7 @@ export interface PrelaunchView {
   pct: number
   mode: 'launch' | 'repair'
   label?: string | null
-  msg?: string | null
 }
-
-/// The files counter of the core's message: "Ассеты 1200/3577" → "1200/3577". It moves when a percent does not.
-export const prelaunchCounter = (msg?: string | null): string => /\d+\/\d+/.exec(msg ?? '')?.[0] ?? ''
 
 export function prelaunchStageName(pl: Pick<PrelaunchView, 'stage' | 'mode' | 'label'>): string {
   if (pl.label) return pl.label
@@ -25,7 +21,7 @@ export const prelaunchPct = (pct: number): number => Math.max(0, Math.min(100, M
 
 export type PlayButtonState =
   | { kind: 'play' }
-  | { kind: 'installing'; stage: string; pct: number; count?: string }
+  | { kind: 'installing'; stage: string; pct: number }
   | { kind: 'stop'; profile: string }
 
 export interface PlayButtonInput {
@@ -40,10 +36,7 @@ export interface PlayButtonInput {
 /// progress wins over both, so the button never flips to "stop" under the cursor
 /// in the moment between "the process started" and "the progress closed".
 export function playButtonState({ modeKind, selected, running, prelaunch }: PlayButtonInput): PlayButtonState {
-  if (prelaunch.open) {
-    const count = prelaunchCounter(prelaunch.msg)
-    return { kind: 'installing', stage: prelaunchStageName(prelaunch), pct: prelaunchPct(prelaunch.pct), ...(count ? { count } : {}) }
-  }
+  if (prelaunch.open) return { kind: 'installing', stage: prelaunchStageName(prelaunch), pct: prelaunchPct(prelaunch.pct) }
   if (modeKind === 'build') return selected && running.includes(selected) ? { kind: 'stop', profile: selected } : { kind: 'play' }
   if (modeKind && running.length) return { kind: 'stop', profile: running[running.length - 1]! }
   return { kind: 'play' }

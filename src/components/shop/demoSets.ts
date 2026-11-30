@@ -152,12 +152,6 @@ const freeEligible = (def: CaseDef) => def.id !== 'shards' && def.price <= FREE_
 function demoParam(k: string): string | null {
   return typeof location !== 'undefined' ? new URLSearchParams(location.search).get(k) : null
 }
-/** Только dev: ?nybundle — «Новогодний набор» (служба ещё выключена флагом). Коды — NY_BUNDLE_ITEMS службы. */
-const DEMO_WINTER = 'BUILD_A_SNOWMAN CANDY_CANE DEER_ANTLERS DEER_EARS HOLIDAY_TREE_ONESIE ICEBLOCK_HEAD ICE_CROWN ICE_SHOES ICE_STAFF ICE_WINGS MILLIDA_CHRISTMAS_TREE_HAT MILLIDA_ELF_HAT MILLIDA_GIFT_SACK MILLIDA_GLACIAL_CROWN MILLIDA_GOLDEN_SANTA_HAT MILLIDA_NEW_YEAR_TOP_HAT MILLIDA_PENGUIN_BEANIE MILLIDA_REINDEER_ANTLERS MILLIDA_SANTA_CAP MILLIDA_SNOWMAN_HEAD MILLIDA_SNOWMAN_SUIT MILLIDA_SNOW_GLOBE MILLIDA_WINTER_SCARF MILLIDA_YETI_HUNTER_HOOD MILLIDA_YETI_HUNTER_SPEARS NIHIL_PENGUIN PENGUIN REINDEER REINDEER_BACKPACK SANTA_HAT SANTA_SUIT SCARF SNOWMAN SNOWMAN_ONESIE SNOW_PARTICLES WINTER_BOOTS BABY_POLAR_BEAR EARMUFFS HOT_COCOA MILLIDA_FUR_PELT MILLIDA_KNIT_HAT MILLIDA_SKIS MILLIDA_SKI_HAT MILLIDA_USHANKA SK1ER_SKIS UGLY_SWEATER USHANKA_HAT Y2K_JACKET MILLIDA_KNIT_BEANIE'.split(' ')
-const DEMO_BUNDLE_PRICE = 26_100
-/** «Зимний образ» — NY_BUNDLE_LOOK службы: 7 вещей разных мест, 3 100. */
-const DEMO_LOOK = ['MILLIDA_GOLDEN_SANTA_HAT', 'MILLIDA_WINTER_SCARF', 'UGLY_SWEATER', 'WINTER_BOOTS', 'MILLIDA_GIFT_SACK', 'REINDEER', 'HOT_COCOA']
-const DEMO_LOOK_PRICE = 3_100
 const DROP_RARITIES: Rarity[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC']
 const isTop = (r: Rarity, from: Rarity = 'EPIC') => rarityRank(r) >= rarityRank(from)
 const round10 = (n: number) => Math.max(10, Math.round(n / 10) * 10)
@@ -289,29 +283,6 @@ export function demoSets(deps: {
       })
       return { id: r.def.id, title: r.def.title, theme: r.def.theme, ofDay, colorways }
     })
-    const bundle = (id: string, title: string, codes: string[], offer: number): SetView | null => {
-      const parts = codes.map((c) => b.byBase.get(c)?.[0]).filter((p): p is Priced => !!p)
-      if (parts.length < 3) return null
-      const items = parts.map((p) => ({ item: p.item, price: p.price, owned: isOwned(b, p.item.code) }))
-      const sum = items.reduce((n, p) => n + p.price, 0)
-      const miss = items.filter((p) => !p.owned).reduce((n, p) => n + p.price, 0)
-      const base = Math.min(offer, sum)
-      const own = miss ? Math.min(miss, Math.max(10, base - (sum - miss))) : 0
-      const sub = tierPct(demoTier())
-      return {
-        id,
-        title,
-        theme: 'cozy',
-        ofDay: false,
-        bundle: true,
-        endsAt: '2027-01-20T20:59:59.000Z',
-        colorways: [{ name: '', color: null, items, fullPrice: base, price: sub && own ? round10((own * (100 - sub)) / 100) : own, discountPct: 0, have: items.filter((p) => p.owned).length }],
-      }
-    }
-    if (demoParam('nybundle')) {
-      const pair = [bundle('ny_look', 'Зимний образ', DEMO_LOOK, DEMO_LOOK_PRICE), bundle('ny_bundle', 'Вся зима', DEMO_WINTER, DEMO_BUNDLE_PRICE)]
-      out.unshift(...pair.filter((x): x is SetView => !!x))
-    }
     return { sets: out, refreshAt: refreshAt(), plusTier: demoTier() }
   }
 

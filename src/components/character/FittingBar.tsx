@@ -46,8 +46,7 @@ export function FittingBar({
   pieces: SetPiece[]
   /** Сумма за вещи, которые продаются за рубины. */
   total: number
-  /** null: the balance did not load, so neither a number nor a shortfall is shown. */
-  rubies: number | null
+  rubies: number
   busy: boolean
   /** В сете есть уже открытые вещи (например, после оформления PLUS). */
   canWear: boolean
@@ -69,11 +68,11 @@ export function FittingBar({
 }) {
   const t = useT()
   if (!pieces.length) return null
-  const short = rubies === null ? 0 : Math.max(0, total - rubies)
+  const short = Math.max(0, total - rubies)
   return (
-    <div className="ch-fit ch-set" aria-label={t('Примерка')} data-section="fitting">
+    <div className="ch-fit ch-set" aria-label={t('Сет')} data-section="fitting">
       <div className="ch-set-head">
-        <b>{t('Примерка')}</b>
+        <b>{t('Сет')}</b>
         <small>{things(pieces.length)}</small>
         <button className="btn sm ghost" disabled={busy} data-track="fitting_clear" onClick={onClear}>
           {t('Сбросить')}
@@ -162,7 +161,7 @@ export function FittingBar({
             {t('Надеть')}
           </button>
         ) : null}
-        {total > 0 && !needLogin && rubies !== null ? (
+        {total > 0 && !needLogin ? (
           <span className="ch-fit-have" title={t('Твои рубины')}>
             <Ruby size={12} />
             {rubies}

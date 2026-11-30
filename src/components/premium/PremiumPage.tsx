@@ -3,7 +3,7 @@ import { Icon } from '../Icon'
 import { openImage } from '../lightboxStore'
 import { openExt } from '../../lib/api'
 import { PremiumHero } from './PremiumHero'
-import { intlTag, t, useLocale, useT } from '../../i18n'
+import { intlTag, t, useT } from '../../i18n'
 import { BuyBlock, CancelLine, orderPlans, planBadge } from './PremiumBuy'
 import {
   loadPremiumPack,
@@ -50,7 +50,6 @@ export function PremiumPage({ pack, plan, sub, onBack }: Props) {
   const [detail, setDetail] = useState<PremiumPackDetail | null>(null)
   const [failed, setFailed] = useState(false)
   const [tick, setTick] = useState(0)
-  const locale = useLocale()
 
   useEffect(() => {
     // У сборки каталога своей страницы на сервере нет: всё, что о ней известно,
@@ -64,7 +63,7 @@ export function PremiumPage({ pack, plan, sub, onBack }: Props) {
     return () => {
       alive = false
     }
-  }, [pack.id, tick, locale])
+  }, [pack.id, tick])
 
   const full: PremiumPackDetail = detail ? { ...pack, ...detail } : pack
   const tiles = tilesOf(full)

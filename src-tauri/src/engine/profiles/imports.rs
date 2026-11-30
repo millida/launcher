@@ -1092,6 +1092,7 @@ pub fn import_found(
         }
         None => offered.into_iter().filter(|n| is_suggested_extra(n)).collect(),
     };
+    let mut all = load_profiles();
     let nm = unique_profile_name(&name);
     let dst = profile_dir(&nm);
     std::fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
@@ -1110,10 +1111,6 @@ pub fn import_found(
     let loader = if loader == "vanilla" { loader_from_mods_dir(&dst).unwrap_or(loader) } else { loader };
     let loader_version = if loader == "vanilla" { None } else { loader_version_of(&src).filter(|v| check_loader_version(v).is_ok()) };
     let prof = Profile { name: nm, version, fabric: loader == "fabric", loader: Some(loader), loader_version, icon: None };
-    // The copy takes minutes: the list is read after it, not before, or a build saved meanwhile (an
-    // install next to this one, the window's list adopting folders) is written over (27.11.2026).
-    let mut all = load_profiles();
-    all.retain(|p| p.name != prof.name);
     all.insert(0, prof.clone());
     if let Err(e) = save_profiles(&all) {
         let _ = std::fs::remove_dir_all(&dst);

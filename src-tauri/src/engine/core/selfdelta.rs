@@ -226,19 +226,6 @@ pub fn relaunch_after_exit() {
     }
 }
 
-#[cfg(windows)]
-pub fn relaunch_now(vars: &[(&str, std::ffi::OsString)]) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(std::env::args_os().skip(1));
-    for (name, value) in vars {
-        cmd.env(name, value);
-    }
-    cmd.env("MILLIDA_WAIT_PID", std::process::id().to_string());
-    super::proc::quiet(&mut cmd);
-    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
-}
-
 /// What to start again. Inside an AppImage `current_exe` is the mounted image (/tmp/.mount_*), which goes away
 /// with this process: the file to run is the AppImage itself, as selfupdate::install_appimage does.
 fn relaunch_exe() -> Option<PathBuf> {

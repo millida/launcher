@@ -110,7 +110,7 @@ fn api_problem(e: String) -> String {
     if e.contains("SIZE_MISMATCH") {
         return "Файл изменился во время загрузки — повтори".into();
     }
-    if e.contains("STORAGE_UNAVAILABLE") || e.starts_with("http 503") {
+    if e.contains("STORAGE_UNAVAILABLE") || e == "http 503" {
         return UNREACHABLE.into();
     }
     if e == UNAUTHORIZED {

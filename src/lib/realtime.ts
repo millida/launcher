@@ -14,7 +14,6 @@ import {
   REALTIME_OFF_RETRY_MS,
   RELAY_TOPICS,
   carriesData,
-  catchUpDelayMs,
   catchUpListeners,
   needsCatchUp,
   pokeTopic,
@@ -29,7 +28,6 @@ import {
   type ServerSub,
 } from './realtimePace'
 import { noted } from './noted'
-import { createBackoff } from './net/backoff'
 
 export type { RealtimeTopic } from './realtimePace'
 
@@ -54,9 +52,6 @@ let holders = 0
 let generation = 0
 let opening = false
 let retryTimer: ReturnType<typeof setTimeout> | undefined
-let catchUpTimer: ReturnType<typeof setTimeout> | undefined
-// Ошибки выдачи токена растут вдвое с разбросом: 28.11.2026 /realtime/token под 503 бил фиксированной минутой от всех сразу.
-const errorBackoff = createBackoff({ baseMs: REALTIME_ERROR_RETRY_MS, capMs: 600_000 })
 let watching = false
 let relay: RelaySink | null = null
 
@@ -184,8 +179,6 @@ function teardown() {
   opening = false
   clearTimeout(retryTimer)
   retryTimer = undefined
-  clearTimeout(catchUpTimer)
-  catchUpTimer = undefined
   const c = client
   client = null
   owner = ''
@@ -199,25 +192,16 @@ function teardown() {
 
 function retryLater(ms: number) {
   clearTimeout(retryTimer)
-  // Разброс ±20%: без него все лаунчеры возвращаются одной волной.
   retryTimer = setTimeout(() => {
     retryTimer = undefined
     sync()
-  }, Math.round(ms * (0.8 + Math.random() * 0.4)))
+  }, ms)
 }
 
 function settle(c: Centrifuge) {
   if (client !== c || !live) return
-  if (needsCatchUp(subs)) scheduleCatchUp(c)
+  if (needsCatchUp(subs)) catchUp()
   settledHandlers.forEach((h) => safely(h))
-}
-
-function scheduleCatchUp(c: Centrifuge) {
-  clearTimeout(catchUpTimer)
-  catchUpTimer = setTimeout(() => {
-    catchUpTimer = undefined
-    if (client === c) catchUp()
-  }, catchUpDelayMs())
 }
 
 async function open(who: string) {
@@ -230,11 +214,10 @@ async function open(who: string) {
   let grant: RealtimeGrant
   try {
     grant = await fetchGrant()
-    errorBackoff.ok()
-  } catch (e) {
+  } catch {
     if (mine === generation) {
       opening = false
-      retryLater(errorBackoff.fail(e))
+      retryLater(REALTIME_ERROR_RETRY_MS)
     }
     return
   }
@@ -274,7 +257,7 @@ async function open(who: string) {
     },
     // Every launcher reconnects after a server restart; a wide backoff keeps that from becoming a wave.
     minReconnectDelay: 2_000,
-    maxReconnectDelay: 300_000,
+    maxReconnectDelay: 60_000,
   })
   c.on('connected', () => {
     setLive(true)

@@ -20,17 +20,13 @@ declare global {
   }
 }
 
-const late = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms))
-
-/** `deadlineMs`: the parent has a screen of its own, so a module that is still loading by then is not waited for. */
-export function RemoteScreen({ screen, bridge, onFail, deadlineMs }: { screen: string; bridge: () => RemoteUiBridge; onFail: () => void; deadlineMs?: number }) {
+export function RemoteScreen({ screen, bridge, onFail }: { screen: string; bridge: () => RemoteUiBridge; onFail: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const bridgeRef = useRef(bridge)
   const failRef = useRef(onFail)
   // One move to the live version per screen: a second loss in a row means the site itself is broken.
   const recovered = useRef(false)
   const [attempt, setAttempt] = useState(0)
-  const [waiting, setWaiting] = useState(true)
   bridgeRef.current = bridge
   failRef.current = onFail
 
@@ -58,9 +54,7 @@ export function RemoteScreen({ screen, bridge, onFail, deadlineMs }: { screen: s
     const stopStale = onRemoteUiStale((version) => {
       if (version === running) recover()
     })
-    setWaiting(true)
-    const loading = loadRemoteUi()
-    void (deadlineMs ? Promise.race([loading, late(deadlineMs)]) : loading)
+    void loadRemoteUi()
       .then((r) => {
         if (off) return
         const loadMs = Math.round(performance.now() - t0)
@@ -81,7 +75,6 @@ export function RemoteScreen({ screen, bridge, onFail, deadlineMs }: { screen: s
             },
             onFail: recover,
           })
-          setWaiting(false)
         } catch (e) {
           console.error('[remote-ui] mount', e)
           void markRemoteUiBad(r.version)
@@ -99,16 +92,11 @@ export function RemoteScreen({ screen, bridge, onFail, deadlineMs }: { screen: s
       handle = null
       if (h) queueMicrotask(() => h.unmount())
     }
-  }, [screen, attempt, deadlineMs])
+  }, [screen, attempt])
 
   // The host tokens sit on the wrapper: on the mount node itself they would point at themselves.
   return (
     <div className="remote-ui">
-      {waiting ? (
-        <div className="remote-ui-wait">
-          <span className="spin" aria-hidden="true" />
-        </div>
-      ) : null}
       <div ref={ref} />
     </div>
   )

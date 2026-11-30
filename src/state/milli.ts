@@ -24,7 +24,6 @@ import type { AiPreset } from '../lib/aiBuilder'
 import type { MilliMode } from '../components/milli/milliMascot'
 import { emotionFor, milliEmote, milliHear } from '../components/milli/milliEmotions'
 import { hasMillidaAccount } from '../lib/api'
-import { newRequestId } from '../lib/rubies'
 import { track } from '../lib/telemetry'
 
 /*
@@ -258,8 +257,6 @@ let turnSeq = 0
 let pendingLocal: { id: string; text: string } | null = null
 /** Ход, чей запрос реально ушёл на сервер: только его «Стоп» отменяет и там. */
 let sentTurn = 0
-/** The key of a turn that failed after reaching the server: «Повторить» reuses it, so a lost answer is not paid twice. */
-let failedTurn: { text: string; sessionId: string | null; requestId: string } | null = null
 
 /** Запомненный размер сборки (ставит MilliSizePick, ключ общий с FE-tabs). */
 export const MILLI_SIZE_KEY = 'm-milli-size'
@@ -277,7 +274,6 @@ export interface SendMilliOpts {
   /** Размер из чипа «Сколько модов взять?» — главнее запомненного. */
   size?: number
   action?: MilliSendAction
-  requestId?: string
 }
 
 export async function sendMilli(raw: string, opts: SendMilliOpts = {}) {
@@ -306,8 +302,6 @@ export async function sendMilli(raw: string, opts: SendMilliOpts = {}) {
   track('catalog_search', { section: 'milli', len: text.length, first: first ? 1 : 0 })
   const sid = st.sessionId
   const turn = ++turnSeq
-  const requestId = opts.requestId ?? newRequestId()
-  failedTurn = null
   pendingLocal = { id: local.id, text }
   startProgress(sid, turn)
   try {
@@ -330,7 +324,7 @@ export async function sendMilli(raw: string, opts: SendMilliOpts = {}) {
     let r: Awaited<ReturnType<typeof milliSend>> | null = null
     for (let attempt = 0; ; attempt++) {
       try {
-        r = await milliSend(sent, sid, milliEnhancedOn(get().status, get().enhanced), { buildId, size, sizeSaved, pc, local: facts, action: opts.action, requestId })
+        r = await milliSend(sent, sid, milliEnhancedOn(get().status, get().enhanced), { buildId, size, sizeSaved, pc, local: facts, action: opts.action })
         break
       } catch (e) {
         const kind = milliError(e).kind
@@ -363,7 +357,6 @@ export async function sendMilli(raw: string, opts: SendMilliOpts = {}) {
     let error = milliError(e)
     const status = error.kind === 'auth' ? null : await refreshMilliStatus()
     error = refineMilliError(error, status)
-    if (sentTurn === turn) failedTurn = { text, sessionId: sid, requestId }
     // Вопрос остаётся на экране; «Повторить» уберёт его и спросит заново.
     set({
       pending: false,
@@ -411,8 +404,7 @@ export function retryMilli() {
   const { failedText, failedAction, failedId } = get()
   if (!failedText) return
   set((s) => ({ messages: s.messages.filter((m) => m.id !== failedId), failedId: '' }))
-  const same = failedTurn && failedTurn.text === failedText && failedTurn.sessionId === get().sessionId ? failedTurn.requestId : undefined
-  void sendMilli(failedText, { ...(failedAction ? { action: failedAction } : {}), ...(same ? { requestId: same } : {}) })
+  void sendMilli(failedText, failedAction ? { action: failedAction } : {})
 }
 
 /** The player paid for more requests, so the message the limit stopped goes out without retyping. */

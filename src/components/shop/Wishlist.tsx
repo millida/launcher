@@ -15,7 +15,6 @@ const HOW: Record<WishHow, string> = {
   get HOURS() { return t('Часы в игре') },
   PLUS: 'PLUS',
   get QUEST() { return t('Задание') },
-  get EVENT() { return t('Только в новогоднем сезоне') },
 }
 
 /** Карточка из «Хочу»: вещь и одно следующее действие — купить, собрать, ждать или играть. */

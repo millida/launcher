@@ -533,9 +533,6 @@ const YGG_FRESH: Duration = Duration::from_secs(10 * 60);
 /// With an older copy on disk a launch waits this long for the live answer (it used to be 30 s
 /// times three tries, on every launch with a Millida account).
 const YGG_WAIT: Duration = Duration::from_secs(3);
-/// With no copy at all a launch gives the server this long and then starts offline without the
-/// agent, as when there is no server; a late answer still becomes the copy for the next launch.
-const YGG_FIRST_WAIT: Duration = Duration::from_secs(6);
 
 fn yggdrasil_copy_path(url: &str) -> PathBuf {
     let tag = sha256_hex(url.as_bytes());
@@ -548,11 +545,10 @@ fn yggdrasil_copy_path(url: &str) -> PathBuf {
 /// server feels today: a fresh copy is used as is, an older one gives the server three seconds.
 pub(crate) async fn yggdrasil_meta(url: &str) -> Result<Value, String> {
     let target = url.to_string();
-    meta_with_copy(&yggdrasil_copy_path(url), YGG_FRESH, YGG_WAIT, YGG_FIRST_WAIT, move || async move { get_json(&target).await }).await
+    meta_with_copy(&yggdrasil_copy_path(url), YGG_FRESH, YGG_WAIT, move || async move { get_json(&target).await }).await
 }
 
-/// `wait` is the patience with a copy to fall back on, `first_wait` without one.
-async fn meta_with_copy<F, Fut>(copy: &Path, fresh: Duration, wait: Duration, first_wait: Duration, fetch: F) -> Result<Value, String>
+async fn meta_with_copy<F, Fut>(copy: &Path, fresh: Duration, wait: Duration, fetch: F) -> Result<Value, String>
 where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = Result<Value, String>> + Send + 'static,
@@ -562,11 +558,20 @@ where
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .filter(Value::is_object);
     let age = std::fs::metadata(copy).ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok());
-    let cached = match cached {
-        Some(known) if age.is_some_and(|a| a < fresh) => return Ok(known),
-        other => other,
+    let Some(known) = cached else {
+        // Nothing to fall back on: the request runs the way it always did. Only an object is a
+        // description: a quoted string or an error text handed to the agent ends in the game as
+        // «Expected BEGIN_OBJECT but was STRING» (reports 13.11.2026).
+        let live = fetch().await?;
+        if !live.is_object() {
+            return Err("сервер скинов ответил не описанием".into());
+        }
+        write_json_quiet(copy, &live);
+        return Ok(live);
     };
-    let limit = if cached.is_some() { wait } else { first_wait };
+    if age.is_some_and(|a| a < fresh) {
+        return Ok(known);
+    }
     let path = copy.to_path_buf();
     let job = tokio::spawn(async move {
         let live = fetch().await;
@@ -581,15 +586,9 @@ where
         }
         live
     });
-    match (tokio::time::timeout(limit, job).await, cached) {
-        (Ok(Ok(Ok(live))), _) if live.is_object() => Ok(live),
-        (_, Some(known)) => Ok(known),
-        // Only an object is a description: a quoted string or an error text handed to the agent
-        // ends in the game as «Expected BEGIN_OBJECT but was STRING» (reports 13.11.2026).
-        (Ok(Ok(Ok(_))), None) => Err("сервер скинов ответил не описанием".into()),
-        (Ok(Ok(Err(e))), None) => Err(e),
-        (Ok(Err(e)), None) => Err(e.to_string()),
-        (Err(_), None) => Err(format!("сервер не ответил за {} с", limit.as_secs())),
+    match tokio::time::timeout(wait, job).await {
+        Ok(Ok(Ok(live))) if live.is_object() => Ok(live),
+        _ => Ok(known),
     }
 }
 
@@ -618,7 +617,7 @@ mod meta_tests {
         let copy = copy_in("fresh", Some(r#"{"meta":{"serverName":"cached"}}"#), Duration::from_secs(60));
         let asked = Arc::new(AtomicUsize::new(0));
         let a = asked.clone();
-        let got = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, YGG_FIRST_WAIT, move || async move {
+        let got = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, move || async move {
             a.fetch_add(1, Ordering::Relaxed);
             Ok(json!({"meta": {"serverName": "live"}}))
         })
@@ -632,7 +631,7 @@ mod meta_tests {
     async fn an_old_copy_gives_the_server_a_short_wait_then_wins_the_launch() {
         let copy = copy_in("slow", Some(r#"{"meta":{"serverName":"cached"}}"#), Duration::from_secs(3600));
         let started = std::time::Instant::now();
-        let got = meta_with_copy(&copy, YGG_FRESH, Duration::from_millis(150), YGG_FIRST_WAIT, || async {
+        let got = meta_with_copy(&copy, YGG_FRESH, Duration::from_millis(150), || async {
             tokio::time::sleep(Duration::from_secs(20)).await;
             Ok(json!({"meta": {"serverName": "live"}}))
         })
@@ -641,7 +640,7 @@ mod meta_tests {
         assert_eq!(got["meta"]["serverName"], "cached", "a hung server does not hold the launch for 30 s");
         assert!(started.elapsed() < Duration::from_secs(3));
 
-        let got = meta_with_copy(&copy, YGG_FRESH, Duration::from_secs(2), YGG_FIRST_WAIT, || async { Ok(json!({"meta": {"serverName": "live"}})) })
+        let got = meta_with_copy(&copy, YGG_FRESH, Duration::from_secs(2), || async { Ok(json!({"meta": {"serverName": "live"}})) })
             .await
             .unwrap();
         assert_eq!(got["meta"]["serverName"], "live", "an answer that arrives in time is the one used");
@@ -652,7 +651,7 @@ mod meta_tests {
     #[tokio::test]
     async fn a_failing_server_with_a_copy_is_not_a_failed_launch_and_is_left_alone_for_a_while() {
         let copy = copy_in("down", Some(r#"{"meta":{"serverName":"cached"}}"#), Duration::from_secs(3600));
-        let got = meta_with_copy(&copy, YGG_FRESH, Duration::from_secs(2), YGG_FIRST_WAIT, || async { Err("http 502".to_string()) })
+        let got = meta_with_copy(&copy, YGG_FRESH, Duration::from_secs(2), || async { Err("http 502".to_string()) })
             .await
             .unwrap();
         assert_eq!(got["meta"]["serverName"], "cached");
@@ -664,35 +663,17 @@ mod meta_tests {
     #[tokio::test]
     async fn without_a_copy_the_old_behaviour_stays_and_its_error_is_reported() {
         let copy = copy_in("none", None, Duration::ZERO);
-        let err = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, YGG_FIRST_WAIT, || async { Err("http 502".to_string()) }).await.unwrap_err();
+        let err = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, || async { Err("http 502".to_string()) }).await.unwrap_err();
         assert_eq!(err, "http 502", "the launch then falls back to offline mode with the real reason");
-        let ok = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, YGG_FIRST_WAIT, || async { Ok(json!({"meta": {}})) }).await.unwrap();
+        let ok = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, || async { Ok(json!({"meta": {}})) }).await.unwrap();
         assert!(ok.is_object());
         assert!(copy.exists(), "the first good answer becomes the copy");
     }
 
     #[tokio::test]
-    async fn without_a_copy_a_hung_server_costs_the_launch_seconds_and_still_leaves_a_copy() {
-        let copy = copy_in("hung", None, Duration::ZERO);
-        let started = std::time::Instant::now();
-        let err = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, Duration::from_millis(200), || async {
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            Ok(json!({"meta": {"serverName": "late"}}))
-        })
-        .await
-        .unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(2), "the launch goes offline without the agent instead of waiting out three tries of 30 s");
-        assert!(!err.is_empty(), "the reason reaches the warning the player sees");
-        tokio::time::sleep(Duration::from_millis(800)).await;
-        let kept: Value = serde_json::from_slice(&std::fs::read(&copy).unwrap()).unwrap();
-        assert_eq!(kept["meta"]["serverName"], "late", "the late answer becomes the copy, so the next launch has one");
-        assert!(YGG_FIRST_WAIT <= Duration::from_secs(6), "a launch with no copy never waits longer than six seconds");
-    }
-
-    #[tokio::test]
     async fn a_text_answer_is_not_handed_to_the_agent() {
         let copy = copy_in("text", None, Duration::ZERO);
-        let err = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, YGG_FIRST_WAIT, || async { Ok(json!("Unauthorized")) }).await;
+        let err = meta_with_copy(&copy, YGG_FRESH, YGG_WAIT, || async { Ok(json!("Unauthorized")) }).await;
         assert!(err.is_err(), "a JSON string reaches the game as «Expected BEGIN_OBJECT but was STRING»");
         assert!(!copy.exists(), "and never becomes the copy");
     }

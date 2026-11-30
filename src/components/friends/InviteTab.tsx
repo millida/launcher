@@ -116,9 +116,6 @@ function InviteeGifts({ gifts }: { gifts: NonNullable<InviteOverview['invitee']>
   )
 }
 
-/** Вещь месяца за друга: свой чанк, нужен только в декабре. */
-const SeasonGift = lazy(() => import('./SeasonGift'))
-
 export function InviteTab({ on }: { on: boolean }) {
   const t = useT()
   const [data, setData] = useState<InviteOverview | null>(null)
@@ -193,13 +190,6 @@ export function InviteTab({ on }: { on: boolean }) {
         </p>
       ) : null}
       {data.invitee ? <InviteeGifts gifts={data.invitee} /> : null}
-
-      {/* После конца приёма (endsAt) карточка остаётся, пока вещь в пути или выдана: выдача идёт до 13.01. */}
-      {data.season && (data.season.state !== 'none' || Date.parse(data.season.endsAt) > Date.now()) ? (
-        <Suspense fallback={null}>
-          <SeasonGift gift={data.season} />
-        </Suspense>
-      ) : null}
 
       <div className="card inv-card">
         <div className="inv-title">

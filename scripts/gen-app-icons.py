@@ -13,7 +13,6 @@ Run from the repository root (needs Pillow: python3 -m pip install pillow):
     python3 scripts/gen-app-icons.py --masters /tmp/icons      # PNG -> JPG masters, then build
     python3 scripts/gen-app-icons.py                           # build from the committed JPG masters
     python3 scripts/gen-app-icons.py --sheet /tmp/sheet.png    # optional: contact sheet of the shipped files
-    python3 scripts/gen-app-icons.py --bundle-icns             # macOS bundle icon.icns from icon.png on the Apple grid
 
 save.mjs needs the chromium path in CHROME= when the default headless shell is not installed.
 
@@ -162,31 +161,6 @@ def export(name, fr):
     shutil.rmtree(iconset)
 
 
-def bundle_icns():
-    src = Image.open(BUNDLE_ICON).convert("RGBA").resize((M, M), Image.NEAREST)
-    plain = Image.new("RGB", (M, M), SOURCE_TILE)
-    plain.paste(src, (0, 0), src)
-    bevel = 96
-    face = Image.new("RGB", (M, M), SOURCE_TILE)
-    face.paste(plain.crop((bevel, bevel, M - bevel, M - bevel)), (bevel, bevel))
-    body = 824
-    art = face.resize((body, body), Image.LANCZOS).convert("RGBA")
-    art.putalpha(squircle(body))
-    out = Image.new("RGBA", (M, M), (0, 0, 0, 0))
-    off = (M - body) // 2
-    shadow = Image.new("L", (M, M), 0)
-    shadow.paste(squircle(body), (off, off + 12))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(22)).point(lambda v: int(v * 0.5))
-    out.paste(Image.new("RGBA", (M, M), (0, 0, 0, 255)), (0, 0), shadow)
-    out.alpha_composite(art, (off, off))
-    sizes = [16, 32, 64, 128, 256, 512]
-    out.save(
-        os.path.join(ROOT, "src-tauri", "icons", "icon.icns"),
-        append_images=[out.resize((s, s), Image.LANCZOS) for s in sizes],
-    )
-    return out
-
-
 def import_masters(src):
     """PNG (или JPG) из папки рендера — в JPG-мастера репозитория, 1024 px."""
     os.makedirs(MASTERS, exist_ok=True)
@@ -224,10 +198,6 @@ def main(argv):
         import_masters(argv[argv.index("--masters") + 1])
     if "--sheet" in argv:
         sheet(argv[argv.index("--sheet") + 1])
-        return 0
-    if "--bundle-icns" in argv:
-        bundle_icns()
-        print("ok icon.icns")
         return 0
     src = Image.open(BUNDLE_ICON).convert("RGBA")
     os.makedirs(os.path.join(ROOT, "public", "app-icons"), exist_ok=True)

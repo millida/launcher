@@ -30,7 +30,6 @@ import { blockIcon, usePackArt } from './packArt'
 import { HostInstall } from './HostInstall'
 import { PackContents } from '../catalog/PackContents'
 import { withCatalogLang } from '../catalog/catalogLang'
-import { langKey } from '../../lib/langKey'
 import type { HostTarget } from './HostInstall'
 import { hostingPackFor, loadHostingPacks } from './data'
 import type { HubPack } from './data'
@@ -48,8 +47,7 @@ import { weave, weaveMarkdown } from '../catalog/weave'
 import type { WeaveKind } from '../catalog/weave'
 import { installReviewCandidate } from '../ModRow'
 import { reviewCandidateFor } from '../../state/mods'
-import { useLocale, useT } from '../../i18n'
-import { LoadFail } from '../loadfail/LoadFail'
+import { useT } from '../../i18n'
 import { ArcaniaPage } from '../arcania/ArcaniaPage'
 import { AbonentPage } from '../abonent/AbonentPage'
 import { ABONENT_SLUG } from '../abonent/content'
@@ -105,7 +103,6 @@ interface Update {
 const cache = new Map<string, Promise<unknown>>()
 
 const pageViewKey = (slug: string) => 'pv:' + withCatalogLang(slug)
-const packDetailKey = (id: string) => langKey('pd:' + id)
 const pageItemKey = (slug: string) => 'ci:' + withCatalogLang(slug)
 
 /** Публичные данные страницы сборки — ещё и на диске: второй заход открывает её сразу. */
@@ -120,7 +117,7 @@ export function prefetchPackPage(slug: string, premiumId?: string | null): void 
   if (!slug) return
   void remember(pageViewKey(slug), once(pageViewKey(slug), () => api<PackView>('/catalog/packs/' + encodeURIComponent(slug))))
   void remember(pageItemKey(slug), once(pageItemKey(slug), () => api<CatalogItem>(withCatalogLang('/catalog/items/' + encodeURIComponent(slug)))))
-  if (premiumId) void remember(packDetailKey(premiumId), once(packDetailKey(premiumId), () => loadPremiumPack(premiumId)))
+  if (premiumId) void remember('pd:' + premiumId, once('pd:' + premiumId, () => loadPremiumPack(premiumId)))
 }
 
 /** Каркас страницы сборки той же формы, что сама страница: ничего не прыгает, когда она приходит. */
@@ -337,14 +334,13 @@ export function PackPage({
   onServer: (s: SnapshotServer) => void
 }) {
   const t = useT()
-  const locale = useLocale()
   const arc2Live = useArcania2Live()
   const profiles = useProfiles((s) => s.profiles)
   const mr = pack.origin === 'modrinth'
   const slug = pack.slug || ''
   const [view, setView] = useState<PackView | null>(() => onceNow<PackView>(pageViewKey(slug)))
   const [item, setItem] = useState<CatalogItem | null>(() => onceNow<CatalogItem>(pageItemKey(slug)))
-  const [detail, setDetail] = useState<PremiumPackDetail | null>(() => onceNow<PremiumPackDetail>(packDetailKey(pack.id)))
+  const [detail, setDetail] = useState<PremiumPackDetail | null>(() => onceNow<PremiumPackDetail>('pd:' + pack.id))
   const [detailFailed, setDetailFailed] = useState(false)
   const signedIn = useHasMillida()
   const seenSignedIn = useRef(signedIn)
@@ -380,7 +376,7 @@ export function PackPage({
     let alive = true
     setView(onceNow<PackView>(pageViewKey(slug)))
     setItem(onceNow<CatalogItem>(pageItemKey(slug)))
-    setDetail(onceNow<PremiumPackDetail>(packDetailKey(pack.id)))
+    setDetail(onceNow<PremiumPackDetail>('pd:' + pack.id))
     setDetailFailed(false)
     setProject(null)
     setVersions([])
@@ -417,7 +413,7 @@ export function PackPage({
     if (pack.premium) {
       // Arcania 2.0 sells and takes keys on its own page even when it was opened from the catalog card.
       if (pack.source === 'premium' || isArcania2(slug, arc2Live))
-        void remember(packDetailKey(pack.id), once(packDetailKey(pack.id), () => loadPremiumPack(pack.id))).then((d) => {
+        void remember('pd:' + pack.id, once('pd:' + pack.id, () => loadPremiumPack(pack.id))).then((d) => {
           if (!alive) return
           if (d) setDetail(d)
           else setDetailFailed(true)
@@ -434,7 +430,7 @@ export function PackPage({
       alive = false
       window.clearTimeout(waitTimer)
     }
-  }, [pack.id, locale])
+  }, [pack.id])
 
   useEffect(() => {
     let alive = true
@@ -506,15 +502,15 @@ export function PackPage({
   const reloadDetail = () => {
     void loadPremiumPack(pack.id)
       .then((d) => {
-        settled.set(packDetailKey(pack.id), d)
-        cache.set(packDetailKey(pack.id), Promise.resolve(d))
+        settled.set('pd:' + pack.id, d)
+        cache.set('pd:' + pack.id, Promise.resolve(d))
         setDetail(d)
       })
       .catch(() => {})
   }
   const retryDetail = () => {
     setDetailFailed(false)
-    void remember(packDetailKey(pack.id), once(packDetailKey(pack.id), () => loadPremiumPack(pack.id))).then((d) => (d ? setDetail(d) : setDetailFailed(true)))
+    void remember('pd:' + pack.id, once('pd:' + pack.id, () => loadPremiumPack(pack.id))).then((d) => (d ? setDetail(d) : setDetailFailed(true)))
   }
   // The detail answered for a guest knows nothing of the account: after sign-in access and plans are asked again.
   useEffect(() => {
@@ -675,7 +671,7 @@ export function PackPage({
                   </div>
                 </div>
               ) : null}
-              {offer === 'error' ? <LoadFail shape="inline" manual={false} retryKey={'pack:' + pack.id} onRetry={retryDetail} /> : null}
+              {offer === 'error' ? <span className="pkb-err">{t('Цены и подписки не загрузились — проверьте интернет и нажмите «Повторить»')}</span> : null}
               {offer === 'buy' || offer === 'key' ? (
                 <div className="pkb-key">
                   <PackKeyField

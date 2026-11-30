@@ -12,7 +12,7 @@ setTimeout(function () {
   if (!boot || boot.className.indexOf('gone') !== -1) return;
   var note = document.createElement('p');
   note.id = 'boot-recovery';
-  note.textContent = 'The launcher window is taking long to open. It will try to fix this by itself in a minute, please wait. / Окно лаунчера долго открывается. Через минуту лаунчер попробует исправить это сам, подожди.';
+  note.textContent = 'The launcher could not open. Restart it or download the latest version at millida.net/launcher. / Лаунчер не открылся. Перезапусти его или скачай новую версию на millida.net/launcher.';
   boot.appendChild(note);
 }, 30000);
 </script>

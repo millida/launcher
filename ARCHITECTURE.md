@@ -52,7 +52,7 @@ Top-level files of the core:
 | [dedup.rs](src-tauri/src/engine/core/dedup.rs) | shared file storage between instances: `objects/<xx>/<sha1>`, hard links instead of copies, installing without downloading a file we already have, garbage collection |
 | [proc.rs](src-tauri/src/engine/core/proc.rs) | starting child processes without a console window popping up on Windows |
 | [selfupdate.rs](src-tauri/src/engine/core/selfupdate.rs) | the fallback update channel: its own manifest parsing and a minisign signature check with the same key as the plugin |
-| [selfheal.rs](src-tauri/src/engine/core/selfheal.rs) | if the webview did not report that it is ready: a newer build is installed; with none, Windows restarts the window with a clean WebView2 profile, then without the GPU (`webview_health.rs`), and finally asks for the crash file |
+| [selfheal.rs](src-tauri/src/engine/core/selfheal.rs) | if the webview did not report that it is ready, the install is treated as broken |
 
 ### game: [src-tauri/src/engine/game](src-tauri/src/engine/game)
 

@@ -28,39 +28,6 @@ pub fn game_root() -> PathBuf {
     configured_root().unwrap_or_else(|| data_dir().join("minecraft"))
 }
 
-/// Where the launcher installs its own Java. With the default root it stays where it always was;
-/// once the player picks a game folder on another disk, Java goes there too: it is a few hundred
-/// megabytes the game reads on every start, and left in AppData it kept the old disk busy after
-/// a move (27.11.2026, Nekun). Settings of Java (trusted.json, default.json) and the vendor
-/// answers cached next to them stay in `data_dir()/java`: they belong to the launcher, not the disk.
-pub fn java_root() -> PathBuf {
-    java_root_for(configured_root().as_deref())
-}
-
-fn java_root_for(custom: Option<&std::path::Path>) -> PathBuf {
-    match custom {
-        Some(root) => root.join("java"),
-        None => data_dir().join("java"),
-    }
-}
-
-/// Every folder a managed Java may already live in: `java_root` first, then `data_dir()/java`.
-/// Players who picked their game folder before 27.11.2026 have their Java in AppData; it must
-/// keep being found (and allowed) instead of being downloaded again next to the game.
-pub fn java_roots() -> Vec<PathBuf> {
-    java_roots_for(configured_root().as_deref())
-}
-
-fn java_roots_for(custom: Option<&std::path::Path>) -> Vec<PathBuf> {
-    let primary = java_root_for(custom);
-    let legacy = java_root_for(None);
-    if primary == legacy {
-        vec![primary]
-    } else {
-        vec![primary, legacy]
-    }
-}
-
 /// For callers where an unavailable drive must surface as an error rather than
 /// as empty data.
 pub fn game_root_ready() -> Result<PathBuf, String> {
@@ -133,57 +100,28 @@ pub fn move_game_data(from: &std::path::Path, to: &std::path::Path) -> Result<Mo
         return Ok(moved);
     }
     for name in ROOT_CONTENT {
-        if let Err(e) = move_entry(&from.join(name), &to.join(name), &mut moved) {
-            moved.undo();
-            return Err(move_failed(name, &e));
+        let src = from.join(name);
+        if !src.exists() {
+            continue;
         }
+        let dst = to.join(name);
+        if dst.exists() {
+            continue;
+        }
+        if std::fs::rename(&src, &dst).is_ok() {
+            moved.renamed.push((src, dst));
+            continue;
+        }
+        if let Err(e) = copy_entry(&src, &dst) {
+            moved.undo();
+            return Err(format!(
+                "Не удалось перенести «{}»: {}. Старая папка не тронута — закрой игру и проверь место на диске",
+                name, e
+            ));
+        }
+        moved.copied.push((src, dst));
     }
     Ok(moved)
-}
-
-fn move_failed(name: &str, e: &std::io::Error) -> String {
-    format!("Не удалось перенести «{}»: {}. Старая папка не тронута — закрой игру и проверь место на диске", name, e)
-}
-
-/// One entry of a move: nothing to do when the source is gone or the destination is already there.
-fn move_entry(src: &std::path::Path, dst: &std::path::Path, moved: &mut MovedData) -> std::io::Result<()> {
-    if !src.exists() || dst.exists() {
-        return Ok(());
-    }
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    if std::fs::rename(src, dst).is_ok() {
-        moved.renamed.push((src.to_path_buf(), dst.to_path_buf()));
-        return Ok(());
-    }
-    copy_entry(src, dst)?;
-    moved.copied.push((src.to_path_buf(), dst.to_path_buf()));
-    Ok(())
-}
-
-/// The launcher's Java follows the game folder (`java_root`), in the same move and with the same undo.
-/// Only the runtime folders go: `data_dir()/java` also holds trusted.json, default.json and the vendor
-/// caches, which the launcher reads from there whatever the game folder is.
-fn move_java(from: &std::path::Path, to: &std::path::Path, moved: &mut MovedData) -> Result<(), String> {
-    if from == to {
-        return Ok(());
-    }
-    for name in java_runtime_folders(from) {
-        move_entry(&from.join(&name), &to.join(&name), moved).map_err(|e| move_failed(&format!("java/{name}"), &e))?;
-    }
-    Ok(())
-}
-
-/// Runtime folders («21», «21~tag», «17-x64»); unpacking leftovers («.21-new-…») and files are not runtimes.
-fn java_runtime_folders(root: &std::path::Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    entries
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|name| !name.starts_with('.'))
-        .collect()
 }
 
 /// A whole drive is what players pick when they want the game "on drive D";
@@ -278,17 +216,11 @@ pub fn set_game_root(path: String, move_data: bool) -> Result<String, String> {
         }
         game_root_candidate_ok(&p)?;
     }
-    let old_java = java_root();
     if path.trim().is_empty() {
         let default = data_dir().join("minecraft");
         let moved = if move_data {
             std::fs::create_dir_all(&default).map_err(|e| e.to_string())?;
-            let mut moved = move_game_data(&old, &default)?;
-            if let Err(e) = move_java(&old_java, &java_root_for(None), &mut moved) {
-                moved.undo();
-                return Err(e);
-            }
-            moved
+            move_game_data(&old, &default)?
         } else {
             MovedData::default()
         };
@@ -306,16 +238,7 @@ pub fn set_game_root(path: String, move_data: bool) -> Result<String, String> {
     let probe = p.join(".millida-write-test");
     std::fs::write(&probe, b"ok").map_err(|e| format!("Нет прав на запись: {}", e))?;
     let _ = std::fs::remove_file(&probe);
-    let moved = if move_data {
-        let mut moved = move_game_data(&old, &p)?;
-        if let Err(e) = move_java(&old_java, &java_root_for(Some(&p)), &mut moved) {
-            moved.undo();
-            return Err(e);
-        }
-        moved
-    } else {
-        MovedData::default()
-    };
+    let moved = if move_data { move_game_data(&old, &p)? } else { MovedData::default() };
     if let Err(e) = write_bytes_atomic(&marker, p.to_string_lossy().as_bytes()) {
         moved.undo();
         return Err(format!("Не удалось запомнить новую папку: {}", e));
@@ -381,44 +304,6 @@ pub fn clear_cache() -> u64 {
         let _ = std::fs::remove_dir_all(&p);
     }
     freed
-}
-
-/// Free bytes on the disk that holds `path` (the nearest folder that exists); `None` when the
-/// system does not say. Windows and macOS only: elsewhere the launcher does not guess.
-pub fn free_disk_bytes(path: &std::path::Path) -> Option<u64> {
-    let mut dir = path.to_path_buf();
-    while !dir.exists() {
-        if !dir.pop() {
-            return None;
-        }
-    }
-    free_bytes_at(&dir)
-}
-
-#[cfg(windows)]
-fn free_bytes_at(dir: &std::path::Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    let mut free: u64 = 0;
-    // SAFETY: `wide` is NUL-terminated and outlives the call; the two unused outputs may be null.
-    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
-    (ok != 0).then_some(free)
-}
-
-#[cfg(target_os = "macos")]
-fn free_bytes_at(dir: &std::path::Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-    // SAFETY: `c` is a valid NUL-terminated path and `st` is a plain-old-data out parameter.
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::statvfs(c.as_ptr(), &mut st) };
-    (rc == 0).then(|| (st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn free_bytes_at(_dir: &std::path::Path) -> Option<u64> {
-    None
 }
 
 /// Uses the system API rather than spawning a shell.
@@ -515,43 +400,6 @@ mod tests {
             "откат обязан вернуть сборки в старую папку, на которую лаунчер всё ещё смотрит"
         );
         assert!(!to.join("profiles").exists(), "после отката в новой папке не должно остаться половины");
-    }
-
-    /// The launcher's Java goes with the game folder and comes back with an undo.
-    #[test]
-    fn java_follows_the_game_folder() {
-        let custom = tmp("java-root");
-        assert_eq!(java_root_for(Some(&custom)), custom.join("java"));
-        assert_eq!(java_root_for(None), data_dir().join("java"), "the default root keeps Java where it always was");
-
-        let from = tmp("java-from").join("java");
-        let to = tmp("java-to").join("java");
-        std::fs::create_dir_all(from.join("21/bin")).unwrap();
-        std::fs::write(from.join("21/bin/java"), b"jre").unwrap();
-        std::fs::create_dir_all(from.join(".21-new-x")).unwrap();
-        std::fs::write(from.join("trusted.json"), b"[]").unwrap();
-        std::fs::write(from.join("default.json"), b"\"\"").unwrap();
-        let mut moved = MovedData::default();
-        move_java(&from, &to, &mut moved).unwrap();
-        assert!(to.join("21/bin/java").exists());
-        assert!(from.join("trusted.json").exists() && from.join("default.json").exists(), "Java settings stay where the launcher reads them");
-        assert!(!to.join("trusted.json").exists() && !to.join(".21-new-x").exists(), "only runtimes follow the game folder");
-        moved.undo();
-        assert!(from.join("21/bin/java").exists(), "an undone move puts Java back");
-        assert!(!to.join("21").exists());
-
-        std::fs::write(to.join("trusted.json"), b"[]").unwrap();
-        let mut moved = MovedData::default();
-        move_java(&from, &to, &mut moved).unwrap();
-        assert!(to.join("21/bin/java").exists(), "a settings file already there does not stop the runtimes from moving");
-        moved.undo();
-
-        assert_eq!(java_roots_for(None), vec![data_dir().join("java")]);
-        assert_eq!(java_roots_for(Some(&custom)), vec![custom.join("java"), data_dir().join("java")], "Java downloaded before the move is still found");
-
-        let mut moved = MovedData::default();
-        move_java(&from, &from, &mut moved).unwrap();
-        assert_eq!(moved.count(), 0, "the same folder is not moved onto itself");
     }
 
     /// Copied originals stay in the old root until the new one is committed.

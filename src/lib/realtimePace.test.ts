@@ -1,15 +1,11 @@
 import { expect, test } from 'bun:test'
 import { POLL_AFTER_WAIT_MS, POLL_BASE_MS, pollDelayMs } from './pollPace'
 import {
-  CATCH_UP_SPREAD_MS,
-  FALLBACK_SPREAD_MS,
   LOGIN_SAFETY_POLL_MS,
   PURCHASE_LIVE_SAFETY_MS,
   REALTIME_SOCKET_URL,
   carriesData,
-  catchUpDelayMs,
   catchUpListeners,
-  fallbackDelayMs,
   friendsPollDelayMs,
   friendsPollWait,
   loginPollDelayMs,
@@ -288,24 +284,12 @@ test('страховка опроса друзей разбросана: пос�
   expect(friendsPollDelayMs(true, POLL_BASE_MS, 0, false, () => 1, false)).toBe(144_000)
 })
 
-test('ошибка при живом realtime повторяется с нарастающей паузой, но не чаще самой страховки', () => {
-  expect(friendsPollDelayMs(true, POLL_BASE_MS, 1, false, () => 0, false), 'a failed safety poll waits a whole safety interval').toBe(120_000)
-  expect(friendsPollDelayMs(true, POLL_BASE_MS, 1, true, () => 0, false), 'in a hidden window the hidden one').toBe(480_000)
-  expect(friendsPollDelayMs(true, POLL_BASE_MS, 2, false, () => 1, false), 'the window grows to twice the safety interval').toBe(240_000)
+test('ошибка при живом realtime повторяется с нарастающей паузой, а не ждёт публикации вечно', () => {
+  expect(friendsPollDelayMs(true, POLL_BASE_MS, 1, false, half, false)).toBe(POLL_BASE_MS)
+  const d = friendsPollDelayMs(true, POLL_BASE_MS, 9, false, half, false)
+  expect(d).not.toBeNull()
+  expect(d as number).toBeGreaterThan(POLL_BASE_MS)
 })
-
-// roll -> wait. Every launcher loses the socket at the same moment when the realtime server restarts.
-const spreads: Array<[(r: () => number) => number, number, number, string]> = [
-  [fallbackDelayMs, 0, 0, 'the luckiest launcher falls back to HTTP at once'],
-  [fallbackDelayMs, 1, FALLBACK_SPREAD_MS, 'the last one a whole spread later'],
-  [catchUpDelayMs, 0.5, CATCH_UP_SPREAD_MS / 2, 'the catch-up after a reconnect is spread the same way'],
-]
-
-for (const [fn, roll, want, why] of spreads) {
-  test(`разброс: ${why}`, () => {
-    expect(fn(() => roll), why).toBe(want)
-  })
-}
 
 // Вход → вердикт для таймера опроса по теме: при живом сокете таймера нет вовсе,
 // без сокета темп прежний.

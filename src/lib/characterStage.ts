@@ -82,17 +82,11 @@ export const MODEL_CACHE = new Map<string, Promise<CosmeticModelFile | null>>()
  * - обновляется в фоне. Новая вещь качается как раньше.
  */
 const MODEL_REFRESH_MS = 6 * 3600_000
-// A copy older than this holds a drink that lies in the hand wrongly; the shop stores its shots for
-// good, so such a copy is replaced before it is drawn instead of in the background.
-const MODEL_FIXED_AT: Readonly<Record<string, number>> = {
-  'geometry.hot_cocoa': Date.UTC(2026, 10, 24, 18),
-  'geometry.boba_sip': Date.UTC(2026, 10, 25, 23),
-}
 
 async function storedModel(modelId: string): Promise<CosmeticModelFile> {
   const key = 'cosmetic-model:' + modelId
   const row = await idbGet<CosmeticModelFile>(key)
-  if (row && row.value && row.value.geometry && row.at >= (MODEL_FIXED_AT[modelId] ?? 0)) {
+  if (row && row.value && row.value.geometry) {
     if (Date.now() - row.at > MODEL_REFRESH_MS) {
       void loadCosmeticModel(modelId)
         .then((m) => m && m.geometry && idbSet(key, m))
@@ -104,9 +98,6 @@ async function storedModel(modelId: string): Promise<CosmeticModelFile> {
   if (fresh && fresh.geometry) void idbSet(key, fresh)
   return fresh
 }
-
-/** The file of every paired emote: it has no mesh, only clips. */
-const DUO_MODEL = 'geometry.duo'
 
 const MODEL_RETRY_MS = 1500
 
@@ -120,12 +111,10 @@ export function cosmeticModel(modelId: string): Promise<CosmeticModelFile | null
   if (ready) return ready
   // Неудачу не держим: сорванный запрос иначе запоминал бы вещь как пустую до
   // перезапуска, и примерка у неё не работала бы весь вечер.
-  const asked = (import.meta.env.DEV && devModels() ? devModel(modelId).then((m) => m ?? storedModel(modelId)) : storedModelRetried(modelId))
-    .catch(() => {
-      MODEL_CACHE.delete(modelId)
-      return null
-    })
-    .then((m) => (modelId === DUO_MODEL ? import('./duoModel').then((d) => d.withDuoClips(m)).catch(() => m) : m))
+  const asked = (import.meta.env.DEV && devModels() ? devModel(modelId).then((m) => m ?? storedModel(modelId)) : storedModelRetried(modelId)).catch(() => {
+    MODEL_CACHE.delete(modelId)
+    return null
+  })
   MODEL_CACHE.set(modelId, asked)
   return asked
 }

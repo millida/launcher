@@ -313,9 +313,7 @@ export async function flushNativeCrashes() {
         level: 'FATAL',
         // Зависание интерфейса — не паника: раньше оно шло как RustPanic и
         // одной группой в 27 тыс. событий заслоняло настоящие падения ядра.
-        // Окно, чья страница так и не поднялась (webview_health.rs), — тоже не паника: по этим отчётам ищут, что
-        // помогло — чистый профиль WebView2 или запуск без видеокарты.
-        name: c.kind === 'freeze' || /^freeze-/.test(c.file) ? 'UiFreeze' : c.kind === 'page' ? 'PageDidNotOpen' : 'RustPanic',
+        name: c.kind === 'freeze' || /^freeze-/.test(c.file) ? 'UiFreeze' : 'RustPanic',
         message: c.message,
         stack: c.details,
         release: RELEASE + '@' + (version || 'dev'),

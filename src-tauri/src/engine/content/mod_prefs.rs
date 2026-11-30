@@ -77,15 +77,6 @@ pub(crate) fn remember_removed_mod_ids(profile: &str, ids: &[String]) -> Result<
     })
 }
 
-/// The ids stop counting as removed: the mod is back in the build.
-pub(crate) fn forget_removed_mod_ids(profile: &str, ids: &[String]) -> Result<(), String> {
-    edit(profile, |p| {
-        for id in ids {
-            p.removed_mod_ids.remove(&id.to_ascii_lowercase());
-        }
-    })
-}
-
 pub(crate) fn kept_off_mod_ids(profile: &str) -> BTreeSet<String> {
     load(profile).kept_off_mod_ids
 }

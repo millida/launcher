@@ -459,6 +459,12 @@ export function TakeAllCard({ have, bar }: { have: string[]; bar?: boolean }) {
           <span className="spin" /> {rest.length ? t('Забираем {n} из {total}', { n: done, total: rest.length }) : t('Импорт…')}
         </button>
       )
+    if (movable.length)
+      return (
+        <button className="btn md secondary" data-sound="open" data-track="move_found" title={foundText(movable)} onClick={() => openModal('mvModal')}>
+          <Icon id="i-download" /> {t('Перенести в Millida · {n}', { n: movable.length })}
+        </button>
+      )
     if (rest.length)
       return (
         <button className="btn md secondary" data-sound="open" data-track="import_found" title={foundText(rest)} onClick={() => openModal('impModal')}>

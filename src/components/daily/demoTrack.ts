@@ -1,4 +1,4 @@
-import type { DailyClaim, DailyStatus, DailyTrackDay, GrantedReward, PendingChest, Reward } from '../../lib/rubies'
+import type { DailyClaim, DailyStatus, DailyTrackDay, GrantedReward, PendingChest } from '../../lib/rubies'
 import { CYCLE_DAYS, seasonCell, todayKey, TRACK_DAYS, type ClaimTarget } from './track'
 import { CHEST_NAME } from './rewards'
 
@@ -30,6 +30,14 @@ export function demoTrack(days = TRACK_DAYS): DailyTrackDay[] {
 const demo = { open: 0, claimed: new Set<string>(), chests: [] as PendingChest[], seq: 0 }
 const key = (day: number, row: 'free' | 'plus') => day + ':' + row
 
+/** Демо-календарь кладёт свои сундуки в те же «Мои сундуки». */
+export function pushDemoChest(c: Omit<PendingChest, 'id'>): PendingChest {
+  const chest = { ...c, id: 'demo-chest-' + ++demo.seq }
+  demo.chests.push(chest)
+  return chest
+}
+export const demoChests = () => demo.chests.slice()
+
 /** Сундук открыт (демо): убрать из «Моих сундуков». */
 export function forgetDemoChest(id: string) {
   demo.chests = demo.chests.filter((c) => c.id !== id)
@@ -49,13 +57,8 @@ export function demoStatus(opts: {
   days?: number
   /** Сколько сундуков уже ждёт в «Моих сундуках» (для витрины). */
   chests?: number
-  /** Новогодний сезон: свои клетки (demoNewYear.ts). */
-  newyear?: { free: Reward[]; plus: Reward[] }[]
-  /** Diamond: обе строки сезона открыты сразу. */
-  diamond?: boolean
 }): DailyStatus {
-  const len = opts.newyear?.length ?? TRACK_DAYS
-  const open = Math.min(len, Math.max(1, opts.day || 4))
+  const open = Math.min(TRACK_DAYS, Math.max(1, opts.day || 4))
   if (demo.open !== open) {
     demo.open = open
     demo.claimed = new Set([key(1, 'free'), key(1, 'plus')])
@@ -78,11 +81,10 @@ export function demoStatus(opts: {
     }
   }
   if (opts.claimed) for (let n = 1; n <= open; n++) demo.claimed.add(key(n, 'free')).add(key(n, 'plus'))
-  const plus = !!opts.plus || !!opts.diamond
+  const plus = !!opts.plus
   const state = (n: number, row: 'free' | 'plus') =>
-    row === 'plus' && !plus ? 'locked' : demo.claimed.has(key(n, row)) ? 'claimed' : n <= open || opts.diamond ? 'ready' : 'future'
-  const cells = opts.newyear?.map((c, i): DailyTrackDay => ({ day: i + 1, ...c })) ?? demoTrack(opts.days ?? TRACK_DAYS)
-  const track = cells.map(
+    row === 'plus' && !plus ? 'locked' : demo.claimed.has(key(n, row)) ? 'claimed' : n <= open ? 'ready' : 'future'
+  const track = demoTrack(opts.days ?? TRACK_DAYS).map(
     (d) => ({ ...d, freeState: state(d.day, 'free'), plusState: state(d.day, 'plus') }) as DailyTrackDay,
   )
   const today = todayKey(null)
@@ -109,10 +111,9 @@ export function demoStatus(opts: {
     chests: demo.chests.slice(),
     nextAt: next,
     season: {
-      id: opts.newyear ? 'newyear-demo' : 'demo-2026-09',
+      id: 'demo-2026-09',
       day: open,
-      ...(opts.newyear ? { cells: len, theme: 'newyear' } : {}),
-      endsAt: new Date((today - open + 1 + len) * 86_400_000).toISOString(),
+      endsAt: new Date((today - open + 1 + TRACK_DAYS) * 86_400_000).toISOString(),
       nextUnlockAt: next,
     },
   }
@@ -153,7 +154,7 @@ export function demoClaim(status: DailyStatus, balance: number, target?: ClaimTa
         }
         demo.chests.push(chest)
         granted.push({ ...r, source: c.row, day: c.day, chestId: chest.id })
-      } else granted.push({ ...r, source: c.row, day: c.day, ...(r.kind === 'FRAGMENTS' && r.assembles ? { unlocked: true } : {}) })
+      } else granted.push({ ...r, source: c.row, day: c.day })
     }
     demo.claimed.add(key(c.day, c.row))
   }

@@ -422,36 +422,6 @@ fn speaker_table_stays_bounded() {
 }
 
 #[test]
-fn volume_sliders_scale_each_speaker_in_the_mix() {
-    use crate::client::{mix_into, Gains, MAX_VOLUME_PERCENT};
-
-    assert_eq!(Gains::of_percent(100), 1.0, "100 % is the speaker as sent");
-    assert_eq!(Gains::of_percent(0), 0.0, "0 % mutes");
-    assert_eq!(Gains::of_percent(500), MAX_VOLUME_PERCENT as f32 / 100.0, "past the slider the gain stays at its top");
-
-    let loud: Uuid = [1; 16];
-    let quiet: Uuid = [2; 16];
-    let stranger: Uuid = [3; 16];
-    let mut gains = Gains { master: Gains::of_percent(50), ..Gains::default() };
-    gains.peers.insert(loud, Gains::of_percent(200));
-    gains.peers.insert(quiet, Gains::of_percent(0));
-    assert_eq!(gains.of(&loud), 1.0, "the talk at half and a speaker at double: as sent");
-    assert_eq!(gains.of(&quiet), 0.0, "a speaker turned down to zero is silent at any talk volume");
-    assert_eq!(gains.of(&stranger), 0.5, "a speaker without own slider follows the talk volume");
-    assert_eq!(Gains::default().of(&stranger), 1.0, "before any slider moves everyone sounds as sent");
-
-    let pcm = [0.2f32, -0.4, 0.1];
-    let mut sum = [0.1f32, 0.1, 0.1];
-    mix_into(&mut sum, &pcm, 0.0);
-    assert_eq!(sum, [0.1, 0.1, 0.1], "a muted speaker adds nothing to the mix");
-    mix_into(&mut sum, &pcm, 0.5);
-    let want = [0.2f32, -0.1, 0.15];
-    for (got, want) in sum.iter().zip(want) {
-        assert!((got - want).abs() < 1e-6, "half volume adds half the frame: {got} vs {want}");
-    }
-}
-
-#[test]
 fn device_labels_from_the_webview_find_cpal_devices() {
     use crate::dsp::match_device;
     let names: Vec<String> = ["Speakers (Realtek(R) Audio)", "Microphone (USB Audio Device)", "Headset Microphone (Arctis 7 Chat)"]

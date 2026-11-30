@@ -13,7 +13,6 @@ import type { HostServer } from '../../screens/Hosting'
 import type { HostingPack } from './data'
 import '../../styles/pixel/playhub.css'
 import { useT } from '../../i18n'
-import { LoadFail } from '../loadfail/LoadFail'
 
 /**
  * «На сервер» — одно окно на весь лаунчер (приказ владельца 23.09.2026 и
@@ -276,7 +275,14 @@ export function HostInstall({
       <>
         <div className="hi-list" data-private>
           {list === null && !failed ? [0, 1].map((i) => <span key={i} className="skel hi-skel"></span>) : null}
-          {failed ? <LoadFail shape="inline" retryKey="host-install" track="retry" onRetry={load} /> : null}
+          {failed ? (
+            <div className="hi-note">
+              {t('Хостинг не ответил')}
+              <button className="btn sm secondary" data-track="retry" onClick={load}>
+                <Icon id="i-restart" /> {t('Повторить')}
+              </button>
+            </div>
+          ) : null}
           {(list || []).map((s) => (
             <button
               key={s.id}

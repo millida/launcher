@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { hasTauri } from '../ipc/tauri'
 import { importInstance, importPackFile, scanImports, tlauncherNick } from '../ipc/commands'
@@ -18,7 +18,7 @@ import { autostartOn, setAutostart } from '../lib/autostart'
 import { hasMillidaAccount } from '../lib/api'
 import { apiErrorText } from '../lib/apiError'
 import { Head } from '../components/Head'
-import { dropInviteCode, loadInvites, lookupInviter, onboardingInvite, peekInviteCode, type InviteOverview } from '../lib/referrals'
+import { dropInviteCode, lookupInviter, onboardingInvite, peekInviteCode } from '../lib/referrals'
 import { INVITEE_GIFTS } from '../lib/inviteGifts'
 import { t, useT } from '../i18n'
 import { isPickCancelled } from '../lib/coreErrors'
@@ -386,29 +386,6 @@ function LookStep() {
   )
 }
 
-const SeasonGift = lazy(() => import('../components/friends/SeasonGift'))
-
-/** Плашка «Позови друга — получи <вещь месяца>» (ТЗ нового года, раздел 8): только пока служба её шлёт и приём идёт. */
-function SeasonInvite() {
-  const [gift, setGift] = useState<InviteOverview['season']>(null)
-  useEffect(() => {
-    if (!hasMillidaAccount()) return
-    let alive = true
-    loadInvites()
-      .then((d) => alive && setGift(d.season && d.season.state === 'none' && Date.parse(d.season.endsAt) > Date.now() ? d.season : null))
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
-  if (!gift) return null
-  return (
-    <Suspense fallback={null}>
-      <SeasonGift gift={gift} />
-    </Suspense>
-  )
-}
-
 function ReadyStep() {
   const t = useT()
   const [autostart, setAuto] = useState(false)
@@ -449,7 +426,6 @@ function ReadyStep() {
           </span>
         </div>
       </div>
-      <SeasonInvite />
     </>
   )
 }

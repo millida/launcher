@@ -1,5 +1,4 @@
 import { offPlatformReason } from './offPlatform'
-import { isBackoffError, retryAfterFrom } from './net/backoff'
 import { moneyShortfall, shortfallText } from './money'
 import { t, tx } from '../i18n'
 
@@ -27,10 +26,6 @@ const STATUS_TEXT: Record<number, string> = {
   get 504() { return t('Millida не успела ответить — повтори через минуту') },
 }
 
-/// Сервер назвал срок (429/503 + Retry-After) — игроку цифра вместо голого «http 429».
-const busyText = (sec: number): string => t('Сервер занят, повторим через {sec} с', { sec })
-const BACKOFF_WAIT = /^backoff: retry in (\d+)s$/i
-
 const rateLimitText = (): string => t('Слишком много попыток подряд — подожди немного и повтори')
 
 const NOISE = [
@@ -56,25 +51,9 @@ export function coreNetHint(raw: string): string | null {
   return m ? m[1]!.trim() : null
 }
 
-/** The core puts the status in front of the service's own words: `http 404: Карточка уже снята`. */
-const CODED = /^http \d{3}:\s*/i
-const RETRY_AFTER_TAIL = /;\s*Retry-After:\s*\d{1,6}\s*$/i
-
-const unavailableText = (): string => t('Не получилось — попробуй ещё раз')
-
 function statusOf(raw: string): number {
   const match = /\bhttp (\d{3})\b/i.exec(raw)
   return match ? Number(match[1]) : 0
-}
-
-/** Секунды ожидания (1..120) из «http 429|503…; Retry-After: N» или паузы затвора «backoff: retry in Ns». */
-function busyWait(e: unknown): number {
-  const raw = String((e as { message?: string } | null)?.message ?? e ?? '').replace(/^Error:\s*/, '').trim()
-  const gate = BACKOFF_WAIT.exec(raw)
-  let sec = 0
-  if (gate) sec = Number(gate[1])
-  else if (statusOf(raw) === 429 || statusOf(raw) === 503) sec = (retryAfterFrom(raw) ?? 0) / 1000
-  return sec > 0 ? Math.min(120, Math.max(1, Math.ceil(sec))) : 0
 }
 
 export function isTransientApiError(e: unknown): boolean {
@@ -98,18 +77,14 @@ function isCodeFault(e: unknown, raw: string): boolean {
 }
 
 export function apiErrorText(e: unknown, fallback: string): string {
-  const waited = busyWait(e)
-  if (waited) return busyText(waited)
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '')
     .replace(/^Error:\s*/, '')
-    .replace(RETRY_AFTER_TAIL, '')
     .trim()
   const held = offPlatformReason(e)
   if (held) return held
   if (!raw) return fallback
   const short = moneyShortfall(e)
   if (short) return shortfallText(short)
-  if (isBackoffError(raw) || /refresh-unavailable/i.test(raw)) return unavailableText()
 
   if (OFFLINE.test(raw)) {
     // Ядро уже назвало причину («неверные дата и время», «антивирус подменяет HTTPS», «проверь DNS»):
@@ -126,9 +101,8 @@ export function apiErrorText(e: unknown, fallback: string): string {
   }
   if (/^unauthorized$/i.test(raw)) return STATUS_TEXT[401]
 
-  const said = raw.replace(CODED, '')
-  const bare = /^http \d{3}$/i.test(raw) || NOISE.some((pattern) => pattern.test(said))
-  if (!bare) return tx(said)
+  const bare = /^http \d{3}$/i.test(raw) || NOISE.some((pattern) => pattern.test(raw))
+  if (!bare) return tx(raw)
 
   if (status) {
     const known = STATUS_TEXT[status]

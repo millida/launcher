@@ -27,61 +27,6 @@ const TRIES: u32 = 3;
  */
 const RESUME_MIN_BYTES: u64 = 64 * 1024 * 1024;
 
-/// A file whose size or hash is known is checked at the end anyway, so a cut is continued from much
-/// less: client.jar (~25 MB) from piston-data cut off every time on the same slow line, and each retry
-/// started over (stall and timeout reports from ~50 players, 27-30.11.2026).
-const RESUME_VERIFIED_MIN_BYTES: u64 = 2 * 1024 * 1024;
-
-/// After the last route fails, the whole list is walked again this many times, with a growing pause:
-/// Mojang, then our mirror, then Mojang again. A line that dropped for ten seconds does not fail the install.
-const EXTRA_ROUNDS: usize = 2;
-
-fn round_pause(round: usize) -> Duration {
-    if cfg!(test) {
-        return Duration::from_millis(20);
-    }
-    Duration::from_secs(3 * round as u64)
-}
-
-/// Only a dead line, a hang or a throttle is worth another round; an answer like 404 or a wrong hash will not change.
-fn worth_another_round(err: &str) -> bool {
-    err.contains(super::mirror::NO_LINK) || is_stall(err) || is_throttled(err) || err.contains("обрыв загрузки") || is_transient(err)
-}
-
-const MIRROR_PATH: &str = "/launcher/dl?url=";
-
-/// An error that names our mirror reads as a bare address (the report code was the address itself, ~105
-/// players). The address of the mirror is replaced by the file's own host and the sentence says what happened.
-pub(crate) fn plain_route_error(err: &str) -> String {
-    let Some(at) = err.find(MIRROR_PATH) else { return err.to_string() };
-    let start = err[..at].rfind("http").unwrap_or(0);
-    let end = err[at..].find(char::is_whitespace).map_or(err.len(), |i| at + i);
-    let raw = &err[at + MIRROR_PATH.len()..end];
-    let raw = raw.trim_end_matches([':', ',', ';', ')']);
-    let tail_at = at + MIRROR_PATH.len() + raw.len();
-    let target = percent_decode(raw);
-    let host = url::Url::parse(&target).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(target);
-    format!("{}{} (через зеркало Millida){}", &err[..start], host, &err[tail_at..])
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 3 <= b.len() {
-            if let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// How long a launch waits for fresh metadata it already holds a copy of. Past
 /// it the copy is used and a late answer still lands in the cache for the next
 /// launch: a dead or filtered connection used to hold the game back for minutes
@@ -125,33 +70,6 @@ fn header_limit() -> Duration {
 fn stalled(url: &str) -> String {
     super::edges::edge_failure(url);
     format!("{}: timed out — no data for {} s", url, stall_limit().as_secs().max(1))
-}
-
-/// Less than this in a window is not a slow line but a server that drips: the pause between chunks never reaches
-/// `STALL`, and a file could take hours. Sixteen files at once on 1 KB/s still pass.
-const DRIP_BYTES: u64 = 4096;
-const DRIP_WINDOW_FACTOR: u32 = 6;
-
-struct Drip {
-    since: std::time::Instant,
-    got: u64,
-}
-
-impl Drip {
-    fn new() -> Drip {
-        Drip { since: std::time::Instant::now(), got: 0 }
-    }
-
-    /// True when a whole window brought next to nothing.
-    fn starved(&mut self, n: usize) -> bool {
-        self.got += n as u64;
-        if self.since.elapsed() < stall_limit() * DRIP_WINDOW_FACTOR {
-            return false;
-        }
-        let slow = self.got < DRIP_BYTES;
-        *self = Drip::new();
-        slow
-    }
 }
 
 pub(crate) fn is_stall(err: &str) -> bool {
@@ -357,46 +275,21 @@ pub(crate) fn net_err(e: &reqwest::Error) -> String {
         cause = next;
     }
     let detail = cause.to_string();
-    match net_hint(&detail.to_lowercase(), e.is_timeout(), e.is_connect(), our_host(e.url())) {
-        Some(hint) => format!("нет связи ({} — {})", detail, hint),
-        None => format!("нет связи ({})", detail),
-    }
-}
-
-/// Said instead of a cause when our own service fails: the player is not told about the outage itself.
-pub(crate) const TRY_AGAIN: &str = "попробуй ещё раз";
-
-fn our_host(url: Option<&reqwest::Url>) -> bool {
-    url.and_then(reqwest::Url::host_str).is_some_and(|h| h == "millida.net" || h.ends_with(".millida.net"))
-}
-
-/// A refused connection to our own host is our outage: the firewall and antivirus advice sent
-/// players hunting for a fault on their side while the service was down, so it carries no hint.
-fn net_hint(low: &str, timeout: bool, connect: bool, ours: bool) -> Option<&'static str> {
-    if certificate_rejected_by_clock(low) {
-        Some("на компьютере неверные дата и время: включи их автоматическую установку в настройках системы и перезапусти лаунчер")
+    let low = detail.to_lowercase();
+    let hint = if certificate_rejected_by_clock(&low) {
+        "на компьютере неверные дата и время: включи их автоматическую установку в настройках системы и перезапусти лаунчер"
     } else if low.contains("certificate") || low.contains("tls") || low.contains("handshake") {
-        Some("соединение подменяет антивирус или прокси: отключи проверку HTTPS/SSL или добавь лаунчер в исключения")
+        "соединение подменяет антивирус или прокси: отключи проверку HTTPS/SSL или добавь лаунчер в исключения"
     } else if low.contains("dns") || low.contains("failed to lookup") || low.contains("resolve") {
-        Some("адрес сервера не определился: проверь DNS, VPN и антивирус")
-    } else if timeout || low.contains("timed out") {
-        Some(SLOW_HINT)
-    } else if connect && ours {
-        None
-    } else if connect {
-        Some("соединение не установилось: проверь брандмауэр, VPN и антивирус")
+        "адрес сервера не определился: проверь DNS, VPN и антивирус"
+    } else if e.is_timeout() || low.contains("timed out") {
+        "сервер не ответил вовремя: проверь интернет и VPN"
+    } else if e.is_connect() {
+        "соединение не установилось: проверь брандмауэр, VPN и антивирус"
     } else {
-        None
-    }
-}
-
-const SLOW_HINT: &str = "сервер не ответил вовремя: проверь интернет и VPN";
-
-/// A call that got no answer within its whole budget. Spelled like a timeout of the client, so
-/// the page's classifier and the launch's outage checks read it the same way.
-pub(crate) fn no_answer_within(budget: Duration) -> String {
-    let detail = format!("operation timed out after {} ms", budget.as_millis());
-    format!("нет связи ({} — {})", detail, SLOW_HINT)
+        return format!("нет связи ({})", detail);
+    };
+    format!("нет связи ({} — {})", detail, hint)
 }
 
 fn certificate_rejected_by_clock(low: &str) -> bool {
@@ -477,34 +370,21 @@ enum Attempt {
     Fatal(String),
 }
 
-/// A call to our own API (the Modrinth and CurseForge proxies) is retried only from the spare budget the API client
-/// shares: three tries on every 503 tripled the load of an API that was already down.
-async fn retrying<T, F, Fut>(target: &str, mut once: F) -> Result<T, String>
+async fn retrying<T, F, Fut>(mut once: F) -> Result<T, String>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, Attempt>>,
 {
-    let ours = target.starts_with(crate::engine::MILLIDA_API);
     let mut last = String::new();
     for attempt in 1..=TRIES {
-        let outcome = once().await;
-        if ours {
-            super::note_api(match &outcome {
-                Ok(_) => super::ApiOutcome::Answered,
-                Err(Attempt::Fatal(e)) if is_throttled(e) => super::ApiOutcome::Trouble,
-                Err(Attempt::Fatal(_)) => super::ApiOutcome::Answered,
-                Err(Attempt::Retry(_)) => super::ApiOutcome::Trouble,
-            });
-        }
-        match outcome {
+        match once().await {
             Ok(v) => return Ok(v),
             Err(Attempt::Fatal(e)) => return Err(e),
             Err(Attempt::Retry(e)) => last = e,
         }
-        if attempt == TRIES || (ours && !super::spare_api_attempt()) {
-            break;
+        if attempt < TRIES {
+            tokio::time::sleep(Duration::from_millis(400 * attempt as u64)).await;
         }
-        tokio::time::sleep(Duration::from_millis(400 * attempt as u64)).await;
     }
     Err(last)
 }
@@ -618,7 +498,7 @@ pub(crate) fn shared_answer_url(url: &str) -> bool {
 pub(crate) async fn get_json(url: &str) -> Result<Value, String> {
     let mut last = String::new();
     for target in super::mirror::routes(url).await {
-        let attempt = retrying(&target, || {
+        let attempt = retrying(|| {
             let target = target.clone();
             async move {
                 let mut req = client().get(&target).timeout(JSON_TIMEOUT);
@@ -744,7 +624,7 @@ async fn read_if_changed(url: &str, resp: reqwest::Response) -> Result<Revalidat
 async fn fetch_if_changed(url: &str, sent: Option<&Validators>) -> Result<Revalidated, String> {
     let mut last = String::new();
     for target in super::mirror::routes(url).await {
-        let attempt = retrying(&target, || {
+        let attempt = retrying(|| {
             let target = target.clone();
             async move {
                 let mut req = client().get(&target).timeout(JSON_TIMEOUT);
@@ -896,7 +776,7 @@ async fn revalidated_within(url: &str, cache: &Path, budget: Duration) -> Result
 pub(crate) async fn post_json(url: &str, body: &Value) -> Result<Value, String> {
     let mut last = String::new();
     for target in super::mirror::routes(url).await {
-        let attempt = retrying(&target, || {
+        let attempt = retrying(|| {
             let target = target.clone();
             async move {
                 match client().post(&target).json(body).timeout(JSON_TIMEOUT).send().await {
@@ -1077,17 +957,6 @@ async fn fetch_via(
     if via.swap && routes.len() > 1 {
         routes.rotate_left(1);
     }
-    let verified = sum.is_some() || size.is_some();
-    for round in 0..=EXTRA_ROUNDS {
-        if round > 0 {
-            if !worth_another_round(&last) {
-                break;
-            }
-            tokio::time::sleep(round_pause(round)).await;
-            if cancelled(cancel) {
-                return Err(CANCELLED.into());
-            }
-        }
     for (ri, route) in routes.iter().enumerate() {
         let has_next = ri + 1 < routes.len();
         let mut attempt = 1;
@@ -1118,7 +987,7 @@ async fn fetch_via(
                      * опаснее: файл дописался бы поверх чужого начала.
                      */
                     let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-                    resume_from = resume_after(&e, have, verified);
+                    resume_from = resume_after(&e, have);
                     if resume_from == 0 {
                         let _ = std::fs::remove_file(&part);
                     }
@@ -1149,8 +1018,7 @@ async fn fetch_via(
             attempt += 1;
         }
     }
-    }
-    Err(plain_route_error(&last))
+    Err(last)
 }
 
 /// Our mirror answers 429 when a parallel pack install outruns its per-address
@@ -1276,8 +1144,8 @@ async fn watch<F: std::future::Future>(fut: F, halt: &Halt, stop_on_pause: bool)
 /// скачанный кусок, и докачка поверх него даст файл, который не сойдётся уже
 /// никогда. Всё остальное — обрыв связи, ответ щита пятисоткой, закрытое
 /// соединение — портит только хвост, и его довозит следующая попытка.
-fn resume_after(err: &str, have: u64, verified: bool) -> u64 {
-    if have < if verified { RESUME_VERIFIED_MIN_BYTES } else { RESUME_MIN_BYTES } {
+fn resume_after(err: &str, have: u64) -> u64 {
+    if have < RESUME_MIN_BYTES {
         return 0;
     }
     if err.contains("контрольная сумма") || err.contains("размер") {
@@ -1329,18 +1197,13 @@ async fn fetch_once(
     let limited = diskgate::limited().await;
     let mut early = Vec::new();
     if diskgate::buffers_body(limited, resp_len, resumed) {
-        let mut drip = Drip::new();
         loop {
             let next = match or_pause(tokio::time::timeout(stall_limit(), stream.next()), cancel).await? {
                 Ok(next) => next,
                 Err(_) => return Err(stalled(url)),
             };
             let Some(chunk) = next else { break };
-            let chunk = chunk.map_err(|e| format!("{}: обрыв загрузки ({})", url, net_err(&e)))?;
-            if drip.starved(chunk.len()) {
-                return Err(stalled(url));
-            }
-            early.push(chunk);
+            early.push(chunk.map_err(|e| format!("{}: обрыв загрузки ({})", url, net_err(&e)))?);
         }
     }
     let _writing = or_pause(diskgate::write_permit(), cancel).await?;
@@ -1383,7 +1246,6 @@ async fn fetch_once(
         take(chunk)?;
     }
     drop(early);
-    let mut drip = Drip::new();
     loop {
         let next = match or_pause(tokio::time::timeout(stall_limit(), stream.next()), cancel).await? {
             Ok(next) => next,
@@ -1392,9 +1254,6 @@ async fn fetch_once(
         let Some(chunk) = next else { break };
         let chunk = chunk.map_err(|e| format!("{}: обрыв загрузки ({})", url, net_err(&e)))?;
         take(&chunk)?;
-        if drip.starved(chunk.len()) {
-            return Err(stalled(url));
-        }
     }
     file.flush().map_err(|e| e.to_string())?;
     drop(file);
@@ -1702,7 +1561,6 @@ async fn fetch_span(
                 let mut file = std::fs::OpenOptions::new().write(true).open(part).map_err(io)?;
                 file.seek(SeekFrom::Start(at)).map_err(io)?;
                 let mut stream = resp.bytes_stream();
-                let mut drip = Drip::new();
                 while at < end {
                     // Сегмент без данных не висит минуту до таймаута клиента: замолчал — повтор с того же байта.
                     let Ok(next) = tokio::time::timeout(stall_limit(), or_pause(stream.next(), cancel)).await else {
@@ -1723,10 +1581,6 @@ async fn fetch_span(
                             at += take as u64;
                             let now = got.fetch_add(take as u64, Ordering::Relaxed) + take as u64;
                             on(now, Some(total));
-                            if at < end && drip.starved(take) {
-                                last = stalled(url);
-                                break;
-                            }
                         }
                         Ok(Some(Err(e))) => {
                             last = format!("{}: обрыв загрузки ({})", url, net_err(&e));
@@ -1867,7 +1721,6 @@ async fn resume_once(url: &str, part: &Path, have: u64, size: u64, cancel: &Halt
     let mut file = opened.map_err(|e| format!("{}: {}", part.display(), e))?;
     on(at, Some(size));
     let mut stream = resp.bytes_stream();
-    let mut drip = Drip::new();
     while let Some(chunk) = or_pause(stream.next(), Some(cancel)).await? {
         let chunk = chunk.map_err(|e| format!("{}: обрыв загрузки ({})", url, net_err(&e)))?;
         if at + chunk.len() as u64 > size {
@@ -1879,9 +1732,6 @@ async fn resume_once(url: &str, part: &Path, have: u64, size: u64, cancel: &Halt
         count_downloaded(chunk.len());
         at += chunk.len() as u64;
         on(at, Some(size));
-        if at < size && drip.starved(chunk.len()) {
-            return Err(stalled(url));
-        }
     }
     file.flush().map_err(|e| e.to_string())?;
     if at < size {
@@ -1982,40 +1832,7 @@ mod tests {
             ("https://x/y.zip → 502 Bad Gateway", 0, 0, "нечего продолжать"),
         ];
         for (err, have, want, why) in table {
-            assert_eq!(resume_after(err, have, false), want, "{}", why);
-        }
-        let cut = "https://x/client.jar: обрыв загрузки (connection reset)";
-        let ten_mb = 10 * 1024 * 1024;
-        assert_eq!(resume_after(cut, ten_mb, true), ten_mb, "файл с известным размером или хешем докачивается и с десяти мегабайт");
-        assert_eq!(resume_after(cut, ten_mb, false), 0, "без сверки в конце мелочь качается заново");
-        assert_eq!(resume_after(cut, 1024, true), 0, "несколько килобайт проще получить заново");
-        assert_eq!(resume_after("https://x/client.jar: контрольная сумма не сошлась", ten_mb, true), 0, "битое не продолжаем");
-    }
-
-    /// Адрес нашего зеркала в тексте ошибки заменяется хостом самого файла: код отчёта был голым адресом.
-    #[test]
-    fn a_mirror_failure_names_the_file_host_not_the_mirror_address() {
-        let mirror = "https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fpiston-data.mojang.com%2Fv1%2Fobjects%2Fabc%2Fclient.jar";
-        let first = plain_route_error(&format!("{}: нет связи (operation timed out)", mirror));
-        assert!(first.starts_with("piston-data.mojang.com (через зеркало Millida): нет связи"), "got {first:?}");
-        assert!(!first.contains("api.millida.net") && !first.contains("%3A"), "got {first:?}");
-        let second = plain_route_error(&format!("{}: timed out — no data for 10 s", mirror));
-        assert!(second.contains("timed out — no data for") && !second.contains("launcher/dl"), "классификатор страницы читает «timed out»: {second:?}");
-        let direct = "https://piston-data.mojang.com/a/client.jar: нет связи (reset)";
-        assert_eq!(plain_route_error(direct), direct, "прямой адрес остаётся как есть");
-    }
-
-    #[test]
-    fn only_a_changeable_failure_earns_another_round() {
-        let table: [(&str, bool); 5] = [
-            ("https://x/c.jar: нет связи (operation timed out)", true),
-            ("https://x/c.jar: timed out — no data for 10 s", true),
-            ("https://x/c.jar: обрыв загрузки (reset)", true),
-            ("https://x/c.jar: контрольная сумма не сошлась", false),
-            ("https://x/c.jar: 404 Not Found", false),
-        ];
-        for (err, want) in table {
-            assert_eq!(worth_another_round(err), want, "{}", err);
+            assert_eq!(resume_after(err, have), want, "{}", why);
         }
     }
 
@@ -2898,66 +2715,6 @@ mod launch_speed_tests {
     }
 
     #[tokio::test]
-    async fn a_call_to_a_hung_api_ends_within_its_budget() {
-        let (body_hangs, _) = serve_hanging(10, b"{\"ok\":true}").await;
-        let head_hangs = serve_late_head(Duration::from_secs(60), b"{\"ok\":true}").await;
-        let api = |url: &str| format!("{}/v2", url.trim_end_matches("/object"));
-        // (server, budget, why this case is pinned)
-        let cases: [(String, Duration, &str); 2] = [
-            (api(body_hangs.as_str()), Duration::from_millis(700), "headers came and the body never did: per-read limits alone held the caller a minute"),
-            (api(head_hangs.as_str()), Duration::from_millis(3200),"no headers at all: past the hedge delay the spare connection hangs too, and the budget still ends the call"),
-        ];
-        for (base, budget, why) in cases {
-            let started = std::time::Instant::now();
-            let got = crate::engine::anonymous_exchange_at(&base, "/launcher/probe", budget).await;
-            let took = started.elapsed();
-            let failure = got.expect_err("a server that never finishes its answer is no answer");
-            assert!(took < budget + Duration::from_millis(700), "took {took:?} on a budget of {budget:?}: {why}");
-            assert_eq!(failure.status, None, "no status came, so the launch reads it as an outage, never as a refusal");
-            assert!(failure.text().contains("timed out"), "the page's error classifier reads this phrase as a timeout: {}", failure.text());
-            assert!(
-                failure.text().starts_with("нет связи ("),
-                "callers that still read text take this prefix for an outage: {}",
-                failure.text()
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_hung_api_is_judged_down_within_the_check() {
-        let (url, seen) = serve_hanging(10, b"{\"status\":\"ok\"}").await;
-        let started = std::time::Instant::now();
-        let got = crate::engine::api_verdict_at(&url, true).await;
-        let took = started.elapsed();
-        assert_eq!(got, crate::engine::ApiVerdict::Down, "headers followed by silence are no answer, and the internet answered");
-        assert!(took < Duration::from_millis(8_700), "three probes end by the eight-second deadline, took {took:?}");
-        assert!(seen.load(Ordering::Relaxed) >= 3, "every one of the three probes reached the server");
-    }
-
-    /// (cause, timed out, connect error, our host, hint, why this case is pinned)
-    type HintCase<'a> = (&'a str, bool, bool, bool, Option<&'a str>, &'a str);
-
-    #[test]
-    fn a_refused_connection_to_our_own_service_does_not_blame_the_player() {
-        let firewall = net_hint("connection refused", false, true, false);
-        let cases: [HintCase; 6] = [
-            ("connection refused", false, true, true, None, "our service refusing is our outage: no firewall advice, no word about the outage"),
-            ("connection refused", false, true, false, firewall, "another host keeps the advice to check the firewall"),
-            ("operation timed out", true, true, true, Some(SLOW_HINT), "a timeout keeps its own hint"),
-            ("invalid peer certificate: unknownissuer", false, true, true, net_hint("certificate", false, false, false), "a certificate swapped on the way is the player's antivirus even on our host"),
-            ("failed to lookup address information", false, true, true, net_hint("dns", false, false, false), "a name that did not resolve is the player's DNS"),
-            ("connection reset by peer", false, false, true, None, "anything else carries no hint"),
-        ];
-        for (cause, timeout, connect, ours, want, why) in cases {
-            assert_eq!(net_hint(cause, timeout, connect, ours), want, "{cause}: {why}");
-        }
-        assert!(firewall.is_some(), "the firewall advice stays for other hosts");
-        let host = |u: &str| our_host(reqwest::Url::parse(u).ok().as_ref());
-        assert!(host("https://api.millida.net/v2/x") && host("https://launcher-storage.millida.net/a") && host("https://millida.net/"));
-        assert!(!host("https://millida.net.evil.example/") && !host("https://notmillida.net/") && !our_host(None), "only our own domain counts");
-    }
-
-    #[tokio::test]
     async fn a_slow_first_answer_is_not_a_stall_but_silence_between_chunks_still_is() {
         let dir = tmp("late-head");
         let url = serve_late_head(Duration::from_millis(400), b"0123456789").await;
@@ -2987,42 +2744,8 @@ mod launch_speed_tests {
             "the page's error classifier (errorKind.ts) reads this phrase as a timeout: {err}"
         );
         assert!(!dest.exists(), "nothing half-written is left under the final name");
-        assert!(started.elapsed() < Duration::from_secs(8), "nine quarter-second tries, not minutes");
-        assert_eq!(seen.load(Ordering::Relaxed), TRIES as usize * (EXTRA_ROUNDS + 1), "the same route is retried in every round while it is the only one");
-    }
-
-    /// A byte every 40 ms, as long as anyone listens.
-    async fn serve_dripping() -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/object", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            loop {
-                let Ok((mut sock, _)) = listener.accept().await else { return };
-                tokio::spawn(async move {
-                    let mut buf = [0u8; 2048];
-                    let _ = sock.read(&mut buf).await;
-                    let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n").await;
-                    while sock.write_all(b"x").await.is_ok() {
-                        tokio::time::sleep(Duration::from_millis(40)).await;
-                    }
-                });
-            }
-        });
-        url
-    }
-
-    #[tokio::test]
-    async fn a_server_that_drips_bytes_is_a_stall_too() {
-        let dir = tmp("drip");
-        let url = serve_dripping().await;
-        let dest = dir.join("o.bin");
-        let started = std::time::Instant::now();
-        let err = STALL_TEST
-            .scope(Duration::from_millis(200), fetch(&url, &dest, None, Some(100_000)))
-            .await
-            .expect_err("a hundred thousand bytes at 25 a second are not a download");
-        assert!(is_stall(&err), "the next route gets its try: {err}");
-        assert!(started.elapsed() < Duration::from_secs(15), "the window ends each try, not the 4000 seconds of the body");
+        assert!(started.elapsed() < Duration::from_secs(8), "three quarter-second tries, not three minutes");
+        assert_eq!(seen.load(Ordering::Relaxed), 3, "the same route is retried while it is the only one");
     }
 
     #[test]

@@ -31,8 +31,8 @@ import {
   inferModelType,
   isTextureSource,
   loadCapeToCanvas,
+  loadSkinToCanvas,
 } from "skinview-utils";
-import { canvasClassicArmsMissing, loadSkinCanvas } from "./skin-legacy";
 import { loadSkinImage } from "./skin-image";
 import {
   AxesHelper,
@@ -297,9 +297,6 @@ export class SkinViewEngine {
   private _smoothAimY = 0;
   private _autoDetectModel: boolean;
   private _modelType: SkinModelType;
-  /** Тип рук, который просил вызывающий; _modelType может быть узким по самому скину. */
-  private _requestedModelType: SkinModelType;
-  private _skinLoaded = false;
   // ===== Отладка =====
   private _debugEnabled = false;
   private _debugOpts: SkinDebugOptions = { ...DEFAULT_SKIN_DEBUG_OPTIONS };
@@ -366,7 +363,6 @@ export class SkinViewEngine {
     this.canvas = canvas;
     this._autoDetectModel = options.autoDetectModel ?? true;
     this._modelType = options.modelType ?? SkinModelType.Classic;
-    this._requestedModelType = this._modelType;
     this._zoom = options.zoom ?? DEFAULT_CAMERA_SETTINGS.zoom;
     this._fov = options.fov ?? DEFAULT_CAMERA_SETTINGS.fov;
     this._uvInsetTexels = options.uvInsetTexels ?? SKIN_UV_INSET_TEXELS;
@@ -410,7 +406,7 @@ export class SkinViewEngine {
       antialias: options.antialias ?? true,
       preserveDrawingBuffer: options.preserveDrawingBuffer === true,
       alpha: true,
-      premultipliedAlpha: options.premultipliedAlpha === true,
+      premultipliedAlpha: false,
       powerPreference: "high-performance",
     });
     // Имя видеокарты нужно до выбора плотности и частоты кадров: по нему
@@ -505,23 +501,15 @@ export class SkinViewEngine {
     // Эмоция двигает части фигуры с места (src/lib/cosmeticEmote.ts), а бленд
     // ниже помнит только повороты: без возврата рука так и висела бы там, где
     // её оставил танец.
-    const skin = this.playerObject.skin as unknown as Record<string, { userData?: Record<string, unknown>; position?: { set(x: number, y: number, z: number): void }; visible?: boolean } | undefined>;
+    const skin = this.playerObject.skin as unknown as Record<string, { userData?: Record<string, unknown>; position?: { set(x: number, y: number, z: number): void } } | undefined>;
     for (const name of ["head", "body", "leftArm", "rightArm", "leftLeg", "rightLeg"]) {
       const part = skin[name];
       const rest = part?.userData?.["millidaRest"] as [number, number, number] | undefined;
       if (rest && part?.position) part.position.set(rest[0], rest[1], rest[2]);
-      if (part?.userData?.["millidaGone"]) {
-        part.userData["millidaGone"] = false;
-        part.visible = true;
-      }
     }
     // Плащ эмоция тоже сдвигала вслед за телом — возвращаем на место.
     const capeRest = this.playerObject.cape.userData?.["millidaRest"] as [number, number, number] | undefined;
     if (capeRest) this.playerObject.cape.position.set(capeRest[0], capeRest[1], capeRest[2]);
-    if (this.playerObject.cape.userData["millidaGone"]) {
-      this.playerObject.cape.userData["millidaGone"] = false;
-      this.playerObject.cape.visible = true;
-    }
     // Снимок до смены — из него начинаем бленд к новой анимации
     this._blendFrom = capturePose(this.playerObject);
     this._blendElapsed = 0;
@@ -715,9 +703,8 @@ export class SkinViewEngine {
       ? source
       : await loadSkinImage(source as string);
 
-    loadSkinCanvas(this.skinCanvas, resolved);
+    loadSkinToCanvas(this.skinCanvas, resolved);
     sanitizeSkinCanvas(this.skinCanvas);
-    this._skinLoaded = true;
     this.recreateSkinTexture();
     this._syncModelAndUVsAfterSkinLoad();
     tuneSkinMaterials(this.playerObject.skin, this._envMap, this.skinTexture);
@@ -744,9 +731,7 @@ export class SkinViewEngine {
         inferred === "slim" ? SkinModelType.Slim : SkinModelType.Classic,
       );
     } else {
-      const fitted = this._modelTypeForSkin(this._requestedModelType);
-      if (fitted !== this._modelType) this._applyModelType(fitted);
-      else this._applySkinUVInsets();
+      this._applySkinUVInsets();
     }
   }
 
@@ -791,20 +776,6 @@ export class SkinViewEngine {
 
   /** Переключение classic (Steve) / slim (Alex) */
   setModelType(type: SkinModelType): void {
-    this._requestedModelType = type;
-    this._applyModelType(this._modelTypeForSkin(type));
-  }
-
-  /**
-   * Широкие руки на скине, нарисованном под узкие, показали бы пустые нижнюю грань и задний
-   * столбец руки чёрными полосами: тогда фигура берёт узкие руки, что бы ни сказал гардероб.
-   */
-  private _modelTypeForSkin(type: SkinModelType): SkinModelType {
-    if (type !== SkinModelType.Classic || !this._skinLoaded) return type;
-    return canvasClassicArmsMissing(this.skinCanvas) ? SkinModelType.Slim : type;
-  }
-
-  private _applyModelType(type: SkinModelType): void {
     this._modelType = type;
     this.playerObject.skin.modelType = toSkin3dModelType(type);
     this._applySkinUVInsets();
@@ -1025,10 +996,10 @@ export class SkinViewEngine {
     object.cape.visible = false;
     object.elytra.visible = false;
     object.ears.visible = false;
+    object.skin.modelType = partner.slim ? "slim" : "default";
     const canvas = document.createElement("canvas");
-    loadSkinCanvas(canvas, resolved);
+    loadSkinToCanvas(canvas, resolved);
     sanitizeSkinCanvas(canvas);
-    object.skin.modelType = partner.slim || canvasClassicArmsMissing(canvas) ? "slim" : "default";
     const texture = new CanvasTexture(canvas);
     configureSkinCanvasTexture(texture);
     object.skin.map = texture;
@@ -1138,10 +1109,10 @@ export class SkinViewEngine {
       object.cape.visible = false;
       object.elytra.visible = false;
       object.ears.visible = false;
+      object.skin.modelType = figure.slim ? "slim" : "default";
       const canvas = document.createElement("canvas");
-      loadSkinCanvas(canvas, resolved);
+      loadSkinToCanvas(canvas, resolved);
       sanitizeSkinCanvas(canvas);
-      object.skin.modelType = figure.slim || canvasClassicArmsMissing(canvas) ? "slim" : "default";
       const texture = new CanvasTexture(canvas);
       configureSkinCanvasTexture(texture);
       object.skin.map = texture;
@@ -1555,7 +1526,6 @@ export class SkinViewEngine {
     // В статичном кадре кроссфейд не нужен — сразу конечная поза
     this._blendFrom = null;
     this._sampleAnimationPose(0);
-    this._posePartner(0);
     this.controls.update();
     this._renderFrame();
   }

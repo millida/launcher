@@ -93,18 +93,10 @@ pub(crate) fn modrinth_loaders(loader_id: &str, kind: &str) -> Vec<String> {
 }
 
 pub(crate) type MetaTriple = (String, String, String, String);
-
-/// One project answer: what the catalogue shows of the project and what it installs as.
-#[derive(Clone)]
-pub(crate) struct ProjectCard {
-    pub meta: MetaTriple,
-    pub kind: &'static str,
-}
-
-static META_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, ProjectCard>>> =
+static META_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, MetaTriple>>> =
     std::sync::OnceLock::new();
 
-fn meta_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, ProjectCard>> {
+fn meta_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, MetaTriple>> {
     META_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -117,51 +109,27 @@ fn meta_of(p: &Value, fallback: &str) -> MetaTriple {
     )
 }
 
-/// What a Modrinth project installs as. The v2 API files a data pack under
-/// `mod` with `datapack` as its only loader; a project that also ships a
-/// loader build is a mod.
-pub(crate) fn mr_project_kind(p: &Value) -> &'static str {
-    match p["project_type"].as_str().unwrap_or("") {
-        "resourcepack" => "resourcepack",
-        "shader" => "shader",
-        "modpack" => "modpack",
-        _ => {
-            let loaders: Vec<&str> = p["loaders"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            if !loaders.is_empty() && loaders.iter().all(|l| *l == "datapack") { "datapack" } else { "mod" }
-        }
-    }
-}
-
-fn card_of(p: &Value, fallback: &str) -> ProjectCard {
-    ProjectCard { meta: meta_of(p, fallback), kind: mr_project_kind(p) }
-}
-
-fn meta_remember(key: &str, card: &ProjectCard) {
+fn meta_remember(key: &str, m: &MetaTriple) {
     if let Ok(mut c) = meta_cache().lock() {
-        c.insert(key.to_string(), card.clone());
+        c.insert(key.to_string(), m.clone());
         // key by canonical id too: lookups come in as both slug and id
-        c.insert(card.meta.0.clone(), card.clone());
+        c.insert(m.0.clone(), m.clone());
     }
 }
 
 pub(crate) async fn fetch_project_meta(project: &str) -> MetaTriple {
-    match fetch_project_card(project).await {
-        Ok(card) => card.meta,
-        Err(_) => (project.to_string(), project.to_string(), String::new(), String::new()),
-    }
-}
-
-pub(crate) async fn fetch_project_card(project: &str) -> Result<ProjectCard, String> {
     if let Ok(c) = meta_cache().lock() {
-        if let Some(card) = c.get(project) {
-            return Ok(card.clone());
+        if let Some(m) = c.get(project) {
+            return m.clone();
         }
     }
-    // Request to api.modrinth.com: only the project id is sent, to get the name, the icon and the project type.
-    let p = get_json(&format!("https://api.modrinth.com/v2/project/{}", project)).await?;
-    let card = card_of(&p, project);
-    meta_remember(project, &card);
-    Ok(card)
+    // Request to api.modrinth.com: only the project id is sent, to get the name and the icon.
+    if let Ok(p) = get_json(&format!("https://api.modrinth.com/v2/project/{}", project)).await {
+        let m = meta_of(&p, project);
+        meta_remember(project, &m);
+        return m;
+    }
+    (project.to_string(), project.to_string(), String::new(), String::new())
 }
 
 pub(crate) async fn warm_projects_meta(ids: &[String]) {
@@ -186,14 +154,14 @@ pub(crate) async fn warm_projects_meta(ids: &[String]) {
         );
         let Ok(arr) = get_json(&url).await else { continue };
         for p in arr.as_array().cloned().unwrap_or_default() {
-            let card = card_of(&p, "");
-            if card.meta.0.is_empty() {
+            let m = meta_of(&p, "");
+            if m.0.is_empty() {
                 continue;
             }
             let slug = p["slug"].as_str().unwrap_or("").to_string();
-            meta_remember(&card.meta.0.clone(), &card);
+            meta_remember(&m.0.clone(), &m);
             if !slug.is_empty() {
-                meta_remember(&slug, &card);
+                meta_remember(&slug, &m);
             }
         }
     }

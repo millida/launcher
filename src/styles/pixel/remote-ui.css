@@ -32,4 +32,3 @@
   --host-m-t-slow: var(--m-t-slow);
   min-height: 100%;
 }
-.remote-ui-wait { display: flex; justify-content: center; padding: 48px 0; }

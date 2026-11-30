@@ -58,18 +58,6 @@ fn warn_early_window(app: &AppHandle, notice: &game::EarlyWindowNotice) {
     let _ = app.emit("launch-early-window", notice.clone());
 }
 
-/// What the deps stage did about each dependency: the window sends it on as telemetry.
-fn report_dep_steps(app: &AppHandle, steps: &[DepStep]) {
-    if !steps.is_empty() {
-        let _ = app.emit("launch-deps-steps", steps.to_vec());
-    }
-}
-
-/// The launch stops: the build has mods the loader will refuse, and the window offers the fixes.
-fn warn_mod_problems(app: &AppHandle, notice: &ModProblemsNotice) {
-    let _ = app.emit("launch-mod-problems", notice.clone());
-}
-
 pub mod core;
 pub mod game;
 pub mod profiles;

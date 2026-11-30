@@ -65,20 +65,35 @@ export interface DailyStatus {
 
 export interface DailySeason {
   id: string
-  /** Сколько клеток открыто (дней входа в сезоне). */
+  /** Сколько клеток открыто (дней входа в сезоне). У календаря — день декабря по МСК. */
   day: number
   endsAt: string
   /** Когда откроется следующая клетка. */
   nextUnlockAt: string
-  /** Сколько клеток в сезоне: новогодний — 31. Нет поля — по присланному треку, не меньше 28. */
-  cells?: number
-  /** Оформление сезона: `newyear` — зимняя сцена. Нет поля или незнакомое — обычная. */
-  theme?: string
+  /**
+   * Вид сезона. `advent` — новогодний календарь (01.12–31.12 по МСК): клетка дня
+   * открывается в свой день и забирается только в этот день, содержимое
+   * незабранных клеток служба не шлёт. Нет поля — обычный пропуск.
+   */
+  kind?: 'pass' | 'advent'
+  /** Начало сезона (ISO). Календарь по нему считает даты клеток. */
+  startsAt?: string
+  /**
+   * Что даёт строка за весь сезон. Календарь прячет содержимое клеток, поэтому
+   * итоги для карточки и плитки PLUS приходят отдельно.
+   */
+  totals?: { free?: SeasonRowTotals; plus?: SeasonRowTotals } | null
+}
+
+export interface SeasonRowTotals {
+  shards: number
+  rubies: number
+  chests: Partial<Record<ChestTier, number>>
 }
 
 /**
- * Состояние клетки трека: забрана, можно забрать, PLUS без подписки, день ещё не наступил;
- * `missed` — день прошёл, а PLUS на него сейчас не открыть (с Diamond может стать `ready`).
+ * Состояние клетки трека: забрана, можно забрать, PLUS без подписки, ещё закрыта;
+ * `missed` — только календарь: день прошёл, клетка сгорела (или 31-я без всех 30).
  */
 export type DailyCellState = 'claimed' | 'ready' | 'locked' | 'future' | 'missed'
 
@@ -108,21 +123,8 @@ export type Reward =
   | { kind: 'SHARDS'; amount: number }
   | { kind: 'CHEST'; tier: ChestTier }
   /** Фрагменты ранга; вещь (расцветка) — если служба уже знает, во что они лягут. */
-  | {
-      kind: 'FRAGMENTS'
-      amount: number
-      rarity?: Rarity
-      item?: RewardItem
-      /** Вещь сезона: сколько фрагментов накопится к этой клетке и сколько нужно всего. */
-      total?: number
-      need?: number
-      /** Клетка сборки: с этими фрагментами вещь собирается целиком, без доплаты. */
-      assembles?: boolean
-      /** Вещь только из последней клетки сезона: докупить её нельзя. */
-      exclusive?: boolean
-    }
-  /** Вещь целиком. `only` — зимний эксклюзив платной строки: подпись «Только PLUS» / «Только Diamond» на клетке. */
-  | { kind: 'ITEM'; rarity?: Rarity; item?: RewardItem; owned?: boolean; exclusive?: boolean; only?: 'PLUS' | 'DIAMOND' }
+  | { kind: 'FRAGMENTS'; amount: number; rarity?: Rarity; item?: RewardItem }
+  | { kind: 'ITEM'; rarity?: Rarity; item?: RewardItem; owned?: boolean }
 
 export interface DailyTrackDay {
   day: number
@@ -170,8 +172,6 @@ export interface PendingChest {
   createdAt: string
   /** Клетка бонуса, из которой сундук (1…28). Старая служба не шлёт — подпись датой. */
   day?: number
-  /** `newyear` — «Новогодний сундучок»: пул хранится в самом сундуке, открытый в январе даёт зимние фрагменты. */
-  theme?: string
 }
 
 export interface OpenedChest {
@@ -271,24 +271,7 @@ export interface RubyPack {
   bonus: number
 }
 
-/** Что даёт строка сезона целиком. */
-export interface SeasonRow {
-  rubies: number
-  chests: Partial<Record<ChestTier, number>>
-}
-
-/** Сезон, который ещё не начался: что в нём и когда. С началом служба его не шлёт. */
-export interface NextSeason {
-  theme?: string
-  startsAt: string
-  cells: number
-  free: SeasonRow & { items?: RewardItem[] }
-  plus: SeasonRow & { items?: RewardItem[] }
-}
-
 export interface Rules {
-  /** Время службы, ISO UTC: по нему идёт новогодняя тема. Старая служба не шлёт. */
-  now?: string
   chests: {
     items: {
       tier: ChestTier
@@ -312,8 +295,6 @@ export interface Rules {
     /** Модель v2: фрагментов на вещь и в слоте по редкости. */
     fragments?: { need: Partial<Record<Rarity, number>>; drop: Partial<Record<Rarity, [number, number]>> }
   }
-  /** Итоги текущего сезона и следующий до его начала: видно и тем, кто не вошёл. Старая служба не шлёт. */
-  season?: { cells: number; free: SeasonRow; plus: SeasonRow; next?: NextSeason | null }
   packs: {
     /** Модель v3: 7 рубинов за 1 ₽. Старая служба не шлёт. */
     rubiesPerRuble?: number
@@ -400,8 +381,6 @@ export const loadInventory = () => api<Inventory>('/rubies/inventory')
  * обычным путём сундуков (chestId).
  */
 export interface PlayChests {
-  /** `newyear` — «Новогодние сундучки» декабря: фрагменты из пула новогоднего ящика. */
-  theme?: string
   earned: number
   claimed: number
   ready: number
@@ -548,8 +527,6 @@ export interface MonthOffer {
   endsAt: string
   /** Значок выгоды «+N%»: служба считает его сама, иначе клиент — от самого дешёвого пакета. */
   badgePct?: number
-  /** Вещь в составе (декабрь — питомец «Олень Бубенчик»): выдаётся вместе с рубинами. */
-  item?: ItemRef | null
 }
 
 /**
@@ -604,8 +581,7 @@ export interface ShopDay {
   plus: boolean
   day: { featured: ShopCard | null; deal: ShopCard | null; items: ShopCard[]; forYou: ShopCard[]; refreshAt: string }
   bundle: ShopBundle | null
-  /** `theme: 'fair'` — новогодняя ярмарка (14.12–10.01). */
-  nightMarket: { endsAt: string; cards: ShopCard[]; theme?: string } | null
+  nightMarket: { endsAt: string; cards: ShopCard[] } | null
   xray: XrayOffer | null
   packs: ShopPack[]
   /** Предложение месяца (служба 7e81279a7): разовый пакет до конца месяца МСК; null — куплено или нет. */
@@ -635,8 +611,6 @@ export interface FragmentProgress {
   have: number
   need: number
   topUp?: number
-  /** false — докупить нельзя (финальные вещи сезона). Старая служба поля не шлёт: можно. */
-  buyable?: boolean
 }
 
 export interface FragmentCard extends FragmentProgress {
@@ -648,7 +622,7 @@ export interface Workshop {
   cap: number
   /** Дневной лимит осколков из сундуков, подарка и фрагментов (сутки МСК). Старая служба не шлёт. */
   today?: { earned: number; limit: number; resetsAt: string }
-  /** Начатые вещи: из сундуков фрагменты копятся до need - 1, остаток докупается за рубины (topUp). Вещи сезона потолка не имеют: клетка сборки собирает их целиком. */
+  /** Начатые вещи: фрагменты копятся до need - 1, остаток докупается за рубины (topUp). */
   fragments?: FragmentCard[]
   workshop: { items: { item: ItemRef; cost: number; owned: boolean }[]; rotatesAt: string }
 }
@@ -676,12 +650,6 @@ export interface Achievement {
   reward?: { kind: 'SHARDS'; amount: number } | { kind: 'ITEM'; item: ItemRef; exclusive?: boolean }
   /** Точка интереса: какой экран лаунчера открывает «Перейти». */
   go?: 'play' | 'servers' | 'friends' | 'builds' | 'mods' | 'skins' | 'hosting'
-  /** Достижение события (`newyear`): свой блок в магазине и свои сроки. */
-  group?: string
-  startsAt?: string
-  endsAt?: string
-  /** Засчитано, а вещь ещё рисуется: придёт сама в этот день. */
-  rewardAt?: string | null
 }
 
 export interface EconomyProgress {
@@ -818,8 +786,6 @@ export interface DiscordReward {
   amount: number
   claimed: boolean
   linked: boolean
-  /** Имя привязанного Discord; null — награда забрана или имени нет. Старая служба не шлёт. */
-  linkedAs?: string | null
   inviteUrl: string
 }
 export const loadDiscordReward = () => api<DiscordReward>('/rubies/discord')
@@ -878,10 +844,6 @@ export interface SetView {
   title: string
   theme: SetTheme
   ofDay: boolean
-  /** Акционный набор (новогодние −30 %): до какого времени продаётся. */
-  endsAt?: string
-  /** «Новогодний набор»: вся зимняя косметика одной покупкой, цена — округлённая сумма вещей, не скидка. */
-  bundle?: boolean
   colorways: SetColorwayView[]
 }
 
@@ -909,8 +871,6 @@ export interface CaseView {
   color: string
   odds: CaseOddsView[]
   /** Открытий до гарантии (1 — следующее). */
-  /** Сезонный ящик (новогодний — до 10.01): до какого времени продаётся. */
-  endsAt?: string
   pityLeft: number
   pity: number
   /** С какой редкости гарантия: эпическая у обычных, легендарная у мифического. */

@@ -1,8 +1,7 @@
 // One progress bar for a launch whose steps run side by side. Each node of the Prepare graph keeps
 // reporting the numbers it always did (libraries 15-45 %, assets 55-86 %, Java 0-60 % of its own
-// scale); here those become the node's own share done, and the bar is their mean, weighed by how much of
-// the old scale each took. The words are those of the node furthest behind, the one the launch is waiting
-// for, unless it has gone quiet while others move. The bar never moves back.
+// scale); here those become the node's own share done, and the bar shows the node that is
+// furthest behind — the one the launch is waiting for — with its message. The bar never moves back.
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
@@ -14,8 +13,6 @@ struct LaneState {
     to: f32,
     share: f32,
     done: bool,
-    /// It had something to do: a node that found everything in place must not push the bar by its whole weight.
-    worked: bool,
     stage: String,
     msg: String,
     /// When it last spoke, to break a tie between two lanes equally far behind.
@@ -30,9 +27,6 @@ struct State {
     shown_stage: String,
     clock: u64,
 }
-
-/// This many messages of the others, and a node that says nothing gives them the words.
-const QUIET_AFTER: u64 = 8;
 
 pub(crate) struct Board {
     sink: Sink,
@@ -54,7 +48,7 @@ impl Board {
     /// A lane for work that used to report from `range.0` to `range.1` percent.
     pub(crate) fn lane(self: &Arc<Self>, range: (f32, f32)) -> Lane {
         let mut st = locked(&self.state);
-        st.lanes.push(LaneState { from: range.0, to: range.1, share: 0.0, done: false, worked: false, stage: String::new(), msg: String::new(), said_at: 0 });
+        st.lanes.push(LaneState { from: range.0, to: range.1, share: 0.0, done: false, stage: String::new(), msg: String::new(), said_at: 0 });
         Lane { board: self.clone(), idx: st.lanes.len() - 1 }
     }
 
@@ -65,7 +59,6 @@ impl Board {
         if let Some(l) = st.lanes.get_mut(idx) {
             let span = (l.to - l.from).max(f32::EPSILON);
             l.share = l.share.max(((pct - l.from) / span).clamp(0.0, 1.0));
-            l.worked |= l.share > 0.0;
             l.stage = stage.to_string();
             if !msg.is_empty() {
                 l.msg = msg.to_string();
@@ -90,24 +83,7 @@ impl Board {
             .iter()
             .filter(|l| !l.done)
             .min_by(|a, b| a.share.partial_cmp(&b.share).unwrap_or(std::cmp::Ordering::Equal).then(b.said_at.cmp(&a.said_at)));
-        let (mut total, mut gone) = (0.0f32, 0.0f32);
-        for l in st.lanes.iter().filter(|l| !l.done || l.worked) {
-            let weight = (l.to - l.from).max(1.0);
-            total += weight;
-            gone += weight * l.share;
-        }
-        let share = if behind.is_none() {
-            1.0
-        } else if total > 0.0 {
-            gone / total
-        } else {
-            0.0
-        };
-        let moving = st.lanes.iter().filter(|l| !l.done).max_by_key(|l| l.said_at);
-        let behind = match behind {
-            Some(l) if st.clock.saturating_sub(l.said_at) > QUIET_AFTER => moving,
-            other => other,
-        };
+        let share = behind.map(|l| l.share).unwrap_or(1.0);
         let pct = (self.out_from + (self.out_to - self.out_from) * share).max(st.shown);
         // The lane we wait for may not have said anything yet (a Java check): the latest words of
         // any lane stand in for it.
@@ -186,8 +162,7 @@ mod tests {
         libs.finish();
         let last = locked(&seen).last().cloned().unwrap();
         assert_eq!(last.2, "Ассеты 2500/5147", "with the libraries done the bar waits for the assets");
-        let want = 12.0 + 78.0 * (30.0 + 31.0 * 0.5) / 61.0;
-        assert!((last.1 - want).abs() < 0.6, "the libraries and half of the assets, by weight: {last:?}");
+        assert!((last.1 - (12.0 + 78.0 * 0.5)).abs() < 0.6, "half of the assets is half the bar: {last:?}");
         // A lane that starts late below the shown share does not pull the bar back.
         let java = board.lane((0.0, 60.0));
         board.said(java.idx, "java", 6.0, "Скачиваем Java 21… 10%");
@@ -198,25 +173,6 @@ mod tests {
         java.finish();
         assert_eq!(board.open(), 0);
         assert!(locked(&seen).last().is_some_and(|s| (s.1 - 90.0).abs() < 0.01), "all done is the end of the range");
-    }
-
-    #[test]
-    fn a_waiting_lane_does_not_hold_the_bar_or_the_words() {
-        let (sink, seen) = recorder();
-        let board = Board::new(sink, 12.0, 90.0);
-        let java = board.lane((0.0, 60.0));
-        let assets = board.lane((55.0, 86.0));
-        let forge = board.lane((50.0, 60.0));
-        board.said(forge.idx, "files", 50.0, "forge-инсталлер…");
-        // Java was already there: it finishes without having moved and must not fill the bar.
-        java.finish();
-        assert!(locked(&seen).last().is_some_and(|s| s.1 < 13.0), "nothing is downloaded yet");
-        for i in 1..=90 {
-            board.said(assets.idx, "assets", 55.0 + 31.0 * i as f32 / 100.0, &format!("Ассеты {}/3577", i * 35));
-        }
-        let last = locked(&seen).last().cloned().unwrap();
-        assert!(last.1 > 60.0, "90 % of the assets are in, the installer still waits: {last:?}");
-        assert_eq!(last.2, "Ассеты 3150/3577", "the counter that moves is the one shown");
     }
 
     #[tokio::test]

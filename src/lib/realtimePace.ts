@@ -1,5 +1,4 @@
 import { pollDelayMs } from './pollPace'
-import { backoffDelayMs } from './net/backoff'
 import { readPresencePush, readRoomTypingPush, readTypingPush } from './friendsPush'
 
 export const REALTIME_TOPICS = ['friends', 'presence', 'calls', 'inbox', 'hosting', 'account', 'party', 'rooms'] as const
@@ -153,7 +152,7 @@ export function safetyPollMs(hidden: boolean): number {
   return hidden ? SAFETY_POLL_MS * HIDDEN_SAFETY_FACTOR : SAFETY_POLL_MS
 }
 
-/** Live: the safety interval with spread. A failed safety poll backs off from that interval, never from a shorter one. */
+/** Live: the safety interval with spread. A failed poll still retries with backoff. */
 export function friendsPollDelayMs(
   live: boolean,
   serverMs: number,
@@ -163,27 +162,10 @@ export function friendsPollDelayMs(
   waited: boolean,
 ): number {
   if (live) {
-    if (failures > 0) return backoffDelayMs(failures, { baseMs: safetyPollMs(hidden), random })
+    if (failures > 0) return pollDelayMs(serverMs, failures, hidden, random)
     return Math.round(safetyPollMs(hidden) * (0.8 + random() * 0.4))
   }
   return pollDelayMs(serverMs, failures, hidden, random, waited)
-}
-
-/**
- * When the socket drops for everyone at once (a restart of the realtime server), every launcher falls back to HTTP
- * polling in the same second. Each one waits a random part of this window first.
- */
-export const FALLBACK_SPREAD_MS = 10_000
-
-export function fallbackDelayMs(random: () => number = Math.random): number {
-  return Math.round(random() * FALLBACK_SPREAD_MS)
-}
-
-/** The same for the catch-up after a reconnect: all sockets come back within seconds of the server, so do their refetches. */
-export const CATCH_UP_SPREAD_MS = 15_000
-
-export function catchUpDelayMs(random: () => number = Math.random): number {
-  return Math.round(random() * CATCH_UP_SPREAD_MS)
 }
 
 /** Whether a timer tick should refetch: always without the socket, as before; live only once the safety interval passed. */

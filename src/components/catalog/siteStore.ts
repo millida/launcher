@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { StoreApi, UseBoundStore } from 'zustand'
 import { ALL_CATEGORIES, ANY_LOADER, ANY_VERSION, MR_PAGE, loadCf, loadMr, mrSearchUrl, mrToHit, useMods } from '../../state/mods'
-import { PER_PAGE, SITE_SECTIONS, displayName, facetsKey, isJavaCard, isRuPack, isTranslation, listingKey, loadFacets, loadListing, loadOwnPacks, loadPremiumPacks, ownPacksKey, packsChanged, premiumCard, premiumKey, ruCard, sectionByKind, sectionBySlug, translationIndex } from './site'
+import { OWN_PACKS_KEY, PER_PAGE, PREMIUM_KEY, SITE_SECTIONS, displayName, facetsKey, isJavaCard, isRuPack, isTranslation, listingKey, loadFacets, loadListing, loadOwnPacks, loadPremiumPacks, premiumCard, ruCard, sectionByKind, sectionBySlug, translationIndex } from './site'
 import type { SiteCard, SiteFacets, SiteListing, SiteSlug } from './site'
 import { peekCatalog, staleCatalog } from '../../lib/catalogCache'
 import { appendMr, cardFromMrHit, cfKind, mrHasMore, mrTarget, nextLoad } from './mrTail'
@@ -253,14 +253,14 @@ function createSiteStore(linked: boolean): SiteStore {
         : null
       // Платные сборки: сразу — что знаем (память, диск), свежий список — в фоне.
       const premiumNet = packs ? inTime(loadPremiumPacks(), LISTING_DEADLINE_MS).catch(() => null) : Promise.resolve([] as MillidaPack[])
-      let premiumAll: MillidaPack[] = packs ? marketPacks((await staleCatalog<MillidaPack[]>(premiumKey())) ?? []) : []
+      let premiumAll: MillidaPack[] = packs ? marketPacks((await staleCatalog<MillidaPack[]>(PREMIUM_KEY)) ?? []) : []
       // Все наши сборки — ради переводов на русский: полка, метки и подмена оригиналов.
       const ownNet = packs ? inTime(loadOwnPacks(), LISTING_DEADLINE_MS).catch(() => null) : Promise.resolve(null)
-      let ownAll: MillidaPack[] = packs ? marketPacks((await staleCatalog<MillidaPack[]>(ownPacksKey())) ?? []) : []
+      let ownAll: MillidaPack[] = packs ? marketPacks((await staleCatalog<MillidaPack[]>(OWN_PACKS_KEY)) ?? []) : []
       if (!current()) return
       void ownNet.then((l) => {
         if (!l) return
-        const changed = packsChanged(l, ownAll)
+        const changed = l.length !== ownAll.length || l.some((p, i) => p.slug !== ownAll[i]?.slug)
         ownAll = l
         if (changed && current() && lastShown) show(lastShown, lastStale)
       })
@@ -268,7 +268,7 @@ function createSiteStore(linked: boolean): SiteStore {
       void premiumNet.then((l) => {
         if (!l) return
         premiumFresh = true
-        const changed = packsChanged(l, premiumAll)
+        const changed = l.length !== premiumAll.length || l.some((p, i) => p.slug !== premiumAll[i]?.slug)
         premiumAll = l
         // Ответ с платными пришёл позже выдачи — помечаем «Премиум» и ставим Arcania первой.
         if (changed && current() && lastShown) show(lastShown, lastStale)

@@ -10,7 +10,7 @@ import { cancelWebLogin, copyUserCode, copyVerifyLink, startWebLogin, useLogin }
 import { cancelMsLogin, copyMsCode, copyMsVerifyLink, openMsVerifyPage, startMsLogin, useMsLogin } from '../state/msLogin'
 import { enterApp } from '../lib/session'
 import { backdropClose } from '../lib/dismiss'
-import { tx, useT, type Vars } from '../i18n'
+import { useT, type Vars } from '../i18n'
 import { SecurityInfo } from './SecurityInfo'
 import { AccountChoice } from '../components/AccountChoice'
 
@@ -40,17 +40,17 @@ export function KindPanel({ kind, onBack, onDone, onSafety }: { kind: Kind; onBa
   const [typed, setTyped] = useState<string | null>(null)
   const nick = typed ?? pinned
   const carriesMillida = !!pinned && nick.trim() === pinned
-  const done = login.done + ms.done
-  const startDone = useRef(done)
+  const count = useAccounts((s) => s.list.length)
+  const startCount = useRef(count)
   const doneRef = useRef(false)
   const doneCb = useRef(onDone)
   doneCb.current = onDone
 
   useEffect(() => {
-    if (doneRef.current || done === startDone.current) return
+    if (doneRef.current || count === startCount.current) return
     doneRef.current = true
     doneCb.current()
-  }, [done])
+  }, [count])
 
   const createOffline = () => {
     const v = nick.trim()
@@ -68,8 +68,7 @@ export function KindPanel({ kind, onBack, onDone, onSafety }: { kind: Kind; onBa
   const millida = kind === 'millida'
   const busy = millida ? login.webBusy : ms.busy
   const code = millida ? login.userCode : ms.userCode
-  // The core's own words reach this line as they are, in Russian.
-  const hint = millida ? login.hintText : tx(ms.hint)
+  const hint = millida ? login.hintText : ms.hint
 
   return (
     <>

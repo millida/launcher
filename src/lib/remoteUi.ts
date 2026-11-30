@@ -240,11 +240,8 @@ async function chunkText(c: RemoteUiChunk, base = REMOTE_UI_BASE): Promise<strin
   return t
 }
 
-/** A hung site must not keep a screen on a spinner: past this the built-in screen takes over. */
-export const REMOTE_FETCH_TIMEOUT_MS = 8_000
-
 async function fetchText(url: string, init?: RequestInit): Promise<string> {
-  const r = await fetch(url, { ...init, signal: init?.signal ?? timeoutSignal(REMOTE_FETCH_TIMEOUT_MS) })
+  const r = await fetch(url, init)
   if (!r.ok) throw new Error(url + ' ' + r.status)
   return r.text()
 }
@@ -488,44 +485,6 @@ export async function loadRemoteUi(): Promise<RemoteUiLoad | null> {
   if (!current) return null
   const module = await importBundle(current)
   return { module, version: current.manifest.version, source }
-}
-
-/** The file a lazy screen starts from: `c-<screen>-<hash>.js`, not a longer name that merely begins the same. */
-export function screenChunk(m: RemoteUiManifest, screen: string): RemoteUiChunk | null {
-  const re = new RegExp(`^c-${screen}-[\\w-]{8}\\.js$`)
-  return (m.chunks ?? []).find((c) => re.test(chunkName(m, c))) ?? null
-}
-
-/**
- * Puts a lazy screen's files (and the live bundle itself) on disk ahead of the click. Only verified text is
- * stored and nothing is executed, so it costs a few reads while the lobby is idle.
- */
-export async function prefetchRemoteScreen(screen: string): Promise<boolean> {
-  try {
-    if (!remoteUiEnabled()) return false
-    const disk = await idbGet<RemoteUiBundle>('current')
-    const ok = await bundleOk(disk)
-    const b = (await refreshRemoteUi(ok ? disk : null)) ?? (ok ? disk : null)
-    if (!b) return false
-    const m = b.manifest
-    const known = new Map((m.chunks ?? []).map((c) => [chunkName(m, c), c]))
-    const first = screenChunk(m, screen)
-    if (!first) return false
-    const seen = new Set<string>()
-    const pull = async (name: string): Promise<void> => {
-      if (seen.has(name)) return
-      seen.add(name)
-      const c = known.get(name)
-      if (!c) return
-      const text = await chunkText(c)
-      if (name.endsWith('.js')) await Promise.all(staticDeps(text, (n) => known.has(n)).map(pull))
-    }
-    await Promise.all([pull(chunkName(m, first)), pull('ui-ext.css')])
-    return true
-  } catch (e) {
-    console.warn('[remote-ui] prefetch', e)
-    return false
-  }
 }
 
 /**

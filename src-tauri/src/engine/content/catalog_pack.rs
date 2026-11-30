@@ -20,9 +20,6 @@ const MANIFEST_NAME: &str = "millida.pack.json";
 
 /// The storage refused even a fresh address: the player reads this, not the signed URL.
 const STORAGE_REFUSED_TEXT: &str = "Хранилище не отдало архив сборки по ссылке на скачивание — попробуй ещё раз через минуту";
-/// Pauses in seconds before the rounds after the first renewal. A storage hiccup passes within a
-/// minute; on 27.11.2026 it refused for hours, and the player waited out the same 12% either way.
-const REFUSED_PAUSES: [u64; 2] = [10, 30];
 const LOADERS: [&str; 5] = ["vanilla", "fabric", "quilt", "forge", "neoforge"];
 
 pub(crate) fn job_key_catalog_pack(slug: &str) -> String {
@@ -188,29 +185,9 @@ pub async fn install_catalog_pack(app: AppHandle, slug: String, review: bool) ->
     if !slug_ok(&slug) {
         return Err("Некорректный адрес сборки".into());
     }
-    /*
-     * A second install of a pack the player already has made a twin build named
-     * "<pack> <version>": the version in that name never changes while the build
-     * itself keeps updating, so the player and Discord saw a stale version. Every
-     * install button leads here, so the existing build is handed back instead;
-     * its update runs on launch like for any other catalogue build.
-     */
-    if !review {
-        if let Some(have) = installed_build_of(&slug) {
-            return Ok(have);
-        }
-    }
     let job = Job::start(job_key_catalog_pack(&slug), slug.clone())?;
     let res = install_catalog_pack_job(&app, &job, &slug, review).await;
     job.finish(&app, res)
-}
-
-fn installed_build_of(slug: &str) -> Option<Profile> {
-    load_profiles().into_iter().find(|p| {
-        let s = profile_settings(&p.name);
-        let field = |k: &str| s[k].as_str().map(str::trim).unwrap_or_default().to_string();
-        field("catalogPackSlug") == slug && field("catalogPackReviewFile").is_empty()
-    })
 }
 
 /// A pack version checked against its hash and unpacked, not yet anybody's
@@ -355,30 +332,15 @@ async fn fetch_pack(app: &AppHandle, job: &Job, slug: &str, review: bool, reuse:
             job.emit_eta(app, pct, &format!("Скачиваем сборку… {}", fmt_bytes(done, total)), eta);
         }
     };
-    // The roads above may have run for long enough to outlive the address: it is checked here. A
-    // refusal of the storage gets a new address at once, then a few more after a pause.
-    let mut url = link.current().await;
+    // The roads above may have run for long enough to outlive the address: it is checked here, and
+    // one refusal of the storage gets a new address and a second try.
+    let url = link.current().await;
     let expected = if size > 0 { Some(size) } else { None };
     let mut fetched = download_checked_progress(&url, &archive, Some(Sum::Sha512(&sha512)), expected, Some(job.cancel_flag()), &report).await;
-    let mut round = 0usize;
-    while link.renewable() && round <= REFUSED_PAUSES.len() {
-        let Err(e) = &fetched else { break };
-        if !storage_refused(e) {
-            break;
-        }
-        // The status and host stay in the log (the signature does not), so the next outage of the
-        // storage can be told apart from an expired address.
-        eprintln!("[pack] «{}»: хранилище отказало, попытка {}: {}", slug, round + 1, without_signature(e));
-        if let Some(&wait) = round.checked_sub(1).and_then(|i| REFUSED_PAUSES.get(i)) {
-            job.emit(app, 12.0, &format!("Хранилище не отдаёт архив, повторим через {} с…", wait));
-            pause_or_cancel(job, wait).await?;
-        }
-        url = link.renew(&url).await?;
-        fetched = download_checked_progress(&url, &archive, Some(Sum::Sha512(&sha512)), expected, Some(job.cancel_flag()), &report).await;
-        round += 1;
-    }
-    if let Err(e) = &fetched {
-        report_failure(app, "archive", started.elapsed(), e, round);
+    if matches!(&fetched, Err(e) if storage_refused(e)) && link.renewable() {
+        let fresh = link.renew(&url).await?;
+        eprintln!("[pack] «{}»: хранилище не приняло адрес архива, скачиваем по новому", slug);
+        fetched = download_checked_progress(&fresh, &archive, Some(Sum::Sha512(&sha512)), expected, Some(job.cancel_flag()), &report).await;
     }
     fetched
         .map_err(|e| if storage_refused(&e) { STORAGE_REFUSED_TEXT.to_string() } else { without_signature(&e) })
@@ -439,40 +401,6 @@ fn report_install(app: &AppHandle, via: &'static str, took: std::time::Duration,
         "ok": true,
     });
     crate::background::send_perf(app, vec![event]);
-}
-
-/// A failed archive download, for the same statistics: the HTTP status and how many renewed
-/// addresses the storage refused. On 27.11.2026 the storage refused archives for hours and
-/// no install ever said so, because only successes were reported.
-fn report_failure(app: &AppHandle, via: &'static str, took: std::time::Duration, err: &str, renewed: usize) {
-    if !game_telemetry_enabled() || err == CANCELLED {
-        return;
-    }
-    let event = serde_json::json!({
-        "data": { "what": "pack_install", "via": via, "status": failure_status(err), "renewed": renewed },
-        "durationMs": took.as_millis() as u64,
-        "ok": false,
-    });
-    crate::background::send_perf(app, vec![event]);
-}
-
-/// The HTTP status a download error carries («url → 403 Forbidden»), or "network" without one.
-fn failure_status(err: &str) -> String {
-    err.rsplit_once(" → ")
-        .and_then(|(_, rest)| rest.split_whitespace().next())
-        .filter(|code| code.len() == 3 && code.bytes().all(|b| b.is_ascii_digit()))
-        .unwrap_or("network")
-        .to_string()
-}
-
-/// Waits out a pause between refused rounds, but stops at once when the player cancels.
-async fn pause_or_cancel(job: &Job, secs: u64) -> Result<(), String> {
-    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(secs);
-    while tokio::time::Instant::now() < until {
-        job.check()?;
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    job.check()
 }
 
 async fn install_catalog_pack_job(
@@ -981,15 +909,6 @@ mod tests {
     }
 
     use super::*;
-
-    /// download error -> the status the failure statistics carry: a code, never an address.
-    #[test]
-    fn a_failed_download_reports_only_its_status() {
-        assert_eq!(failure_status("https://garage.millida.net/p/a.zip → 403 Forbidden"), "403");
-        assert_eq!(failure_status("https://garage.millida.net/p/a.zip → 503 Service Unavailable; Retry-After: 30"), "503");
-        assert_eq!(failure_status("error sending request for url (https://garage.millida.net/p/a.zip)"), "network");
-        assert_eq!(failure_status("a → b → 404 Not Found"), "404", "the last arrow is the status");
-    }
 
     /// url -> verdict. The address is signed by our API, but the core is about
     /// to download gigabytes from it and unpack them into a game folder.

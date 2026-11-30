@@ -25,26 +25,3 @@ test('отказ не залипает', async () => {
   await expect(sharedGet('/vds/me/machines', '|', run)).rejects.toThrow('boom')
   expect(await sharedGet('/vds/me/machines', '|', run)).toBe('ok')
 })
-
-// address -> do two identical reads in flight share one request. A catch-up after a reconnect fires several listeners
-// of one address in the same tick, and a fixed-rate poll would stack requests on a hung one.
-const joined: Array<[string, boolean, string]> = [
-  ['/launcher/plus', true, 'PLUS status is asked by the sidebar, the shop and the Plus screen at once'],
-  ['/tiers/state/u1', true, 'the arena polls every 2.5 s with no guard of its own'],
-  ['/rubies/daily?streak=2', true, 'every daily widget reloads at the reset second'],
-  ['/catalog/packs', false, 'a read opened by hand is not a background route'],
-]
-
-test.each(joined)('sharedGet(%p) joins a read in flight -> %p: %s', async (path, want, why) => {
-  let calls = 0
-  const run = () => (calls++, later(5, { n: 1 }))
-  await Promise.all([sharedGet(path, '|', run), sharedGet(path, '|', run)])
-  expect(calls === 1, why).toBe(want)
-})
-
-test('каждый, кто дождался общего ответа, получает свою копию', async () => {
-  const run = () => later(5, { items: [1, 2] })
-  const [a, b] = await Promise.all([sharedGet('/cosmetics/owned', '|', run), sharedGet('/cosmetics/owned', '|', run)])
-  a.items.push(3)
-  expect(b.items, 'one screen editing its answer must not change what another screen got').toEqual([1, 2])
-})

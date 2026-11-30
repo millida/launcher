@@ -1,5 +1,4 @@
 import type { Profile } from '../ipc/commands'
-import type { PremiumPack } from './premium'
 import { formatFixed, formatRelative, intlTag, pluralForm, t } from '../i18n'
 
 export const fmt = (n: number): string =>
@@ -349,12 +348,3 @@ export const fmtSize = (bytes?: number): string => {
 
 export const timeHM = (ts?: number) =>
   ts ? new Date(ts).toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' }) : ''
-
-/// Строка под названием: только живые числа сервера, через разделитель.
-export function packFacts(p: PremiumPack): string {
-  const parts: string[] = []
-  if (typeof p.modsCount === 'number' && p.modsCount > 0) parts.push(t('{n} модов', { n: p.modsCount.toLocaleString(intlTag()) }))
-  if (p.mcVersion) parts.push(p.mcVersion)
-  if (p.loader) parts.push(p.loader)
-  return parts.join(' · ')
-}

@@ -235,7 +235,7 @@ export function CrashModal() {
             <Icon id="i-sparkle" /> {t('Починить с Милли')}
           </button>
           {/* Лог не назвал мод: мастер найдёт виновника выключением половин (modals/BisectWizard). */}
-          {(!info.kind || info.kind === 'unknown' || info.kind === 'mod_loading') && !hasMainFix && info.profile ? (
+          {(!info.kind || info.kind === 'unknown') && !hasMainFix && info.profile ? (
             <button
               className="btn lg secondary"
               data-track="crash_bisect"
