@@ -8,7 +8,7 @@ use crate::engine::data_dir;
 #[derive(Serialize)]
 pub struct CrashEntry {
     pub file: String,
-    /// "panic" | "freeze".
+    /// "panic" | "freeze" | "page".
     pub kind: String,
     pub message: String,
     pub details: String,
@@ -86,8 +86,71 @@ fn failure_box(text: &str) -> bool {
     answer == IDYES
 }
 
+/// A start that failed without a panic, in the same shape as a panic report: the next page that opens sends it.
+fn record_start_failure(prefix: &str, place: &str, step: u32, message: &str, details: &str) {
+    let dir = crash_dir();
+    let when = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let body = format!(
+        "millida-launcher {}\nos: {} {}\nместо: {}\nсообщение: {}\n\n{}",
+        env!("MILLIDA_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        place,
+        message,
+        details
+    );
+    let written = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(format!("{prefix}{when}-{step}.log")), body));
+    if let Err(e) = written {
+        eprintln!("[crash] the failed start was not recorded: {e}");
+    }
+}
+
 #[cfg(windows)]
-fn webview_failure_box(msg: &str) {
+pub fn record_unopened(done: u32, reason: &str) {
+    record_start_failure(
+        "crash-",
+        "webview_health::recover_unopened",
+        done,
+        &format!("main window was not created (retry {done}): {reason}"),
+        reason,
+    );
+}
+
+/// The window opened but its page never said it was ready: what the page and WebView2 managed goes along.
+pub fn record_page_failure(step: u32, report: &str) {
+    let first = report.lines().find(|l| l.starts_with("page error: ")).unwrap_or("no page error was caught");
+    record_start_failure(
+        PAGE_PREFIX,
+        "selfheal: the page did not report ready",
+        step,
+        &format!("launcher page did not start (step {step}): {first}"),
+        report,
+    );
+}
+
+const PAGE_PREFIX: &str = "page-";
+
+/// The rescue tried a clean profile and a start without the GPU, and the page still did not start. A reinstall puts
+/// back the same files, so the box asks for the crash file instead of sending the player to the download page.
+#[cfg(windows)]
+pub(crate) fn page_failure_box(report: &str) {
+    let detail: String = report.chars().take(600).collect();
+    let text = [PAGE_FAILED_RU, PAGE_FAILED_EN, detail.as_str()].join("\n\n");
+    if failure_box(&text) {
+        crate::engine::open_path(&crash_dir().to_string_lossy());
+    }
+}
+
+#[cfg(windows)]
+const PAGE_FAILED_RU: &str = "Лаунчер не смог открыть окно: страница не загрузилась ни с чистым профилем WebView2, ни без видеоускорения.\n\nПереустановка это не исправит. Пришли в поддержку файл из папки отчётов: по нему мы найдём причину.\n\nОткрыть папку отчётов?";
+#[cfg(windows)]
+const PAGE_FAILED_EN: &str = "The launcher could not open its window: the page did not load with a clean WebView2 profile or without graphics acceleration. Reinstalling will not fix it. Send the file from the crash folder to support so we can find the cause. Open the crash folder?";
+
+#[cfg(windows)]
+pub(crate) fn webview_failure_box(msg: &str) {
     let detail: String = msg.chars().take(400).collect();
     // Both languages at once: the page and its translations are exactly what did not start.
     let text = [WEBVIEW_FAILED_RU, WEBVIEW_FAILED_EN, detail.as_str()].join("\n\n");
@@ -157,6 +220,8 @@ const FREEZE_PREFIX: &str = "freeze-";
 fn entry_kind(file: &str) -> &'static str {
     if file.starts_with(FREEZE_PREFIX) {
         "freeze"
+    } else if file.starts_with(PAGE_PREFIX) {
+        "page"
     } else {
         "panic"
     }
@@ -200,6 +265,7 @@ mod tests {
     fn a_freeze_is_not_reported_as_a_panic() {
         assert_eq!(entry_kind("freeze-1790329325.log"), "freeze");
         assert_eq!(entry_kind("crash-1790329325.log"), "panic");
+        assert_eq!(entry_kind("page-1790329325-0.log"), "page", "страница, что не открылась, — не паника ядра: иначе её не отличить в отчётах");
     }
 
     #[test]

@@ -1,0 +1,17 @@
+/* Плитка «Письмо эльфам» в лобби (components/lobby/ElfTile.tsx): зелёно-красная, как гирлянда темы. */
+.ht-elf {
+  --ht-h: 118px;
+  --ht-bg: #1f7a3a;
+  --ht-bg-hi: #278a45;
+  --ht-ol: #082611;
+  --ht-band: #8f1d24;
+  --ht-ray: rgba(255, 214, 120, 0.35);
+  --ht-ray-x: 140px; --ht-ray-y: 34px;
+}
+.ht-elf .ht-elf-art {
+  position: absolute; right: 18px; bottom: 30px; width: 72px; height: 72px;
+  color: #ffd25a; transition: transform 120ms var(--m-ease-smooth);
+}
+.ht-elf:hover .ht-elf-art { transform: translateY(-4px); }
+.ht-elf .ht-title { font-size: 17px; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .ht-elf .ht-elf-art { transition: none; } }

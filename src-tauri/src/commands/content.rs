@@ -138,6 +138,18 @@ pub fn toggle_mod(profile: String, name: String, enable: bool) -> Result<(), Str
     engine::toggle_mod(&profile, &name, enable)
 }
 
+/// The launch error «X нужен моду Y»: switch off the mods that need the removed one.
+#[tauri::command(async)]
+pub fn disable_mods_named(profile: String, names: Vec<String>) -> Result<u32, String> {
+    engine::disable_mods_named(&profile, &names)
+}
+
+/// The launch error «X нужен моду Y»: bring the removed mod back. `true` when nothing required is missing now.
+#[tauri::command]
+pub async fn restore_removed_deps(app: tauri::AppHandle, profile: String) -> bool {
+    engine::restore_removed_deps(&app, &profile).await
+}
+
 #[tauri::command(async)]
 pub fn delete_mod(profile: String, name: String) -> Result<(), String> {
     engine::delete_content_user(&profile, "mod", &name)

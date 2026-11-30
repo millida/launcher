@@ -92,7 +92,24 @@ async function loadOwn(): Promise<Track[]> {
 
 const linkTrack = (link: MusicLink): Track => ({ src: link.url, title: link.title, author: SERVICE_NAME[link.service], link })
 
-const playlist = (radio: boolean, own: Track[], links: MusicLink[]) => [...(radio ? BUNDLED : []), ...own, ...links.map(linkTrack)]
+/**
+ * Сезонный трек: новогодняя тема ставит <html data-season-track="/music/…">, и он встаёт вместо радио Millida
+ * в этот же плеер — пауза, громкость и «без звука» у него общие с радио (владелец 29.11: «музыка должна быть
+ * вместо обычного саундтрека, а я не могу её выключить»). Атрибут, а не импорт: слой темы грузится отдельно.
+ */
+const SEASON_ATTR = 'data-season-track'
+const FESTIVE_SRC = 'https://commons.wikimedia.org/wiki/Category:MIDI_files_of_Christmas_music'
+function seasonTrack(): Track | null {
+  const src = globalThis.document?.documentElement?.getAttribute?.(SEASON_ATTR)
+  return src ? { src, title: 'Jingle Bells · We Wish You a Merry Christmas', author: 'Millida 8-bit', license: 'CC0 1.0', url: FESTIVE_SRC } : null
+}
+
+const radioTracks = (): Track[] => {
+  const season = seasonTrack()
+  return season ? [season] : BUNDLED
+}
+
+const playlist = (radio: boolean, own: Track[], links: MusicLink[]) => [...(radio ? radioTracks() : []), ...own, ...links.map(linkTrack)]
 
 interface MusicState {
   level: number
@@ -518,12 +535,31 @@ export function initMusic() {
     return boot()
   })
 
+  watchSeason()
   window.addEventListener('mc-started', () => autoPause(FADE_MS))
   window.addEventListener('mc-stopped', () => autoResume(FADE_MS))
 
   // Hidden in the tray the webview keeps running, so audio has to be stopped
   // explicitly — otherwise the launcher looks closed but still plays.
   void listenWindowVisibility(onWindowVisibility)
+}
+
+/** Новогодняя тема включила или убрала свой трек: плейлист пересобирается, фоновая музыка стартует сама. */
+function watchSeason() {
+  if (typeof MutationObserver === 'undefined') return
+  new MutationObserver(() => {
+    const s = useMusic.getState()
+    if (!s.loaded) return
+    rebuild(s.radio, s.own, s.links)
+    if (seasonTrack()) {
+      useMusic.setState({ index: 0 })
+      autostart()
+    } else if (useMusic.getState().playing && !musicAutostartOn()) {
+      // Тему выключили: фон умолкает, пауза игрока в настройках не записывается.
+      useMusic.setState({ playing: false })
+      apply(FADE_MS)
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: [SEASON_ATTR] })
 }
 
 /** Радио играет: слышно прямо сейчас (или ждёт жеста пользователя, чтобы начать). */
@@ -575,7 +611,8 @@ function autostart() {
   if (!useUi.getState().logged) return
   const s = useMusic.getState()
   if (!s.tracks.length || s.muted || s.level === 0) return
-  if (!musicAutostartOn()) return
+  // Сезонный трек играет фоном сам, пока игрок не нажал паузу.
+  if (!musicAutostartOn() && !seasonTrack()) return
   // A pause the user asked for outlives the restart, so autostart stays quiet.
   if (!storedPlaying()) return
   if (windowHidden) {
@@ -599,3 +636,7 @@ export function startMusicAfterLogin() {
   if (!inited) initMusic()
   autostart()
 }
+
+// <html data-radio> — радио слышно сейчас (стили и слой темы читают атрибут, а не импортируют модуль:
+// статическая связь перекраивала общие чанки и раздувала стартовый index).
+useMusic.subscribe((s) => globalThis.document?.documentElement?.toggleAttribute('data-radio', radioOn(s)))

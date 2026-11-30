@@ -1,0 +1,2 @@
+/* Метка «Rust» у сборки, которая запускается через Horizon: плотный акцент, срез угла, без обводки и градиента. */
+.rust-badge { display: inline-block; margin-inline-start: 6px; padding: 1px 6px 2px; font-size: 11px; font-weight: 800; line-height: 1.2; letter-spacing: 0.02em; color: #2a1200; background: #ff9a3d; clip-path: var(--px-5, polygon(0 3px, 3px 3px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px))); vertical-align: 1px; }

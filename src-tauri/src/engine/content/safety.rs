@@ -182,6 +182,116 @@ fn counted_findings(disguised: u32, nested: u32) -> Vec<(String, bool)> {
     out
 }
 
+const MILLIDA_PATCH: &str = "Подменяет проверки мода Millida, чтобы открыть косметику без покупки. С ним косметика Millida не работает";
+const MILLIDA_MOD_ID: &str = "millida";
+const LOADER_METADATA: [&str; 4] = ["fabric.mod.json", "quilt.mod.json", "META-INF/mods.toml", "META-INF/neoforge.mods.toml"];
+const MAX_METADATA_BYTES: u64 = 256 * 1024;
+
+/// An add-on to our mod: it declares our mod as a dependency without shipping
+/// our classes. The only such jars seen so far rewrite what the player owns;
+/// the mod itself also refuses foreign patches, this only spares the launch.
+pub(crate) fn patches_millida(path: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    let Ok(mut zip) = zip::ZipArchive::new(file) else { return false };
+    if zip.file_names().any(|name| name.starts_with("net/millida/")) {
+        return false;
+    }
+    LOADER_METADATA.iter().any(|meta| {
+        let Ok(entry) = zip.by_name(meta) else { return false };
+        let mut text = String::new();
+        entry.take(MAX_METADATA_BYTES).read_to_string(&mut text).is_ok() && names_millida(meta, &text)
+    })
+}
+
+fn names_millida(meta: &str, text: &str) -> bool {
+    if meta.ends_with(".toml") {
+        return text.lines().any(|line| {
+            let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+            compact.starts_with("modId=\"millida\"") || compact.starts_with("modId='millida'")
+        });
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else { return false };
+    let fabric = ["depends", "recommends", "suggests"].iter().any(|key| v[key].get(MILLIDA_MOD_ID).is_some());
+    let quilt = v["quilt_loader"]["depends"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|dep| dep.as_str() == Some(MILLIDA_MOD_ID) || dep["id"].as_str() == Some(MILLIDA_MOD_ID));
+    fabric || quilt
+}
+
+/// Jars already read and found not to patch our mod: `name|size|mtime`. A jar's contents do not
+/// change while its size and modification time stay, so a launch opens only new and changed jars
+/// (a hundred-mod build used to be opened jar by jar on every Play, seconds on a slow disk).
+fn patch_scan_memo(profile: &str) -> std::path::PathBuf {
+    profile_dir(profile).join("millida-patch-scan.json")
+}
+
+fn patch_scan_key(jar: &Jar) -> String {
+    let (size, mtime) = super::localmeta::file_stamp(&jar.path);
+    format!("{}|{}|{}", jar.file, size, mtime)
+}
+
+/// The files among `jars` (enabled ones only) that patch our mod, and the memo to store: the keys of
+/// every enabled jar found clean, old ones dropped. Unread jars are read side by side.
+fn scan_for_patches(jars: &[Jar], known: &std::collections::HashSet<String>) -> (Vec<String>, Vec<String>) {
+    let keyed: Vec<(&Jar, String)> = jars.iter().filter(|j| j.enabled).map(|j| (j, patch_scan_key(j))).collect();
+    let mut clean: Vec<String> = keyed.iter().filter(|(_, k)| known.contains(k)).map(|(_, k)| k.clone()).collect();
+    let todo: Vec<&(&Jar, String)> = keyed.iter().filter(|(_, k)| !known.contains(k)).collect();
+    let mut found: Vec<String> = vec![];
+    if !todo.is_empty() {
+        let lanes = todo.len().min(4);
+        let per = todo.len().div_ceil(lanes);
+        let done: Vec<Vec<(String, String, bool)>> = std::thread::scope(|s| {
+            let handles: Vec<_> = todo
+                .chunks(per)
+                .map(|chunk| {
+                    s.spawn(move || {
+                        chunk.iter().map(|(j, k)| (j.file.clone(), k.clone(), patches_millida(&j.path))).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+        });
+        for (file, key, patches) in done.into_iter().flatten() {
+            if patches {
+                found.push(file);
+            } else {
+                clean.push(key);
+            }
+        }
+    }
+    clean.sort();
+    (found, clean)
+}
+
+/// Turns off the add-ons of our mod before a launch with it. Returns the files
+/// turned off and the files that could not be.
+pub(crate) async fn disable_millida_patches(profile: &str) -> Result<(Vec<String>, Vec<String>), String> {
+    let jars = jars_of(profile);
+    let memo = patch_scan_memo(profile);
+    let found: Vec<String> = tauri::async_runtime::spawn_blocking(move || {
+        let mut known: Vec<String> = std::fs::read(&memo).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        known.sort();
+        let set: std::collections::HashSet<String> = known.iter().cloned().collect();
+        let (found, clean) = scan_for_patches(&jars, &set);
+        if clean != known {
+            let _ = write_json_atomic(&memo, &clean);
+        }
+        found
+    })
+    .await
+    .map_err(|e| format!("фоновая задача прервалась: {e}"))?;
+    let (mut off, mut stuck) = (vec![], vec![]);
+    for file in found {
+        match toggle_content(profile, "mod", &file, false) {
+            Ok(()) => off.push(file),
+            Err(e) => stuck.push(format!("{file} ({e})")),
+        }
+    }
+    Ok((off, stuck))
+}
+
 fn blocklist_cache() -> std::path::PathBuf {
     data_dir().join("cache").join("mod-blocklist.json")
 }
@@ -305,9 +415,12 @@ pub async fn scan_safety(profile: String) -> Result<SafetyReport, String> {
     let metas = local_meta_map(&profile, "mod");
 
     let files: Vec<(String, std::path::PathBuf)> = jars.iter().map(|j| (j.file.clone(), j.path.clone())).collect();
-    let scanned: Vec<(Option<String>, Option<String>, Inspection)> =
+    let scanned: Vec<(Option<String>, Option<String>, Inspection, bool)> =
         tauri::async_runtime::spawn_blocking(move || {
-            files.iter().map(|(name, p)| (file_sha1(p), own_mod_sha256(name, p), inspect_jar(p))).collect()
+            files
+                .iter()
+                .map(|(name, p)| (file_sha1(p), own_mod_sha256(name, p), inspect_jar(p), patches_millida(p)))
+                .collect()
         })
         .await
         .map_err(|e| format!("фоновая задача прервалась: {e}"))?;
@@ -322,7 +435,8 @@ pub async fn scan_safety(profile: String) -> Result<SafetyReport, String> {
     };
 
     let mut report = SafetyReport { profile: profile.clone(), checked_at: now_secs(), note, ..Default::default() };
-    for (jar, (sha1, own, inspected)) in jars.iter().zip(scanned) {
+    let patch_reason = MILLIDA_PATCH.to_string();
+    for (jar, (sha1, own, inspected, patch)) in jars.iter().zip(scanned) {
         let sha1 = sha1.unwrap_or_default().to_ascii_lowercase();
         let entry = manifest.iter().find(|e| e.kind == "mod" && e.file_name == jar.file);
         let catalog = if known_remote.contains_key(&sha1) {
@@ -339,7 +453,8 @@ pub async fn scan_safety(profile: String) -> Result<SafetyReport, String> {
             .filter(|t| !t.is_empty())
             .or_else(|| metas.get(&jar.file).map(|m| m.title.clone()).filter(|t| !t.is_empty()))
             .unwrap_or_else(|| jar.file.clone());
-        let v = verdict_for(jar, sha1.clone(), blocked.get(&sha1), catalog, title, inspected);
+        let why = blocked.get(&sha1).or(patch.then_some(&patch_reason));
+        let v = verdict_for(jar, sha1.clone(), why, catalog, title, inspected);
         report.add(v);
     }
     report.worst_first();
@@ -372,8 +487,9 @@ impl SafetyReport {
 
 const MAX_PICKED_FILES: usize = 50;
 
-/// sha1, CurseForge fingerprint, sha256 of a file named like our mod, jar findings and the system antivirus, per picked file.
-type PickedScan = (Option<String>, Option<u32>, Option<String>, Inspection, AvVerdict);
+/// sha1, CurseForge fingerprint, sha256 of a file named like our mod, jar findings, the system antivirus
+/// and whether it patches our mod, per picked file.
+type PickedScan = (Option<String>, Option<u32>, Option<String>, Inspection, AvVerdict, bool);
 
 /// The system antivirus outranks every other source: a hit is "blocked" even
 /// for a catalogue file, because a catalogue only proves where the bytes came from.
@@ -412,7 +528,9 @@ pub async fn scan_picked_files() -> Result<Option<SafetyReport>, String> {
     let scanned: Vec<PickedScan> = tauri::async_runtime::spawn_blocking(move || {
         files
             .iter()
-            .map(|(name, p)| (file_sha1(p), fingerprint_file(p), own_mod_sha256(name, p), inspect_jar(p), defender::scan_file(p)))
+            .map(|(name, p)| {
+                (file_sha1(p), fingerprint_file(p), own_mod_sha256(name, p), inspect_jar(p), defender::scan_file(p), patches_millida(p))
+            })
             .collect()
     })
     .await
@@ -440,14 +558,15 @@ pub async fn scan_picked_files() -> Result<Option<SafetyReport>, String> {
             HashMap::new()
         }
     };
-    if let Some(AvVerdict::Unavailable(why)) = scanned.iter().map(|(.., av)| av).find(|av| matches!(av, AvVerdict::Unavailable(_))) {
+    if let Some(AvVerdict::Unavailable(why)) = scanned.iter().map(|(.., av, _)| av).find(|av| matches!(av, AvVerdict::Unavailable(_))) {
         notes.push(why.clone());
     }
     let official = official_jar_sha256s().await;
 
     let mut report = SafetyReport { checked_at: now_secs(), note: notes.join("
 "), ..Default::default() };
-    for (jar, (sha1, print, own, inspected, av)) in jars.iter().zip(scanned) {
+    let patch_reason = MILLIDA_PATCH.to_string();
+    for (jar, (sha1, print, own, inspected, av, patch)) in jars.iter().zip(scanned) {
         let sha1 = sha1.unwrap_or_default().to_ascii_lowercase();
         let catalog = if modrinth.contains_key(&sha1) {
             Some("modrinth")
@@ -458,7 +577,8 @@ pub async fn scan_picked_files() -> Result<Option<SafetyReport>, String> {
         } else {
             None
         };
-        let v = verdict_for(jar, sha1.clone(), blocked.get(&sha1), catalog, jar.file.clone(), inspected);
+        let why = blocked.get(&sha1).or(patch.then_some(&patch_reason));
+        let v = verdict_for(jar, sha1.clone(), why, catalog, jar.file.clone(), inspected);
         report.add(with_antivirus(v, &av));
     }
     report.worst_first();
@@ -685,6 +805,80 @@ mod tests {
             let catalog = is_official(own.as_deref(), &official).then_some(MILLIDA_SOURCE);
             let v = verdict_for(&jar(name), "c".repeat(40), None, catalog, name.into(), (vec![], 0));
             assert_eq!(v.verdict, want, "{name}: {why}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// jar contents -> is it an add-on that patches our mod. 27.11: a public unlocker
+    /// declared `"depends": {"millida": "*"}` and mixed into our ownership checks.
+    #[test]
+    fn add_ons_of_our_mod_are_told_from_our_mod_and_from_strangers() {
+        use std::io::Write;
+        let class = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0];
+        type Entries = Vec<(&'static str, Vec<u8>)>;
+        let cases: [(&str, Entries, bool, &str); 7] = [
+            (
+                "unlocker",
+                vec![
+                    ("fabric.mod.json", br#"{"id":"millidaunlocker","depends":{"fabricloader":">=0.16","millida":"*"}}"#.to_vec()),
+                    ("com/example/EntitlementsMixin.class", class.clone()),
+                ],
+                true,
+                "the unlocker as published",
+            ),
+            (
+                "renamed",
+                vec![("fabric.mod.json", br#"{"id":"totally-not-it","suggests":{"millida":"*"}}"#.to_vec())],
+                true,
+                "a new id does not hide the dependency",
+            ),
+            (
+                "quilt",
+                vec![("quilt.mod.json", br#"{"quilt_loader":{"id":"x","depends":[{"id":"millida"}]}}"#.to_vec())],
+                true,
+                "Quilt lists dependencies as an array",
+            ),
+            (
+                "forge",
+                vec![("META-INF/mods.toml", b"[[mods]]\nmodId=\"addon\"\n[[dependencies.addon]]\n    modId = \"millida\"\n".to_vec())],
+                true,
+                "Forge names the dependency in its own section",
+            ),
+            (
+                "ours",
+                vec![
+                    ("fabric.mod.json", br#"{"id":"millida","depends":{"millida":"*"}}"#.to_vec()),
+                    ("net/millida/core/MillidaCore.class", class.clone()),
+                ],
+                false,
+                "our own jar, whatever version, is never turned off by this",
+            ),
+            (
+                "sodium",
+                vec![("fabric.mod.json", br#"{"id":"sodium","depends":{"minecraft":"*"}}"#.to_vec())],
+                false,
+                "an ordinary mod",
+            ),
+            (
+                "lookalike",
+                vec![("fabric.mod.json", br#"{"id":"x","depends":{"millida-ish":"*"}}"#.to_vec())],
+                false,
+                "only the exact id of our mod counts",
+            ),
+        ];
+        let dir = std::env::temp_dir().join(format!("millida-safety-addon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, entries, want, why) in cases {
+            let path = dir.join(format!("{name}.jar"));
+            {
+                let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+                for (entry, body) in &entries {
+                    z.start_file(*entry, zip::write::SimpleFileOptions::default()).unwrap();
+                    z.write_all(body).unwrap();
+                }
+                z.finish().unwrap();
+            }
+            assert_eq!(patches_millida(&path), want, "{name}: {why}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

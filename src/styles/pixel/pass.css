@@ -38,6 +38,16 @@
   100% { transform: translate(18px, -90px); opacity: 0; }
 }
 
+.bp.newyear .bp-scene { background: var(--m-night); }
+.bp.newyear .bp-embers > i { background: var(--m-snow); box-shadow: none; animation-name: bp-flake; }
+.bp.newyear .bp-embers > i:nth-child(3n) { background: var(--m-snow-2); }
+@keyframes bp-flake {
+  0% { transform: translate(0, -120px); opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translate(-22px, 160px); opacity: 0; }
+}
+
 .bp-main { grid-column: 1; grid-row: 1; display: grid; gap: 14px; min-width: 0; }
 
 /* ---------- Шапка сезона ---------- */
@@ -79,7 +89,7 @@
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; align-content: center;
   height: 58px; padding: 6px 16px 9px; border: 0; cursor: pointer; text-align: start; font: inherit;
   background: #ffc933; color: #3a2400; clip-path: var(--px-5);
-  box-shadow: inset 0 -4px 0 #c98a00, inset 0 3px 0 #ffe79a;
+  --px-n: 5px; --px-ft: #ffe79a; --px-ft-w: 3px; --px-fb: #c98a00; --px-fb-w: 4px;
 }
 .bp-plus > svg.icon { grid-row: 1 / 3; width: 24px; height: 24px; }
 .bp-plus > span { font-size: 16px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
@@ -110,7 +120,7 @@
 
 /* Слот — обёртка карточки: на ней свечение (drop-shadow на элементе со срезом обрезается). */
 .bp-slot { display: grid; min-width: 0; min-height: 0; }
-.bp-slot.ready { animation: bp-glow 1.6s var(--m-ease-smooth) infinite alternate; }
+.bp-slot.ready { animation: bp-glow 1.6s steps(4, end) infinite alternate; }
 .bp-slot.plus:not(.claimed) { filter: drop-shadow(0 0 8px rgba(255, 190, 60, 0.35)); }
 .bp-slot.plus.ready { animation-name: bp-glow-gold; }
 @keyframes bp-glow { from { filter: drop-shadow(0 0 3px var(--m-accent)); } to { filter: drop-shadow(0 0 16px var(--m-accent)); } }
@@ -168,12 +178,30 @@
 .bp-tag.many, .bp-card.plus .bp-tag.many { font-size: 12px; padding: 4px 7px 5px; white-space: normal; text-align: center; text-wrap: balance; }
 .bp-tag.soon { display: inline-flex; align-items: center; gap: 5px; color: var(--m-fg-muted); font-size: 13px; }
 .bp-tag.soon > svg.icon { width: 13px; height: 13px; }
-.bp-take { position: relative; z-index: 1; padding: 6px 14px 8px; background: var(--m-accent); color: var(--px-on-accent); font-size: 15px; font-weight: 900; line-height: 1; clip-path: var(--px-4); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25); }
-.bp-mark { position: absolute; z-index: 2; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; clip-path: var(--px-4); }
+.bp-take { position: relative; z-index: 1; padding: 6px 14px 8px; background: var(--m-accent); color: var(--px-on-accent); font-size: 15px; font-weight: 900; line-height: 1; clip-path: var(--px-4); --px-n: 4px; --px-fb: rgba(0, 0, 0, 0.25); --px-fb-w: 3px; }
+.bp-mark { position: absolute; z-index: 2; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; clip-path: var(--px-4); --px-n: 4px; }
 .bp-mark > svg.icon { width: 16px; height: 16px; }
-.bp-mark.lock { width: 32px; height: 32px; background: #ffc933; color: #3a2400; box-shadow: inset 0 -3px 0 #c98a00, inset 0 2px 0 #ffe79a; }
+.bp-mark.lock { width: 32px; height: 32px; background: #ffc933; color: #3a2400; --px-ft: #ffe79a; --px-ft-w: 2px; --px-fb: #c98a00; --px-fb-w: 3px; }
 .bp-mark.lock > svg.icon { width: 20px; height: 20px; }
+.bp-slot.missed .bp-mark.lock { background: var(--m-locked); color: var(--m-fg-faint); --px-ft: transparent; --px-fb: var(--m-shade); }
+.bp-card.missed .bp-art, .bp-card.missed .bp-tag { opacity: 0.45; }
+.bp-slot.burned .bp-mark.burn, .bp-card.burned .bp-mark.burn { width: 32px; height: 32px; background: var(--m-locked); color: var(--m-fg-faint); --px-fb: var(--m-shade); --px-fb-w: 3px; }
+.bp-mark.burn > svg.icon { width: 20px; height: 20px; }
+.bp-card.burned .bp-art { filter: grayscale(1); }
 .bp-mark.got { background: var(--m-accent); color: var(--px-on-accent); }
+
+.bp-part { display: grid; justify-items: center; gap: 3px; min-width: 52px; }
+.bp-part > small { color: var(--m-fg); font-size: 12px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 2px 0 var(--m-shade); }
+.bp-excl.fin { background: #fff1b0; color: #3a2400; }
+/* Финал календаря: 29 и 30 — фиолетовая рамка и сильное свечение, 31 — золотая; ореол и пульс уже у data-glow. */
+.bp-card.fin1:not(.ready, .claimed, .burned) { --px-ol: #d9b8ff; --px-ol-w: 4px; }
+.bp-card.fin2:not(.ready, .claimed, .burned) { --px-ol: #fff8d0; --px-ol-w: 4px; }
+.bp-col:has(.bp-card.fin1) .bp-day { background-color: #b36bff; color: #fff; --px-fb: #6a2fb0; }
+.bp-col:has(.bp-card.fin2) .bp-day { background-color: #fff1b0; color: #3a2400; --px-fb: #c98a00; min-width: 44px; height: 38px; font-size: 20px; }
+.bp-excl {
+  position: relative; z-index: 1; max-width: 100%; margin-bottom: 4px; padding: 3px 7px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--m-gold); color: var(--m-gold-ink); font-size: 12px; font-weight: 900; line-height: 1.1; clip-path: var(--px-4);
+}
 
 /* Линия прогресса: отрезки столбцов сливаются в одну дорожку, номер дня — на ней. */
 .bp-node { position: relative; display: grid; place-items: center; }
@@ -219,6 +247,7 @@
 @keyframes bp-hit { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
 
 .bp-below { display: grid; gap: 12px; }
+.bp-below:empty { display: none; }
 .bp-skel { display: block; height: 560px; }
 .modal.dp2:has(> .bp) { width: 1100px; padding: 0; overflow: visible; background: transparent; }
 
@@ -233,8 +262,50 @@
   .bp-hero-cta { margin-left: 0; width: 100%; }
 }
 
+
+/* ---------- Свечение по редкости (30.11.2026, приказ владельца: «вау» с первого взгляда) ----------
+   Легендарное — золотая плита, белая окантовка и пульсирующий ореол; эпическое — сильный ореол цвета редкости;
+   редкое — тёплый отсвет без движения. Ореол — прямоугольная тень на псевдоэлементе слота, анимируется
+   только его opacity (без перерисовки фильтров), шаги по «ступенькам» как у остального пропуска.
+   Слот — обёртка карточки, потому что тень на элементе со срезом угла обрезается. Валюта не светится,
+   полученные клетки гаснут. Лёгкий режим (13-lite) останавливает пульс сам, reduced-motion — ниже. */
+.bp-slot[data-glow] { position: relative; }
+.bp-slot[data-glow]::before {
+  content: ''; position: absolute; inset: 4px; pointer-events: none;
+  box-shadow: 0 0 var(--bp-halo-blur, 14px) var(--bp-halo-spread, 2px) var(--bp-halo, #ffc933);
+  opacity: var(--bp-halo-o, 0.6);
+}
+.bp-slot[data-glow='rare'] { --bp-halo: #ffc933; --bp-halo-blur: 12px; --bp-halo-spread: 0px; --bp-halo-o: 0.4; }
+.bp-slot[data-glow='epic'] { --bp-halo: var(--m-rarity-epic); --bp-halo-blur: 26px; --bp-halo-spread: 5px; }
+.bp-slot[data-glow='epic']::before { animation: bp-halo 1.8s steps(6, end) infinite alternate; }
+.bp-slot[data-glow='legend'] { --bp-halo: #ffc933; --bp-halo-blur: 40px; --bp-halo-spread: 12px; }
+.bp-slot[data-glow='legend']::before { animation: bp-halo 1.4s steps(6, end) infinite alternate; }
+@keyframes bp-halo { from { opacity: 0.35; } to { opacity: 1; } }
+
+.bp-slot[data-glow='rare'] .bp-card:not(.ready, .claimed) { --px-ol: #e8b84a; --px-ol-w: 2px; }
+.bp-slot[data-glow='epic'] .bp-card:not(.ready, .claimed) {
+  --px-ol: color-mix(in srgb, var(--m-rarity-epic) 70%, #fff); --px-ol-w: 3px;
+  background-color: color-mix(in srgb, var(--m-rarity-epic) 38%, #16121f);
+}
+.bp-slot[data-glow='legend'] .bp-card:not(.ready, .claimed) {
+  --px-ol: #fff8d0; --px-ol-w: 4px; --px-ft: #fff1b0; --px-ft-w: 5px; --px-fb: #a8690a;
+  background-color: #e0a018;
+  transform: scale(1.05);
+}
+.bp-slot[data-glow='legend'] { z-index: 2; }
+.bp-slot[data-glow='legend'] .bp-card.locked:hover { background-color: #efb42a; }
+.bp-slot[data-glow='legend'] .bp-art { filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.35)) drop-shadow(0 0 14px rgba(255, 220, 120, 0.8)); }
+.bp-slot[data-glow='legend'] .bp-tag { color: #3a2400; background: #fff1b0; }
+/* Искра в углу: два пикселя мигают по очереди. */
+.bp-slot[data-glow='legend']::after {
+  content: ''; position: absolute; z-index: 2; top: 10px; right: 12px; width: 6px; height: 6px; pointer-events: none;
+  background: #fff; box-shadow: -6px 0 #fff, 6px 0 #fff, 0 -6px #fff, 0 6px #fff;
+  animation: bp-twinkle 1.6s steps(1, end) infinite;
+}
+@keyframes bp-twinkle { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   .bp-l, .bp-embers { transform: none !important; }
-  .bp-embers > i, .bp-shine, .bp-claim .px-icon, .bp-card.ready .bp-art, .bp-slot.ready, .bp-bar > i.now { animation: none; }
+  .bp-embers > i, .bp-shine, .bp-claim .px-icon, .bp-card.ready .bp-art, .bp-slot.ready, .bp-bar > i.now, .bp-slot[data-glow]::before, .bp-slot[data-glow]::after { animation: none; }
   .bp-shine { display: none; }
 }

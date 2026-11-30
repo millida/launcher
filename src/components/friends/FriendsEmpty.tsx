@@ -1,5 +1,4 @@
 import { Icon } from '../Icon'
-import { PlayTogether } from './PlayTogether'
 import { useT } from '../../i18n'
 
 /**
@@ -19,7 +18,6 @@ export function FriendsEmpty({ myNick, onFind }: { myNick: string; onFind: () =>
         </button>
         {myNick ? <p className="faint-note">{t('Тебя найдут по нику {nick}', { nick: myNick })}</p> : null}
       </div>
-      <PlayTogether />
     </>
   )
 }

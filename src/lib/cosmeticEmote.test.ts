@@ -204,3 +204,42 @@ describe('an emote keeps the cape on the back', () => {
     })
   }
 })
+
+/**
+ * A solo emote without a skeleton must turn its parts the way the same clip does with one. The fix for
+ * paired clips (their own axes, see duoPreview.ts) once reversed every clip, and solo emotes bent inside out.
+ */
+describe('an emote without a skeleton turns its parts like the same emote with one', () => {
+  const clip = readAnimations({
+    'animation.rig.reach': {
+      loop: true,
+      animation_length: 2,
+      bones: {
+        arm_right: { rotation: { '0': [0, 0, 0], '1': [-80, 0, 20], '2': [0, 0, 0] } },
+        arm_left: { rotation: { '0': [0, 0, 0], '1': [-30, 0, -40], '2': [0, 0, 0] } },
+        head: { rotation: { '0': [0, 0, 0], '1': [25, 30, 0], '2': [0, 0, 0] } },
+      },
+    },
+  })
+  const sequence = emoteSequence(clip, clip['animation.rig.reach']!)!
+  const pose = (geometry?: unknown) => {
+    const emote = new CosmeticEmote(sequence, geometry)
+    emote.paused = true
+    emote.progress = 1
+    const f = figure()
+    emote.update(f, 0)
+    return f
+  }
+  const down = (part: Group) => new Vector3(0, -1, 0).applyEuler(part.rotation)
+  const front = (part: Group) => new Vector3(0, 0, 1).applyEuler(part.rotation)
+
+  it('arms and head point the same way', () => {
+    const skeleton = pose(rig(24))
+    const plain = pose()
+    for (const [part, at] of [['rightArm', down], ['leftArm', down], ['head', front]] as const) {
+      const a = at(skeleton.skin[part]!)
+      const b = at(plain.skin[part]!)
+      expect(a.angleTo(b), `${part} goes the other way without a skeleton`).toBeLessThan(0.2)
+    }
+  })
+})

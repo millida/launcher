@@ -12,6 +12,10 @@ import { questState } from './packQuests'
 import type { WeeklyPath } from './weekly'
 import type { PackQuest } from '../../lib/rubies'
 import { useT } from '../../i18n'
+import '../../styles/pixel/fair.css'
+
+/** «Новогодние сундучки» (ТЗ нового года, 7.2): тот же сундук в инеевом цвете, на сугробе. */
+const WINTER_TINT = '#e9eeff'
 
 /**
  * Задания (ТЗ v3, 06.10.2026): одна большая кнопка-подарок «Забрать» и ряд
@@ -86,10 +90,12 @@ export function BonusesSection({ on }: { on: boolean }) {
         <h2>{t('Бонусы')}</h2>
       </div>
       <div className="bn">
-        <div className="card bn-play">
+        <div className={'card bn-play' + (view.theme === 'newyear' ? ' is-winter' : '')}>
           <div className="bn-head">
             <b>
-              {t('Сундуки за игру · {n} из {limit}', { n: view.claimed, limit: view.limit })}
+              {view.theme === 'newyear'
+                ? t('Новогодние сундучки · {n} из {limit}', { n: view.claimed, limit: view.limit })
+                : t('Сундуки за игру · {n} из {limit}', { n: view.claimed, limit: view.limit })}
             </b>
             <span className="bn-reset">
               <Icon id="i-clock" />
@@ -103,7 +109,7 @@ export function BonusesSection({ on }: { on: boolean }) {
               return (
                 <div key={i} className={'bn-slot is-' + state}>
                   <span className="bn-slot-art">
-                    <ChestLive ready={state === 'ready'} tier="COMMON" size={72} />
+                    <ChestLive ready={state === 'ready'} tier="COMMON" tint={view.theme === 'newyear' ? WINTER_TINT : undefined} size={72} />
                   </span>
                   {state === 'got' ? (
                     <b className="bn-slot-got">

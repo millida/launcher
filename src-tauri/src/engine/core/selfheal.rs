@@ -1,11 +1,12 @@
-// Self-heal: if the UI did not come up 25 seconds after start, the launcher downloads an update itself and runs the installer, at most three times.
+// Self-heal: if the UI did not come up 60 seconds after start, the launcher downloads a newer build itself and runs the installer, at most three times.
+// With no newer build, Windows restarts the window with a clean WebView2 profile and then without the GPU (webview_health.rs).
 // The installer goes through the same signature check as a normal update. The attempt counter is stored in selfheal.json.
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
 use super::paths::{data_dir, is_flatpak, write_json_atomic};
-use super::selfupdate::{fallback_latest, fallback_stage, is_newer, run_installer};
+use super::selfupdate::{fallback_latest, fallback_stage, is_newer, run_installer, FallbackUpdate};
 
 // Native recovery path: the normal updater runs inside the webview, so a broken
 // webview leaves no way to update. The core watches for a startup signal from
@@ -14,7 +15,8 @@ use super::selfupdate::{fallback_latest, fallback_stage, is_newer, run_installer
 
 // Must exceed the slowest frontend boot: firing on a healthy launcher is worse
 // than a missed recovery.
-const BOOT_GRACE: Duration = Duration::from_secs(25);
+const BOOT_GRACE: Duration = Duration::from_secs(60);
+const UNOPENED_LOOKUP: Duration = Duration::from_secs(10);
 const MAX_ATTEMPTS: u32 = 3;
 const DOWNLOAD_PAGE: &str = "https://millida.net/launcher";
 const DOWNLOAD_BUTTON: &str = concat!("Скачать", " / Download");
@@ -79,23 +81,67 @@ pub fn arm_selfheal(app: &AppHandle) {
     super::selfupdate::sweep_retired_bundles();
 
     let app = app.clone();
+    let unopened = crate::webview_health::unopened();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(BOOT_GRACE).await;
-        if frontend_ready() {
-            return;
+        if unopened.is_none() {
+            tokio::time::sleep(BOOT_GRACE).await;
+            if frontend_ready() {
+                return;
+            }
         }
-        match heal(&app).await {
+        match heal(&app, unopened.is_some()).await {
             // The installer needs this process gone: otherwise it hits locked
             // files and on unix the new copy never starts.
             Ok(true) => app.exit(0),
             Ok(false) => {}
-            Err(e) => offer_manual_download(&e).await,
+            Err(_) if frontend_ready() => {}
+            Err(e) => match unopened {
+                Some(reason) => tell_unopened(&app, reason).await,
+                None if crate::webview_health::page_steps_spent() => tell_page_failed(&app, e).await,
+                None => offer_manual_download(&e).await,
+            },
         }
     });
 }
 
+#[cfg(windows)]
+async fn tell_unopened(app: &AppHandle, reason: String) {
+    if let Err(e) = tokio::task::spawn_blocking(move || super::crash::webview_failure_box(&reason)).await {
+        eprintln!("[selfheal] the failure box was interrupted: {e}");
+    }
+    app.exit(1);
+}
+
+#[cfg(not(windows))]
+async fn tell_unopened(_app: &AppHandle, reason: String) {
+    offer_manual_download(&reason).await;
+}
+
+#[cfg(windows)]
+async fn tell_page_failed(app: &AppHandle, report: String) {
+    if let Err(e) = tokio::task::spawn_blocking(move || super::crash::page_failure_box(&report)).await {
+        eprintln!("[selfheal] the failure box was interrupted: {e}");
+    }
+    app.exit(1);
+}
+
+#[cfg(not(windows))]
+async fn tell_page_failed(_app: &AppHandle, report: String) {
+    offer_manual_download(&report).await;
+}
+
+async fn latest_release(app: &AppHandle, unopened: bool) -> Result<Option<FallbackUpdate>, String> {
+    if !unopened {
+        return fallback_latest(app).await;
+    }
+    match tokio::time::timeout(UNOPENED_LOOKUP, fallback_latest(app)).await {
+        Ok(found) => found,
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 // Automatic reinstall without asking the user. Runs only when the window never came alive. The update signature is checked in fallback_stage.
-async fn heal(app: &AppHandle) -> Result<bool, String> {
+async fn heal(app: &AppHandle, unopened: bool) -> Result<bool, String> {
     let version = app.package_info().version.to_string();
     let mut st = load_state(&version);
     if st.attempts >= MAX_ATTEMPTS {
@@ -105,10 +151,27 @@ async fn heal(app: &AppHandle) -> Result<bool, String> {
         ));
     }
 
-    let upd = fallback_latest(app).await?.ok_or_else(|| "обновление недоступно".to_string())?;
+    let found = latest_release(app, unopened).await;
+    // The window is there but its page never started, and no newer build is waiting: a reinstall puts back the same
+    // files and keeps the same WebView2 profile (reports of 09–11.2026, «на сервере обновлений та же версия»). A clean
+    // profile, then a start without the GPU, run in a new process instead; this one ends for it.
+    let newer = matches!(&found, Ok(Some(u)) if is_newer(&u.version, &version));
+    if !unopened && !newer {
+        // A slow machine may have opened the page while the manifest was read: a restart would throw it away.
+        if frontend_ready() {
+            return Ok(false);
+        }
+        if crate::webview_health::retry_page() {
+            std::process::exit(0);
+        }
+        if crate::webview_health::page_steps_spent() {
+            return Err(crate::webview_health::page_report());
+        }
+    }
+    let upd = found?.ok_or_else(|| "обновление недоступно".to_string())?;
     // Reinstalling the same version is allowed once: it repairs a corrupted
     // install but cannot fix a broken release.
-    if !is_newer(&upd.version, &version) && st.attempts > 0 {
+    if !is_newer(&upd.version, &version) && (unopened || st.attempts > 0) {
         return Err(format!("на сервере обновлений та же версия {}", upd.version));
     }
 

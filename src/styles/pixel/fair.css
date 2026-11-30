@@ -1,0 +1,65 @@
+/* ============================================================
+   Новогодняя ярмарка (ТЗ нового года, раздел 10; служба шлёт nightMarket.theme = "fair", 14.12–10.01):
+   полосатый навес палатки и гирлянда над рядом, карточки — подарки с лентой и бантом,
+   золотая карточка (−50%) — золотая лента. Только пиксели: полосы и клетки без сглаживания,
+   гирлянда мигает шагами и стоит при «меньше движения».
+   ============================================================ */
+.td-fair { position: relative; padding-top: 4px; }
+.td-fair-top { display: grid; gap: 0; margin: 0 0 6px; }
+.td-awning {
+  display: block; height: 22px;
+  background: repeating-linear-gradient(90deg, #c8323a 0 24px, #f4efe6 24px 48px);
+  /* Зубцы навеса: нижний край ступенями по 12 px. */
+  -webkit-mask: linear-gradient(#000 0 0) top / 100% 14px no-repeat,
+    repeating-linear-gradient(90deg, #000 0 12px, transparent 12px 24px) bottom / 100% 8px no-repeat;
+  mask: linear-gradient(#000 0 0) top / 100% 14px no-repeat,
+    repeating-linear-gradient(90deg, #000 0 12px, transparent 12px 24px) bottom / 100% 8px no-repeat;
+}
+.td-garland {
+  display: block; height: 8px; margin-top: 4px;
+  background:
+    repeating-linear-gradient(90deg, #ffd25a 0 6px, transparent 6px 24px, #5ad06a 24px 30px, transparent 30px 48px, #ff5a64 48px 54px, transparent 54px 72px, #5ab8ff 72px 78px, transparent 78px 96px)
+    0 0 / 96px 6px repeat-x,
+    linear-gradient(#2a3a2c 0 0) 0 0 / 100% 2px no-repeat;
+  animation: td-garland 1.6s steps(1, end) infinite;
+}
+@keyframes td-garland { 50% { background-position: 24px 0, 0 0; } }
+
+/* Карточка-подарок: верхняя грань — лента, по центру — бант из клеток. */
+.td-card.is-fair { --px-ft: #c8323a; --px-ft-w: 6px; }
+.td-card.is-fair.is-top { --px-ft: #e9b93c; --px-ft-w: 6px; background: color-mix(in srgb, #e9b93c 14%, var(--m-surface-2)); }
+.td-bow {
+  position: absolute; z-index: 3; top: 0; left: 50%; width: 24px; height: 12px; transform: translateX(-50%);
+  pointer-events: none;
+  background:
+    linear-gradient(#ffd25a 0 0) 9px 0 / 6px 12px no-repeat,
+    linear-gradient(#c8323a 0 0) 0 2px / 9px 8px no-repeat,
+    linear-gradient(#c8323a 0 0) 15px 2px / 9px 8px no-repeat;
+}
+.td-card.is-top .td-bow {
+  background:
+    linear-gradient(#fff3c4 0 0) 9px 0 / 6px 12px no-repeat,
+    linear-gradient(#e9b93c 0 0) 0 2px / 9px 8px no-repeat,
+    linear-gradient(#e9b93c 0 0) 15px 2px / 9px 8px no-repeat;
+}
+@media (prefers-reduced-motion: reduce) { .td-garland { animation: none; } }
+:root.m-lite .td-garland { animation: none; }
+
+/* ---------- «Новогодние сундучки» (ТЗ 7.2): сундук на сугробе, на плашке падают снежинки ---------- */
+.bn-play.is-winter {
+  /* Плитка 96×96 с пятью клетками снега 3×3: редкий падающий снег, без сглаживания. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' shape-rendering='crispEdges'%3E%3Cg fill='%23e9eeff'%3E%3Crect x='18' y='12' width='3' height='3' opacity='.55'/%3E%3Crect x='61' y='35' width='3' height='3' opacity='.4'/%3E%3Crect x='37' y='70' width='3' height='3' opacity='.5'/%3E%3Crect x='83' y='81' width='3' height='3' opacity='.35'/%3E%3Crect x='6' y='52' width='3' height='3' opacity='.3'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+.bn-play.is-winter .bn-slot-art { position: relative; }
+.bn-play.is-winter .bn-slot-art::after {
+  content: ''; position: absolute; left: 50%; bottom: 2px; width: 84px; height: 12px; transform: translateX(-50%);
+  pointer-events: none;
+  /* Сугроб ступенями: широкое основание и две ступени к середине. */
+  background:
+    linear-gradient(#f4f9ff 0 0) 0 6px / 84px 6px no-repeat,
+    linear-gradient(#f4f9ff 0 0) 12px 3px / 60px 3px no-repeat,
+    linear-gradient(#f4f9ff 0 0) 27px 0 / 30px 3px no-repeat,
+    linear-gradient(#c9dcf2 0 0) 0 10px / 84px 2px no-repeat;
+}
+.bn-play.is-winter .bn-slot.is-got .bn-slot-art::after { opacity: 0.4; }

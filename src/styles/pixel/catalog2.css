@@ -1034,7 +1034,6 @@
 :root .cp-card .cp-act { width: 100%; height: 34px; }
 .cp-face.skel { cursor: default; }
 .cp-skel-line { height: 14px; width: 70%; }
-.card.cp-fail { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; }
 
 .mr-star {
   position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; cursor: pointer;
@@ -1074,3 +1073,28 @@
 @media (max-width: 1100px) {
   .mr-groups-row { display: flex; flex-wrap: wrap; justify-content: center; }
 }
+
+/* ── Ряд фильтров (01.12.2026): чипы с выпадающими списками вместо колонки ── */
+.mr-layout.is-bar { grid-template-columns: minmax(0, 1fr); }
+.mr-fbar { position: relative; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.mr-fbar.cat-skel { pointer-events: none; }
+.cf-chip { position: relative; min-width: 0; }
+.cf-pair { display: inline-flex; gap: 2px; }
+.seg.cf-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; max-width: 260px; padding: 0 10px; font: 600 13px/1 var(--m-font); color: var(--m-fg-muted); background-color: var(--m-surface-2); }
+.seg.cf-btn:hover { color: var(--m-fg); }
+:root:root .seg.cf-btn.on, :root:root .seg.cf-x.on { color: var(--px-on-accent); background-color: var(--m-accent); --px-ft: var(--px-btn-t); --px-fb: var(--px-btn-b); }
+.seg.cf-btn svg, .seg.cf-x svg, .seg.cf-reset svg { width: 14px; height: 14px; flex: none; }
+.seg.cf-x { width: 32px; height: 32px; padding: 0; justify-content: center; }
+.seg.cf-reset { height: 32px; padding: 0 10px; font: 700 13px/1 var(--m-font); color: var(--m-accent); background-color: transparent; }
+.cf-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-sort { margin-inline-start: auto; }
+.cf-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; display: flex; flex-direction: column; gap: 6px; width: 240px; padding: 8px; background-color: var(--m-surface); }
+.cf-sort .cf-pop { left: auto; right: 0; }
+.cf-pop.is-wide { width: 280px; }
+.cf-list { display: flex; flex-direction: column; gap: 2px; max-height: min(320px, 50vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.cf-opt { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 0; background: transparent; color: var(--m-fg-muted); font: 600 13px/1 var(--m-font); text-align: left; cursor: pointer; }
+.cf-opt:hover { background-color: var(--m-surface-2); color: var(--m-fg); }
+.cf-opt.is-on { color: var(--m-fg); }
+.cf-opt .mr-key-n { margin-inline-start: auto; }
+@media (max-width: 1023px) { .seg.cf-btn, .seg.cf-x, .seg.cf-reset { height: 40px; } .seg.cf-x { width: 40px; } .cf-opt { height: 40px; } .cf-sort { margin-inline-start: 0; } .cf-pop { max-width: calc(100vw - 32px); } }
+:root:root .cf-opt { flex-direction: row; flex: none; justify-content: flex-start; align-items: center; text-align: left; }

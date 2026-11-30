@@ -8,9 +8,11 @@ describe('lobby ambience calendar', () => {
     ['Halloween week starts on the 20th of October', at(10, 20), 'halloween'],
     ['and lasts through the 2nd of November', at(11, 2), 'halloween'],
     ['ordinary November has nothing', at(11, 15), null],
-    ['snow from the 10th of December', at(12, 10), 'winter'],
+    ['the last day of November has no snow yet', at(11, 30), null],
+    ['snow from the 1st of December', at(12, 1), 'winter'],
     ['New Year fireworks win over snow on the 31st', at(12, 31), 'newyear'],
     ['fireworks end after the 2nd of January', at(1, 3), 'winter'],
+    ['snow lasts through the 20th of January', at(1, 20), 'winter'],
     ['snow ends after the 20th of January', at(1, 21), null],
   ]
   for (const [why, date, want] of seasons) test(why, () => expect(seasonOf(date)).toBe(want))

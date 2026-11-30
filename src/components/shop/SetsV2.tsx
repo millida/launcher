@@ -5,6 +5,7 @@ import { Ruby } from '../Ruby'
 import type { ItemRef, SetColorwayView, SetView } from '../../lib/rubies'
 import { payablePrice } from '../../lib/rubies'
 import { Dots, PxThumb, THEME_TONE, defaultWay } from './Sets'
+import { fitSlots } from './setFit'
 import { SetShot, ShopStage } from './ShopStage'
 import { warmOutfitShots } from '../../lib/outfitShotLazy'
 import { Countdown, Head } from './parts'
@@ -28,11 +29,13 @@ export interface SetActs {
   /** Подписчик: рядом с ценой зачёркнута цена без скидок. */
   sub?: boolean
   onBuyItem?: (item: ItemRef, price: number) => void
+  /** Рядом с лентой стоит фигура игрока (гардероб): нажатие на набор ставит его на неё, окна примерки нет. */
+  onTry?: (set: SetView, way: SetColorwayView) => void
 }
 
-const items = (way: SetColorwayView) => way.items.map((x) => x.item)
+const items = (way: SetColorwayView, set?: SetView) => (set?.bundle ? fitSlots(way) : way.items.map((x) => x.item))
 const full = (way: SetColorwayView) => way.have >= way.items.length
-const shownOf = (way: SetColorwayView, off: readonly string[]) => items(way).filter((it) => !off.includes(it.code))
+const shownOf = (way: SetColorwayView, off: readonly string[], set?: SetView) => items(way, set).filter((it) => !off.includes(it.code))
 
 type WayItem = SetColorwayView['items'][number]
 
@@ -150,11 +153,11 @@ function Stand({
   const t = useT()
   return (
     <div className={'card sv-stand' + (hero ? ' is-hero' : '')} style={{ ['--sh-tone' as string]: THEME_TONE[set.theme] }} data-kind="set" data-id={set.id}>
-      <ShopStage on={on} items={shown ?? items(way)} />
+      <ShopStage on={on} items={shown ?? items(way, set)} />
       <span className="sv-corner">
-        {hero ? <span className="sv-daytag">{t('Набор дня')}</span> : null}
+        {hero && !set.bundle ? <span className="sv-daytag">{t('Набор дня')}</span> : null}
         {!full(way) ? <OffBadge pct={way.discountPct} /> : null}
-        {set.ofDay ? <DayClock to={refreshAt} onEnd={onEnd} /> : null}
+        {set.ofDay ? <DayClock to={refreshAt} onEnd={onEnd} /> : set.endsAt ? <DayClock to={set.endsAt} onEnd={onEnd} /> : null}
       </span>
       <div className="sv-stand-foot">
         <span className="sv-stand-id">
@@ -193,7 +196,7 @@ function SetCard({
   onToggle: (code: string) => void
 }) {
   const t = useT()
-  const shown = shownOf(way, off)
+  const shown = shownOf(way, off, set)
   return (
     <div
       role="listitem"
@@ -204,7 +207,10 @@ function SetCard({
     >
       <button className="sv-card-pick" aria-pressed={picked} aria-label={set.title} data-track="set_open" onClick={onPick}>
         <SetShot items={shown} />
-        <span className="sv-corner">{!full(way) ? <OffBadge pct={way.discountPct} /> : null}</span>
+        <span className="sv-corner">
+          {!full(way) ? <OffBadge pct={way.discountPct} /> : null}
+          {set.endsAt ? <DayClock to={set.endsAt} /> : null}
+        </span>
         <span className="sv-card-look">
           <Icon id="i-eye" />
         </span>
@@ -212,10 +218,11 @@ function SetCard({
       <b className="sv-card-name">{set.title}</b>
       {/* Что даёт набор — вещи значками (07.10.2026: «сразу видно, что в нём»). */}
       <span className="sv-card-items" aria-label={t('Вещей: {n}', { n: way.items.length })}>
-        {way.items.slice(0, 5).map((x) => {
+        {(set.bundle ? [...way.items].sort((a, b) => b.price - a.price) : way.items).slice(0, 5).map((x) => {
           const hidden = off.includes(x.item.code)
           return <ItemToggle key={x.item.code} x={x} off={hidden} last={!hidden && shown.length === 1} onToggle={() => onToggle(x.item.code)} />
         })}
+        {set.bundle && way.items.length > 5 ? <b className="sv-more">+{way.items.length - 5}</b> : null}
       </span>
       {!full(way) ? <PriceRiseTag rise={setPriceRise(way.priceRise, way.price)} then={way.priceRise?.price} /> : null}
       <PriceBtn set={set} way={way} acts={acts} />
@@ -264,13 +271,13 @@ export function SetsSection({ sets, refreshAt, onEnd, on, acts }: { sets: SetVie
       ) : (
         <div className="sv-rail-wrap sv-rail-only">
           <div className="sv-rail" ref={rail} role="list" aria-label={t('Наборы')}>
-            {sets.map((set) => (
+            {[...sets].sort((a, b) => Number(!!b.bundle) - Number(!!a.bundle)).map((set) => (
               <SetCard
                 key={set.id}
                 set={set}
                 way={wayOf(set)}
                 picked={set.id === openId}
-                onPick={() => setOpenId(set.id)}
+                onPick={() => (acts.onTry ? acts.onTry(set, wayOf(set)) : setOpenId(set.id))}
                 acts={acts}
                 off={offOf(set)}
                 onToggle={(code) => toggle(set, code)}
@@ -296,11 +303,11 @@ export function SetsSection({ sets, refreshAt, onEnd, on, acts }: { sets: SetVie
                 <button className="sv-try-x" aria-label={t('Закрыть')} onClick={() => setOpenId(null)}>
                   <Icon id="i-x" />
                 </button>
-                <Stand set={open} way={wayOf(open)} onPick={(name) => setPick((p) => ({ ...p, [open.id]: name }))} refreshAt={refreshAt} onEnd={onEnd} on={on} acts={acts} shown={shownOf(wayOf(open), offOf(open))} />
+                <Stand set={open} way={wayOf(open)} onPick={(name) => setPick((p) => ({ ...p, [open.id]: name }))} refreshAt={refreshAt} onEnd={onEnd} on={on} acts={acts} shown={shownOf(wayOf(open), offOf(open), open)} />
                 <ul className="sv-try-items">
                   {wayOf(open).items.map((x) => {
                     const hidden = offOf(open).includes(x.item.code)
-                    const last = !hidden && shownOf(wayOf(open), offOf(open)).length === 1
+                    const last = !hidden && shownOf(wayOf(open), offOf(open), open).length === 1
                     return (
                       <li key={x.item.code} className={x.owned ? 'own' : ''}>
                         <ItemToggle x={x} off={hidden} last={last} onToggle={() => toggle(open, x.item.code)} />

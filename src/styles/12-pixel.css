@@ -154,6 +154,8 @@
   .host-cat-card, .srv-feature, .shot-card, .wm-card, .toast, .mk-menu, .tour-card, .wp-pop,
   .chat-emoji-btn, .wp-item.wp-item-add, .m-slider-thumb,
   .gf,
+  /* pass.css, daily.css */
+  .bp-mark, .bp-take, .bp-plus, .plus-badge,
   /* builds.css */
   .bx-kbd, .nb-loader, .nb-loader.on, .imp-way, .inst-tab.on, .bx-audit,
   /* catalog.css */

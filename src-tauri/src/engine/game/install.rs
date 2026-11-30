@@ -3,7 +3,7 @@
 // (fallback through the Millida mirror, see core/mirror.rs). Every file is checked against the hash from their own lists.
 // The Forge and NeoForge installers run under Java, so their hash is checked before they start. Writes to the game folder and to data/tmp of the launcher.
 use super::pipeline::graph::{work_begins, Graph, Node};
-use super::pipeline::plan::{fabric_plan, forge_plan, merge, version_plan, LibJob, LoaderPart, Merged, VersionPlan};
+use super::pipeline::plan::{fabric_natives, fabric_plan, forge_plan, merge, version_plan, LibJob, LoaderPart, Merged, VersionPlan};
 #[cfg(test)]
 use super::pipeline::plan::maven_base;
 use super::pipeline::progress::Board;
@@ -47,10 +47,48 @@ fn installer_tail(out: &std::process::Output) -> String {
     tail.chars().take(400).collect()
 }
 
+/// The installer's processors download on their own (Java's sockets, not ours), and a line dropped or a host
+/// that did not answer ends them with one of these. 24 players in 3 days (30.11.2026): "Failed to run
+/// processor: java.net.ConnectException: Connection timed out".
+const NETWORK_MARKS: [&str; 7] = [
+    "ConnectException",
+    "SocketTimeoutException",
+    "UnknownHostException",
+    "SocketException",
+    "Connection timed out",
+    "Connection reset",
+    "Read timed out",
+];
+
+fn installer_network_failure(out: &std::process::Output) -> bool {
+    if out.status.success() {
+        return false;
+    }
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+    NETWORK_MARKS.iter().any(|m| said.contains(m))
+}
+
+/// Pauses before the repeats of an installer that lost its network (the line often comes back within seconds).
+const INSTALLER_NET_PAUSES: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(15)];
+
+/// A wait that a cancel of «Играть» cuts short.
+fn pause_unless_stopped(total: Duration, stop: Option<&Halt>) {
+    let end = std::time::Instant::now() + total;
+    while std::time::Instant::now() < end && !stop.is_some_and(|s| s.cancelled()) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 fn installer_failure(out: &std::process::Output) -> String {
     let tail = installer_tail(out);
     if tail.is_empty() {
         return "Инсталлер загрузчика завершился с ошибкой и ничего не сообщил — чаще всего это антивирус или нет доступа к папке игры".into();
+    }
+    if installer_network_failure(out) {
+        return format!(
+            "Инсталлер загрузчика завершился с ошибкой: {} — не удалось связаться с сервером библиотек: проверь интернет, VPN и антивирус и нажми «Играть» ещё раз",
+            tail
+        );
     }
     format!("Инсталлер загрузчика завершился с ошибкой: {}", tail)
 }
@@ -681,15 +719,21 @@ async fn take_over_mojmaps(step: &MojmapsStep, dest: &Path, installer: &Path, na
 /// installer jar, and the class to start.
 type ShadowProfile = (PathBuf, std::ffi::OsString, String);
 
+/// The installer patches the client in about a minute and up to ten on a slow disk; past this it is hung.
+const INSTALLER_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// Runs the loader installer for a client. The shadow folder is removed once
 /// the JVM exits.
 fn run_installer(java: &Path, installer: &Path, root: &Path, shadow: Option<&ShadowProfile>, stop: Option<&Halt>) -> Result<std::process::Output, String> {
     // Runs the Forge/NeoForge installer, already checked by hash, under the launcher's Java with the --installClient flag. It installs the loader into the game folder.
     let mut jvm = installer_command(java, installer, root, shadow);
     // A cancel ends the installer (and the JVMs it started) within a moment, so the build is free again at once.
-    let out = match output_unless_stopped(&mut jvm, || stop.is_some_and(|s| s.cancelled())) {
+    let deadline = std::time::Instant::now() + INSTALLER_LIMIT;
+    let cancelled = || stop.is_some_and(|s| s.cancelled());
+    let out = match output_unless_stopped(&mut jvm, || cancelled() || std::time::Instant::now() > deadline) {
         Ok(Ran::Done(out)) => Ok(out),
-        Ok(Ran::Stopped) => Err(LAUNCH_CANCELLED.to_string()),
+        Ok(Ran::Stopped) if cancelled() => Err(LAUNCH_CANCELLED.to_string()),
+        Ok(Ran::Stopped) => Err("Установщик загрузчика не закончил за 30 минут — запусти ещё раз".to_string()),
         Err(e) => Err(format!("Инсталлер загрузчика: {}", spawn_failure(&e, java))),
     };
     if let Some((dir, ..)) = shadow {
@@ -1206,11 +1250,11 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
     let loader_kind = ask.loader.clone();
     let loader: Node<Option<LoaderOut>> = match loader_kind.as_str() {
         "fabric" | "quilt" | "legacyfabric" => {
-            let (app, meta, ask) = (app.clone(), meta.clone(), ask.clone());
+            let (app, meta, ask, vanilla_natives) = (app.clone(), meta.clone(), ask.clone(), natives.clone());
             graph.spawn("loader", "loader", Some((50.0, 60.0)), async move {
                 let m = meta.get().await?;
                 work_begins();
-                fabric_loader(&app, &m, &ask.loader, ask.loader_version.as_deref(), mode).await.map(Some)
+                fabric_loader(&app, &m, &ask.loader, ask.loader_version.as_deref(), mode, &vanilla_natives).await.map(Some)
             })
         }
         "forge" | "neoforge" => {
@@ -1286,7 +1330,7 @@ fn loader_meta_refusal(loader: &str, err: String) -> String {
 
 /// Fabric, Quilt or Legacy Fabric for this version: the profile of the pinned build (or of the
 /// newest stable one) and its libraries.
-async fn fabric_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: Option<&str>, mode: Mode) -> Result<LoaderOut, String> {
+async fn fabric_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: Option<&str>, mode: Mode, vanilla_natives: &Node<()>) -> Result<LoaderOut, String> {
     let (root, vid) = (&m.root, &m.vid);
     let meta_base = fabric_like_meta(loader);
     let title = match loader {
@@ -1334,10 +1378,29 @@ async fn fabric_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: 
         meta_base, vid, loader_v
     ), &profile_cache(&loader_v)).await.map_err(|e| loader_meta_refusal(loader, e))?;
     let (main_class, ljobs) = fabric_plan(&profile, loader, vid, &root.join("libraries"))?;
+    let nat = fabric_natives(&profile, loader, &root.join("libraries"), &Platform::host())?;
+    let nat_jobs: Vec<LibJob> = nat.iter().map(|(j, _)| j.clone()).collect();
     match mode {
-        Mode::Check if !ljobs.iter().all(|j| j.url.is_empty() || loader_lib_intact(&j.path)) => return Err(NOT_READY.into()),
+        Mode::Check if !ljobs.iter().chain(nat_jobs.iter()).all(|j| j.url.is_empty() || loader_lib_intact(&j.path)) => return Err(NOT_READY.into()),
         Mode::Check => {}
-        Mode::Fetch => fetch_missing(&ljobs, true).await?,
+        Mode::Fetch => {
+            fetch_missing(&ljobs, true).await?;
+            if !nat.is_empty() {
+                fetch_missing(&nat_jobs, true).await.map_err(|e| natives_fetch_failure(&e))?;
+                // The vanilla natives go first, the loader's own LWJGL build lands over them.
+                vanilla_natives.get().await?;
+                let nd = m.plan.natives_dir.clone();
+                let items: Vec<(PathBuf, Value)> = nat.iter().map(|(j, r)| (j.path.clone(), r.clone())).collect();
+                let _ = spawn_blocking_held(move |_| {
+                    for (jar, rule) in items {
+                        if jar.exists() {
+                            extract_natives(&jar, &nd, &rule);
+                        }
+                    }
+                })
+                .await;
+            }
+        }
     }
     Ok(LoaderOut { json: profile, main_class: Some(main_class), libs: ljobs })
 }
@@ -1591,7 +1654,7 @@ async fn forge_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: O
                 // The installer runs on the build's Java and patches the client next to the
                 // vanilla libraries: it is the one step that waits for all three.
                 let java_pre = match needs.ready().await {
-                    Ok(java) => java,
+                    Ok(java) => super::java::installer_java(app, java).await,
                     Err(e) => {
                         let _ = std::fs::remove_file(&inst);
                         return Err(e);
@@ -1618,10 +1681,25 @@ async fn forge_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: O
                     // The takeover must never cost an install the published
                     // installer would have finished, so its failure is
                     // answered by the installer as it ships.
-                    if shadow.is_some() && !taken.status.success() && !stop.as_ref().is_some_and(|s| s.cancelled()) {
-                        return run_installer(&jp, &ip, &rp, None, stop.as_deref());
+                    let cancelled = || stop.as_ref().is_some_and(|s| s.cancelled());
+                    let mut out = if shadow.is_some() && !taken.status.success() && !cancelled() {
+                        run_installer(&jp, &ip, &rp, None, stop.as_deref())?
+                    } else {
+                        taken
+                    };
+                    // A network failure inside the installer is repeated after a pause: what its processors
+                    // already laid down stays, and a dropped line is usually back within seconds.
+                    for pause in INSTALLER_NET_PAUSES {
+                        if !installer_network_failure(&out) || cancelled() {
+                            break;
+                        }
+                        pause_unless_stopped(pause, stop.as_deref());
+                        if cancelled() {
+                            break;
+                        }
+                        out = run_installer(&jp, &ip, &rp, None, stop.as_deref())?;
                     }
-                    Ok(taken)
+                    Ok::<_, String>(out)
                 }).await.map_err(|e| e.to_string())??;
                 let _ = std::fs::remove_file(&inst);
                 if !out.status.success() {
@@ -1794,7 +1872,7 @@ pub(crate) async fn ensure_assets(
         }
         let done = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let root_c = root.to_path_buf();
-        let step = (need / 20).max(1);
+        let step = (need / 100).max(1);
         // The last 5% of the objects: a file that hangs there holds the whole stage ("stuck at
         // 55-60%"), so it gets a second try over the other route (core/hedge.rs).
         let tail = Tail::new(need);
@@ -1839,10 +1917,15 @@ pub(crate) async fn ensure_assets(
         .buffer_unordered(PARALLEL_ASSETS)
         .collect::<Vec<_>>()
         .await;
-        if !failed.iter().any(|b| *b) {
+        let lost = failed.iter().filter(|b| **b).count();
+        if lost == 0 {
             let _ = std::fs::write(&done_marker, b"ok");
         }
         check_cancel()?;
+        // The game starts without them (a sound, a translation), but the player has to know why something is missing.
+        if lost > 0 {
+            warn(app, &format!("Не скачалась часть файлов игры ({}) — докачаем при следующем запуске", lost));
+        }
     }
 
     if assets_are_virtual(&aidx) {
@@ -2006,6 +2089,12 @@ mod tests {
 
         let only_stdout = installer_failure(&output(1, "Failed to download library", ""));
         assert!(only_stdout.contains("Failed to download library"), "installers print to stdout too, got {only_stdout:?}");
+
+        let dropped = installer_failure(&output(1, "", "Failed to run processor: java.net.ConnectException: Connection timed out"));
+        assert!(dropped.contains("ConnectException") && dropped.contains("ещё раз"), "a dropped line says what to do, got {dropped:?}");
+        assert!(installer_network_failure(&output(1, "", "java.net.SocketException: Connection reset")), "a reset is a network failure");
+        assert!(!installer_network_failure(&output(1, "", "java.io.FileNotFoundException: access denied")), "a disk failure is not repeated");
+        assert!(!installer_network_failure(&output(0, "", "ConnectException logged and survived")), "a finished install is never repeated");
 
         let mute = installer_failure(&output(1, "  
 ", ""));

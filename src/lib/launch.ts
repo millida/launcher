@@ -126,23 +126,24 @@ export const discordEnabled = () => localStorage.getItem('m-discord') !== '0'
  * аккаунте. Опыт за часы платится только за это время, поэтому сервер узнаёт
  * id из ответа ядра (READY-кадр сокета), а не со слов вьюхи.
  */
-export function discordPresence(status?: string, server?: string | null): Promise<string> {
-  if (!hasTauri() || !discordEnabled()) return Promise.resolve('')
+export async function discordPresence(status?: string, server?: string | null): Promise<string> {
+  if (!hasTauri() || !discordEnabled()) return ''
   const playing = status === 'playing'
   const nick = (getAccount() || { nick: '' }).nick || ''
   const build = session ? session.profile : ''
   const pack = build ? useProfiles.getState().profiles.find((p) => p.name === build) : undefined
+  const label = build ? await import('./presenceBuild').then((m) => m.presenceBuild(build, sessionAt)).catch(() => build) : ''
   // Discord only proxies https images; data: and local paths are silently ignored.
   const icon = pack && pack.icon && pack.icon.startsWith('https://') ? pack.icon : ''
   // Discord shows this to people of every language, so it is English regardless of the UI language.
-  const details = playing ? (build ? `Playing · ${build}` : 'In game') : 'In launcher'
+  const details = playing ? (label ? `Playing · ${label}` : 'In game') : 'In launcher'
   const addr = (session && session.server) || ''
   const place = (session && (session.serverName || session.server)) || server || ''
   const state = playing && place ? `Server: ${place}` : nick ? `Nick: ${nick}` : 'Millida Launcher'
   // Версия сборки уезжает в ссылку: принимающий лаунчер иначе знает только
   // адрес и заходит тем, что у гостя выбрано сейчас.
   const joinUrl = playing && addr ? joinPageUrl(addr, (session && session.serverName) || null, pack && pack.version) : ''
-  return ipcDiscordPresence(details, state, playing, icon, build, joinUrl, profileSlug())
+  return ipcDiscordPresence(details, state, playing, icon, label, joinUrl, profileSlug())
     .then((st) => (st && st.userId) || '')
     .catch(() => '')
 }
@@ -624,7 +625,22 @@ export function realLaunch(name: string) {
     })
     return
   }
-  doLaunch(name)
+  launchWithRoom(name)
+}
+
+let checkingRoom = false
+/// The launch downloads before it starts: with no room on the disk it would fail halfway, so
+/// the player is told the numbers first.
+function launchWithRoom(name: string) {
+  if (checkingRoom) return
+  checkingRoom = true
+  void import('./launchFix')
+    .then((m) => m.roomBeforeLaunch())
+    .catch(() => true)
+    .then((go) => {
+      checkingRoom = false
+      if (go) doLaunch(name)
+    })
 }
 
 function doLaunch(name: string) {
@@ -778,7 +794,19 @@ function doLaunch(name: string) {
       if (horizon && prof) {
         surfaceLaunchFailure()
         void import('./horizon')
-          .then((m) => m.offerJavaStart(prof, horizon, () => realLaunch(prof)))
+          .then((m) => m.javaFallback(prof, horizon, () => realLaunch(prof)))
+          .catch(() => showLaunchError(err))
+        return
+      }
+      if (prof) {
+        // One button for what the player can mend, instead of a red line to read.
+        void import('./launchFix')
+          .then(async (m) => {
+            const fix = m.classifyLaunchError(text)
+            if (!fix) return showLaunchError(err)
+            surfaceLaunchFailure()
+            if (await m.offerLaunchFix(prof, fix)) realLaunch(prof)
+          })
           .catch(() => showLaunchError(err))
         return
       }

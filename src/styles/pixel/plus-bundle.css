@@ -43,7 +43,7 @@ html.m-lite .nf { display: inline-flex; gap: 10px; }
 html.m-lite .nf-face { animation: none; }
 
 /* ---------- Плитки ---------- */
-.pb2 .pb-body { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; padding: 10px 16px 14px; }
+.pb2 .pb-body { grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: 14px; padding: 10px 16px 14px; }
 .pb2 .pb-parts { grid-template-columns: 1fr 2fr 1.2fr 1fr 1fr; gap: 8px; overflow: visible; }
 .pb2 .pb-part { position: relative; min-height: 132px; justify-content: flex-end; gap: 2px; padding: 8px 6px 9px; }
 .pb2 .pb-part-art { height: 70px; overflow: visible; }
@@ -51,7 +51,10 @@ html.m-lite .nf-face { animation: none; }
 .pb2 .pb-part-art .shard, .pb2 .pb-part-art > svg { max-height: 60px; }
 .pb2 .pb-part-n { display: inline-flex; align-items: center; gap: 4px; font-size: 19px; }
 .pb-part-cap { font-size: 12px; font-weight: 800; color: var(--m-fg-muted); }
-.pb2 .pb-buy { min-width: 180px; }
+.pb2 .pb-buy { flex-direction: row; width: auto; min-width: 0; }
+.pb2 .pb-buy > .pb-btn { flex: 1 1 0; min-width: 0; }
+:root:root .pb2 .pb-gift { flex: none; width: 58px; height: 58px; padding: 0; }
+:root:root .pb2 .pb-gift > svg.icon { width: 24px; height: 24px; }
 :root:root .pb2 .pb-btn { height: 54px; font-size: 19px; }
 .pb-stamp {
   position: absolute; top: 5px; right: 5px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px;
@@ -110,8 +113,6 @@ html.m-lite .nf-face { animation: none; }
 
 /* Узкий контейнер (гардероб, окно 1280): плитка — компактный ряд, кнопка под плитками. */
 @container shop (max-width: 1180px) {
-  .pb2 .pb-body { grid-template-columns: 1fr; justify-items: stretch; }
-  .pb2 .pb-buy { width: auto; min-width: 0; }
   :root:root .pb2 .pb-btn { height: 46px; font-size: 17px; }
   .pb2 .pb-head .pm, .pb2 .pb-head svg, .pb2 .pb-head img { max-height: 34px; width: auto; }
   .pb2 .pb-part { min-height: 104px; padding: 6px 4px 7px; }

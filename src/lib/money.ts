@@ -162,7 +162,7 @@ export function shortfallOf(q: Quote | null | undefined, view: MoneyView | null)
 }
 
 const MONEY_PATHS =
-  /^\/(me\/money|pricing|launcher\/plus(\/.*)?|rubies\/(rules|packs(\/.*)?|shop\/packs(\/.*)?|topup)|hosting\/plans(\/.*)?|hosting\/servers(\/[^/?]+\/plan(\/.*)?)?|vds\/plans|catalog\/(purchases\/quotes|items\/[^/?]+\/(access|buy|subscribe)))(\?.*)?$/
+  /^\/(me\/money|pricing|launcher\/(plus(\/.*)?|pay\/.+)|rubies\/(rules|packs(\/.*)?|shop\/packs(\/.*)?|topup)|hosting\/plans(\/.*)?|hosting\/servers(\/[^/?]+\/plan(\/.*)?)?|vds\/plans|catalog\/(purchases\/quotes|items\/[^/?]+\/(access|buy|subscribe)))(\?.*)?$/
 
 /// The server prices by the interface language (Russian in rubles, any other in dollars),
 /// so every request that shows or charges a price names it; other requests stay as they were.
