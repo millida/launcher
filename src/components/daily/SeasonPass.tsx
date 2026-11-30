@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { PlusMark } from '../premium/PlusMark'
-import { milestonesOf, TRACK_DAYS, timerText, type CellState, type PassCol, type Row, type TrackReward } from './track'
+import { seasonEnd } from '../../lib/festive'
+import { useCountdown } from './useCountdown'
+import { eventLeft, milestonesOf, TRACK_DAYS, timerText, type CellState, type PassCol, type Row, type TrackReward } from './track'
 import { useRail } from './useRail'
 import { fragmentCount, rarityTone, rewardLabel, rewardRarity, rewardTitle, RewardArt } from './rewards'
 import type { Rarity } from '../../lib/rubies'
@@ -357,6 +359,8 @@ export function SeasonPass({
   for (const c of cols) if (finOf(c.n)) marks.add(c.n)
   const can = ready.length > 0 || !!extra
   const end = endsAt ? new Date(endsAt) : null
+  const endMs = end && Number.isFinite(end.getTime()) ? end.getTime() : seasonEnd(Date.now())
+  const untilEnd = useCountdown(endMs, newyear)
   const endText = end && Number.isFinite(end.getTime()) ? end.toLocaleDateString(intlTag(), { day: 'numeric', month: 'long' }) : ''
 
   const claimCell = (day: number, row: Row, el: HTMLElement) => {
@@ -400,6 +404,12 @@ export function SeasonPass({
             ) : null}
           </span>
           <h2 className="bp-title">{newyear ? t('Новогодний календарь') : t('Пропуск сезона')}</h2>
+          {newyear ? (
+            <p className="bp-left">
+              <span>{t('До конца события')}</span>
+              <b>{eventLeft(untilEnd)}</b>
+            </p>
+          ) : null}
           <div className="bp-progress" aria-label={t('Открыто дней: {n} из {total}', { n: open, total })}>
             <b className="bp-progress-n">
               {open}

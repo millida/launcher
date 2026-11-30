@@ -3105,10 +3105,14 @@ export function Skins({ on }: { on: boolean }) {
   }
 
   // Нажатие на вещь в ленте магазина: примерить на фигуре рядом.
-  const tryRef = useRef<(code: string) => void>(() => {})
+  const tryRef = useRef<(code: string) => boolean>(() => false)
   tryRef.current = (code) => {
+    // Скрытый гардероб не примеряет: нажатие в отдельном магазине должно открыть окно вещи.
+    if (!on || !inFeed) return false
     const item = cosmetics.find((c) => c.id === code)
-    if (item && !fitting.some((c) => c.id === item.id)) tryOn(item)
+    if (!item) return false
+    if (!fitting.some((c) => c.id === item.id)) tryOn(item)
+    return true
   }
   useEffect(() => onTryRequest((code) => tryRef.current(code)), [])
 

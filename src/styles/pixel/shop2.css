@@ -392,12 +392,14 @@
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px;
   background: color-mix(in srgb, var(--m-accent) 14%, var(--m-surface-2)); --px-n: 10px; clip-path: var(--px-10);
 }
-.sf-text { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; font-weight: 750; }
-.sf-text b { font-variant-numeric: tabular-nums; }
-.sf-dot { opacity: 0.5; }
+.sf-bar { margin-top: -24px; animation: mo-in 320ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both; }
+.sf-text { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 750; }
+.sf-miss { flex: none; font-variant-numeric: tabular-nums; }
+.sf-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m-fg-muted); }
 .sf-acts { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.sf-x { display: grid; place-items: center; width: 32px; height: 32px; background: var(--m-inset); color: inherit; --px-n: 5px; clip-path: var(--px-5); }
+.sf-x { display: grid; place-items: center; width: 32px; height: 32px; background: var(--m-inset); color: var(--m-fg); --px-n: 5px; clip-path: var(--px-5); }
 .sf-x > svg.icon { width: 16px; height: 16px; }
+@media (prefers-reduced-motion: reduce) { .sf-bar { animation: none; } }
 
 /* ---------- Два баннера внизу: «Стань автором» и «Поддержи автора» ---------- */
 .sv-banners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }

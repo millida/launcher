@@ -309,3 +309,7 @@
   .bp-embers > i, .bp-shine, .bp-claim .px-icon, .bp-card.ready .bp-art, .bp-slot.ready, .bp-bar > i.now, .bp-slot[data-glow]::before, .bp-slot[data-glow]::after { animation: none; }
   .bp-shine { display: none; }
 }
+
+/* «До конца события»: подпись и обратный отсчёт под названием; цифры одной ширины, строка не прыгает. */
+.bp-left { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; color: rgba(255, 255, 255, 0.72); font-size: 13px; font-weight: 800; }
+.bp-left > b { min-width: 9ch; color: #ffd25a; font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }

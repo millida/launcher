@@ -4,6 +4,10 @@ import { dailyReady, useDaily } from '../../state/daily'
 import { api, hasMillidaAccount } from '../../lib/api'
 import { track } from '../../lib/telemetry'
 import { useUi } from '../../state/ui'
+import { useAccounts } from '../../state/accounts'
+import { isNewYear, nextResetAt, timerText } from '../daily/track'
+import { useCountdown } from '../daily/useCountdown'
+import { useCalendarAutoOpen } from '../daily/calendarAuto'
 import { openPvp } from '../../state/pvp'
 import '../../styles/pixel/hubtile.css'
 import { useT } from '../../i18n'
@@ -77,10 +81,17 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
   const shop = kind === 'shop'
   // Ежедневный бонус внутри магазина: не забран — «!» и «Бонус ждёт».
   const bonus = useDaily((s) => dailyReady(s.status))
+  // Вход и список аккаунтов приходят позже первого кадра: без них бонус не загружался до открытия магазина.
+  const logged = useUi((s) => s.logged)
+  const accounts = useAccounts((s) => s.list.map((a) => a.id).join(','))
   useEffect(() => {
     if (kind === 'shop' && hasMillidaAccount()) void useDaily.getState().load()
-  }, [kind])
+  }, [kind, logged, accounts])
   const shopGift = shopGiftRaw || bonus
+  // Декабрь: пропуск в магазине — новогодний календарь, кнопка магазина зовёт в него (вход один).
+  const calStatus = useDaily((s) => (isNewYear(s.status) ? s.status : null))
+  const calLeft = useCountdown(nextResetAt(calStatus), shop && !!calStatus && !bonus)
+  useCalendarAutoOpen()
   // «Создать сервер», а у кого сервер уже есть — «Мои серверы» (правка 21:24).
   const [servers, setServers] = useState(0)
   useEffect(() => {
@@ -110,7 +121,9 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
         ? t('Загрузи свой')
         : null
       : shop
-      ? bonus
+      ? calStatus
+        ? t('Календарь') + ' · ' + Math.min(calStatus.season?.day ?? 1, calStatus.season?.cells ?? 31) + '/' + (calStatus.season?.cells ?? 31) + (bonus ? '' : ' · ' + timerText(calLeft))
+        : bonus
         ? t('Бонус ждёт')
         : gift
           ? t('Есть новое')

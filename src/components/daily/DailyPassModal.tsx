@@ -244,8 +244,8 @@ export function PassBody({
   }
 
   const nextSeason = (
-    <Suspense fallback={null}>
-      <NextSeason active={active} />
+    <Suspense fallback={inline ? <div className="ns-hold" aria-hidden="true" /> : null}>
+      <NextSeason active={active} hold={inline} />
     </Suspense>
   )
 

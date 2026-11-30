@@ -253,7 +253,7 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
   return (
     <section className="mo" data-section="month_offer" data-kind="ruby_pack" data-id={offer.code}>
       <button className={'mo-art' + (offer.item ? ' has-item' : '')} aria-label={t('{n} рубинов', { n: offer.rubies })} data-track="buy_month_art" disabled={busy} onClick={onBuy}>
-        <img src="/packs/vault.png" alt="" draggable={false} />
+        <img src="/packs/vault.png" alt="" width={124} height={124} decoding="async" draggable={false} />
         {offer.item ? (
           <span className="mo-item" style={toneStyle(offer.item)}>
             <ItemArt item={offer.item} size="lg" />

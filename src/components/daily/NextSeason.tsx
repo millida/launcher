@@ -49,10 +49,11 @@ function RowItems({ items }: { items: RewardItem[] }) {
 }
 
 /** Следующий сезон до его начала: когда, какие вещи и сколько наград. Оформления сезона не включает. */
-export default function NextSeason({ active }: { active: boolean }) {
+export default function NextSeason({ active, hold }: { active: boolean; hold?: boolean }) {
   const t = useT()
   const [next, setNext] = useState<Next | null>(null)
   const running = useDaily((s) => isNewYear(s.status))
+  const [ready, setReady] = useState(false)
 
   useEffect(() => {
     if (!active) return
@@ -63,11 +64,14 @@ export default function NextSeason({ active }: { active: boolean }) {
         if (alive) setNext(nextSeasonOf(r, festiveNow()))
       })
       .catch(() => undefined)
+      .finally(() => alive && setReady(true))
     return () => {
       alive = false
     }
   }, [active])
 
+  // В магазине место держит заглушка, пока правила не пришли: блоки ниже не прыгают.
+  if (hold && !ready && !running) return <div className="ns-hold" aria-hidden="true" />
   if (!next || (running && next.theme === 'newyear')) return null
   const started = () => {
     cache = null

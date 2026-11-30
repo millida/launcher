@@ -397,7 +397,7 @@ export function useShop(on: boolean) {
       return
     }
     const result = purchaseFlow('item', card.item.code, card.price, 'rubies')
-    if (short(card.price, result, { from: 'item', item: { card, source } })) return
+    // Не хватает рубинов — окно вещи всё равно открываем (крупно на игроке, цена): «Купить» в нём ведёт к пополнению.
     const view = (item: ItemRef, price: number, from: ShopSource) => ({
       name: item.name,
       art: (
@@ -410,6 +410,7 @@ export function useShop(on: boolean) {
       gift: () => doGift(item, from),
       run: async () => {
         if (price > balanceRef.current) {
+          result(false, 'insufficient')
           openPackNeed({ target: price, from: 'item', title: item.name })
           return null
         }
@@ -994,6 +995,14 @@ function ShardLabel({ n }: { n: number }) {
 export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolean; /** Фигура игрока рядом с лентой: набор примеряется на ней. */ onTrySet?: SetActs['onTry'] }) {
   const t = useT()
   const { on, day, plus, busy, tier, balance, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, weekly, quests, telegram, discord, plusTile, todayActs, setActs } = s
+  const signedIn = hasMillidaAccount()
+  // Лента события приходит позже: пока ждём (≤ 6 с) — держим её место, блоки ниже не прыгают.
+  const [eventWait, setEventWait] = useState(true)
+  useEffect(() => {
+    if (weekly) return setEventWait(false)
+    const id = window.setTimeout(() => setEventWait(false), 6000)
+    return () => window.clearTimeout(id)
+  }, [!!weekly])
   const { reloadShop, reloadSets, doOpenCase, doWeekly, doPackQuest, claimTask, relinkTelegram, doPlus, doManage, doPack } = s
   if (!day)
     return (
@@ -1046,9 +1055,11 @@ export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolea
         </Guard>
 
         <Guard what="Событие" silent>
-          <Suspense fallback={null}>
-            <EventFeed s={s} />
-          </Suspense>
+          <div className="sh-event-slot" data-hold={signedIn && eventWait ? '' : undefined}>
+            <Suspense fallback={null}>
+              <EventFeed s={s} />
+            </Suspense>
+          </div>
         </Guard>
 
         {day.monthOffer ? (

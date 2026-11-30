@@ -20,7 +20,6 @@ import { PixelField } from '../components/lobby/PixelField'
 import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
 import { festiveActive, useFestive } from '../lib/festiveStore'
 import { lazyHost } from '../lib/lateMount'
-import CalendarTile from '../components/lobby/CalendarTile'
 import { HubTile } from '../components/lobby/HubTile'
 import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
@@ -301,7 +300,6 @@ export function Play({ on }: { on: boolean }) {
           <HubTile kind="wardrobe" />
           <HubTile kind="server" />
           <ServersTile on={!!on} />
-          <CalendarTile />
           <ElfTile />
         </nav>
       </div>

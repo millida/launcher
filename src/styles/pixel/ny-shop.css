@@ -1,0 +1,110 @@
+/* Снеговик в шапке магазина (components/shop/ShopSnowman.tsx). Слои 768×768 совмещены пиксель в пиксель,
+   точки вращения — % кадра из snowman/layers/pivots.json. Двигается только transform. */
+#s-rubies:has(.shsn) { position: relative; }
+.shsn { position: absolute; z-index: 3; top: 0; right: 20px; width: 0; height: 0; pointer-events: none; --shsn-ease: cubic-bezier(.45, 0, .55, 1); --shsn-up: cubic-bezier(.2, .7, .3, 1); --shsn-down: cubic-bezier(.6, 0, .8, .4); }
+/* Голова в строке заголовка, ступни на баннере в пустом месте строки Diamond (кадр сверху пустой: 200 px не влезают над кромкой). */
+.shsn-fig { position: absolute; top: -45px; right: 220px; width: 200px; height: 200px; }
+.shsn-l { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
+.shsn-m { will-change: transform; }
+.shsn-jump, .shsn-breath { transform-origin: 50% 91.63%; }
+.shsn-look { transform-origin: 50% 59.14%; }
+.shsn-hat { transform-origin: 50% 38.83%; }
+.shsn-pomjump, .shsn-pom { transform-origin: 51.75% 28.9%; }
+.shsn-arm-r { transform-origin: 40.58% 63.49%; }
+.shsn-shake { transform-origin: 59.42% 64.94%; }
+.shsn-spin, .shsn-tick { transform-origin: 69.04% 55.45%; }
+.shsn-tailjump, .shsn-tail-l { transform-origin: 51.21% 61.31%; }
+.shsn-fig > .shsn-l:first-child { transform-origin: 50% 91.63%; will-change: transform; animation: shsn-shadow 8s infinite; }
+.shsn-jump { animation: shsn-jump 8s infinite; }
+.shsn-breath { animation: shsn-breath 2.4s var(--shsn-ease) infinite alternate; }
+.shsn-look { animation: shsn-look 6s infinite; }
+.shsn-eyes { animation: shsn-eyes 6s infinite; }
+.shsn-hat { animation: shsn-hat 3.6s var(--shsn-ease) .18s infinite alternate backwards; }
+.shsn-pom { animation: shsn-pom 3s var(--shsn-ease) .3s infinite alternate backwards; }
+.shsn-pomjump { animation: shsn-pomjump 8s infinite; }
+.shsn-arm-r { animation: shsn-wave 11s 3s infinite backwards; }
+.shsn-tail-l { animation: shsn-tail 1.8s var(--shsn-ease) infinite alternate; }
+.shsn-tailjump { animation: shsn-tailjump 8s infinite; }
+.shsn-shake { animation: shsn-shake 8s infinite; }
+.shsn-spin { animation: shsn-spin 8s infinite; }
+.shsn-tick { animation: shsn-tick 12s steps(12, end) infinite; }
+@keyframes shsn-breath { from { transform: scaleY(1); } to { transform: scaleY(1.02); } }
+@keyframes shsn-hat { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
+@keyframes shsn-pom { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+@keyframes shsn-tail { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes shsn-look {
+  0%, 38% { transform: rotate(5deg); animation-timing-function: var(--shsn-ease); }
+  46%, 88% { transform: rotate(-2deg); animation-timing-function: var(--shsn-ease); }
+  96%, 100% { transform: rotate(5deg); }
+}
+@keyframes shsn-eyes {
+  0%, 38% { transform: translate(1.4%, .4%); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+  41%, 88% { transform: translate(0, 0); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+  91%, 100% { transform: translate(1.4%, .4%); }
+}
+@keyframes shsn-wave {
+  0% { transform: rotate(-10deg); animation-timing-function: var(--shsn-ease); }
+  6% { transform: rotate(35deg); animation-timing-function: var(--shsn-ease); }
+  12% { transform: rotate(-10deg); animation-timing-function: var(--shsn-ease); }
+  18% { transform: rotate(35deg); animation-timing-function: var(--shsn-ease); }
+  24%, 100% { transform: rotate(-10deg); }
+}
+@keyframes shsn-shake {
+  0% { transform: rotate(0); animation-timing-function: var(--shsn-ease); }
+  1.25% { transform: rotate(-7deg); animation-timing-function: var(--shsn-ease); }
+  2.5% { transform: rotate(7deg); animation-timing-function: var(--shsn-ease); }
+  3.75% { transform: rotate(-6deg); animation-timing-function: var(--shsn-ease); }
+  5% { transform: rotate(5deg); animation-timing-function: var(--shsn-ease); }
+  6.25% { transform: rotate(-2deg); animation-timing-function: var(--shsn-ease); }
+  7.5%, 100% { transform: rotate(0); }
+}
+@keyframes shsn-spin {
+  0% { transform: rotate(0); animation-timing-function: cubic-bezier(.4, 0, .6, 1); }
+  7.5%, 100% { transform: rotate(720deg); }
+}
+@keyframes shsn-tick { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@keyframes shsn-jump {
+  0%, 7.5% { transform: translateY(0) scale(1, 1); animation-timing-function: var(--shsn-ease); }
+  9.5% { transform: translateY(0) scale(1.05, .93); animation-timing-function: var(--shsn-up); }
+  12.25% { transform: translateY(-4px) scale(.98, 1.03); animation-timing-function: var(--shsn-down); }
+  14.75% { transform: translateY(0) scale(1.04, .95); animation-timing-function: var(--shsn-ease); }
+  17%, 100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes shsn-shadow {
+  0%, 7.5% { transform: scale(1); opacity: 1; animation-timing-function: var(--shsn-ease); }
+  9.5% { transform: scale(1.04); opacity: 1; animation-timing-function: var(--shsn-up); }
+  12.25% { transform: scale(.82); opacity: .6; animation-timing-function: var(--shsn-down); }
+  14.75% { transform: scale(1.05); opacity: 1; animation-timing-function: var(--shsn-ease); }
+  17%, 100% { transform: scale(1); opacity: 1; }
+}
+@keyframes shsn-pomjump {
+  0%, 10.5% { transform: rotate(0); animation-timing-function: var(--shsn-ease); }
+  13.25% { transform: translateY(1px) rotate(-7deg); animation-timing-function: var(--shsn-ease); }
+  15.75% { transform: translateY(-1px) rotate(6deg); animation-timing-function: var(--shsn-ease); }
+  18% { transform: rotate(-2.5deg); animation-timing-function: var(--shsn-ease); }
+  20%, 100% { transform: rotate(0); }
+}
+@keyframes shsn-tailjump {
+  0%, 10.5% { transform: rotate(0); animation-timing-function: var(--shsn-ease); }
+  13.25% { transform: rotate(-9deg); animation-timing-function: var(--shsn-ease); }
+  15.75% { transform: rotate(8deg); animation-timing-function: var(--shsn-ease); }
+  18% { transform: rotate(-3deg); animation-timing-function: var(--shsn-ease); }
+  20%, 100% { transform: rotate(0); }
+}
+@media (prefers-reduced-motion: reduce) { .shsn-l, .shsn-m { animation: none !important; } }
+
+/* Облачко: тёмная плашка со срезанными углами; сплошная рамка по ступенькам рисуется общим слоем
+   12-pixel.css (--px-ol), срез и толщина те же; хвост-ступенька тянется к снеговику. */
+.shsn-cloudwrap { position: absolute; top: 3px; right: 440px; }
+.shsn-cloud {
+  display: grid; gap: 3px; padding: 9px 14px 10px; background: #101a14; color: #e9f5ec;
+  font-size: 11px; font-weight: 800; line-height: 1.1; white-space: nowrap;
+  --px-n: 5px; clip-path: var(--px-5);
+  --px-ol: #e8b84a; --px-ol-w: 3px; --px-fb: rgba(0, 0, 0, 0.35); --px-fb-w: 3px;
+}
+.shsn-cloud > b { min-width: 9ch; color: #ffd25a; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
+.shsn-tail { position: absolute; right: -12px; bottom: 8px; width: 6px; height: 6px; background: #e8b84a; box-shadow: 6px 6px 0 #e8b84a; }
+@media (max-width: 1100px), (max-height: 700px) {
+  .shsn-fig { width: 130px; height: 130px; top: -8px; right: 190px; }
+  .shsn-cloudwrap { display: none; }
+}
