@@ -97,6 +97,10 @@ export const fragmentPrice = (full: number, have: number, need: number) => {
 /** Докупить недостающие фрагменты вещи ранга `r`: та же формула от базы ранга. */
 export const fragmentTopUp = (r: Rarity, have: number) => fragmentPrice(TOPUP_BASE[r], Math.min(Math.max(0, have), fragmentCap(r)), FRAGMENTS_NEED[r])
 
+/** Цена «Докупить» начатой вещи: число службы, иначе формула. 0 — докупить нельзя (финальные вещи сезона). */
+export const topUpOf = (p: { have: number; topUp?: number; buyable?: boolean }, r: Rarity) =>
+  p.buyable === false ? 0 : (p.topUp ?? fragmentTopUp(r, p.have))
+
 /** Шанс в базисных пунктах → «4,5 %», «0,02 %». */
 export const pctOfBp = (bp: number) =>
   (bp / 100).toLocaleString(intlTag(), { maximumFractionDigits: bp < 10 ? 2 : 1 }) + ' %'

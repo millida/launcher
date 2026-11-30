@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test'
 
 // Очередь телеметрии: гонка отправок, дубли после init, штамп времени и
 // версии, один app_exit на страницу, trackFailure (bughunt 25.09.2026).
@@ -39,6 +39,7 @@ let diskPrefs: Record<string, string> = {}
 const remembered: Array<[string, unknown]> = []
 const forgets: unknown[] = []
 let forgetFails = false
+let sendFails = false
 
 mock.module('../ipc/tauri', () => ({ hasTauri: () => true }))
 mock.module('../ipc/commands', () => ({
@@ -60,6 +61,7 @@ mock.module('../ipc/commands', () => ({
     }
     if (path !== '/launcher/telemetry') return Promise.resolve({})
     sent.push(JSON.parse(JSON.stringify(body)))
+    if (sendFails) return Promise.reject(new Error('http 503'))
     if (!manual) return Promise.resolve({})
     return new Promise((res, rej) => release.push((ok) => (ok ? res({}) : rej(new Error('offline')))))
   },
@@ -81,6 +83,8 @@ describe('очередь телеметрии', () => {
     disk = null
     forgets.length = 0
     forgetFails = false
+    sendFails = false
+    setSystemTime()
     for (const k of Object.keys(listeners)) delete listeners[k]
     ;(globalThis as { location: { hash: string } }).location.hash = ''
   })
@@ -365,5 +369,79 @@ describe('очередь телеметрии', () => {
     disk = 'ssd'
     await T.reportDiskKind()
     expect(store.get('m-disk-kind'), 'статистика выключена — ядро даже не спрашивают').toBeUndefined()
+  })
+
+  const T0 = Date.parse('2026-11-28T12:00:00Z')
+
+  // failed batches in a row -> when the next one may leave. Math.random is pinned: 1 gives the ceiling of each pause, 0 its floor.
+  const withRandom = async (value: number, run: () => Promise<void>) => {
+    const real = Math.random
+    Math.random = () => value
+    try {
+      await run()
+    } finally {
+      Math.random = real
+    }
+  }
+
+  test('пауза после неудачной пачки растёт вдвое: верх окна — два, четыре, восемь периодов; доставленная пачка снимает её сразу', () =>
+    withRandom(1, async () => {
+      sendFails = true
+      setSystemTime(T0)
+      T.track('ui_click', { a: 1 })
+      await T.flushTelemetry()
+      expect(sent.length).toBe(1)
+      await T.flushTelemetry()
+      expect(sent.length, 'a flush during the pause must stay home: the 28.11 storm was repeats without a pause').toBe(1)
+      const steps: Array<[number, number]> = [
+        [240_000, 2],
+        [480_000, 3],
+        [960_000, 4],
+      ]
+      let at = T0
+      for (const [pause, after] of steps) {
+        setSystemTime(at + pause - 1_000)
+        await T.flushTelemetry()
+        expect(sent.length, `still paused a second before ${pause / 1000} s: the pause must keep growing`).toBe(after - 1)
+        if (after === 4) sendFails = false
+        at += pause + 1
+        setSystemTime(at)
+        await T.flushTelemetry()
+        expect(sent.length, `the batch leaves once ${pause / 1000} s are over`).toBe(after)
+      }
+      T.track('ui_click', { a: 2 })
+      await T.flushTelemetry()
+      expect(sent.length, 'a delivered batch lifts the pause at once').toBe(5)
+    }))
+
+  test('пауза не короче периода и не длиннее получаса', () =>
+    withRandom(0, async () => {
+      sendFails = true
+      setSystemTime(T0)
+      T.track('ui_click', { a: 1 })
+      await T.flushTelemetry()
+      setSystemTime(T0 + 119_000)
+      await T.flushTelemetry()
+      expect(sent.length, 'no retry before the 2-minute period: a failed batch waits for its regular slot').toBe(1)
+      setSystemTime(T0 + 120_001)
+      await T.flushTelemetry()
+      expect(sent.length, 'the floor is one period').toBe(2)
+      expect(T.TELEMETRY_PAUSE_CAP_MS).toBe(30 * 60_000)
+    }))
+
+  test('переполненная очередь во время паузы режет старое, а не шлёт залпом', async () => {
+    sendFails = true
+    setSystemTime(T0)
+    T.track('ui_click', { i: -1 })
+    await T.flushTelemetry()
+    expect(sent.length).toBe(1)
+    for (let i = 0; i < 250; i++) T.track('ui_click', { i })
+    await tick()
+    await tick()
+    expect(sent.length, 'every event over the limit used to fire one more batch at the ailing API').toBe(1)
+    const saved = JSON.parse(store.get('m-telemetry-queue')!) as Array<{ data: { i: number } }>
+    expect(saved.length).toBe(200)
+    expect(saved[saved.length - 1]!.data.i, 'the newest event is kept').toBe(249)
+    expect(saved[0]!.data.i, 'the oldest events give way').toBe(50)
   })
 })

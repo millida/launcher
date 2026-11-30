@@ -18,7 +18,7 @@
 
 import { demoClaim, demoStatus, liveItems } from '../components/daily/demoTrack'
 import { demoOpen, isTier } from '../components/daily/chestDrops'
-import type { DailyClaim, DailyStatus } from './rubies'
+import type { DailyClaim } from './rubies'
 import { demoEconomy, demoTier, type DemoCatalogItem } from '../components/shop/demoShop'
 import { demoSets } from '../components/shop/demoSets'
 import { digitalUsdCents, kopecksForUsdCents, type MoneyView, type PriceList, type Quote } from './money'
@@ -172,6 +172,19 @@ function demoHdSkin(): { url: string; source: string } | null {
 }
 
 const DAY = 86_400_000
+/** `&newbie` (`&newbie=2` — скин уже сменён): путь новичка по контракту docs/NEWBIE-QUESTS.md. */
+const NEWBIE = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('newbie') : null
+const NB_REWARD = { skin: 20, friend: 30, server: 50, claim: 100 } as const
+const nbState: Record<string, { done: boolean; claimed: boolean }> = {
+  skin: { done: NEWBIE === '2', claimed: false },
+  friend: { done: true, claimed: false },
+  server: { done: false, claimed: false },
+  claim: { done: false, claimed: false },
+}
+const nbView = () => {
+  nbState.claim!.done = ['skin', 'friend', 'server'].every((k) => nbState[k]!.claimed)
+  return { eligible: true, steps: Object.entries(nbState).map(([id, v]) => ({ id, shards: NB_REWARD[id as keyof typeof NB_REWARD], ...v })) }
+}
 // Помощники без побочных эффектов: иначе сборщик оставлял их вызовы с верхнего
 // уровня модуля в стартовом коде релиза, где демо не нужно (бюджет 14.11.2026).
 const ago = /*@__NO_SIDE_EFFECTS__*/ (ms: number) => Date.now() - ms
@@ -607,6 +620,15 @@ async function inventory() {
   }
 }
 
+/** Живые правила; `&season-next=1` — объявлен новогодний сезон с 1 декабря (или через сутки, если оно прошло). */
+async function rulesOf() {
+  const rules = await live<Record<string, unknown>>('/rubies/rules')
+  if (!rules || new URLSearchParams(location.search).get('season-next') !== '1') return rules
+  const { newYearNext } = await import('../components/daily/demoNewYear')
+  const cat = await live<{ items?: { id: string; preview?: string | null }[] }>('/cosmetics/catalog')
+  return { ...rules, season: newYearNext(cat?.items ?? []) }
+}
+
 /**
  * Ежедневный трек по схеме 23.09.2026 (src/components/daily/demoTrack.ts):
  * день, стрик и прогресс вещи недели — «моё» состояние, вещи — из живого
@@ -617,16 +639,17 @@ async function inventory() {
  */
 async function daily() {
   const q = new URLSearchParams(location.search)
-  // `&daily-advent=1` — новогодний календарь (demoAdvent.ts): `&daily-day=N` — день декабря, `&daily-missed=3,7`.
-  if (q.get('daily-advent') === '1') {
-    const { demoAdventStatus } = await import('../components/daily/demoAdvent')
-    return demoAdventStatus({
+  const cat = await live<{ items?: { id: string; name: string; preview?: string | null }[] }>('/cosmetics/catalog')
+  // `&daily-newyear=1` — новогодний сезон на 31 клетку (demoNewYear.ts), `&daily-diamond=1` — обе строки открыты целиком.
+  if (q.get('daily-newyear') === '1') {
+    const { newYearCells } = await import('../components/daily/demoNewYear')
+    return demoStatus({
       day: Number(q.get('daily-day')) || undefined,
       plus: q.get('daily-plus') === '1',
-      missed: (q.get('daily-missed') || '').split(',').filter(Boolean).map(Number),
+      diamond: q.get('daily-diamond') === '1',
+      newyear: newYearCells(cat?.items ?? []),
     })
   }
-  const cat = await live<{ items?: { id: string; name: string; preview?: string | null }[] }>('/cosmetics/catalog')
   // `&daily-shields=0..2` — щиты серии на неделю (по умолчанию 1).
   const shields = q.has('daily-shields') ? Number(q.get('daily-shields')) : 1
   // `&daily-active=0` — сегодня день серии ещё не засчитан.
@@ -730,13 +753,6 @@ function demoTask(kind: 'telegram' | 'discord') {
 }
 
 /** Забранный бонус меняет кошелёк демо: рубины и осколки видны в шапке магазина. */
-/** «Забрать»: календарь — своим демо (demoAdvent.ts), остальное — пропуском. */
-async function dailyClaimOf(status: DailyStatus, target: Parameters<typeof demoClaim>[2]): Promise<DailyClaim> {
-  if (status.season?.kind !== 'advent') return demoClaim(status, RUBY_BALANCE.balance, target)
-  const { demoAdventClaim } = await import('../components/daily/demoAdvent')
-  return demoAdventClaim(status, RUBY_BALANCE.balance, target)
-}
-
 async function dailyCredit(res: DailyClaim): Promise<DailyClaim> {
   const got = res.granted || []
   const rubies = got.reduce((n, g) => n + (g.kind === 'RUBIES' ? g.amount : 0), 0)
@@ -1006,10 +1022,34 @@ if (import.meta.env.DEV && typeof location !== 'undefined' && /[?&]party=1\b/.te
   demoBotJoins(DEMO_BOTS[0]!)
 }
 
+/* Входящее приглашение в показе: ?party=invite — Kirpich зовёт через 2 с, ?party=invite-old — оно истекает через 10 с. */
+let demoInvites: any[] = []
+if (import.meta.env.DEV && typeof location !== 'undefined' && /[?&]party=invite(-old)?\b/.test(location.search)) {
+  const life = /party=invite-old/.test(location.search) ? 12_000 : 600_000
+  setTimeout(() => {
+    const b = DEMO_BOTS[0]!
+    demoInvites = [{ id: 'demo-inv', partyId: 'demo-party', from: { userId: b.id, nickname: b.nick, avatarUrl: null }, size: 1, capacity: 3, title: null, expiresAt: Date.now() + life }]
+    demoPoke?.()
+  }, 2000)
+}
+
 const ROUTES: [RegExp, Handler][] = [
   [/^\/party$/, (_p, method) => {
     if (method === 'POST' && !demoParty) demoPartyNew()
-    return { me: DEMO_ID, invites: [], safety: { ageBracket: '13_15', newAccount: false }, ...demoPartyReply() }
+    const invites = demoInvites.filter((i) => i.expiresAt > Date.now())
+    return { me: DEMO_ID, invites, safety: { ageBracket: '13_15', newAccount: false }, ...demoPartyReply() }
+  }],
+  [/^\/party\/invites\/[^/]+\/accept$/, () => {
+    const inv = demoInvites.find((i) => i.expiresAt > Date.now())
+    demoInvites = []
+    if (!inv) return Promise.reject(new Error('Приглашение устарело'))
+    demoJoinRoom('room-' + inv.from.userId)
+    if (demoParty) demoParty.room = { open: false, since: null }
+    return demoPartyReply()
+  }],
+  [/^\/party\/invites\/[^/]+\/decline$/, () => {
+    demoInvites = []
+    return { ok: true }
   }],
   [/^\/party\/rooms$/, () => ({ rooms: demoRooms() })],
   [/^\/party\/rooms\/[^/]+\/join$/, (p) => {
@@ -1092,6 +1132,15 @@ const ROUTES: [RegExp, Handler][] = [
         demoLater(1800, () => {
           demoParty.launch = { seq: Date.now(), at: Date.now(), addr: null, target: demoParty.target }
         })
+    }
+    if (demoParty && /capacity$/.test(bare(p))) {
+      const n = Number(body?.capacity)
+      if (!Number.isInteger(n) || n < Math.max(2, demoParty.members.length) || n > 8) return Promise.reject(new Error('Размер пати — от 2 до 8'))
+      demoParty.capacity = n
+    }
+    if (demoParty && /promote$/.test(bare(p)) && body?.userId) {
+      for (const m of demoParty.members) m.role = m.userId === body.userId ? 'leader' : 'member'
+      demoParty.leaderId = body.userId
     }
     if (demoParty && /launch$/.test(bare(p)) && demoParty.target) {
       demoParty.launch = { seq: Date.now(), at: Date.now(), addr: body?.addr ?? null, target: demoParty.target }
@@ -1183,6 +1232,8 @@ const ROUTES: [RegExp, Handler][] = [
     nameConflict: false,
   })],
   [/^\/launcher\/wardrobe$/, async () => {
+    // `&newbie` — новичок без своего скина: в лобби манекен и путь новичка.
+    if (NEWBIE) return { items: [], active: { skinUrl: null, capeUrl: null, model: 'classic' } }
     const hd = demoHdSkin()
     if (hd)
       return {
@@ -1197,6 +1248,17 @@ const ROUTES: [RegExp, Handler][] = [
     ],
     active: { skinUrl: await demoSkinUrl(), capeUrl: null, model: 'classic' },
     }
+  }],
+  [/^\/launcher\/newbie$/, () => (NEWBIE ? nbView() : Promise.reject(new Error('http 404')))],
+  [/^\/launcher\/newbie\/claim$/, (_p, _m, body) => {
+    const id = String(body?.step || '')
+    const st = nbState[id]
+    if (!st) return Promise.reject(new Error('http 400'))
+    nbView()
+    if (!st.done || st.claimed) return { granted: false, shards: 0 }
+    st.claimed = true
+    if (id === 'friend') nbState.server!.done = true
+    return { granted: true, shards: NB_REWARD[id as keyof typeof NB_REWARD] }
   }],
   [/^\/launcher\/wardrobe\//, async () => ({ skinUrl: await demoSkinUrl(), capeUrl: null, model: 'classic' })],
   [/^\/launcher\/game-texture$/, async () => ({ skinUrl: await demoSkinUrl(), capeUrl: null, model: 'classic' })],
@@ -1230,11 +1292,12 @@ const ROUTES: [RegExp, Handler][] = [
 
   // Рубины
   [/^\/rubies\/balance$/, () => RUBY_BALANCE],
+  [/^\/rubies\/rules$/, rulesOf],
   [/^\/rubies\/daily$/, daily],
   // Сезон: `{ day, row }` — клетка, без тела — старая ручка «забрать сегодня».
   [/^\/rubies\/daily\/claim$/, async (_p, _m, body) =>
-    dailyCredit(await dailyClaimOf(await daily(), body && body.day ? { day: Number(body.day), row: body.row === 'plus' ? 'plus' : 'free' } : null))],
-  [/^\/rubies\/daily\/claim-all$/, async () => dailyCredit(await dailyClaimOf(await daily(), 'all'))],
+    dailyCredit(demoClaim(await daily(), RUBY_BALANCE.balance, body && body.day ? { day: Number(body.day), row: body.row === 'plus' ? 'plus' : 'free' } : null))],
+  [/^\/rubies\/daily\/claim-all$/, async () => dailyCredit(demoClaim(await daily(), RUBY_BALANCE.balance, 'all'))],
   [/^\/rubies\/sets$/, () => setsDemo.sets()],
   [/^\/rubies\/sets\/buy$/, (_p, _m, body) => setsDemo.buy(body || {})],
   [/^\/rubies\/cases$/, () => setsDemo.cases()],
@@ -1600,10 +1663,15 @@ export function demoAnswer(pathname: string, opts?: RequestInit): Promise<unknow
       body = JSON.parse(opts.body)
     } catch {}
   }
+  // `&ny-shop=1` — блоки новогоднего события в магазине (demoNewYear.ts, nyShopPatch).
+  const ny = new URLSearchParams(location.search).get('ny-shop') === '1'
+  if (ny && /^\/launcher\/elf-letter$/.test(path))
+    return import('../components/daily/demoNewYear').then((m) => m.nyElfLetter(method, live))
   for (const [re, handler] of ROUTES) {
     if (!re.test(path)) continue
     const answer = handler(pathname, method, body)
     if (answer === undefined) return undefined
+    if (ny) return Promise.resolve(answer).then((a) => import('../components/daily/demoNewYear').then((m) => m.nyShopPatch(path, a, live)))
     return Promise.resolve(answer)
   }
   return undefined

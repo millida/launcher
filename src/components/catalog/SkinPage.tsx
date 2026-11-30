@@ -3,6 +3,7 @@ import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { api, openExt } from '../../lib/api'
 import { cachedCatalog } from '../../lib/catalogCache'
+import { langKey } from '../../lib/langKey'
 import { installFromCatalog } from '../../lib/catalogInstall'
 import { loadMine3d } from '../../lib/mine3d'
 import type { Mine3dModule } from '../../lib/mine3d'
@@ -13,7 +14,7 @@ import type { SkinTile } from './site'
 import { Back } from './ItemPage'
 import { dropItem, openItem } from './itemStore'
 import { skinTagLabel, useSkinTag } from './skinTag'
-import { useT } from '../../i18n'
+import { useLocale, useT } from '../../i18n'
 
 /*
  * Страница скина (владелец 10.10.2026: «внутри просто полная хуйня»): фигура в 3D —
@@ -31,7 +32,7 @@ interface SkinDetail {
   related?: SkinTile[]
 }
 
-const loadSkin = (id: string) => cachedCatalog('site:/skins/' + id, () => api<SkinDetail>('/skins/' + encodeURIComponent(id)), { persist: true })
+const loadSkin = (id: string) => cachedCatalog(langKey('site:/skins/' + id), () => api<SkinDetail>('/skins/' + encodeURIComponent(id)), { persist: true })
 
 /** Имя скина без «Скин:» и с заглавной. */
 export const skinName = (title: string) => capFirst(title.replace(/^Скин:\s*/i, ''))
@@ -98,6 +99,7 @@ function SkinStage({ texture, slim, fallback }: { texture: string | null; slim: 
 export function SkinPage({ k }: { k: SkinTile }) {
   const t = useT()
   const name = skinName(k.title)
+  const locale = useLocale()
   const [d, setD] = useState<SkinDetail | null>(null)
   useEffect(() => {
     let alive = true
@@ -108,7 +110,7 @@ export function SkinPage({ k }: { k: SkinTile }) {
     return () => {
       alive = false
     }
-  }, [k.id])
+  }, [k.id, locale])
   const tags = (d && d.tags) || k.tags || []
   const slim = k.model === 'slim'
   const texture = (d && d.textureUrl) || k.textureUrl || null

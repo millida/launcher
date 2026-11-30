@@ -11,7 +11,7 @@ import { usePlusPass } from '../daily/passTotals'
 import { daysWord } from '../daily/track'
 import { ChestArt } from '../daily/ChestArt'
 import { CHEST_DROPS, PLUS_PASS } from '../daily/chestDrops'
-import { Shard, Timer } from './parts'
+import { ItemArt, Shard, Timer, toneStyle } from './parts'
 import { FragmentIcon } from './rarityUi'
 import { useOffscreenPause } from './useOffscreen'
 import '../../styles/pixel/plus-bundle.css'
@@ -220,9 +220,8 @@ function PlusBundle({ tile }: { tile: PlusTile }) {
             {label}
           </button>
           {tile.onGift ? (
-            <button className="btn md secondary" data-track="plus_tile_gift" onClick={() => tile.onGift?.(tier)}>
+            <button className="btn lg secondary pb-gift" aria-label={t('Подарить')} data-tip={t('Подарить')} data-track="plus_tile_gift" onClick={() => tile.onGift?.(tier)}>
               <Icon id="i-gift" />
-              {t('Подарить')}
             </button>
           ) : null}
         </div>
@@ -253,8 +252,13 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
   const pct = offerPct(offer.rubies, offer.kopecks, packs, offer.badgePct)
   return (
     <section className="mo" data-section="month_offer" data-kind="ruby_pack" data-id={offer.code}>
-      <button className="mo-art" aria-label={t('{n} рубинов', { n: offer.rubies })} data-track="buy_month_art" disabled={busy} onClick={onBuy}>
+      <button className={'mo-art' + (offer.item ? ' has-item' : '')} aria-label={t('{n} рубинов', { n: offer.rubies })} data-track="buy_month_art" disabled={busy} onClick={onBuy}>
         <img src="/packs/vault.png" alt="" draggable={false} />
+        {offer.item ? (
+          <span className="mo-item" style={toneStyle(offer.item)}>
+            <ItemArt item={offer.item} size="lg" />
+          </span>
+        ) : null}
       </button>
       <div className="mo-mid">
         <span className="mo-tags">
@@ -266,7 +270,7 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
           {offer.rubies.toLocaleString(intlTag())}
           <Ruby size={40} />
         </b>
-        <small className="mo-title">{offer.title}</small>
+        <small className="mo-title">{offer.item ? t('{title} + {item}', { title: offer.title, item: offer.item.name }) : offer.title}</small>
       </div>
       <button className="btn lg primary mo-btn" disabled={busy} data-track="buy_month" onClick={onBuy}>
         {rubyPackPrice(offer.code, offer.kopecks)}

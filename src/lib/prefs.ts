@@ -47,6 +47,9 @@ const DURABLE = [
   'm-app-icon',
   'm-lang',
   'm-first-run',
+  'm-newbie-hide',
+  'm-newbie-hello',
+  'm-newbie-server',
   'm-lag-off',
   'm-lag-pending',
   'm-live-log',
@@ -55,6 +58,7 @@ const DURABLE = [
   'm-gfx-preset',
   // Новогодняя тема (lib/festive): выключенная игроком не возвращается после выхода через трей.
   'm-festive',
+  'm-festive-snow',
   // Отказ от статистики: потерянная запись молча включает отправку снова.
   'm-telemetry-off',
   // Копия списка аккаунтов (без токенов): стёртое хранилище вебвью не «забывает» аккаунт

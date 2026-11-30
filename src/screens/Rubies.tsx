@@ -7,6 +7,7 @@ import { Packs } from '../components/shop/Packs'
 import { PlusChip } from '../components/shop/PlusBanner'
 import { Shard } from '../components/shop/parts'
 import { ShopFeed, ShopOverlays, useShop } from '../components/shop/ShopKit'
+import { LoadFail } from '../components/loadfail/LoadFail'
 import '../styles/pixel/shop-juice.css'
 import '../styles/pixel/sets.css'
 import '../styles/pixel/shop2.css'
@@ -63,14 +64,7 @@ export function Rubies({ on }: { on: boolean }) {
           <Packs packs={rules ? rules.packs.items : null} busy={busy} onBuy={(p, art) => void doPack(p, art)} />
         </>
       ) : error && !day ? (
-        <div className="card sh-block">
-          <div className="sh-head">
-            <h2>{error}</h2>
-            <button className="btn sm secondary" data-track="retry" onClick={() => void reloadShop()}>
-              {t('Повторить')}
-            </button>
-          </div>
-        </div>
+        <LoadFail shape="page" retryKey="shop" track="retry" onRetry={reloadShop} />
       ) : (
         feed
       )}

@@ -9,6 +9,7 @@ import { getMillidaAccount } from './accounts'
 import { clearRoomUnread } from './rooms'
 import { typingHoldMs, type TypingPush } from '../lib/friendsPush'
 import { withLatestPage } from '../lib/chatGroup'
+import { idbGet, idbSet } from '../lib/idbCache'
 
 export interface Friend {
   userId: string
@@ -140,6 +141,8 @@ interface FriendsState {
   friends: Friend[]
   reqIn: FriendRequest[]
   reqOut: FriendRequest[]
+  /** The last refresh failed: the list is the saved copy or empty, not the account's real answer. */
+  failed: boolean
   found: FoundUser[] | null
   chatOpen: boolean
   chatWith: string
@@ -169,6 +172,7 @@ export const useFriends = create<FriendsState>((set) => ({
   friends: [],
   reqIn: [],
   reqOut: [],
+  failed: false,
   found: null,
   chatOpen: false,
   chatWith: '',
@@ -193,21 +197,45 @@ export const useFriends = create<FriendsState>((set) => ({
 /// transient network error must not flash the "add your first friend" screen.
 let listOwner = ''
 
+type FriendsCopy = Pick<FriendsState, 'friends' | 'reqIn' | 'reqOut'>
+
+const copyKey = (owner: string) => 'friends:' + owner
+
+const listOf = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : [])
+
+/** A launcher started while the API is down shows the account's last list instead of «add your first friend». */
+async function restoreCopy(owner: string): Promise<void> {
+  if (useFriends.getState().friends.length) return
+  const row = await idbGet<FriendsCopy>(copyKey(owner))
+  if (!row || listOwner !== owner || useFriends.getState().friends.length) return
+  // Presence in the copy is from another day: nobody is shown as online or playing.
+  useFriends.setState({
+    friends: listOf<Friend>(row.value?.friends).map((f) => ({ ...f, online: false, playing: false, place: null })),
+    reqIn: listOf<FriendRequest>(row.value?.reqIn),
+    reqOut: listOf<FriendRequest>(row.value?.reqOut),
+  })
+}
+
 const fetchFriends = coalesce(async () => {
   const set = useFriends.setState
   const owner = hasMillidaAccount() ? getMillidaAccount()?.id || '' : ''
   if (owner !== listOwner) {
     listOwner = owner
-    set({ friends: [], reqIn: [], reqOut: [] })
+    set({ friends: [], reqIn: [], reqOut: [], failed: false })
   }
   if (!owner) return
   try {
     const [f, req] = await Promise.all([api('/friends'), api('/friends/requests')])
     if (listOwner !== owner) return
-    set({ friends: f.friends || [], reqIn: req.incoming || [], reqOut: req.outgoing || [] })
+    const fresh: FriendsCopy = { friends: f.friends || [], reqIn: req.incoming || [], reqOut: req.outgoing || [] }
+    set({ ...fresh, failed: false })
+    void idbSet(copyKey(owner), fresh)
     warmHeads((f.friends || []).filter((x: Friend) => !x.avatarUrl).map((x: Friend) => x.nickname))
   } catch (e) {
     trackFailure('friends', e, { step: 'load' })
+    if (listOwner !== owner) return
+    set({ failed: true })
+    await restoreCopy(owner)
   }
 })
 

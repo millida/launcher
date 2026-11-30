@@ -128,7 +128,7 @@ pub(crate) async fn grant_java_microphone(java: &Path) {
         return;
     }
     let java = java.to_path_buf();
-    let root = data_dir().join("java");
+    let Some(root) = java_roots().into_iter().find(|r| java.starts_with(r)) else { return };
     match tokio::task::spawn_blocking(move || ensure_signed(&java, &root, codesign)).await {
         Ok(Ok(_)) => {}
         Ok(Err(e)) => eprintln!("[java] microphone entitlement not applied, voice chat may record silence: {}", e),

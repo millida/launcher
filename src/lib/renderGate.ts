@@ -19,7 +19,8 @@ import { useGame } from '../state/game'
  * Minecraft без фокуса сам сбрасывает частоту кадров.
  *
  * Без игры потеря фокуса сцену не останавливает — это решает каждый экран сам
- * (3D-персонаж останавливается и на blur).
+ * (3D-персонаж останавливается и на blur). Исключение — Linux (blurQuiet): там без фокуса
+ * тихо всегда, WebKitGTK иначе держит ~100% ядра. Вернулся фокус — всё возобновляется.
  */
 
 interface GateState {
@@ -28,6 +29,14 @@ interface GateState {
   shown: boolean
   focused: boolean
   game: boolean
+  /** Глушить и без игры, когда окно без фокуса (Linux: WebKitGTK жжёт ядро, issues #36, #39). */
+  blurQuiet?: boolean
+}
+
+/** WebKitGTK (Linux): окно без фокуса не должно рисовать вовсе. */
+function isLinuxDesktop() {
+  if (typeof navigator === 'undefined') return false
+  return /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)
 }
 
 const state: GateState = {
@@ -35,9 +44,10 @@ const state: GateState = {
   shown: true,
   focused: typeof document !== 'undefined' ? document.hasFocus() || !hasTauri() : true,
   game: false,
+  blurQuiet: isLinuxDesktop(),
 }
 
-export const quietFor = (s: GateState) => s.hidden || !s.shown || (s.game && !s.focused)
+export const quietFor = (s: GateState) => s.hidden || !s.shown || ((s.game || !!s.blurQuiet) && !s.focused)
 
 let quiet = quietFor(state)
 const subs = new Set<() => void>()
@@ -90,6 +100,6 @@ export function initRenderGate() {
 
 /** Только для тестов. */
 export function _resetRenderGate(patch: Partial<GateState> = {}) {
-  Object.assign(state, { hidden: false, shown: true, focused: true, game: false }, patch)
+  Object.assign(state, { hidden: false, shown: true, focused: true, game: false, blurQuiet: false }, patch)
   quiet = quietFor(state)
 }

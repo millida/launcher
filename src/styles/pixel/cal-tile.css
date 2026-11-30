@@ -1,0 +1,26 @@
+/* Плитка «Новогодний календарь» в лобби (components/lobby/CalendarTile.tsx): листок с номером дня.
+   Рамку и ступеньки рисует слой .ht-frame плитки; листок — прямоугольники без среза угла, рамки у него нет. */
+.ht-cal {
+  --ht-h: 118px;
+  --ht-bg: #1a3f7a;
+  --ht-bg-hi: #2250a0;
+  --ht-ol: #081633;
+  --ht-band: #8f1d24;
+  --ht-ray: rgba(190, 220, 255, 0.35);
+  --ht-ray-x: 140px; --ht-ray-y: 34px;
+}
+.ht-cal .ht-title { font-size: 16px; white-space: nowrap; }
+.ht-cal .cal-page {
+  position: absolute; right: 18px; bottom: 32px; display: grid; justify-items: center; align-content: end;
+  width: 76px; height: 72px; padding-top: 18px; background: #f4f6fb; color: #1a1a2e;
+  box-shadow: inset 0 18px 0 #d8323c, inset 0 -4px 0 #c3c9d9;
+  transition: transform 120ms var(--m-ease-smooth);
+}
+.ht-cal:hover .cal-page { transform: translateY(-4px); }
+.ht-cal .cal-rings {
+  position: absolute; left: 14px; top: -5px; width: 6px; height: 9px; background: #1a1a2e;
+  box-shadow: 14px 0 #1a1a2e, 28px 0 #1a1a2e, 42px 0 #1a1a2e;
+}
+.ht-cal .cal-day { font: 900 34px/1 var(--m-font); font-variant-numeric: tabular-nums; }
+.ht-cal .cal-of { margin-bottom: 4px; font: 800 12px/1 var(--m-font); color: #5a6280; }
+@media (prefers-reduced-motion: reduce) { .ht-cal .cal-page { transition: none; } }

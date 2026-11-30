@@ -797,6 +797,10 @@
 .sv-ci { width: 34px; height: 34px; flex: none; display: grid; place-items: center; background: var(--m-inset); --px-n: 4px; clip-path: var(--px-4); overflow: hidden; }
 .sv-ci img, .sv-ci canvas, .sv-ci > * { max-width: 28px; max-height: 28px; }
 .sv-ci.own { opacity: .45; }
+/* Два набора события рядом: «Зимний образ» первым. */
+.sv-bundles { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
+/* «+44» у «Новогоднего набора»: вещей больше, чем значков. */
+.sv-more { flex: none; min-width: 34px; height: 34px; padding: 0 6px; display: grid; place-items: center; background: var(--m-surface-2); color: var(--m-fg); font: 900 13px/1 var(--m-font); font-variant-numeric: tabular-nums; --px-n: 4px; clip-path: var(--px-4); }
 button.sv-ci { border: 0; padding: 0; color: inherit; cursor: pointer; }
 button.sv-ci:disabled { cursor: default; }
 .sv-ci.is-off > * { opacity: .3; filter: grayscale(1); }

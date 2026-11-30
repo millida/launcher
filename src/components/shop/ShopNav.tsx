@@ -10,6 +10,7 @@ export const SHOP_SECTIONS = [
   { id: 'shop-tasks', get name() { return t('Бонусы') }, icon: 'i-gift' },
   { id: 'shop-sets', get name() { return t('Наборы') }, icon: 'i-shirt' },
   { id: 'shop-cases', get name() { return t('Ящики') }, icon: 'i-chest' },
+  { id: 'shop-effects', get name() { return t('Эффекты') }, icon: 'i-sparkle' },
 ] as const
 
 /**

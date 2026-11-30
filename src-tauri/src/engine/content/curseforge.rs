@@ -16,6 +16,10 @@ pub(crate) fn cf_base() -> String {
 // The fallback mirror api.curse.tools is a third-party public service, not Millida. It gets the same request (search, project id), no tokens are added. Used only if the Millida proxy did not answer.
 pub(crate) const CF_MIRROR: &str = "https://api.curse.tools";
 
+/// The whole proxy call, body included: a hung proxy used to hold the request for the client's
+/// minute-long read limit before the mirror was even asked.
+const CF_PROXY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(9);
+
 pub(crate) async fn cf_get(path: &str, q: &[(String, String)]) -> Result<Value, String> {
     let key = cf_memo_key(path, q);
     if let Some(hit) = cf_memo(|m, now| m.answer(&key, now)) {
@@ -25,6 +29,7 @@ pub(crate) async fn cf_get(path: &str, q: &[(String, String)]) -> Result<Value, 
         let via_proxy = client()
             .get(format!("{}/{}", cf_base(), path))
             .query(q)
+            .timeout(CF_PROXY_TIMEOUT)
             .send()
             .await;
         let verdict = match &via_proxy {
@@ -113,6 +118,8 @@ fn unreachable_text() -> String {
 }
 
 pub(crate) fn cf_class_id(kind: &str) -> u32 { match kind { "resourcepack" => 12, "shader" => 6552, "modpack" => 4471, "datapack" => 6945, "world" => 17, _ => 6 } }
+/// The kind of a CurseForge project by its classId; a class the launcher has no kind for reads as a mod, as in `cf_class_id`.
+pub(crate) fn cf_class_kind(class_id: u64) -> &'static str { match class_id { 12 => "resourcepack", 6552 => "shader", 4471 => "modpack", 6945 => "datapack", 17 => "world", _ => "mod" } }
 pub(crate) fn cf_loader_type(loader: &str) -> u32 { match loader { "forge" => 1, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 } }
 
 /// algo=1 is sha1 in the CurseForge hash list.
@@ -933,6 +940,13 @@ pub(crate) async fn cf_projects(ids: &[u32]) -> std::collections::HashMap<u32, V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hung_proxy_hands_over_to_the_mirror_within_seconds() {
+        let secs = CF_PROXY_TIMEOUT.as_secs();
+        assert!((8..=10).contains(&secs), "the proxy gets {secs} s: long enough for a slow search, short enough that the mirror is still asked while the player waits");
+        assert_eq!(proxy_verdict(None, None), ProxyVerdict::KeyFailed, "a timed-out proxy call counts as a failure, so the mirror answers this request");
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join("millida-world-test").join(name);

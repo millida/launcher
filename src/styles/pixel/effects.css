@@ -1,0 +1,56 @@
+/* Раздел «Эффекты» магазина: превью-петли на болванке. Квадратные частицы, жёсткие ступени, без градиентов. */
+.fx-art { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: var(--m-inset); --t: 2.4s; }
+.fx-art > * { grid-area: 1 / 1; }
+.fx-art * { animation-play-state: paused; }
+.fx-art.is-play *, .fx-card:hover .fx-art *, .fx-card:focus-within .fx-art * { animation-play-state: running; }
+
+.fx-dummy { width: 18%; aspect-ratio: 1 / 2.2; background: var(--m-fg-muted); opacity: 0.55; clip-path: polygon(0 0, 100% 0, 100% 28%, 100% 100%, 0 100%, 0 28%); position: relative; transform: translateY(8%); }
+.fx-dummy::before { content: ''; position: absolute; left: 12%; right: 12%; top: -34%; aspect-ratio: 1; background: var(--m-fg-muted); }
+
+.fx-p { width: 6%; aspect-ratio: 1; background: var(--c1); animation: var(--t) steps(8, end) infinite; animation-delay: calc(var(--i) * -0.12s - 1.1s); opacity: 0; }
+.fx-p:nth-child(even) { background: var(--c2); }
+
+/* burst: разлёт от болванки */
+.fx-f-burst .fx-p { animation-name: fx-burst; }
+@keyframes fx-burst {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-150%); }
+}
+/* beam: столб света */
+.fx-f-beam .fx-p { width: 22%; aspect-ratio: auto; height: 12%; animation-name: fx-beam; }
+.fx-f-beam .fx-p:nth-child(n+4) { display: none; }
+@keyframes fx-beam { 0% { opacity: 0; transform: translateY(0) scaleY(0.2); } 20% { opacity: 1; transform: translateY(-60%) scaleY(6); } 100% { opacity: 0; transform: translateY(-60%) scaleY(8); } }
+/* ring: расходящееся кольцо */
+.fx-f-ring .fx-p { animation-name: fx-ring; }
+@keyframes fx-ring { 0% { opacity: 1; transform: rotate(var(--a)) translateY(-40%); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-190%); } }
+/* rise: поднимается вверх */
+.fx-f-rise .fx-p { animation-name: fx-rise; left: 0; }
+.fx-f-rise .fx-p:nth-child(3n) { margin-left: 22%; } .fx-f-rise .fx-p:nth-child(3n+1) { margin-left: -22%; }
+@keyframes fx-rise { 0% { opacity: 0; transform: translateY(40%); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-260%); } }
+/* fall: сыплется вниз */
+.fx-f-fall .fx-p { animation-name: fx-fall; }
+.fx-f-fall .fx-p:nth-child(3n) { margin-left: 26%; } .fx-f-fall .fx-p:nth-child(3n+1) { margin-left: -26%; }
+@keyframes fx-fall { 0% { opacity: 1; transform: translateY(-200%); } 100% { opacity: 0; transform: translateY(160%); } }
+/* spin: кружит вокруг болванки */
+.fx-f-spin .fx-p { animation-name: fx-spin; animation-timing-function: steps(12, end); animation-duration: 3s; }
+@keyframes fx-spin { 0% { opacity: 1; transform: rotate(var(--a)) translateY(-210%) rotate(0); } 100% { opacity: 1; transform: rotate(calc(var(--a) + 360deg)) translateY(-210%); } }
+
+/* Баннер серии: плашка выезжает слева */
+.fx-banner { justify-self: stretch; margin: 0 10%; padding: 10px 0; text-align: center; font: 700 22px/1 var(--m-font-display, inherit); color: var(--m-on-accent, #1b1f1c); background: var(--c1); border-bottom: 4px solid var(--c2); animation: fx-banner var(--t) steps(10, end) infinite; animation-delay: -1.1s; }
+@keyframes fx-banner { 0% { transform: translateX(-120%); } 25%, 75% { transform: translateX(0); } 100% { transform: translateX(120%); } }
+/* След меча: ступенчатая дуга из шести лент */
+.fx-blade { width: 6%; height: 54%; background: var(--m-fg); transform-origin: 50% 100%; animation: fx-swing var(--t) steps(12, end) infinite; animation-delay: -1.1s; }
+.fx-seg { width: 6%; height: 54%; background: var(--c1); transform-origin: 50% 100%; opacity: calc(1 - var(--i) * 0.15); animation: fx-swing var(--t) steps(12, end) infinite; animation-delay: calc(-1.1s + var(--i) * 0.05s); }
+.fx-seg:nth-of-type(even) { background: var(--c2); }
+@keyframes fx-swing { 0% { transform: rotate(-70deg); } 55%, 100% { transform: rotate(70deg); } }
+
+@media (prefers-reduced-motion: reduce) { .fx-art * { animation: none !important; } .fx-p { opacity: 1; } }
+
+/* Карточка раздела */
+.fx-card .sv-card-pick { aspect-ratio: 1 / 1; }
+.fx-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.fx-worn { position: absolute; top: 8px; right: 8px; }
+
+.fx-stage { position: relative; width: 100%; aspect-ratio: 1 / 1; min-height: 240px; }
+.fx-plus { position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; font-size: 11px; font-weight: 700; color: var(--m-on-accent, #1b1f1c); background: var(--m-accent); }

@@ -1,0 +1,19 @@
+/* Следующий сезон до его начала — src/components/daily/NextSeason.tsx. Обычные подложки:
+   оформления сезона блок не включает. */
+.ns { display: grid; gap: 12px; padding: 16px 18px; min-width: 0; }
+.ns-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ns-when { padding: 4px 9px 5px; background: var(--m-accent); color: var(--px-on-accent); font-size: 14px; font-weight: 900; line-height: 1.1; clip-path: var(--px-4); }
+.ns-title { font-size: 22px; font-weight: 900; line-height: 1.1; }
+.ns-days { color: var(--m-fg-muted); font-size: 14px; font-weight: 800; }
+.ns-head > .sh-timer { margin-inline-start: auto; }
+.ns-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ns-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; padding: 10px 12px; background: var(--m-inset); clip-path: var(--px-10); }
+.ns-label { min-width: 74px; font-size: 14px; }
+.ns-items { display: flex; gap: 6px; flex-wrap: wrap; }
+.ns-item { display: grid; place-items: center; min-width: 56px; min-height: 56px; }
+.ns-sum { display: flex; gap: 12px; margin-inline-start: auto; font-size: 15px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ns-sum > span { display: inline-flex; align-items: center; gap: 5px; }
+.modal.dp2 .ns { background-color: var(--m-panel, var(--m-bg)); }
+@container shop (max-width: 900px) { .ns-rows { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .ns-rows { grid-template-columns: 1fr; } }
+.tk3-card > .ns { margin-top: 12px; }

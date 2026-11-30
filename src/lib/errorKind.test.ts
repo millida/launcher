@@ -30,6 +30,7 @@ const CASES: Array<[string, string]> = [
   ['http 404', 'http_4xx'],
   ['1.20.1-forge-47.4.23: не дошли до maven за контрольной суммой инсталлера (error sending request for url (https://maven.m', 'network_other'],
   ['Запуск отменён', 'cancelled'],
+  ['failed to acquire webview reference', 'window_detached'],
   ['Cannot read properties of undefined', 'other'],
   ['', 'other'],
 ]

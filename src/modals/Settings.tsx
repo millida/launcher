@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useLayout, type Layout } from '../state/layout'
 import type { ReactNode } from 'react'
 import { showToast, useUi } from '../state/ui'
@@ -34,6 +34,7 @@ import { CARD_TTL_CHOICES, CARD_TTL_MS } from '../lib/overlayCards'
 import { apiErrorText } from '../lib/apiError'
 import { Icon } from '../components/Icon'
 import { Block, Group, Query, Row, Segs, Toggle } from '../components/SetKit'
+import { NY_LAB_PIN, useNyLab } from '../lib/nyLab'
 import { CloudSync } from '../components/CloudSync'
 import { SharedStore } from '../components/SharedStore'
 import { DiskUsage } from '../components/DiskUsage'
@@ -98,7 +99,8 @@ import type { SkinSource } from '../lib/gameProfile'
 import { showLogin } from '../lib/session'
 import { PremiumSwatches, ThemeRow } from '../components/premium/ThemeRow'
 import { leavePremiumLook, markThemeChoice } from '../lib/premiumTheme'
-import { useFestive } from '../lib/festiveStore'
+import { useFestive, useFestiveMusic } from '../lib/festiveStore'
+import { useSnowChoice, useSnowOn } from '../lib/festiveSnow'
 import { accentFromHex, computeAccent, paintAccent, saveAccent, withColorFade } from '../lib/accent'
 import type { Accent } from '../lib/accent'
 import { canPickBackdrop, pickBackdrop } from '../lib/pickBackdrop'
@@ -173,7 +175,10 @@ function initialAccent(): string {
   return 'green'
 }
 
-type SecId = 'look' | 'graphics' | 'sound' | 'game' | 'clips' | 'files' | 'account' | 'about'
+type SecId = 'look' | 'graphics' | 'sound' | 'game' | 'clips' | 'files' | 'account' | 'about' | 'newyear'
+
+/** Раздел тестировщиков «Новый год · тест» (lib/nyLab): свой чанк, в настройки игрока не входит. */
+const NewYearLab = lazy(() => import('../components/staff/NewYearLab'))
 
 const sections = (): { id: SecId; label: string }[] => [
   { id: 'look', label: t('Вид') },
@@ -184,6 +189,8 @@ const sections = (): { id: SecId; label: string }[] => [
   { id: 'files', label: t('Файлы') },
   { id: 'account', label: t('Аккаунт') },
   { id: 'about', label: t('Лаунчер') },
+  // Для тестировщиков, открывается пином; не переводится.
+  ...(useNyLab.getState().on ? [{ id: 'newyear' as const, label: 'Новый год · тест' }] : []),
 ]
 
 /// Старые адреса вкладок (openSettings('notify') и сохранённый m-set-tab)
@@ -238,6 +245,8 @@ export function Settings({ on }: { on: boolean }) {
   const market = useMarket()
   const [sec, setSecState] = useState<SecId>(initialSec)
   const [query, setQuery] = useState('')
+  const labOn = useNyLab((s) => s.on)
+  const [pinAsk, setPinAsk] = useState(false)
   const memProfiles = useProfiles((s) => s.profiles)
   const memPicked = useLobby((s) => s.picked)
   const wantTab = useUi((s) => s.settingsTab)
@@ -488,6 +497,8 @@ export function Settings({ on }: { on: boolean }) {
         <Group title={t('Тема лаунчера')}>
           <ThemeRow />
           <FestiveRow />
+          <SnowRow />
+          <FestiveMusicRow />
         </Group>
       </Block>
 
@@ -1233,7 +1244,18 @@ export function Settings({ on }: { on: boolean }) {
     <>
       <Block keys="версия обновление обновить проверить">
         <div className="s2-hero">
-          <img src="/millida-logo.svg" alt="" width={48} height={48} />
+          {/* Раздел тестировщиков: семь быстрых нажатий на логотип — поле пина (lib/nyLab). */}
+          <img
+            src="/millida-logo.svg"
+            alt=""
+            width={48}
+            height={48}
+            onClick={(e) => {
+              if (e.detail !== 7) return
+              if (labOn) setSec('newyear')
+              else setPinAsk(true)
+            }}
+          />
           <span className="s2-hero-txt">
             <b>Millida Launcher</b>
             <small>
@@ -1276,6 +1298,26 @@ export function Settings({ on }: { on: boolean }) {
             </button>
           )}
         </div>
+        {pinAsk && !labOn ? (
+          <label className="input sm s2-pin">
+            <input
+              autoFocus
+              inputMode="numeric"
+              maxLength={8}
+              placeholder="Пин-код"
+              aria-label="Пин-код раздела тестировщиков"
+              onChange={(e) => {
+                if (useNyLab.getState().unlock(e.target.value)) {
+                  setPinAsk(false)
+                  setSec('newyear')
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setPinAsk(false)
+              }}
+            />
+          </label>
+        ) : null}
       </Block>
 
       <Group>
@@ -1390,11 +1432,28 @@ export function Settings({ on }: { on: boolean }) {
           <textarea className="s2-diag" readOnly value={diagText} onFocus={(e) => e.currentTarget.select()} />
         ) : null}
       </Group>
+      <p className="s2-legal">{t('Не является официальным продуктом Minecraft. Не одобрено Mojang или Microsoft и не связано с ними. Minecraft — товарный знак Mojang Synergies AB / Microsoft; все права на игру принадлежат их владельцам.')}</p>
     </>
   )
 
-  const views: Record<SecId, ReactNode> = { look, graphics, sound, game, clips: <RewindClips />, files, account, about }
+  const views: Record<SecId, ReactNode> = {
+    look,
+    graphics,
+    sound,
+    game,
+    clips: <RewindClips />,
+    files,
+    account,
+    about,
+    newyear: labOn ? (
+      <Suspense fallback={<span className="skel" style={{ display: "block", height: 180 }} aria-hidden="true" />}>
+        <NewYearLab />
+      </Suspense>
+    ) : null,
+  }
   const q = query.trim()
+  // Раздел спрятали, пока он был открыт, — назад в «Лаунчер».
+  const shown: SecId = sec === 'newyear' && !labOn ? 'about' : sec
 
   return (
     <section className={'screen' + (on ? ' on' : '')} id="s-settings">
@@ -1407,7 +1466,15 @@ export function Settings({ on }: { on: boolean }) {
               value={query}
               placeholder={t('Найти')}
               aria-label={t('Найти настройку')}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value
+                // Пин раздела тестировщиков в поиске открывает его, а не ищет.
+                if (v.trim() === NY_LAB_PIN && useNyLab.getState().unlock(v)) {
+                  setSec('newyear')
+                  return
+                }
+                setQuery(v)
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') setQuery('')
               }}
@@ -1424,8 +1491,8 @@ export function Settings({ on }: { on: boolean }) {
             <button
               key={s.id}
               role="tab"
-              aria-selected={!q && sec === s.id}
-              className={'set-tab' + (!q && sec === s.id ? ' on' : '')}
+              aria-selected={!q && shown === s.id}
+              className={'set-tab' + (!q && shown === s.id ? ' on' : '')}
               onClick={() => {
                 // Новая вкладка — с начала: иначе страница прыгала на
                 // прокрутку прошлой вкладки (владелец: «настройки дёрганые»).
@@ -1442,7 +1509,9 @@ export function Settings({ on }: { on: boolean }) {
           <div className="s2-body">
             {q ? (
               <>
-                {sections().map((s) => (
+                {sections()
+                  .filter((s) => s.id !== 'newyear')
+                  .map((s) => (
                   <div className="s2-found" key={s.id}>
                     <button className="s2-found-sec" onClick={() => setSec(s.id)}>
                       {s.label}
@@ -1457,7 +1526,7 @@ export function Settings({ on }: { on: boolean }) {
                 </div>
               </>
             ) : (
-              views[sec]
+              views[shown]
             )}
           </div>
         </Query.Provider>
@@ -1483,6 +1552,31 @@ function FestiveRow() {
   return (
     <Row title={t('Новогодняя тема')} keys="новый год новогодняя снег гирлянда праздник зима тема">
       <Toggle label={t('Новогодняя тема')} on={on} onChange={() => useFestive.getState().setOn(!on)} />
+    </Row>
+  )
+}
+
+/** Новогодняя музыка: играет вместо радио Millida в обычном плеере, громкость — его. Здесь только выключатель. */
+function FestiveMusicRow() {
+  const t = useT()
+  const shown = useFestive((s) => s.scene !== null && s.on)
+  const on = useFestiveMusic((s) => s.on)
+  if (!shown) return null
+  return (
+    <Row title={t('Новогодняя музыка')} keys="музыка новый год новогодняя тема jingle bells щедрик">
+      <Toggle label={t('Новогодняя музыка')} on={on} onChange={() => useFestiveMusic.getState().setOn(!on)} />
+    </Row>
+  )
+}
+
+function SnowRow() {
+  const t = useT()
+  const shown = useFestive((s) => s.scene !== null && s.on)
+  const on = useSnowOn()
+  if (!shown) return null
+  return (
+    <Row title={t('Снег')} keys="снег снежинки зима новый год новогодняя тема">
+      <Toggle label={t('Снег')} on={on} onChange={() => useSnowChoice.getState().choose(!on)} />
     </Row>
   )
 }
