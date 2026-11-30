@@ -35,6 +35,12 @@ pub(crate) fn archive_path(dir: &Path, profile: &str, game_version: &str, loader
     dir.join(format!("{}-j{java_major}.jsa", &key[..16]))
 }
 
+/// A Java agent in the launch (authlib-injector for Millida skins) makes the JVM refuse to write the
+/// archive unless the diagnostic `AllowArchivingWithJavaAgent` is on: the game dies before its window.
+pub(crate) fn blocked_by_agent(args: &[String]) -> bool {
+    args.iter().any(|a| a.starts_with("-javaagent") || a.starts_with("-agentlib") || a.starts_with("-agentpath"))
+}
+
 pub(crate) fn flags(archive: &Path) -> Vec<String> {
     vec![AUTO_FLAG.to_string(), format!("{FILE_FLAG}{}", archive.to_string_lossy())]
 }
@@ -72,8 +78,9 @@ pub(crate) fn folder() -> Option<PathBuf> {
 /// prints about single classes while it works normally.
 pub(crate) fn failure_in(log: &str) -> bool {
     let low = log.to_ascii_lowercase();
-    (low.contains("shared archive") || low.contains("-xshare") || low.contains("cds archive"))
-        && (low.contains("error has occurred") || low.contains("unable to use") || low.contains("error occurred during initialization"))
+    low.contains("error occurred during cds dumping")
+        || ((low.contains("shared archive") || low.contains("-xshare") || low.contains("cds archive"))
+            && (low.contains("error has occurred") || low.contains("unable to use") || low.contains("error occurred during initialization")))
 }
 
 #[cfg(test)]
@@ -125,5 +132,18 @@ mod tests {
         assert!(failure_in("Unable to use shared archive. -Xshare:on"));
         assert!(!failure_in("[0.5s][warning][cds] Skipping net/x/Y: Unsupported location"));
         assert!(!failure_in("java.lang.OutOfMemoryError: Java heap space"));
+        assert!(
+            failure_in("Error occurred during CDS dumping\nMust enable AllowArchivingWithJavaAgent in order to run Java agent during CDS dumping"),
+            "a refused dump kills the launch before the window, the next one must go without the archive"
+        );
+    }
+
+    #[test]
+    fn a_java_agent_in_the_launch_keeps_the_archive_off() {
+        let with = |a: &str| vec!["-Xmx4096M".to_string(), a.to_string(), "Main".to_string()];
+        assert!(blocked_by_agent(&with("-javaagent:C:/m/authlib-injector.jar=https://x")), "skins agent: the JVM refuses the dump");
+        assert!(blocked_by_agent(&with("-agentlib:jdwp=transport=dt_socket")));
+        assert!(blocked_by_agent(&with("-agentpath:/x/lib.so")));
+        assert!(!blocked_by_agent(&with("-Dx=1")), "a launch without agents keeps the archive");
     }
 }

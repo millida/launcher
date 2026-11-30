@@ -740,7 +740,10 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     });
     // The class archive of the JVM (Java 19+): the game reads it on every start after the first.
     // A catalogue pack keeps its own arguments and is left alone.
-    if pack.is_none() && super::cds::wanted(&settings, java_major, settings["jvmArgs"].as_str().unwrap_or("")) {
+    if pack.is_none()
+        && !super::cds::blocked_by_agent(&args)
+        && super::cds::wanted(&settings, java_major, settings["jvmArgs"].as_str().unwrap_or(""))
+    {
         if let (Some(major), Some(dir)) = (java_major, super::cds::folder()) {
             super::cds::add_to(&mut args, &super::cds::archive_path(&dir, &profile, &game_version, &loader_id, major));
         }
