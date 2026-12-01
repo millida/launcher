@@ -366,7 +366,7 @@ export function InstancePage() {
   const [javaMajor, setJavaMajor] = useState(0)
   const [gpu, setGpu] = useState<GpuPref>('auto')
   const [gpuOk, setGpuOk] = useState(true)
-  const [cds, setCds] = useState(true)
+  const [cds, setCds] = useState(false)
   const pickCds = () => {
     if (!profile) return
     const next = !cds
@@ -824,7 +824,7 @@ export function InstancePage() {
           setJavaMajor(Number(cfg.javaMajor) || 0)
           setJavaVendor(cfg.javaVendor === 'zulu' || cfg.javaVendor === 'semeru' ? cfg.javaVendor : 'temurin')
           setGpu(cfg.gpu || 'auto')
-          setCds(cfg.cds !== false && cfg.cdsBroken !== true)
+          setCds(cfg.cds === true && cfg.cdsBroken !== true)
           setAuthorLocked(cfg.authorLocked === true)
           setEmbedded(Array.isArray(cfg.embeddedJars) ? cfg.embeddedJars : [])
         })
