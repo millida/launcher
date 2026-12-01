@@ -164,6 +164,8 @@
   .ch-look-input, .ch-tile.on, .ch-tile.trying, .ch-looks, .ch-stage, .ch-fit, .ch-tile, .ch-slot.on,
   /* pass.css */
   .bp-card, .bp-day, .bp-arrow,
+  /* streak.css */
+  .sp-card, .sp-node > b, .sp-take, .sp-late, .sp-out-box, .sp-diamond, .sp-diamond-btn, .sp-flag,
   /* daily.css */
   .dc, .dp-cell, .dp-cell.now, .ra-frame, .wi, .wi-art, .dp2-hero, .dp2-arrow, .dp2-cell, .rv-card-in, .rv-missed, .rv-week, .rv-unlock-art, .dc.hero, .mc-cell,
   /* friends.css */

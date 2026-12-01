@@ -68,3 +68,10 @@
   .ns-hold { height: 339px; }
   .sh-event-slot[data-hold] { min-height: 608px; }
 }
+
+/* Шапки разделов с таймером: заголовок слева, таймер справа; места мало — таймер уходит под заголовок,
+   длинное название обрезается многоточием, цифры не прыгают. */
+.sh-head h2 { flex: 1 1 14rem; }
+.sh-head h2:not(:has(*)) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-head > :is(.sh-tag, .sv-clock, .sh-timer, .sh-note) { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sh-head :is(.sv-clock, .sh-timer) b { font-variant-numeric: tabular-nums; white-space: nowrap; }

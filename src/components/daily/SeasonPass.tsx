@@ -39,7 +39,7 @@ function flyTarget(r: TrackReward): DOMRect | null {
 let flyId = 0
 
 /** Полёт наград к балансу: картинка награды по дуге, у цели — вспышка. */
-function useFlights() {
+export function useFlights() {
   const [flights, setFlights] = useState<Fly[]>([])
   const launch = (items: { el: HTMLElement | null; reward: TrackReward }[]) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || liteNow()) return
@@ -254,7 +254,7 @@ const sceneDir = (newyear: boolean) => (newyear ? '/season/newyear/' : '/season/
  * солнцем и лучами, горы, холмы с замком, передний край; искры поднимаются,
  * слои чуть смещаются за курсором (параллакс через --mx/--my героя).
  */
-function SeasonScene({ newyear }: { newyear: boolean }) {
+export function SeasonScene({ newyear }: { newyear: boolean }) {
   const dir = sceneDir(newyear)
   return (
     <span className="bp-scene" aria-hidden="true">

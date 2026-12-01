@@ -185,7 +185,7 @@ const priceFor = (c: CosmeticItem, pct: number) => {
 
 const earnedNote = (c: CosmeticItem, sources?: Map<string, string>) =>
   c.access === 'PURCHASE' && !onSale(c)
-    ? (c.channel === 'ACHIEVEMENT' && sources ? achievementNote(sources, c.id, c.baseId) : undefined) ?? EARNED_BY()[c.channel ?? ''] ?? t('Не продаётся')
+    ? (c.calendar ? t('В календаре PLUS') + ' · ' + c.calendar.day + ' ' + t('дек') : undefined) ?? (c.channel === 'ACHIEVEMENT' && sources ? achievementNote(sources, c.id, c.baseId) : undefined) ?? EARNED_BY()[c.channel ?? ''] ?? t('Не продаётся')
     : undefined
 
 

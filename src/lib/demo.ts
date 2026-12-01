@@ -17,6 +17,7 @@
  */
 
 import { demoClaim, demoStatus, liveItems } from '../components/daily/demoTrack'
+import { ladderClaim, ladderRestore, ladderScenario, ladderStatus, liveCalendarItems, type LiveItems } from '../components/daily/demoLadder'
 import { demoOpen, isTier } from '../components/daily/chestDrops'
 import type { DailyClaim } from './rubies'
 import { demoEconomy, demoTier, type DemoCatalogItem } from '../components/shop/demoShop'
@@ -637,8 +638,16 @@ async function rulesOf() {
  * вход с подпиской,
  * `&daily-have=N` — сколько фрагментов уже собрано.
  */
+let ladderItems: Promise<LiveItems> | null = null
+
 async function daily() {
   const q = new URLSearchParams(location.search)
+  // `&nyfire=zero|day1|fire5|burned|restored|late|lost|final|diamond` — календарь v3 с огоньком (demoLadder.ts), `&plus=plus|diamond` — с подпиской.
+  if (ladderScenario()) {
+    ladderItems ??= live<Parameters<typeof liveCalendarItems>[0]>('/rubies/rules').then(liveCalendarItems, () => new Map())
+    const items = await Promise.race([ladderItems, new Promise<null>((r) => setTimeout(() => r(null), 9000))])
+    return ladderStatus(q.get('plus') === 'plus' || q.get('plus') === 'diamond', items, q.get('plus') === 'diamond')
+  }
   const cat = await live<{ items?: { id: string; name: string; preview?: string | null }[] }>('/cosmetics/catalog')
   // `&daily-newyear=1` — новогодний сезон на 31 клетку (demoNewYear.ts), `&daily-diamond=1` — обе строки открыты целиком.
   if (q.get('daily-newyear') === '1') {
@@ -1296,8 +1305,12 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/rubies\/daily$/, daily],
   // Сезон: `{ day, row }` — клетка, без тела — старая ручка «забрать сегодня».
   [/^\/rubies\/daily\/claim$/, async (_p, _m, body) =>
-    dailyCredit(demoClaim(await daily(), RUBY_BALANCE.balance, body && body.day ? { day: Number(body.day), row: body.row === 'plus' ? 'plus' : 'free' } : null))],
-  [/^\/rubies\/daily\/claim-all$/, async () => dailyCredit(demoClaim(await daily(), RUBY_BALANCE.balance, 'all'))],
+    dailyCredit(
+      (ladderScenario() ? ladderClaim : demoClaim)(await daily(), RUBY_BALANCE.balance, body && body.day ? { day: Number(body.day), row: body.row === 'plus' ? 'plus' : 'free' } : null),
+    )],
+  [/^\/rubies\/daily\/claim-all$/, async () =>
+    dailyCredit(ladderScenario() ? ladderClaim(await daily(), RUBY_BALANCE.balance, 'all') : demoClaim(await daily(), RUBY_BALANCE.balance, 'all'))],
+  [/^\/rubies\/daily\/restore$/, async () => ladderRestore(await daily(), RUBY_BALANCE)],
   [/^\/rubies\/sets$/, () => setsDemo.sets()],
   [/^\/rubies\/sets\/buy$/, (_p, _m, body) => setsDemo.buy(body || {})],
   [/^\/rubies\/cases$/, () => setsDemo.cases()],

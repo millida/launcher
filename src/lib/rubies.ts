@@ -61,6 +61,43 @@ export interface DailyStatus {
    * Старая служба поля не шлёт — блока нет.
    */
   chests?: PendingChest[] | null
+  /** Новогодний календарь v3 (01.12.2026): огонёк — дни декабря подряд, награды на вехах огонька. */
+  ladder?: DailyLadder | null
+}
+
+export interface LadderStep {
+  /** Огонёк, на котором стоит веха. */
+  at: number
+  free: Reward[]
+  plus: Reward[]
+  freeState: DailyCellState
+  plusState: DailyCellState
+}
+
+export interface LadderGap {
+  missed: number
+  /** Огонёк, который сгорел; 0 — опоздал к старту. */
+  lost: number
+  from: string
+  to: string
+}
+
+export interface DailyLadder {
+  fire: number
+  litToday: boolean
+  best: number
+  /** Самый большой огонёк, до которого ещё можно дойти до конца сезона. */
+  reach: number
+  final: number
+  daysLeft: number
+  steps: LadderStep[]
+  burn: LadderGap | null
+  /** Вернуть огонёк: `cost` — сколько заплатит этот игрок (0 — бесплатно с PLUS). */
+  restore: (LadderGap & { price: number; cost: number; fire: number }) | null
+  restoreUsed: boolean
+  restorePrice: number
+  /** PLUS Diamond: весь календарь открыт и выдан сразу. */
+  diamond: boolean
 }
 
 export interface DailySeason {
@@ -122,7 +159,7 @@ export type Reward =
       exclusive?: boolean
     }
   /** Вещь целиком. `only` — зимний эксклюзив платной строки: подпись «Только PLUS» / «Только Diamond» на клетке. */
-  | { kind: 'ITEM'; rarity?: Rarity; item?: RewardItem; owned?: boolean; exclusive?: boolean; only?: 'PLUS' | 'DIAMOND' }
+  | { kind: 'ITEM'; rarity?: Rarity; item?: RewardItem; owned?: boolean; exclusive?: boolean; only?: 'PLUS' | 'DIAMOND'; value?: number; estimated?: boolean }
 
 export interface DailyTrackDay {
   day: number
@@ -390,6 +427,8 @@ export const claimDaily = (cell?: { day: number; row: 'free' | 'plus' }) =>
   api<DailyClaim>('/rubies/daily/claim', cell ? { method: 'POST', body: JSON.stringify(cell) } : { method: 'POST' })
 /** Забрать все открытые клетки сезона разом. */
 export const claimAllDaily = () => api<DailyClaim>('/rubies/daily/claim-all', { method: 'POST' })
+/** Вернуть сгоревший огонёк календаря за рубины (1 раз за сезон). */
+export const restoreFire = () => api<DailyStatus & { balance: number }>('/rubies/daily/restore', { method: 'POST' })
 export const loadChests = () => api<{ pending: PendingChest[]; opened: OpenedChest[] }>('/rubies/chests')
 export const loadShop = (slot?: string) =>
   api<{ items: ShopItem[] }>('/rubies/shop' + (slot ? '?slot=' + encodeURIComponent(slot) : ''))
@@ -724,6 +763,8 @@ export const loadShopDay = () => api<ShopDay>('/rubies/shop')
 export const buyShopCard = (code: string, source: ShopSource, bundleId?: string, expect?: number) =>
   api<{ balance: number; granted: ItemRef[] }>('/rubies/shop/buy', post({ code, source, bundleId, ...(expect && expect > 0 ? { expect } : {}) }))
 
+export type QuoteWhy = 'owned' | 'calendar' | 'off'
+
 /** Сколько кодов служба оценивает за один запрос `shop/quote`. */
 const QUOTE_BATCH = 40
 
@@ -733,21 +774,26 @@ const QUOTE_BATCH = 40
  * Своей формулы у лаунчера нет: она расходилась со службой, и игрок с PLUS или фрагментами
  * получал «Цена изменилась» без выхода. null — вещь не продаётся или уже куплена.
  */
-export async function quoteWardrobe(codes: string[]): Promise<Map<string, number | null>> {
+export async function quoteWardrobeWhy(codes: string[]): Promise<{ prices: Map<string, number | null>; why: Map<string, QuoteWhy> }> {
   const unique = [...new Set(codes.filter(Boolean))]
-  const out = new Map<string, number | null>()
+  const prices = new Map<string, number | null>()
+  const why = new Map<string, QuoteWhy>()
   for (let i = 0; i < unique.length; i += QUOTE_BATCH) {
     const part = unique.slice(i, i + QUOTE_BATCH)
-    const res = await api<{ prices: Record<string, number | null> }>(
+    const res = await api<{ prices: Record<string, number | null>; why?: Record<string, QuoteWhy> }>(
       '/rubies/shop/quote?source=wardrobe&codes=' + part.map(encodeURIComponent).join(','),
     )
     for (const code of part) {
       const v = res?.prices?.[code]
-      out.set(code, payablePrice(v) ? v : null)
+      prices.set(code, payablePrice(v) ? v : null)
+      const reason = res?.why?.[code]
+      if (reason) why.set(code, reason)
     }
   }
-  return out
+  return { prices, why }
 }
+
+export const quoteWardrobe = async (codes: string[]): Promise<Map<string, number | null>> => (await quoteWardrobeWhy(codes)).prices
 
 /** Цену меньше единицы рубина за платную вещь не показываем и не продаём: это сбой данных, а не подарок. */
 export const payablePrice = (price: number | null | undefined): price is number =>
