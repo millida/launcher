@@ -268,10 +268,12 @@ function CollectionPromo({ coll }: { coll: CollectionFace }) {
         }}
       />
       <span className="lan-co">{t('Коллекция')}</span>
-      <span className="lan-title lco-title">{coll.title}</span>
-      <span className="lco-clock">
-        <Icon id="i-clock" />
-        {t('Уйдёт через')} <b><Countdown to={coll.to} /></b>
+      <span className="lan-title lco-title">
+        {coll.title}
+        <span className="lco-clock">
+          <Icon id="i-clock" />
+          {t('Уйдёт через')} <b><Countdown to={coll.to} /></b>
+        </span>
       </span>
       <span className="lan-foot">
         <span className="lan-go">

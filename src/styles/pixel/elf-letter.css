@@ -16,16 +16,16 @@
   background: #dcc391; clip-path: var(--px-5);
 }
 .elf-mood b { font-size: 17px; }
-.elf-mood small { font-size: 12px; opacity: 0.8; }
 .elf-mood.on { background: #7a1f1f; color: #fff4dc; }
 .elf-search { background: #f6ebcf; color: #3b2513; }
-.elf-wishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+.elf-text { min-height: 120px; resize: vertical; padding: 10px 12px; font: 600 15px/1.45 var(--m-font); background: #f6ebcf; color: #3b2513; }
+.elf-wishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .elf-wish {
-  position: relative; display: grid; place-items: center; aspect-ratio: 1; padding: 4px; border: 0; cursor: pointer; overflow: hidden;
+  position: relative; display: grid; place-items: center; aspect-ratio: 3 / 4; padding: 0; border: 0; cursor: pointer; overflow: hidden;
   background: #dcc391; clip-path: var(--px-5);
 }
 .elf-wish.on { background: color-mix(in srgb, var(--sh-tone, #7a1f1f) 45%, #dcc391); }
-.elf-wish > svg.icon { position: absolute; top: 4px; right: 4px; width: 16px; height: 16px; color: #7a1f1f; }
+.elf-wish > svg.icon { position: absolute; z-index: 2; top: 4px; right: 4px; width: 16px; height: 16px; color: #7a1f1f; }
 .elf-wish:disabled { opacity: 0.45; cursor: default; }
 .elf-send { justify-self: center; min-width: 240px; }
 .elf-sent { display: grid; justify-items: center; gap: 10px; text-align: center; }

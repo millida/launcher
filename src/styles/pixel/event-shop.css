@@ -12,8 +12,3 @@
 .sh-elf-txt { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
 .sh-elf-txt b { font-size: 20px; font-weight: 900; }
 .sh-elf-txt small { color: var(--m-fg-muted); font-size: 14px; }
-
-/* Вещь в предложении месяца: рядом с горкой рубинов, крупнее неё. */
-.mo-art.has-item { position: relative; width: 236px; justify-content: start; }
-.mo-art.has-item > img { width: 120px; height: 120px; }
-.mo-item { position: absolute; right: 6px; bottom: 6px; filter: drop-shadow(0 0 12px var(--sh-tone, #ffc933)); }

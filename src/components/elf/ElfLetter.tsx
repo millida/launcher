@@ -4,21 +4,23 @@ import { createRoot, type Root } from 'react-dom/client'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { ItemArt, toneStyle } from '../shop/parts'
+import { ItemShot } from '../shop/Today'
 import { showReward } from '../reward/RewardReveal'
 import { backdropClose } from '../../lib/dismiss'
 import { apiErrorText } from '../../lib/apiError'
 import { eventConflict } from '../../lib/eventErrors'
-import { ELF_WISHES_MAX, loadElfLetter, sendElfLetter, type ElfLetter as Letter, type ElfMood } from '../../lib/elfLetter'
+import { ELF_TEXT_MAX, ELF_WISHES_MAX, loadElfLetter, sendElfLetter, type ElfLetter as Letter, type ElfMood } from '../../lib/elfLetter'
 import { loadCosmeticCatalog } from '../../lib/gameProfile'
 import type { ItemRef, Rarity } from '../../lib/rubies'
 import { openGiftPicker } from '../shop/giftPick'
 import { openGiftFor } from '../../state/giftFor'
 import { showToast } from '../../state/ui'
 import { useT } from '../../i18n'
+import '../../styles/pixel/shop2.css'
 import '../../styles/pixel/elf-letter.css'
 
 /** Сколько вещей показывать без поиска: зимние первыми. */
-const SHOWN = 24
+const SHOWN = 12
 /** Письмо улетает в трубу, потом миг награды. */
 const FLY_MS = 1100
 
@@ -27,9 +29,9 @@ type Pick = ItemRef & { winter: boolean }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('m-lite')
 
 /**
- * Письмо эльфам (ТЗ, раздел 9): пергамент без свободного текста — модерировать нечего.
- * «Каким ты был» — «Хорошим» или «Плохишом», до трёх вещей «под ёлку» (уходят в «Хочу»),
- * «Отправить эльфам» — письмо улетает в трубу, приходит вещь: свитер или уголёк.
+ * Письмо эльфам: «Каким ты был» — «Хорошим» или «Плохишом» (что ответят — сюрприз), свой текст
+ * (его читает команда, другим не показывается) и до трёх вещей «под ёлку» (уходят в «Хочу»).
+ * «Отправить эльфам» — письмо улетает в трубу, приходит вещь.
  */
 function ElfLetterWindow({ onClose }: { onClose: () => void }) {
   const t = useT()
@@ -37,6 +39,7 @@ function ElfLetterWindow({ onClose }: { onClose: () => void }) {
   const [letter, setLetter] = useState<Letter | null>(null)
   const [mood, setMood] = useState<ElfMood | null>(null)
   const [wishes, setWishes] = useState<string[]>([])
+  const [text, setText] = useState('')
   const [all, setAll] = useState<Pick[]>([])
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -48,6 +51,7 @@ function ElfLetterWindow({ onClose }: { onClose: () => void }) {
     setLetter(null)
     setMood(null)
     setWishes([])
+    setText('')
     setQuery('')
     setFlying(false)
     loadElfLetter()
@@ -86,7 +90,7 @@ function ElfLetterWindow({ onClose }: { onClose: () => void }) {
     if (!mood) return
     setBusy(true)
     try {
-      const res = await sendElfLetter(mood, wishes)
+      const res = await sendElfLetter(mood, wishes, text)
       const reveal = () => {
         close()
         showReward({ items: [{ name: res.item.name, preview: res.item.preview, rarity: res.item.rarity }], kicker: t('Ответ эльфов') })
@@ -150,10 +154,21 @@ function ElfLetterWindow({ onClose }: { onClose: () => void }) {
                   <button key={m} className={'elf-mood' + (mood === m ? ' on' : '')} role="radio" aria-checked={mood === m} data-track="elf_mood" data-id={m} onClick={() => setMood(m)}>
                     <PxIcon name={m === 'good' ? 'gift' : 'flame'} size={36} />
                     <b>{m === 'good' ? t('Хорошим') : t('Плохишом')}</b>
-                    <small>{m === 'good' ? t('Ответ — свитер с оленями') : t('Ответ — уголёк на лицо')}</small>
                   </button>
                 ))}
               </div>
+              <label className="elf-q" htmlFor="elf-text">
+                {t('Напиши эльфам')}
+              </label>
+              <textarea
+                id="elf-text"
+                className="input elf-text"
+                rows={5}
+                maxLength={ELF_TEXT_MAX}
+                value={text}
+                placeholder={t('Как прошёл твой год и о чём мечтаешь? Эльфы читают каждое письмо')}
+                onChange={(e) => setText(e.target.value)}
+              />
               <p className="elf-q">
                 {t('Что хочешь под ёлку?')} <small>{t('До {n} вещей, они попадут в «Хочу»', { n: ELF_WISHES_MAX })}</small>
               </p>
@@ -172,7 +187,7 @@ function ElfLetterWindow({ onClose }: { onClose: () => void }) {
                       title={it.name}
                       onClick={() => toggle(it.code)}
                     >
-                      <ItemArt item={it} size="md" />
+                      <ItemShot item={it} chip={false} />
                       {on ? <Icon id="i-check" /> : null}
                     </button>
                   )

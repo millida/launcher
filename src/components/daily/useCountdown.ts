@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react'
+import { festiveNow } from '../../lib/festive'
 import { liveInterval } from '../../lib/liveInterval'
 
 /**
  * Сколько миллисекунд осталось до `target`. Тикает раз в секунду и только
  * пока нужен (`on`); на нуле зовёт `onZero` один раз — окно само узнаёт,
- * что сундук снова готов.
+ * что сундук снова готов. Время — службы (`festiveNow`): у сотрудника со
+ * сдвинутыми часами события служба шлёт сроки по сдвинутым часам.
  */
 export function useCountdown(target: number, on: boolean, onZero?: () => void): number {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(festiveNow)
   useEffect(() => {
     if (!on) return
-    setNow(Date.now())
+    setNow(festiveNow())
     let fired = false
     return liveInterval(() => {
-      const t = Date.now()
+      const t = festiveNow()
       setNow(t)
       if (!fired && t >= target) {
         fired = true
