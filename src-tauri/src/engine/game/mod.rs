@@ -72,7 +72,7 @@ pub use pack_launch::*;
 pub(crate) use native_launch::*;
 pub use horizon::{horizon_java_once, horizon_state, horizon_state_for, set_horizon, HorizonState};
 pub use horizon_mods::{horizon_mod_install, horizon_mod_remove, horizon_mods_state};
-pub(crate) use horizon::{horizon_wanted, launch_horizon, HorizonAsk};
+pub(crate) use horizon::{horizon_fits_account, horizon_wanted, launch_horizon, HorizonAsk};
 pub use game_invite::*;
 pub use ping::*;
 pub use worlds::*;

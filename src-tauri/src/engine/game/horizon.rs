@@ -248,6 +248,13 @@ fn take_java_once(profile: &str) -> bool {
     once.len() != before
 }
 
+/// Horizon is handed only a Microsoft session (microsoft_session): an account with its own skin server would play
+/// it under a bare nick, and Horizon then shows the skin of the Mojang account with that nick instead of the
+/// player's own one, which only the Java start with authlib-injector can show.
+pub(crate) fn horizon_fits_account(yggdrasil: &str) -> bool {
+    yggdrasil.is_empty()
+}
+
 /// Checked again at Play: the build may have moved to another version or loader since Horizon was turned on.
 pub(crate) fn horizon_wanted(profile: &str, version: &str, loader: &str) -> Option<Result<&'static ReleaseAsset, String>> {
     let fits = host_eligibility(version, loader).is_ok();
@@ -797,6 +804,20 @@ mod tests {
         ];
         for (a, nick, online, why) in cases {
             assert_eq!(microsoft_session(&a, nick).is_some(), online, "{why}");
+        }
+    }
+
+    /// skin server of the account -> may the build start on Horizon. A Millida account on Horizon showed the
+    /// namesake Mojang account's skin on the player (makichan, 01.12.2026).
+    #[test]
+    fn an_account_with_its_own_skin_server_starts_on_java() {
+        let cases: [(String, bool, &str); 3] = [
+            (String::new(), true, "a Microsoft or offline account has no skin server of its own"),
+            (millida_yggdrasil(), false, "a Millida account needs authlib-injector for its skin"),
+            ("https://auth.example.org/yggdrasil".into(), false, "any other skin server needs the agent too"),
+        ];
+        for (yggdrasil, fits, why) in cases {
+            assert_eq!(horizon_fits_account(&yggdrasil), fits, "{why}");
         }
     }
 
