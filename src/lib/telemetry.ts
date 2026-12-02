@@ -37,8 +37,6 @@ export type TelemetryEventType =
   | 'shortfall_click'
   | 'pack_picker_open'
   | 'pack_bought'
-  | 'pay_step_open'
-  | 'pay_step_done'
   | 'afford_notice_shown'
   | 'afford_notice_click'
   | 'ui_click'

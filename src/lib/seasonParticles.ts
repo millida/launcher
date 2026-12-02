@@ -11,30 +11,6 @@ export interface Flake {
   speed: number
   phase: number
   color: string
-  shape: FlakeShape | null
-}
-
-export type FlakeShape = readonly (readonly [number, number, number])[]
-
-const shapeOf = (rows: string[]): FlakeShape =>
-  rows.flatMap((row, y) => [...row.matchAll(/#+/g)].map((m) => [m.index, y, m[0].length] as const))
-
-export const FLAKE_SHAPES: readonly { shape: FlakeShape; size: number; weight: number; speed: number }[] = [
-  { shape: shapeOf(['##', '##']), size: 2, weight: 45, speed: 0.8 },
-  { shape: shapeOf(['.#.', '###', '.#.']), size: 3, weight: 30, speed: 1 },
-  { shape: shapeOf(['#.#.#', '.###.', '#####', '.###.', '#.#.#']), size: 5, weight: 18, speed: 1.15 },
-  { shape: shapeOf(['...#...', '.#.#.#.', '..###..', '#######', '..###..', '.#.#.#.', '...#...']), size: 7, weight: 7, speed: 1.3 },
-]
-
-const FLAKE_WEIGHT = FLAKE_SHAPES.reduce((sum, f) => sum + f.weight, 0)
-
-function pickShape(): (typeof FLAKE_SHAPES)[number] {
-  let roll = Math.random() * FLAKE_WEIGHT
-  for (const f of FLAKE_SHAPES) {
-    roll -= f.weight
-    if (roll < 0) return f
-  }
-  return FLAKE_SHAPES[0]!
 }
 
 export interface Spark {
@@ -74,7 +50,6 @@ const SPARKS_PER_BURST = 28
 const DRIFT_START = 0.5
 /** How much of a landed flake stays on the drift, per canvas pixel of its size. */
 const DRIFT_GAIN = 0.45
-const DRIFT_SINK = 0.25
 const DRIFT_TOP = '#ffffff'
 const DRIFT_BODY = '#dce8f6'
 
@@ -82,15 +57,13 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)] ?? list[0]!
 
 function makeFlake(style: ParticleStyle, w: number, h: number, pixel: number, top = false): Flake {
-  const kind = style.flakes ? pickShape() : null
   return {
     x: rand(0, w),
     y: top ? -rand(0, h * 0.2) : rand(0, h),
-    size: kind ? kind.size : Math.round(rand(style.size[0], style.size[1]) / pixel) || 1,
-    speed: (rand(style.fall[0], style.fall[1]) / pixel) * (kind ? kind.speed : 1),
+    size: Math.round(rand(style.size[0], style.size[1]) / pixel) || 1,
+    speed: rand(style.fall[0], style.fall[1]) / pixel,
     phase: rand(0, Math.PI * 2),
     color: pick(style.colors),
-    shape: kind ? kind.shape : null,
   }
 }
 
@@ -140,8 +113,7 @@ function land(scene: Scene, f: Flake) {
   if (!ground || !cap) return
   const from = Math.max(0, Math.floor(f.x))
   const to = Math.min(scene.w - 1, from + f.size - 1)
-  const gain = DRIFT_GAIN * Math.min(1, 2 / f.size)
-  for (let x = from; x <= to; x++) ground[x] = Math.max(ground[x]!, Math.min(cap[x]!, ground[x]! + gain))
+  for (let x = from; x <= to; x++) ground[x] = Math.min(cap[x]!, ground[x]! + DRIFT_GAIN)
 }
 
 function settle(ground: Float32Array) {
@@ -152,25 +124,6 @@ function settle(ground: Float32Array) {
       ground[x] = ground[x]! - step
       ground[x - 1] = ground[x - 1]! + step
     }
-  }
-}
-
-function sink(ground: Float32Array, cap: Float32Array, amount: number) {
-  for (let x = 0; x < ground.length; x++) if (ground[x]! > cap[x]!) ground[x] = Math.max(cap[x]!, ground[x]! - amount)
-}
-
-export function dumpSnow(scene: Scene, screenX: number, screenSize: number) {
-  const { ground } = scene
-  if (!ground || !Number.isFinite(screenX) || !Number.isFinite(screenSize) || screenSize <= 0) return
-  const size = screenSize / scene.pixel
-  const reach = size / 2 + 0.5
-  const peak = (Math.PI * size * size) / 4 / ((4 / 3) * reach)
-  const center = Math.floor(screenX / scene.pixel)
-  const from = Math.max(0, Math.ceil(center - reach))
-  const to = Math.min(ground.length - 1, Math.floor(center + reach))
-  for (let x = from; x <= to; x++) {
-    const k = 1 - ((x - center) / reach) ** 2
-    if (k > 0) ground[x] = ground[x]! + peak * k
   }
 }
 
@@ -188,7 +141,6 @@ export function stepScene(scene: Scene, style: ParticleStyle, dt: number, t: num
     }
   }
   if (ground) settle(ground)
-  if (ground && scene.cap) sink(ground, scene.cap, DRIFT_SINK * dt)
   if (style.sparks.length) {
     if (t > scene.nextBurst) {
       burst(scene, style)
@@ -210,10 +162,7 @@ export function drawScene(g: CanvasRenderingContext2D, scene: Scene, style: Part
   g.clearRect(0, 0, w, h)
   for (const f of scene.flakes) {
     g.fillStyle = f.color
-    const fx = Math.round(f.x)
-    const fy = Math.round(f.y)
-    if (f.shape) for (const [x, y, len] of f.shape) g.fillRect(fx + x, fy + y, len, 1)
-    else g.fillRect(fx, fy, f.size, f.size)
+    g.fillRect(Math.round(f.x), Math.round(f.y), f.size, f.size)
     if (season === 'halloween' && f.size > 1) {
       g.fillStyle = style.colors[2] ?? f.color
       g.fillRect(Math.round(f.x + f.size / 2), Math.round(f.y) - 1, 1, 1)

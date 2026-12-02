@@ -1784,7 +1784,6 @@ const OFF: Record<string, string> = {
 /* Рисунки, которые повторяют другой: один и тот же предмет у разных id. */
 const SAME: Record<string, string> = {
   'box2': 'chest',
-  'ws-cases': 'chest',
   'server-cog': 'server',
   max: 'maximize',
   sticker: 'smile',

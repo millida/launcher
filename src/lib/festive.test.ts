@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { FESTIVE_IN_PROD, festiveActive, festiveDate, festiveScene, festiveSeason, isTestBuild, mskDay, releaseDay, seasonEnd } from './festive'
 import { particleStyle } from './ambience'
-import { FLAKE_SHAPES, drawScene, makeScene, stepScene } from './seasonParticles'
+import { drawScene, makeScene, stepScene } from './seasonParticles'
 
 const at = (m: number, d: number) => new Date(2026, m - 1, d, 12)
 
@@ -118,20 +118,7 @@ describe('season particles', () => {
     expect(sc.ground).toBe(null)
     const { g, calls } = fakeCanvas()
     drawScene(g, sc, style, 'winter')
-    expect(sc.flakes.length).toBe(style.count)
-    expect(calls.rects).toBe(sc.flakes.reduce((n, f) => n + (f.shape ? f.shape.length : 1), 0))
-  })
-
-  test('snow falls as pixel snowflakes, not as specks', () => {
-    expect(particleStyle('winter').flakes).toBe(true)
-    expect(particleStyle('newyear').flakes).toBe(true)
-    expect(particleStyle('halloween').flakes).toBeFalsy()
-    expect(Math.max(...FLAKE_SHAPES.map((f) => f.size))).toBeGreaterThanOrEqual(5)
-    for (const { shape, size } of FLAKE_SHAPES)
-      for (const [x, y, len] of shape) {
-        expect(x + len, 'a snowflake row must stay inside its square').toBeLessThanOrEqual(size)
-        expect(y, 'a snowflake row must stay inside its square').toBeLessThan(size)
-      }
+    expect(calls.rects).toBe(style.count)
   })
 
   test('fireworks burst only in a season with sparks', () => {

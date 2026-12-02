@@ -7,8 +7,6 @@ mod updates;
 mod localmeta;
 mod scan;
 mod deps;
-mod game_range;
-mod prelaunch;
 mod safety;
 mod defender;
 mod fingerprint;
@@ -31,7 +29,6 @@ mod millida;
 mod millida_plan;
 
 pub use deps::*;
-pub(crate) use prelaunch::*;
 pub use safety::*;
 pub(crate) use fingerprint::*;
 pub use modrinth::*;

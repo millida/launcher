@@ -6,7 +6,6 @@ import {
   loadChests,
   loadDaily,
   openChest,
-  restoreFire,
   type ChestOpenResult,
   type DailyClaim,
   type PendingChest,
@@ -24,7 +23,7 @@ import { watchPlusPurchase } from './plusWatch'
 import { purchaseFlow } from '../lib/purchaseTrack'
 import { trackFailure } from '../lib/telemetry'
 import { usePlus } from './plus'
-import { setScreen, showToast } from './ui'
+import { showToast } from './ui'
 import { passCols, readyCells, seasonal, type ClaimTarget, type DailyView } from '../components/daily/track'
 import { demoClaim, forgetDemoChest } from '../components/daily/demoTrack'
 import { demoOpen, isTier, RARITY_ORDER } from '../components/daily/chestDrops'
@@ -46,7 +45,7 @@ interface DailyState {
   reveal: DailyClaim | null
   loading: boolean
   failed: boolean
-  busy: 'claim' | 'plus' | 'chest' | 'restore' | ''
+  busy: 'claim' | 'plus' | 'chest' | ''
   /** Что забирается сейчас: клетка или «всё открытое». */
   target: ClaimTarget | null
   modal: boolean
@@ -66,8 +65,6 @@ interface DailyState {
   load: () => Promise<void>
   /** Забрать клетку сезона или всё открытое; без цели — первую открытую. */
   claim: (target?: ClaimTarget) => Promise<void>
-  /** Вернуть сгоревший огонёк календаря за рубины. */
-  restore: () => Promise<boolean>
   startPlus: (tier?: PlusTier, gateway?: 'stripe', months?: PlusTermMonths) => Promise<void>
   setPlusCard: (open: boolean) => void
   /**
@@ -254,33 +251,6 @@ export const useDaily = create<DailyState>((set, get) => ({
     }
     // The cell on screen is out of date: without a fresh answer its button would offer the same refusal again.
     if (refused) await get().load()
-  },
-
-  restore: async () => {
-    if (get().busy) return false
-    if (!hasMillidaAccount()) {
-      showLogin()
-      return false
-    }
-    seq++
-    set({ busy: 'restore' })
-    try {
-      const res = await restoreFire()
-      seq++
-      set({ status: res })
-      void refreshMoney()
-      showToast(t('Огонёк снова горит'), 'ok')
-      return true
-    } catch (e) {
-      trackFailure('daily_restore', e)
-      const text = apiErrorText(e, t('Не удалось вернуть огонёк'))
-      const short = text === t('Не хватает рубинов')
-      showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => setScreen('rubies') } : undefined)
-      await get().load()
-      return false
-    } finally {
-      set({ busy: '' })
-    }
   },
 
   /** Тот же путь, что у кнопок PLUS в магазине и на «Персонаже». */

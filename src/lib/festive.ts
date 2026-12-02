@@ -1,7 +1,7 @@
 import { seasonOf } from './ambience'
+import { whenIdle } from './idle'
 import { hydratePrefs, readPref } from './prefs'
 import { loadRules } from './rubies'
-import { loadEventClock, shiftOn } from './eventClock'
 import { createBackoff } from './net/backoff'
 import { FESTIVE_KEY, festiveActive, useFestive, type FestiveScene } from './festiveStore'
 import { createElement } from 'react'
@@ -34,22 +34,7 @@ export const TEST_BUILD_MAJOR = 99
 export { festiveActive, useFestive, type FestiveScene }
 
 /** Подмена даты для проверки в тестовой сборке и в DEV: «MM-DD», например «12-31». */
-export const FESTIVE_DATE_KEY = 'm-festive-date'
-const DATE_KEY = FESTIVE_DATE_KEY
-
-/**
- * Тема как в тестовой сборке на этом ПК: включает тестировщик в разделе «Новый год · тест»
- * (components/staff/NewYearLab). Меняет только оформление этого окна, данные службы — нет.
- */
-export const FESTIVE_FORCE_KEY = 'm-festive-force'
-
-function forcedHere(): boolean {
-  try {
-    return localStorage.getItem(FESTIVE_FORCE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
+const DATE_KEY = 'm-festive-date'
 
 export function isTestBuild(version: string): boolean {
   const major = Number(/^\s*v?(\d+)\./.exec(version)?.[1])
@@ -133,9 +118,6 @@ function writeUntil(until: number) {
 let server: { at: number; tick: number } | null = null
 const serverNow = () => (server ? server.at + (performance.now() - server.tick) : null)
 
-/** Время для экранов события: служба, а пока она не ответила — часы ПК. */
-export const festiveNow = (): number => serverNow() ?? Date.now()
-
 /** Служба назвала время: сезон подтверждён — запоминаем конец, не идёт — забываем. */
 export function noteServerTime(iso: string | undefined): boolean {
   const at = iso ? Date.parse(iso) : NaN
@@ -148,18 +130,8 @@ export function noteServerTime(iso: string | undefined): boolean {
 function paint() {
   const root = document.documentElement
   const scene = festiveActive(useFestive.getState())
-  if ((root.dataset.festive ?? null) === scene) return
-  const apply = () => {
-    if (scene) root.dataset.festive = scene
-    else delete root.dataset.festive
-  }
-  const fade = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition
-  if (fade && !document.hidden && !calmMotion()) fade.call(document, apply)
-  else apply()
-}
-
-function calmMotion(): boolean {
-  return document.documentElement.classList.contains('m-lite') || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (scene) root.dataset.festive = scene
+  else delete root.dataset.festive
 }
 
 function devWanted(): boolean {
@@ -214,36 +186,30 @@ export function initFestive() {
 
   const version = hasTauri() ? appVersion().catch(() => '') : Promise.resolve('')
   void version.then((v) => {
-    const test = devWanted() || isTestBuild(v) || forcedHere()
+    const test = devWanted() || isTestBuild(v)
     const day = () => (test ? festiveDate(dateOverride(test)) : releaseDay({ server: serverNow(), until: readUntil(), pc: Date.now() }))
     const check = () => {
       const date = day()
       useFestive.setState({ scene: festiveScene({ test, prod: FESTIVE_IN_PROD, date }), season: date ? festiveSeason(date) : null })
     }
     check()
-    // Время службы: сразу после старта (ждать простоя — тема опаздывала на 8-9 с) и снова, когда окно в фокусе
-    // (после сна ПК ход процесса отстаёт), но не чаще раза в полчаса; сбой — с нарастающей паузой.
+    // Время службы: после старта, когда главный поток свободен, и снова, когда окно в фокусе
+    // (после сна ПК ход процесса отстаёт), но не чаще раза в полчаса.
     let nextAskAt = 0
-    let askedOnce = false
     const retry = createBackoff({ baseMs: ASK_RETRY_BASE_MS, capMs: ASK_MS })
     const ask = () => {
-      // Вне ноября–января по часам ПК службу ради темы не опрашиваем, но один раз за запуск спрашиваем всё равно:
-      // у игрока со сбитой датой на ПК тема иначе не пришла бы и в сезон.
-      if (test || performance.now() < nextAskAt || (askedOnce && !nearSeason(new Date()) && !readUntil())) return
-      askedOnce = true
+      if (test || performance.now() < nextAskAt || (!nearSeason(new Date()) && !readUntil())) return
       nextAskAt = performance.now() + ASK_MS
-      // Сотрудник со сдвинутой датой: тема идёт по времени события его аккаунта.
-      const now = shiftOn() ? loadEventClock().then((c) => c.now) : loadRules().then((r) => r.now)
-      void now
-        .then((at) => {
+      void loadRules()
+        .then((r) => {
           retry.ok()
-          if (noteServerTime(at)) check()
+          if (noteServerTime(r.now)) check()
         })
         .catch((e: unknown) => {
           nextAskAt = performance.now() + retry.fail(e)
         })
     }
-    ask()
+    whenIdle(ask)
     // Сезон меняется только в полночь (31.12 — фейерверки, 21.01 — конец снега): один таймер
     // до следующей полуночи по Москве, а не опрос.
     const atMidnight = () => {

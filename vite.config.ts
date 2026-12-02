@@ -125,11 +125,6 @@ export default defineConfig(({ mode }) => {
   },
   // The x64 bundle starts on macOS 10.13, whose WKWebView can be as old as Safari 13:
   // newer syntax there is a parse error and the window stays blank.
-  build: {
-    target: ['es2020', 'safari13'],
-    // Звонки (state/call + lib/call/*) нужны с первого кадра, но входной файл не их дом: отдельный стартовый чанк,
-    // как было, пока PartyHost не стал ленивым и сборщик не втянул звонки в index (бюджет index — scripts/check-startup-budget.mjs).
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'call', test: /src[\\/](state[\\/]call|lib[\\/]call[\\/])/ }] } } },
-  },
+  build: { target: ['es2020', 'safari13'] },
   }
 })

@@ -392,14 +392,12 @@
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px;
   background: color-mix(in srgb, var(--m-accent) 14%, var(--m-surface-2)); --px-n: 10px; clip-path: var(--px-10);
 }
-.sf-bar { margin-top: -24px; animation: mo-in 320ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both; }
-.sf-text { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 750; }
-.sf-miss { flex: none; font-variant-numeric: tabular-nums; }
-.sf-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m-fg-muted); }
+.sf-text { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; font-weight: 750; }
+.sf-text b { font-variant-numeric: tabular-nums; }
+.sf-dot { opacity: 0.5; }
 .sf-acts { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.sf-x { display: grid; place-items: center; width: 32px; height: 32px; background: var(--m-inset); color: var(--m-fg); --px-n: 5px; clip-path: var(--px-5); }
+.sf-x { display: grid; place-items: center; width: 32px; height: 32px; background: var(--m-inset); color: inherit; --px-n: 5px; clip-path: var(--px-5); }
 .sf-x > svg.icon { width: 16px; height: 16px; }
-@media (prefers-reduced-motion: reduce) { .sf-bar { animation: none; } }
 
 /* ---------- Два баннера внизу: «Стань автором» и «Поддержи автора» ---------- */
 .sv-banners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -799,10 +797,6 @@
 .sv-ci { width: 34px; height: 34px; flex: none; display: grid; place-items: center; background: var(--m-inset); --px-n: 4px; clip-path: var(--px-4); overflow: hidden; }
 .sv-ci img, .sv-ci canvas, .sv-ci > * { max-width: 28px; max-height: 28px; }
 .sv-ci.own { opacity: .45; }
-/* Два набора события рядом: «Зимний образ» первым. */
-.sv-bundles { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
-/* «+44» у «Новогоднего набора»: вещей больше, чем значков. */
-.sv-more { flex: none; min-width: 34px; height: 34px; padding: 0 6px; display: grid; place-items: center; background: var(--m-surface-2); color: var(--m-fg); font: 900 13px/1 var(--m-font); font-variant-numeric: tabular-nums; --px-n: 4px; clip-path: var(--px-4); }
 button.sv-ci { border: 0; padding: 0; color: inherit; cursor: pointer; }
 button.sv-ci:disabled { cursor: default; }
 .sv-ci.is-off > * { opacity: .3; filter: grayscale(1); }

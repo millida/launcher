@@ -625,22 +625,7 @@ export function realLaunch(name: string) {
     })
     return
   }
-  launchWithRoom(name)
-}
-
-let checkingRoom = false
-/// The launch downloads before it starts: with no room on the disk it would fail halfway, so
-/// the player is told the numbers first.
-function launchWithRoom(name: string) {
-  if (checkingRoom) return
-  checkingRoom = true
-  void import('./launchFix')
-    .then((m) => m.roomBeforeLaunch())
-    .catch(() => true)
-    .then((go) => {
-      checkingRoom = false
-      if (go) doLaunch(name)
-    })
+  doLaunch(name)
 }
 
 function doLaunch(name: string) {
@@ -794,19 +779,7 @@ function doLaunch(name: string) {
       if (horizon && prof) {
         surfaceLaunchFailure()
         void import('./horizon')
-          .then((m) => m.javaFallback(prof, horizon, () => realLaunch(prof)))
-          .catch(() => showLaunchError(err))
-        return
-      }
-      if (prof) {
-        // One button for what the player can mend, instead of a red line to read.
-        void import('./launchFix')
-          .then(async (m) => {
-            const fix = m.classifyLaunchError(text)
-            if (!fix) return showLaunchError(err)
-            surfaceLaunchFailure()
-            if (await m.offerLaunchFix(prof, fix)) realLaunch(prof)
-          })
+          .then((m) => m.offerJavaStart(prof, horizon, () => realLaunch(prof)))
           .catch(() => showLaunchError(err))
         return
       }

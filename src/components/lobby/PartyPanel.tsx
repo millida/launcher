@@ -6,8 +6,7 @@ import { PARTY_SHOWCASE } from '../../lib/demo'
 import { anarchyMode } from '../../lib/ownServer'
 import { partyFull, sameIdentity, type Party, type PartyMember, type PartyProposal } from '../../lib/party'
 import { targetForMode } from '../../lib/partyPlay'
-import { joinPartyVoice, setPeerVolume, toggleDeafen, toggleMute, useCall } from '../../state/call'
-import { Slider } from '../Slider'
+import { joinPartyVoice, toggleDeafen, toggleMute, useCall } from '../../state/call'
 import { uiConfirm } from '../../state/confirm'
 import type { LobbyMode } from '../../state/lobbyMode'
 import { useLobby } from '../../state/lobbyMode'
@@ -152,9 +151,6 @@ function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me:
   const callRoom = useCall((s) => s.roomId)
   const iSpeak = useCall((s) => s.speaking)
   const iMuted = useCall((s) => s.muted)
-  const relayed = useCall((s) => s.relayed)
-  const volume = useCall((s) => s.peerVolume[m.userId] ?? 100)
-  const [tune, setTune] = useState(false)
   const inVoice = callRoom === party.id
   const mine = m.userId === me
   const part = inVoice && !mine ? parts.find((p) => p.userId === m.userId) : undefined
@@ -163,32 +159,6 @@ function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me:
   const muted = mine ? iMuted : part ? part.muted : !!party.voice.find((v) => v.userId === m.userId)?.muted
   const ready = m.role === 'leader' || (m.ready && !!party.target && sameIdentity(m.have, party.target))
   const nick = m.nickname || t('Игрок')
-  // Громкость человека — через голос Millida: запасной режим её не знает.
-  const canTune = !mine && !!part && relayed
-  const volumeButton = canTune ? (
-    <button
-      className={'pty-ico pty-vol-btn' + (tune ? ' on' : '') + (volume === 0 ? ' off' : '')}
-      aria-pressed={tune}
-      aria-label={t('Громкость {nick}', { nick })}
-      data-track="party_peer_volume"
-      onClick={() => setTune((v) => !v)}
-    >
-      <Icon id={volume === 0 ? 'i-mute' : 'i-volume'} />
-    </button>
-  ) : null
-  if (canTune && tune) {
-    return (
-      <div className={'pty-mate tune' + (speaking ? ' speaking' : '')}>
-        <Head nick={nick} src={m.avatarUrl} size={28} className="pty-mate-head" />
-        <b>{nick}</b>
-        <span className="pty-vol">
-          <Slider value={volume} min={0} max={200} step={10} onChange={(v) => setPeerVolume(m.userId, v)} />
-          <i>{volume}%</i>
-        </span>
-        {volumeButton}
-      </div>
-    )
-  }
   return (
     <div className={'pty-mate' + (speaking ? ' speaking' : '')}>
       <Head nick={nick} src={m.avatarUrl} size={28} className="pty-mate-head" />
@@ -197,7 +167,6 @@ function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me:
       {party.target && ready && m.role !== 'leader' ? <Icon id="i-check" className="icon pty-ready" /> : null}
       <span className="pty-mate-end">
         {heard && !mine ? <Icon id={muted ? 'i-mic-off' : 'i-mic'} className={'icon pty-mic' + (muted ? ' off' : '')} /> : null}
-        {volumeButton}
         {mine ? (
           <MyVoice party={party} />
         ) : (
@@ -377,13 +346,11 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
   const searching = useMateSearch((s) => s.searching)
   const since = useMateSearch((s) => s.since)
   const together = partyWithOthers(party)
-  const proposal = party?.proposal || null
+  const offer = party?.proposal || null
   const launchAt = usePartyFlow((s) => s.launchAt)
   // Своя открытая комната, в которую ещё никто не зашёл: ждём игроков.
   const waiting = !!party?.room?.open && !together
-  const now = useNow(on && (searching || waiting || !!proposal || !!launchAt), !!launchAt)
-  // Срок предложения вышел — карточка уходит сразу, не дожидаясь ответа службы.
-  const offer = proposal && proposal.expiresAt > now ? proposal : null
+  const now = useNow(on && (searching || waiting || !!offer || !!launchAt), !!launchAt)
   const where = useWhere(mode, modeTitle)
   const [asking, setAsking] = useState('')
 
