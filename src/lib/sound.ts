@@ -233,15 +233,6 @@ function playFile(ev: SoundEvent, level: number, onFail: () => void): boolean {
 /// тоны-пищалки как запасной вариант убраны: чужой звук в интерфейсе слышно
 /// сразу, лучше тишина. Нет файлов — молчим и качаем их при первой возможности.
 
-/**
- * Сезонная подмена звука (новогодняя тема, components/festive/FestiveSound): вернула true — звук игры
- * не играет (вместо клика хрустит снег), иначе свой звук идёт поверх (колокольчик на награду).
- * Режим звука уже проверен до вызова, громкость — soundVolume().
- */
-export type SoundHook = (ev: SoundEvent) => boolean
-let hook: SoundHook | null = null
-export const setSoundHook = (h: SoundHook | null) => (hook = h)
-
 function emit(ev: SoundEvent) {
   const vol = soundVolume()
   if (vol <= 0) return
@@ -249,7 +240,6 @@ function emit(ev: SoundEvent) {
   const gap = MIN_GAP[ev] ?? 60
   if (lastAt[ev] && now - (lastAt[ev] as number) < gap) return
   lastAt[ev] = now
-  if (hook?.(ev)) return
 
   const level = Math.max(0, Math.min(1, (vol / 100) * GAIN[ev]))
   const ac = audioCtx()
@@ -291,7 +281,6 @@ export function playSample(ev: SoundEvent, rate = 1) {
   if (soundMode() === 'off') return
   const vol = soundVolume()
   if (vol <= 0) return
-  if (hook?.(ev)) return
   const ac = audioCtx()
   const buf = buffers.get(ev)
   if (!ac || !buf) return

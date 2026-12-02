@@ -149,57 +149,16 @@ fn engine_path(profile: &str) -> PathBuf {
     profile_dir(profile).join(ENGINE_FILE)
 }
 
-/// Two failures in a row on this PC and Horizon stops being the default (a player who turned it on himself keeps it).
-const DEFAULT_OFF_AFTER: u32 = 2;
-
-fn fails_path() -> PathBuf {
-    horizon_root().join("fails.json")
-}
-
-fn recent_failures() -> u32 {
-    std::fs::read(fails_path())
+fn engine_on(profile: &str) -> bool {
+    std::fs::read(engine_path(profile))
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v["n"].as_u64())
-        .unwrap_or(0) as u32
-}
-
-fn save_failures(n: u32) {
-    if n == 0 {
-        let _ = std::fs::remove_file(fails_path());
-    } else {
-        let _ = std::fs::create_dir_all(horizon_root());
-        let _ = write_json_atomic(&fails_path(), &json!({ "n": n }));
-    }
-}
-
-fn default_on() -> bool {
-    recent_failures() < DEFAULT_OFF_AFTER
-}
-
-/// The player's own choice is kept in the engine file ("horizon" or "java"); with no file, a fitting vanilla build
-/// runs on Horizon by default.
-fn engine_on(profile: &str, fits: bool) -> bool {
-    let engine = std::fs::read(engine_path(profile))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v["engine"].as_str().map(str::to_string));
-    match engine.as_deref() {
-        Some("horizon") => true,
-        Some(_) => false,
-        None => fits && default_on(),
-    }
+        .is_some_and(|v| v["engine"].as_str() == Some("horizon"))
 }
 
 /// For the new-build window, before the build exists.
 pub fn horizon_state_for(version: &str, loader: &str) -> HorizonState {
-    let fits = host_eligibility(version, loader).is_ok();
-    state_of(version, loader, fits && default_on())
-}
-
-/// A Horizon launch failed (true) or started (false): counts failures in a row for the default.
-fn horizon_report(failed: bool) {
-    save_failures(if failed { recent_failures() + 1 } else { 0 });
+    state_of(version, loader, false)
 }
 
 pub fn horizon_state(profile: &str) -> HorizonState {
@@ -210,10 +169,7 @@ pub fn horizon_state(profile: &str) -> HorizonState {
             reason: Some(NOT_FOR_CATALOGUE.to_string()),
             release: HORIZON_RELEASE.to_string(),
         },
-        Some(p) => {
-            let fits = host_eligibility(&p.version, &p.loader_id()).is_ok();
-            state_of(&p.version, &p.loader_id(), engine_on(profile, fits))
-        }
+        Some(p) => state_of(&p.version, &p.loader_id(), engine_on(profile)),
         None => state_of("", "", false),
     }
 }
@@ -225,8 +181,11 @@ pub fn set_horizon(profile: &str, on: bool) -> Result<HorizonState, String> {
         build_eligibility(catalogue_build(profile), &p.version, &p.loader_id()).map_err(|u| u.text().to_string())?;
         write_json_atomic(&path, &json!({ "engine": "horizon", "release": HORIZON_RELEASE }))?;
     } else {
-        // An explicit "off" is kept: the default must not turn Horizon back on for this build.
-        write_json_atomic(&path, &json!({ "engine": "java" }))?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(io_fail("Horizon", &path, &e)),
+        }
     }
     Ok(horizon_state(profile))
 }
@@ -250,8 +209,7 @@ fn take_java_once(profile: &str) -> bool {
 
 /// Checked again at Play: the build may have moved to another version or loader since Horizon was turned on.
 pub(crate) fn horizon_wanted(profile: &str, version: &str, loader: &str) -> Option<Result<&'static ReleaseAsset, String>> {
-    let fits = host_eligibility(version, loader).is_ok();
-    if !engine_on(profile, fits) || take_java_once(profile) || catalogue_build(profile) {
+    if !engine_on(profile) || take_java_once(profile) || catalogue_build(profile) {
         return None;
     }
     Some(host_eligibility(version, loader).map_err(|u| failure(u.text())))
@@ -366,7 +324,7 @@ async fn ensure_release(app: &AppHandle, asset: &'static ReleaseAsset) -> Result
     };
     download_checked_progress(&url, &archive, Some(Sum::Sha256(asset.sha256)), Some(asset.size), cancel.as_deref(), &report)
         .await
-        .map_err(|e| if e == CANCELLED { LAUNCH_CANCELLED.to_string() } else { format!("Не удалось скачать Horizon: {} — файл лежит на GitHub, он бывает недоступен: включи VPN или нажми «Играть» ещё раз", e) })?;
+        .map_err(|e| if e == CANCELLED { LAUNCH_CANCELLED.to_string() } else { format!("Не удалось скачать Horizon: {}", e) })?;
     let (a, d, sum) = (archive.clone(), dir.clone(), asset.sha256);
     tokio::task::spawn_blocking(move || install_release(&a, &d, sum)).await.map_err(|e| e.to_string())??;
     // The archive is not needed once its contents are in place and marked ready.
@@ -578,16 +536,6 @@ pub(crate) struct HorizonAsk {
 static PREPARE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) async fn launch_horizon(app: AppHandle, ask: HorizonAsk, perf: LaunchPerf) -> Result<String, String> {
-    let res = launch_horizon_inner(app, ask, perf).await;
-    match &res {
-        Ok(_) => horizon_report(false),
-        Err(e) if e.starts_with(HORIZON_FAIL_PREFIX) => horizon_report(true),
-        Err(_) => {}
-    }
-    res
-}
-
-async fn launch_horizon_inner(app: AppHandle, ask: HorizonAsk, perf: LaunchPerf) -> Result<String, String> {
     let HorizonAsk { profile, nick, auth, settings, asset } = ask;
     let mut g = Graph::new(Some(launch_board(&app)), Some(perf));
     let vanilla = VersionAsk { version_id: HORIZON_GAME_VERSION.into(), loader: "vanilla".into(), loader_version: None, mode: Mode::Fetch };

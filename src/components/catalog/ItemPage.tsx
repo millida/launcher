@@ -718,7 +718,7 @@ function CardPage({ card, sec }: { card: SiteCard; sec: SiteSection }) {
           {data && data.website ? (
             <button className="btn sm ghost ci-site" data-track="item_site" onClick={() => openExt(data.website)}>
               <Icon id="i-ext" />
-              {t('Страница мода')}
+              {sourceOf(card) === 'millida' ? t('На millida.net') : sourceOf(card) === 'modrinth' ? 'Modrinth' : 'CurseForge'}
             </button>
           ) : null}
         </aside>

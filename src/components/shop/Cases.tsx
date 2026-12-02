@@ -33,7 +33,7 @@ import { LoadFail } from '../loadfail/LoadFail'
  * стиль. Без своего цвета — модель как есть.
  */
 // Сетка 4×2: соседи по ряду и по столбцу — разные модели (Д — алмаз, О — обсидиан, М — медь):
-// Пламя Д · Тьма О · Будущее Д · Уют М / Крылья М · Питомцы Д · Эмоции О · Мифический Д · Новогодний.
+// Пламя Д · Тьма О · Будущее Д · Уют М / Крылья М · Питомцы Д · Эмоции О · Мифический Д.
 const CHEST: Record<string, { tier: ChestTier; tint?: string }> = {
   shards: { tier: 'COMMON', tint: '#e9eeff' },
   flame: { tier: 'RARE', tint: '#ff6a1a' },
@@ -44,8 +44,6 @@ const CHEST: Record<string, { tier: ChestTier; tint?: string }> = {
   pets: { tier: 'RARE', tint: '#ffc93d' },
   emotes: { tier: 'EPIC', tint: '#ff5fa8' },
   mythic: { tier: 'RARE', tint: '#ff2d55' },
-  // Новогодний (ТЗ нового года, 7.1): инеевый сундук.
-  newyear: { tier: 'COMMON', tint: '#e9eeff' },
 }
 const chestOf = (id: string) => CHEST[id] ?? { tier: 'COMMON' as ChestTier }
 
@@ -201,12 +199,10 @@ function MultiPrice({ view, balance, busy, onOpen }: { view: CaseView; balance: 
 /** Карточка ящика: большой сундук своего цвета, имя, кнопка цены; шансы — (i) в углу. */
 /** Кнопка цены ящика; подписчику — зачёркнутая цена без скидки рядом. */
 function CasePrice({ view, balance, busy, sub, size = 'md', onOpen }: { view: CaseView; balance: number; busy: boolean; sub?: boolean; size?: 'md' | 'lg'; onOpen: () => void }) {
-  const t = useT()
   const done = view.left <= 0
   return (
     <button className={'btn ' + size + ' ' + (view.price > balance ? 'secondary' : 'primary') + ' sv-pbtn'} disabled={busy || done} data-track="case_open" onClick={onOpen}>
       {done ? <Icon id="i-check" /> : view.currency === 'shards' ? <Shard size={size === 'lg' ? 22 : 16} /> : <Ruby size={size === 'lg' ? 22 : 16} />}
-      {done ? null : <span className="cs3-open">{t('Открыть')}</span>}
       {done ? null : view.price.toLocaleString(intlTag())}
       {!done && sub && view.basePrice > view.price ? <s className="sv-was">{view.basePrice.toLocaleString(intlTag())}</s> : null}
     </button>
@@ -274,7 +270,7 @@ function CaseCard({
       </button>
       <span className="sv-corner">
         {view.ofDay ? <OffBadge pct={ofDayPct} /> : null}
-        {view.ofDay && refreshAt ? <DayClock to={refreshAt} /> : view.endsAt ? <DayClock to={view.endsAt} /> : null}
+        {view.ofDay && refreshAt ? <DayClock to={refreshAt} /> : null}
       </span>
       <GuaranteeChip view={view} />
       <b className="cs3-name">{view.title}</b>

@@ -23,8 +23,6 @@ import { liveInterval } from '../lib/liveInterval'
 import { showLogin } from '../lib/session'
 import { openProductGift } from '../components/shop/giftPick'
 import { GiftPickerHost } from '../components/shop/giftPickerHost'
-import { BadgeGlyph } from '../components/premium/StatusCompare'
-import { useFestive } from '../lib/festiveStore'
 
 /**
  * Экран Millida PLUS в лаунчере. Пересобран 30.09.2026 вместе с
@@ -89,15 +87,7 @@ interface ShopItem {
   price: number
 }
 
-/** Значок PLUS у ника. С 01.12 по 20.01 — золотая снежинка, как в моде (ТЗ нового года, раздел 3). */
 function Badge({ size = 16 }: { size?: number }) {
-  const snow = useFestive((s) => s.season !== null)
-  if (snow)
-    return (
-      <span className="lp-mc-badge" role="img" aria-label="PLUS">
-        <BadgeGlyph plus size={size} />
-      </span>
-    )
   return <img className="lp-mc-badge" src="/plus/badge-plus.png" alt="PLUS" width={size} height={size} draggable={false} />
 }
 
@@ -138,7 +128,6 @@ export function Plus({ on }: { on: boolean }) {
   const [prompt, setPrompt] = useState(0)
   const [hold, setHold] = useState(false)
   const season = useSeasonTotals(rules?.season)
-  const snow = useFestive((s) => s.season !== null)
   const days = { days: daysWord(season.days), n: season.days }
   const freeChests = chestCount(season.free)
   const plusChests = chestCount(season.plus)
@@ -252,7 +241,7 @@ export function Plus({ on }: { on: boolean }) {
     ...(milli ? [{ art: <Milli size={34} />, title: t('Милли: {n} в день', { n: milli.plus.day }), sub: t('Вместо {n}', { n: milli.free.day }) }] : []),
     { art: <Shard size={30} />, title: t('Осколки ×{n}', { n: SHARD_BOOST }), sub: t('{limit} в день вместо {base}', { limit: SHARD_LIMIT_PLUS, base: SHARD_LIMIT }) },
     ...(whole && loot[0] ? [{ art: <img src={loot[0].preview} alt="" draggable={false} />, title: t('Целая вещь'), sub: t('{chance} из сундука', { chance: whole }) }] : []),
-    { art: snow ? <BadgeGlyph plus size={34} /> : <img src="/plus/badge-plus.png" alt="" draggable={false} className="px" />, title: t('Значок PLUS'), sub: t('В табе и над головой') },
+    { art: <img src="/plus/badge-plus.png" alt="" draggable={false} className="px" />, title: t('Значок PLUS'), sub: t('В табе и над головой') },
   ].slice(0, 6)
 
   const cmp: [string, string, string, boolean][] = [

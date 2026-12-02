@@ -321,8 +321,6 @@ pub fn run() {
             if commands::system::started_by_os() && !shown_after_update && tray::available() {
                 tray::hide_main(app.handle());
             }
-            // A second start while WebView2 was coming up asked for the window before Tauri listed it (background.rs).
-            background::first_window_ready(app.handle());
             // An update that was downloaded and checked earlier goes in now, before the window is shown (update_start.rs).
             update_start::run(app.handle(), shown_after_update);
             engine::arm_selfheal(app.handle());
@@ -454,8 +452,6 @@ pub fn run() {
             commands::system::breaking_stages,
             commands::content::list_mods,
             commands::content::toggle_mod,
-            commands::content::disable_mods_named,
-            commands::content::restore_removed_deps,
             commands::content::delete_mod,
             commands::profiles::delete_profile,
             commands::profiles::rename_profile,
@@ -492,9 +488,6 @@ pub fn run() {
             commands::profiles::horizon_state,
             commands::profiles::horizon_state_for,
             commands::profiles::set_horizon,
-            commands::profiles::horizon_mods_state,
-            commands::profiles::horizon_mod_install,
-            commands::profiles::horizon_mod_remove,
             commands::profiles::horizon_java_once,
             commands::profiles::linux_tools_state,
             commands::profiles::set_linux_tools,
@@ -508,7 +501,6 @@ pub fn run() {
             commands::profiles::set_pack_visibility,
             commands::profiles::load_profile_settings,
             commands::profiles::set_profile_gpu,
-            commands::profiles::set_profile_cds,
             commands::milli::milli_files_list,
             commands::milli::milli_files_read,
             commands::milli::milli_files_write,
@@ -661,7 +653,6 @@ pub fn run() {
             commands::launch::repair_profile,
             commands::system::cache_size,
             commands::system::clear_cache,
-            commands::system::free_disk_space,
             commands::system::disk_usage,
             commands::system::clean_old_logs,
             commands::system::is_flatpak,
@@ -752,8 +743,7 @@ pub fn run() {
             commands::party_voice::party_voice_deafen,
             commands::party_voice::party_voice_members,
             commands::party_voice::party_voice_bind,
-            commands::party_voice::party_voice_audio,
-            commands::party_voice::party_voice_volume
+            commands::party_voice::party_voice_audio
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

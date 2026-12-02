@@ -406,17 +406,6 @@ impl ApiFailure {
     pub fn text(&self) -> &str {
         &self.text
     }
-
-    /// The wait a busy server (429/503) named in its Retry-After, in seconds.
-    pub fn retry_after_secs(&self) -> Option<u64> {
-        retry_after_of(&self.text)
-    }
-}
-
-/// The `; Retry-After: <s>` tail `failure_text` puts on a busy server's answer.
-pub(crate) fn retry_after_of(text: &str) -> Option<u64> {
-    let tail = text.rsplit_once("; Retry-After:")?.1.trim();
-    tail.parse::<u64>().ok()
 }
 
 impl From<ApiFailure> for String {
@@ -710,22 +699,8 @@ fn save_pair(access: &str, refresh: &str) -> Result<(), String> {
     ])
 }
 
-/// The vault is often busy for a moment (antivirus right after a write): a few quick retries keep
-/// the rotated pair on disk instead of only in memory, where closing the launcher loses it.
-fn save_pair_patiently(access: &str, refresh: &str) -> Result<(), String> {
-    let mut last = save_pair(access, refresh);
-    for pause_ms in [80u64, 250, 600] {
-        if last.is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(pause_ms));
-        last = save_pair(access, refresh);
-    }
-    last
-}
-
 fn keep_pair(access: &str, refresh: &str) {
-    match save_pair_patiently(access, refresh) {
+    match save_pair(access, refresh) {
         Ok(()) => set_unsaved_pair(None),
         Err(e) => {
             eprintln!("[auth] новая сессия Millida не записана на диск, держим её в памяти до следующей попытки: {e}");
@@ -1322,23 +1297,18 @@ async fn refresh_once(
     if !res.status().is_success() {
         return Err(RefreshFailure::Answered(format!("http {}", res.status().as_u16())));
     }
-    let cookie = res
+    let next = res
         .headers()
         .get_all(reqwest::header::SET_COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
-        .find_map(|c| cookie_value(c, REFRESH_COOKIE));
+        .find_map(|c| cookie_value(c, REFRESH_COOKIE))
+        .unwrap_or_else(|| refresh_token.to_string());
     let body: Value = res.json().await.map_err(|e| RefreshFailure::Unanswered(e.to_string()))?;
     let access = body["accessToken"].as_str().unwrap_or_default().to_string();
     if access.is_empty() {
         return Err(RefreshFailure::Answered("в ответе нет accessToken".into()));
     }
-    // The server also puts the rotated token in the body for a client without a cookie jar. A shield
-    // or proxy that eats Set-Cookie must not leave us holding the spent token: the next refresh with
-    // it is judged reuse and ends the whole session (prod 27-30.11: ~1200 launcher sessions).
-    let next = cookie
-        .or_else(|| body["refreshToken"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string))
-        .unwrap_or_else(|| refresh_token.to_string());
     Ok((access, next))
 }
 
@@ -1383,13 +1353,6 @@ pub async fn millida_login_poll(device_code: String) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_busy_server_names_its_wait_in_the_failure() {
-        assert_eq!(retry_after_of(&failure_text(429, "", Some(7))), Some(7));
-        assert_eq!(retry_after_of(&failure_text(503, "", None)), None, "no header, no wait");
-        assert_eq!(retry_after_of("http 429: Слишком часто; Retry-After: 30"), Some(30));
-    }
-
-    #[test]
     fn raw_upload_only_reaches_the_hosting_upload_routes() {
         assert!(upload_route_allowed("/hosting/servers/abc-1/files/upload?path=%2Fworld.zip&offset=0", "POST"));
         assert!(upload_route_allowed("/hosting/servers/abc-1/resource-pack?name=a.zip", "PUT"));
@@ -1403,7 +1366,7 @@ mod tests {
     }
 
     use super::{
-        api_url, catalog_key, catalog_sum, etag_key, failure_text, retry_after_of, insufficient_funds_detail, read_catalog_copy, write_catalog_copy, CatalogMark, CATALOG_COPY, lang_header, tz_header, login_poll_answer, market_header, refresh_on_cooldown, remember_in, repeatable, webview_path_allowed, set_refresh_cooldown,
+        api_url, catalog_key, catalog_sum, etag_key, insufficient_funds_detail, read_catalog_copy, write_catalog_copy, CatalogMark, CATALOG_COPY, lang_header, tz_header, login_poll_answer, market_header, refresh_on_cooldown, remember_in, repeatable, webview_path_allowed, set_refresh_cooldown,
         upload_route_allowed, verdict_for, without_refresh_token, mod_token_of, ModToken, RefreshVerdict, Refreshed, Tagged, ETAG_CACHE_BUDGET, MILLIDA_API, UNAUTHORIZED,
     };
     use std::collections::BTreeMap;
@@ -1833,8 +1796,6 @@ mod tests {
         Lost,
         Status(u16),
         Rotated,
-        /// A client without a cookie jar (or behind a proxy that eats Set-Cookie) gets the new token in the body.
-        RotatedInBody,
     }
 
     async fn refresh_server(script: Vec<Reply>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
@@ -1865,13 +1826,6 @@ mod tests {
                     }
                     Reply::Status(code) => {
                         format!("HTTP/1.1 {code} Nope\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}")
-                    }
-                    Reply::RotatedInBody => {
-                        let body = r#"{"accessToken":"fresh-access","refreshToken":"fresh-refresh"}"#;
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.len()
-                        )
                     }
                     Reply::Rotated => {
                         let body = r#"{"accessToken":"fresh-access"}"#;
@@ -1907,12 +1861,6 @@ mod tests {
                  (prod 20.10.2026: 519 of 1503 desktop revocations in three days landed at 90-100 s)",
             ),
             (vec![Reply::Rotated], ok.clone(), 1, "an answered refresh is sent exactly once"),
-            (
-                vec![Reply::RotatedInBody],
-                ok.clone(),
-                1,
-                "a rotated token that arrives only in the body must be kept: holding the spent one ends the session at the next refresh",
-            ),
             (
                 vec![Reply::Status(401), Reply::Rotated],
                 Err("http 401".to_string()),

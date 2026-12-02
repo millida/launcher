@@ -8,19 +8,6 @@ import { CHEST_NAME } from './rewards'
 import { useRail } from './useRail'
 import { intlTag, t, useT } from '../../i18n'
 
-/** Сугроб под новогодним сундучком: три ступени снега, без отдельного файла стилей (стартовый CSS на пределе). */
-const SNOW_DRIFT: CSSProperties = {
-  position: 'absolute',
-  left: '50%',
-  bottom: 0,
-  width: 72,
-  height: 10,
-  transform: 'translateX(-50%)',
-  pointerEvents: 'none',
-  background:
-    'linear-gradient(#f4f9ff 0 0) 0 5px / 72px 5px no-repeat, linear-gradient(#f4f9ff 0 0) 12px 2px / 48px 3px no-repeat, linear-gradient(#f4f9ff 0 0) 24px 0 / 24px 2px no-repeat',
-}
-
 /** Ширина клетки ленты + зазор: стрелка листает на одну клетку. */
 const CELL = 128 + 8
 
@@ -67,7 +54,6 @@ function Cell({ chest, i, busy }: { chest: PendingChest; i: number; busy: boolea
   const t = useT()
   const tier = chest.tier
   const name = CHEST_NAME[tier]
-  const winter = chest.theme === 'newyear'
   return (
     <button
       type="button"
@@ -89,10 +75,8 @@ function Cell({ chest, i, busy }: { chest: PendingChest; i: number; busy: boolea
         </span>
       ) : null}
       {/* Тот же 3D-сундук, что в ящиках и при открытии (один вид, 06.10.2026). */}
-      <span className="mc-art" style={winter ? { position: 'relative' } : undefined}>
-        {/* Новогодний сундучок: инеевый (для обычного есть готовый рисунок этого цвета) и на сугробе. */}
-        <ChestLive ready tier={tier} tint={winter && tier === 'COMMON' ? '#e9eeff' : undefined} size={64} />
-        {winter ? <i aria-hidden="true" style={SNOW_DRIFT} /> : null}
+      <span className="mc-art">
+        <ChestLive ready tier={tier} size={64} />
       </span>
       <b className="mc-name">{name}</b>
       <span className="mc-src">{chestSource(chest)}</span>

@@ -502,7 +502,7 @@
   .ch-worn-hit img,
   .ch-worn-hit canvas { max-width: 38px; max-height: 38px }
 }
-@media (max-width: 899px) {
+@media (max-width: 900px) {
   .ch-grid { grid-template-columns: 1fr }
   .ch-center { position: static; height: auto; min-height: 0 }
   .ch-stage { flex: none; height: 360px }
@@ -564,64 +564,11 @@
 .ch-tile.has-frag .ch-tile-frag { margin-top: 0; }
 .ch-tile-frag .rar-fbar { font-size: 10px; gap: 4px; }
 
-/* Магазин в гардеробе — фигура игрока рядом с лентой (владелец 29.11.2026: шёл по ленте и терял,
-   как вещь сидит). Нажатие на набор примеряет его на ней. */
+/* Магазин в гардеробе — на всю ширину (владелец 07.10.2026: персонаж слева мешал
+   листать); вещь на себе видна в окне покупки. */
+.ch-grid.is-shop { grid-template-columns: minmax(0, 1fr) !important; }
+.ch-grid.is-shop .ch-center { display: none; }
 /* Там же — компактнее: пакеты ниже, пропуск мельче, чтобы лента листалась быстрее. */
 .ch-shop .pk-wrap .pk-grid .pk-pick { height: 112px; }
 .ch-shop .pk-wrap .pk-grid .pk-art img { width: 96px; height: 96px; }
 .ch-shop .tk3-card { zoom: 0.8; }
-
-/* ---- Общая лента каталога (29.11.2026): вкладки — якоря, под ними сортировка ---- */
-.ch-sticky {
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 8px;
-  background: var(--m-bg);
-}
-.ch-feed-tools { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap }
-.ch-feed-tools .ch-search { flex: 1 1 80px; min-width: 70px; width: auto }
-.ch-feed-tools .seg { padding-inline: 8px }
-.ch-feed { display: flex; flex-direction: column; gap: 20px }
-.ch-feed-sec {
-  scroll-margin-top: 150px;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 640px;
-}
-.ch-feed-sec > .ch-bar { margin-bottom: 10px }
-.ch-feed-skel { display: block; width: 100% }
-
-/* Метка «Примерка» на фигуре: примеренное не путается с надетым. */
-.ch-trying {
-  position: absolute;
-  left: 8px;
-  top: 8px;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 10px;
-  background: var(--m-surface-2);
-  color: var(--m-text);
-}
-.ch-trying b { font-size: 12px; text-transform: uppercase; letter-spacing: .04em }
-@media (max-width: 899px) {
-  .ch-feed-sec { scroll-margin-top: 250px }
-  .ch-sticky { top: 0 }
-}
-
-/* ---- Лента: плотнее, без лишних пустот (отзыв владельца 29.11.2026) ---- */
-.ch-feed { gap: 12px }
-.ch-feed-sec > .ch-bar { min-height: 0; margin-bottom: 8px }
-.ch-feed-sec .sv-sec { margin: 0 }
-.ch-feed-sec .ch-bar-title { line-height: 1.2 }
-.ch-sticky { gap: 6px; padding-bottom: 6px }
-.ch-grid-items { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px }
-/* «Открыть» рядом с ценой на карточке ящика; ящики в ленте — цена и ×10 в столбик, ничего не режется. */
-.cs3-open { margin-inline-end: 4px }
-#ch-feed-cases .cs3-foot { grid-template-columns: minmax(0, 1fr) }
-#ch-feed-cases .cs3-foot > .btn { justify-content: center }
-#ch-feed-cases .cs2-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) }

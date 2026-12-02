@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { VIDEOS, isVideoWp, markVideoBroken, videoMediaOf, videoSrcOf } from '../lib/wallpaper'
-import { H, SCENES, W } from '../lib/wallpaperScenes'
+import { H, SCENES, VIDEOS, W, isVideoWp, markVideoBroken, videoMediaOf, videoSrcOf } from '../lib/wallpaper'
 import { useMedia } from '../lib/media'
 import { useWallpaper } from '../state/wallpaper'
 import { tauri } from '../ipc/tauri'

@@ -13,7 +13,7 @@ import { useMcNews } from './mcNewsStore'
 import { useWallpaperLibrary } from './wallpaperLibStore'
 import { useLightbox } from './lightboxStore'
 import { useRooms } from '../state/rooms'
-import { usePaidOpen } from './catalog/paidOpen'
+import { usePaid } from './catalog/paidStore'
 import { useReward } from './reward/rewardBus'
 import { useGifts } from '../state/gifts'
 import { useGiftFor } from '../state/giftFor'
@@ -35,7 +35,7 @@ export const ScreenshotsOverlay = lazyHost(() => import('../modals/Overlays').th
 export const ModpackVersionsOverlay = lazyHost(() => import('../modals/Overlays').then((m) => ({ default: m.ModpackVersionsOverlay })), modalOpen('mpOverlay'))
 export const MigrateBuildModal = lazyHost(() => import('../modals/MigrateBuild').then((m) => ({ default: m.MigrateBuildModal })), modalOpen('mgModal'))
 
-export const BuyModal = lazyHost(() => import('./catalog/PaidActs').then((m) => ({ default: m.BuyModal })), () => usePaidOpen((s) => s.open))
+export const BuyModal = lazyHost(() => import('./catalog/PaidActs').then((m) => ({ default: m.BuyModal })), () => usePaid((s) => !!s.dialog))
 export const ConfirmModal = lazyHost(() => import('./ConfirmModal').then((m) => ({ default: m.ConfirmModal })), () => useConfirm((s) => s.open))
 export const BuildPicker = lazyHost(() => import('./BuildPicker').then((m) => ({ default: m.BuildPicker })), () => useBuildPicker((s) => s.open))
 export const PackKeyHost = lazyHost(() => import('./PackKeyHost').then((m) => ({ default: m.PackKeyHost })), () => usePackKey((s) => !!s.slug))
@@ -54,9 +54,6 @@ export const RoomModals = lazyHost(() => import('./RoomManage').then((m) => ({ d
 
 /** Помощник Милли / кнопка поддержки: появляется после простоя, не с первым кадром. */
 export const MilliDock = lateMount(() => import('./milli/MilliDock').then((m) => ({ default: m.MilliDock })), 700)
-
-/** «Почему лагало»: карточка и её логика (lagHelp, lagPlan) — отдельный чанк, не стартовый; слушатели ставит startLagHelp из App. */
-export const LagCard = lateMount(() => import('./LagCard').then((m) => ({ default: m.LagCard })), 1500)
 
 /** Награды: рисуются, только когда есть что показать. В DEV грузится всегда — там ставится демо-кнопка. */
 export const RewardHost = lazyHost(
@@ -85,11 +82,8 @@ export const PlayhubBar = lazyHost(
 )
 
 /** Подсказки поверх интерфейса: нужны не с первым кадром, а когда человек начал водить мышью. */
-export const NewbieCard = lateMount(() => import('./lobby/NewbieCard').then((m) => ({ default: m.NewbieCard })), 900)
 export const PixelTip = lateMount(() => import('./PixelTip').then((m) => ({ default: m.PixelTip })), 800)
 export const Tour = lateMount(() => import('./Tour').then((m) => ({ default: m.Tour })), 1200)
-/** «Вещь из „Хочу“ сегодня в магазине» — один запрос магазина через полминуты простоя после старта. */
-export const WishWatch = lateMount(() => import('./shop/WishWatch'), 30_000)
 export const CommandPalette = lateMount(() => import('./CommandPalette').then((m) => ({ default: m.CommandPalette })), 1200)
 // 3D-персонаж лобби переживает уход с главной (components/lobby/LobbyKeeper); чанк — с первым заходом в лобби.
 export const LobbyKeeper = lazyHost(

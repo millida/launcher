@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
@@ -33,8 +33,7 @@ import { MyChests } from './MyChests'
 import { ChestOpenHost } from './ChestOpen'
 import { PlusCard } from './PlusCard'
 import { SeasonPass } from './SeasonPass'
-import { StreakPass } from './StreakPass'
-import { CHEST_NAME, dayChestTier, itemArt } from './rewards'
+import { CHEST_NAME, dayChestTier } from './rewards'
 import '../../styles/pixel/daily.css'
 import { wearNow } from '../../state/wearIntent'
 import { intlTag, t, useT } from '../../i18n'
@@ -51,9 +50,9 @@ const endDate = (iso: string) => {
 }
 
 /** Вещь награды — плашка мига награды. */
-const itemEntry = (it: { code?: string; name: string; preview: string | null; rarity?: string }): RewardEntry => ({
+const itemEntry = (it: { name: string; preview: string | null; rarity?: string }): RewardEntry => ({
   name: it.name,
-  preview: itemArt(it),
+  preview: it.preview,
   rarity: it.rarity,
 })
 
@@ -114,19 +113,15 @@ function announce(granted: GrantedReward[]) {
     })
     return
   }
-  const wearable = granted.flatMap((g) => (g.kind === 'ITEM' && g.item?.preview ? [{ code: g.item.code, variant: g.item.variant }] : []))
   if (items.length) {
     showReward({
       items,
       kicker,
       sub: cur.length ? cur.map((c) => c.name).join(', ') : undefined,
-      // Вещь без модели (заглушка календаря, превью нет) в гардероб ещё не попала: надеть можно только вещи с моделью.
-      onWear: wearable.length
-        ? () => {
-            useDaily.getState().setModal(false)
-            wearNow(wearable)
-          }
-        : undefined,
+      onWear: () => {
+        useDaily.getState().setModal(false)
+        wearNow(granted.flatMap((g) => (g.kind === 'ITEM' && g.item ? [{ code: g.item.code, variant: g.item.variant }] : [])))
+      },
     })
     return
   }
@@ -192,8 +187,7 @@ export function PassBody({
   const legacy = !seasonal(status)
   const ready = readyCells(cols)
   const hasFuture = cols.some((c) => c.freeState === 'future')
-  const ladder = isNewYear(status) && status?.ladder?.steps?.length ? status.ladder : null
-  const left = useCountdown(nextResetAt(status), active && !!status && (hasFuture || !!ladder), () => void useDaily.getState().load())
+  const left = useCountdown(nextResetAt(status), active && !!status && hasFuture, () => void useDaily.getState().load())
   const track = status?.track?.length ? status.track : null
 
   useEffect(() => {
@@ -245,30 +239,9 @@ export function PassBody({
     useDaily.getState().clearReveal()
   }
 
-  const streak = (compact: boolean, below?: ReactNode) =>
-    ladder ? (
-      <StreakPass
-        ladder={ladder}
-        own={own}
-        left={left}
-        busy={!!busy}
-        restoring={busy === 'restore'}
-        focus={claiming}
-        price={price}
-        compact={compact}
-        onClaim={claim}
-        onClaimAll={() => void useDaily.getState().claim('all')}
-        onRestore={() => void useDaily.getState().restore()}
-        onPlus={plus}
-        onDiamond={() => void useDaily.getState().startPlus('DIAMOND')}
-        onClose={onClose}
-        below={below}
-      />
-    ) : null
-
   const nextSeason = (
-    <Suspense fallback={inline ? <div className="ns-hold" aria-hidden="true" /> : null}>
-      <NextSeason active={active} hold={inline} />
+    <Suspense fallback={null}>
+      <NextSeason active={active} />
     </Suspense>
   )
 
@@ -278,8 +251,6 @@ export function PassBody({
       <>
         {!status ? (
           <span className="skel dp-skel bp-skel" aria-hidden="true" />
-        ) : ladder ? (
-          streak(true)
         ) : track ? (
           <SeasonPass
             compact
@@ -331,22 +302,6 @@ export function PassBody({
             tier={got.length ? dayChestTier(got) : undefined}
           />
         ) : null}
-        {plusJoy != null && mine ? <PlusCelebration items={plusJoy} onDone={() => useDaily.getState().endPlusJoy()} /> : null}
-        {mine ? <PlusCard cols={cols} /> : null}
-        <ChestOpenHost />
-      </>
-    )
-  }
-
-  if (ladder && status) {
-    return (
-      <>
-        {streak(
-          !!inline,
-          <div className="bp-below">
-            {status.chests || pending ? <MyChests /> : null}
-          </div>,
-        )}
         {plusJoy != null && mine ? <PlusCelebration items={plusJoy} onDone={() => useDaily.getState().endPlusJoy()} /> : null}
         {mine ? <PlusCard cols={cols} /> : null}
         <ChestOpenHost />

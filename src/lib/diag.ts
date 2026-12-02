@@ -15,6 +15,7 @@ import { hasTauri } from '../ipc/tauri'
 import { detectGpu } from './gpu'
 import { recentIssues } from './crash'
 import { installId, telemetryEnabled } from './telemetry'
+import { pendingUpdate, updateReady } from './updater'
 import { soundMode, soundVolume } from './sound'
 import { skinSource } from './gameProfile'
 import { hasTray, launchWindowMode, restoreOnGameExit, trayCloseEnabled } from './window'
@@ -115,7 +116,6 @@ export async function buildDiagnostics(): Promise<string> {
     tauri ? safe(isFlatpak) : Promise.resolve(null),
   ])
 
-  const { pendingUpdate, updateReady } = await import('./updater')
   const upd = pendingUpdate()
   const accounts = useAccounts.getState().list
   const acc = getAccount()

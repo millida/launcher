@@ -1,4 +1,3 @@
-import { ShopSnowman } from '../components/shop/ShopSnowman'
 import { Icon } from '../components/Icon'
 import { intlTag, useT } from '../i18n'
 import { Ruby } from '../components/Ruby'
@@ -32,7 +31,6 @@ export function Rubies({ on }: { on: boolean }) {
 
   return (
     <section className={'screen' + (on ? ' on' : '')} id="s-rubies">
-      {signedIn ? <ShopSnowman /> : null}
       {/* Шапка: баланс, «+» к рубинам, корона (золотая — подписка есть). */}
       {signedIn ? (
         <TopbarPortal>

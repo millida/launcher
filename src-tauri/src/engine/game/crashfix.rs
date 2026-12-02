@@ -76,20 +76,9 @@ pub struct CrashDiag {
     /// How the process ended: decimal code, NTSTATUS in hex or `sig<N>`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub exit: String,
-    /// Секунд от старта процесса до выхода: отличает вылет на старте от выхода посреди игры.
-    pub ran_s: u64,
-    /// Кадр падения из hs_err_pid*.log (исключение и «Problematic frame»), без личных путей.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub native_frame: String,
 }
 
 impl CrashDiag {
-    pub fn with_run(mut self, ran_s: u64, native_frame: String) -> Self {
-        self.ran_s = ran_s;
-        self.native_frame = native_frame;
-        self
-    }
-
     pub fn classified(mut self, kind: &str, cause: String) -> Self {
         self.kind = kind.to_string();
         self.cause = cause;
@@ -207,20 +196,6 @@ const DRIVER_LINKS: [(&str, &str); 3] = [
     ("amd", "https://www.amd.com/en/support"),
     ("intel", "https://www.intel.com/content/www/us/en/download-center/home.html"),
 ];
-
-/// Vendor page for the card the game runs on: a discrete one wins over the integrated Intel.
-fn installed_driver_url() -> &'static str {
-    const AMD: u32 = 0x1002;
-    const NVIDIA: u32 = 0x10DE;
-    let cards = super::gpu::adapter_drivers();
-    let url_of = |vendor: u32| DRIVER_LINKS.iter().find(|(name, _)| match vendor {
-        NVIDIA => *name == "nvidia",
-        AMD => *name == "amd",
-        _ => *name == "intel",
-    }).copied();
-    let pick = cards.iter().map(|c| c.vendor).find(|v| *v == NVIDIA || *v == AMD).or_else(|| cards.first().map(|c| c.vendor));
-    pick.and_then(url_of).map_or(DRIVER_LINKS[0].1, |(_, url)| url)
-}
 
 fn driver_link(reason: &str) -> Option<(&'static str, &'static str)> {
     let low = reason.to_lowercase();
@@ -787,9 +762,6 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
 
     if let Some((_, url)) = driver_link(reason) {
         actions.push(CrashAction::new("open-url", "Скачать драйвер".into(), url.into(), "Падение произошло внутри драйвера"));
-    } else if low.contains("драйвер видеокарты") {
-        // The verdict names no vendor (a window or frame failure): the page is picked by the card in this PC.
-        actions.push(CrashAction::new("open-url", "Скачать драйвер".into(), installed_driver_url().into(), "Драйвер видеокарты устарел или завис"));
     }
 
     if low.contains("антивирус") {
@@ -831,8 +803,6 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         log_file: None,
         mod_jar: String::new(),
         exit: String::new(),
-        ran_s: 0,
-        native_frame: String::new(),
     }
 }
 
@@ -1281,12 +1251,6 @@ mod tests {
             Some("set-ram"),
             "кнопка с памятью должна быть первой — иначе игрок нажмёт «Починить сборку», которая тут ничего не меняет",
         );
-    }
-
-    #[test]
-    fn a_driver_verdict_without_vendor_still_gets_a_driver_page() {
-        let diag = diagnose("Test", "Видеокарта не справилась с кадром. Обнови драйвер видеокарты до последней версии.", "", "");
-        assert!(diag.actions.iter().any(|a| a.kind == "open-url" && a.arg.starts_with("https://")));
     }
 
     #[test]

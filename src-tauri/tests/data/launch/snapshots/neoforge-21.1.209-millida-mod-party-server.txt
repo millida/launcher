@@ -130,7 +130,6 @@ jvm:
   -XX:+PerfDisableSharedMem
   -XX:MaxTenuringThreshold=1
   -XX:ReservedCodeCacheSize=400M
-  -Xms2048M
   -Dfile.encoding=UTF-8
   -Dsun.stdout.encoding=UTF-8
   -Dsun.stderr.encoding=UTF-8

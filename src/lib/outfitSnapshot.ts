@@ -58,8 +58,6 @@ const FOCUS: Record<ShotFocus, { fillY: number; offsetY: number; yaw: number }> 
   upper: { fillY: 1.0, offsetY: -0.05 - 0.375 * 1.0, yaw: SHOP_YAW },
   legs: { fillY: 1.0, offsetY: 0.3, yaw: SHOP_YAW },
   back: { fillY: 0.72, offsetY: -0.02 - 0.3 * 0.72, yaw: Math.PI - 0.62 },
-  // Крылья шире плеч в разы: тело мельче, чтобы размах целиком лёг в рамку плитки.
-  wide: { fillY: 0.5, offsetY: -0.02 - 0.3 * 0.5, yaw: Math.PI - 0.62 },
 }
 
 type Shot = StoredShot & { partial: boolean; moving?: boolean }

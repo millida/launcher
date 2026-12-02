@@ -1,5 +1,5 @@
 import { offPlatformReason } from './offPlatform'
-import { isBackoffError, retryAfterFrom } from './net/backoff'
+import { isBackoffError } from './net/backoff'
 import { moneyShortfall, shortfallText } from './money'
 import { t, tx } from '../i18n'
 
@@ -26,10 +26,6 @@ const STATUS_TEXT: Record<number, string> = {
   get 503() { return t('Millida перегружена или обновляется — повтори через минуту') },
   get 504() { return t('Millida не успела ответить — повтори через минуту') },
 }
-
-/// Сервер назвал срок (429/503 + Retry-After) — игроку цифра вместо голого «http 429».
-const busyText = (sec: number): string => t('Сервер занят, повторим через {sec} с', { sec })
-const BACKOFF_WAIT = /^backoff: retry in (\d+)s$/i
 
 const rateLimitText = (): string => t('Слишком много попыток подряд — подожди немного и повтори')
 
@@ -67,16 +63,6 @@ function statusOf(raw: string): number {
   return match ? Number(match[1]) : 0
 }
 
-/** Секунды ожидания (1..120) из «http 429|503…; Retry-After: N» или паузы затвора «backoff: retry in Ns». */
-function busyWait(e: unknown): number {
-  const raw = String((e as { message?: string } | null)?.message ?? e ?? '').replace(/^Error:\s*/, '').trim()
-  const gate = BACKOFF_WAIT.exec(raw)
-  let sec = 0
-  if (gate) sec = Number(gate[1])
-  else if (statusOf(raw) === 429 || statusOf(raw) === 503) sec = (retryAfterFrom(raw) ?? 0) / 1000
-  return sec > 0 ? Math.min(120, Math.max(1, Math.ceil(sec))) : 0
-}
-
 export function isTransientApiError(e: unknown): boolean {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '').trim()
   if (OFFLINE.test(raw) || TIMEOUT.test(raw)) return true
@@ -98,8 +84,6 @@ function isCodeFault(e: unknown, raw: string): boolean {
 }
 
 export function apiErrorText(e: unknown, fallback: string): string {
-  const waited = busyWait(e)
-  if (waited) return busyText(waited)
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '')
     .replace(/^Error:\s*/, '')
     .replace(RETRY_AFTER_TAIL, '')

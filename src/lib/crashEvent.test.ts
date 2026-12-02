@@ -91,13 +91,3 @@ for (const [exit, expected, why] of exitCases) {
     expect(d.exit as string | undefined).toBe(expected)
   })
 }
-
-test('game_crash несёт длительность и кадр падения JVM без личных путей', () => {
-  const d = gameCrashData(
-    { profile: 'p', reason: 'x', ranS: 412, nativeFrame: 'EXCEPTION_ACCESS_VIOLATION (0xc0000005) | C  [nvoglv64.dll+0x9a1b30]' } as never,
-    null,
-    null,
-  )
-  expect(d.ranS).toBe('412')
-  expect(d.hs).toContain('nvoglv64.dll')
-})

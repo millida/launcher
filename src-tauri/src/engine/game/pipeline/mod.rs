@@ -278,7 +278,7 @@ async fn mods_step(
 }
 
 /// Longest the launch looks for the mods the build is missing before it starts without them.
-const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
+const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Missing dependencies of the build's mods, put in before the game: a mod that requires another
 /// one the build does not have stops the loader before the window (17.5 % of all crashes).
@@ -292,35 +292,13 @@ async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) ->
                 .collect::<Vec<_>>().join("; ");
             Err(format!("Нельзя запустить сборку после удаления мода: {}. Отключи зависящий мод или установи удалённый снова.", details))
         }
-        Ok(found) => {
-            report_dep_steps(&app, &found.steps);
-            if !found.installed.is_empty() {
-                warn(&app, &format!("Доставили зависимость: {}", found.installed.join(", ")));
-            }
-            // A build the loader will refuse is not started into the crash: the window offers to find
-            // the mod, update the one built for another game, or switch it off. Asked once; Play
-            // again starts it as it is.
-            if !found.refitted.is_empty() {
-                warn(&app, &format!("Подобрали версию: {}", found.refitted.join(", ")));
-            }
-            let problems = found.problems();
-            if !problems.is_empty() && problems_first_time(&profile, &problems) {
-                let game_version = load_profiles().into_iter().find(|p| p.name == profile).map(|p| p.version).unwrap_or_default();
-                warn_mod_problems(&app, &ModProblemsNotice { profile: profile.clone(), game_version, problems });
-                return Err("Запуск отменён: в сборке есть моды, с которыми игра не запустится".into());
-            }
+        Ok(found) if !found.installed.is_empty() => {
+            warn(&app, &format!("Доставили моды, без которых сборка не запустится: {}", found.installed.join(", ")));
             Ok(found.installed.len() as u32)
         }
-        Err(_) => {
-            // Out of time: what was written ahead of the network is good for two minutes, so the next
-            // Play looks again instead of waiting a day.
-            retry_soon(&profile);
-            report_dep_steps(&app, &[DepStep { id: String::new(), result: "timeout", source: "none", ms: DEPS_BUDGET.as_millis() as u64 }]);
-            Ok(0)
-        }
+        _ => Ok(0),
     }
 }
-
 
 /// What Start needs from Prepare.
 struct Ready {
@@ -716,8 +694,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         Some(sv) => Some(server_join_target(&game_version, sv).await),
         None => None,
     };
-    let java_major = java_major_of_bin(&ready.java);
-    let mut args = jvm_args(&ArgsInput {
+    let args = jvm_args(&ArgsInput {
         v: &ready.v,
         main_class: &ready.main_class,
         classpath: &ready.classpath,
@@ -735,19 +712,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         auto_tune: heap.auto_tune,
         world: quick.world.as_deref(),
         server: join_target.as_deref().map(|sv| (game_version.as_str(), sv)),
-        java_major,
+        java_major: java_major_of_bin(&ready.java),
         platform: &platform,
     });
-    // The class archive of the JVM (Java 19+): the game reads it on every start after the first.
-    // A catalogue pack keeps its own arguments and is left alone.
-    if pack.is_none()
-        && !super::cds::blocked_by_agent(&args)
-        && super::cds::wanted(&settings, java_major, settings["jvmArgs"].as_str().unwrap_or(""))
-    {
-        if let (Some(major), Some(dir)) = (java_major, super::cds::folder()) {
-            super::cds::add_to(&mut args, &super::cds::archive_path(&dir, &profile, &game_version, &loader_id, major));
-        }
-    }
     // Токен для мода — узкий, из /launcher/mod-session; нет его — мод без входа.
     // Millida mod token: short, separate from the Microsoft account token, taken from the Millida API (/launcher/mod-session).
     let mod_token = if mods.own_mod {

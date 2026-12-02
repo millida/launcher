@@ -403,12 +403,3 @@
 .s2-disk-more dt { color: var(--m-fg-subtle); }
 .s2-disk-more dd { margin: 0; font-family: var(--m-mono); }
 .s2-disk-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-
-/* Поле пина раздела тестировщиков (lib/nyLab): семь нажатий на логотип в «Лаунчер». */
-.s2-pin { width: 160px; margin-top: 10px; }
-.s2-legal {
-  margin: 14px 4px 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--m-fg-faint);
-}
