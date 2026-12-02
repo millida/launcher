@@ -30,33 +30,6 @@ export interface EarlyWindowNotice {
   mods: string[]
 }
 
-/// Мод, с которым загрузчик откажется стартовать: не нашлась обязательная зависимость
-/// (`need` — id мода) или мод собран под другую игру (`need` — версии, как их написал автор).
-export interface ModProblem {
-  kind: 'missing_dep' | 'wrong_game'
-  file: string
-  title: string
-  need: string
-}
-export interface ModProblemsNotice {
-  profile: string
-  game_version: string
-  problems: ModProblem[]
-}
-export function listenModProblems(handler: (n: ModProblemsNotice) => void): Promise<UnlistenFn | null> {
-  return on<ModProblemsNotice>('launch-mod-problems', handler)
-}
-
-export interface DepStep {
-  id: string
-  result: 'installed' | 'refitted' | 'not_found' | 'error' | 'timeout'
-  source: string
-  ms: number
-}
-export function listenDepSteps(handler: (steps: DepStep[]) => void): Promise<UnlistenFn | null> {
-  return on<DepStep[]>('launch-deps-steps', handler)
-}
-
 export function listenEarlyWindow(handler: (n: EarlyWindowNotice) => void): Promise<UnlistenFn | null> {
   return on<EarlyWindowNotice>('launch-early-window', handler)
 }
@@ -232,10 +205,6 @@ export interface CrashInfo {
   modJar?: string
   /// How the game process ended: decimal code, Windows NTSTATUS in hex or `sig<N>`.
   exit?: string
-  /// Секунд от старта процесса до выхода.
-  ranS?: number
-  /// Кадр падения из hs_err (исключение и Problematic frame), без личных путей.
-  nativeFrame?: string
 }
 export interface PackAccessLost {
   profile: string

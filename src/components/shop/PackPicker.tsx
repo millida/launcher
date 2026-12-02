@@ -76,7 +76,7 @@ export function PackPicker({ day, busy, onBuy }: { day: ShopDay; busy: string; o
             {t('Нужно')} <Ruby size={15} /> <b>{nf(need.target)}</b> {title}
           </span>
           <button className="pp-x" aria-label={t('Закрыть')} data-track="pack_picker_close" onClick={close}>
-            <Icon id="i-x" />
+            <Icon id="i-close" />
           </button>
         </div>
         <div className="pp-list">
@@ -145,8 +145,9 @@ export function ShortfallBar({ day }: { day: ShopDay }) {
   return (
     <div className="sf-bar" data-section="shortfall">
       <span className="sf-text">
-        <b className="sf-miss">{t('Не хватает {n} {word}', { n: nf(miss), word: word(miss) })}</b>
-        <span className="sf-name">«{target.card.item.name}»</span>
+        {t('У тебя')} <Ruby size={16} /> <b>{nf(day.balance)}</b>
+        <span className="sf-dot">·</span>
+        {t('Не хватает {n} на «{name}»', { n: nf(miss), name: target.card.item.name })}
       </span>
       <span className="sf-acts">
         <button
@@ -165,7 +166,7 @@ export function ShortfallBar({ day }: { day: ShopDay }) {
             setHidden(true)
           }}
         >
-          <Icon id="i-x" />
+          <Icon id="i-close" />
         </button>
       </span>
     </div>

@@ -7,7 +7,6 @@ import { isRealtimeLive, onRealtime } from '../lib/realtime'
 import { partyPollEveryMs, staleParty } from '../lib/realtimePace'
 import {
   normalizePartyCode,
-  seatFor,
   voiceOnlyRefusal,
   type AgeBracket,
   type Party,
@@ -153,17 +152,7 @@ export const partyWithOthers = (p: Party | null): boolean => !!p && p.members.le
 
 export const createParty = () => attempt(() => partyCall(''), t('Не удалось собрать пати'))
 
-/** Игрок сам вышел из пати: исчезнувшая пати после этого — не исключение. */
-let ownLeave = false
-
-export function takeOwnLeave(): boolean {
-  const was = ownLeave
-  ownLeave = false
-  return was
-}
-
 export async function leaveParty(): Promise<void> {
-  ownLeave = true
   try {
     await partyCall('/leave')
   } catch (e) {
@@ -172,7 +161,6 @@ export async function leaveParty(): Promise<void> {
     // genuine failure keeps us there and explains itself.
     await loadParty().catch(() => {})
     if (st().party) {
-      ownLeave = false
       showToast(apiErrorText(e, t('Не удалось выйти из пати')), 'error')
       return
     }
@@ -225,21 +213,8 @@ export const joinRoom = (id: string) =>
 export const startPartyLaunch = (addr: string | null) =>
   attemptGo(() => partyCall('/launch', addr ? { addr } : {}), t('Не удалось запустить пати'))
 
-/** Полная пати у лидера раздвигается на одно место перед приглашением. */
-async function makeSeat(): Promise<boolean> {
-  const { party, me } = st()
-  const seat = seatFor(party, me)
-  if (seat === 'free') return true
-  if (seat === 'full' || !party) {
-    showToast(t('Пати заполнена'), 'error')
-    return false
-  }
-  return (await setPartyCapacity(party.capacity + 1)) !== null
-}
-
 export async function inviteToParty(userId: string): Promise<boolean> {
   if (!st().party && !(await createParty())) return false
-  if (!(await makeSeat())) return false
   const ok = await attempt(
     () => api('/party/invite', { method: 'POST', body: JSON.stringify({ userId }) }),
     t('Приглашение не ушло'),
@@ -249,7 +224,6 @@ export async function inviteToParty(userId: string): Promise<boolean> {
 
 export async function partyInviteCode(): Promise<{ code: string; url: string; expiresAt: number } | null> {
   if (!st().party && !(await createParty())) return null
-  if (!(await makeSeat())) return null
   return attempt(
     () => api<{ code: string; url: string; expiresAt: number }>('/party/code', { method: 'POST', body: '{}' }),
     t('Не удалось получить код'),

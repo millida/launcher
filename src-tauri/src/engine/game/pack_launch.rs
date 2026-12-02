@@ -513,8 +513,7 @@ pub async fn redeem_pack_key(slug: &str, code: &str) -> Result<Value, String> {
 pub async fn pack_launch_token(slug: &str, installed: Option<Value>) -> Result<Vec<String>, KeyRefusal> {
     // Asks the Millida API for the launch key of a paid modpack with the Millida account token. The key goes into the game arguments. A copy is written to disk only as a spare (see below).
     let spare = cached_launch_token(slug, now_secs());
-    // Without a spare one deferred retry by the server's Retry-After may follow, so the wait has room for it.
-    let wait = if spare.is_some() { KEY_WAIT_WITH_SPARE } else { KEY_BUDGET + KEY_RETRY_AFTER_MAX };
+    let wait = if spare.is_some() { KEY_WAIT_WITH_SPARE } else { KEY_BUDGET };
     // Its own task: the wait never cuts a session renewal, and a late key still renews the spare.
     let asked = tauri::async_runtime::spawn(ask_launch_key(slug.to_string(), installed, spare.is_none()));
     let refusal = match tokio::time::timeout(wait, asked).await {
@@ -540,9 +539,8 @@ pub async fn pack_launch_token(slug: &str, installed: Option<Value>) -> Result<V
 
 async fn ask_launch_key(slug: String, installed: Option<Value>, patient: bool) -> Result<Vec<String>, KeyRefusal> {
     let path = format!("/catalog/packs/{}/launch-token", slug);
-    let mut deadline = std::time::Instant::now() + KEY_BUDGET;
+    let deadline = std::time::Instant::now() + KEY_BUDGET;
     let mut tries = 0u32;
-    let mut deferred = false;
     let res = loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         let failure = match millida_api_auth_within(&path, "POST", installed.as_ref(), left).await {
@@ -550,18 +548,6 @@ async fn ask_launch_key(slug: String, installed: Option<Value>, patient: bool) -
             Err(failure) => failure,
         };
         let refusal = key_refusal(&failure);
-        // Занятый сервер (429/503) назвал срок: один отложенный повтор по Retry-After
-        // (не дольше 10 с) вместо отказа. 30 игроков за одним IP иначе упирались в «нет связи».
-        if !deferred && patient && refusal.outage && matches!(failure.status, Some(429 | 503)) {
-            if let Some(secs) = failure.retry_after_secs() {
-                deferred = true;
-                let pause = retry_after_pause(secs);
-                deadline = std::time::Instant::now() + pause + KEY_BUDGET;
-                eprintln!("[pack] launch key for {}: server busy, retry in {} ms", slug, pause.as_millis());
-                tokio::time::sleep(pause).await;
-                continue;
-            }
-        }
         // Одноразовый ключ (Arcania) в запас не кладётся: без повтора одна
         // потерянная секунда сети заканчивала запуск словами «нет связи»
         // (жалоба 17.11.2026 «на проверке файлов говорит, что нет интернета»).
@@ -599,13 +585,6 @@ async fn ask_launch_key(slug: String, installed: Option<Value>, patient: bool) -
 /// Попыток получить ключ, когда запасного нет, и шаг паузы между ними (1 с, 2 с).
 const LAUNCH_KEY_TRIES: u32 = 3;
 const LAUNCH_KEY_PAUSE_MS: u64 = 1000;
-
-/// The longest Retry-After the launch key waits out.
-const KEY_RETRY_AFTER_MAX: std::time::Duration = std::time::Duration::from_secs(10);
-
-fn retry_after_pause(secs: u64) -> std::time::Duration {
-    std::time::Duration::from_secs(secs.max(1)).min(KEY_RETRY_AFTER_MAX)
-}
 
 /// How long Play waits for the key while a spare issued to this PC is on disk.
 const KEY_WAIT_WITH_SPARE: std::time::Duration = std::time::Duration::from_secs(4);
@@ -1080,13 +1059,6 @@ pub fn pack_version_json(spec: &PackLaunch, extra_jvm: &[String]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_busy_server_is_waited_out_for_at_most_ten_seconds() {
-        assert_eq!(retry_after_pause(3), std::time::Duration::from_secs(3));
-        assert_eq!(retry_after_pause(0), std::time::Duration::from_secs(1), "a zero wait still lets the window move");
-        assert_eq!(retry_after_pause(60), std::time::Duration::from_secs(10), "a long Retry-After is not worth holding Play for");
-    }
 
     #[test]
     fn a_one_shot_launch_key_is_never_kept_as_a_spare() {

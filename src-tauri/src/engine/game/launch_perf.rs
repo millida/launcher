@@ -270,70 +270,25 @@ pub(crate) fn window_log_marker(line: &str) -> bool {
     low.contains("backend library: lwjgl") || low.contains("lwjgl version:")
 }
 
-/// Filled by the log readers when the game says it made its window, and at the milestones on the way:
-/// the first line of output (the JVM is up), the loader's start line, the game's own `main`.
-/// They split the time from the process start to the window into JVM start, loading of the mods
-/// and the game's start, so a change to the JVM flags shows in the one part it can move.
+/// Filled by the log readers when the game says it made its window.
 #[derive(Default)]
 pub(crate) struct WindowProbe {
     log_ms: AtomicU64,
-    first_ms: AtomicU64,
-    loader_ms: AtomicU64,
-    main_ms: AtomicU64,
-    /// 0 unknown, 1 the game started without the class archive, 2 with it.
-    cds: AtomicU64,
     born: Option<Instant>,
-}
-
-/// Lines the loaders print when they start: Fabric/Quilt, Forge/NeoForge (ModLauncher), the old
-/// launch wrapper.
-fn loader_log_marker(low: &str) -> bool {
-    low.contains("loading minecraft ") || low.contains("modlauncher running") || low.contains("launching target")
 }
 
 impl WindowProbe {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(WindowProbe { born: Some(Instant::now()), ..Default::default() })
+        Arc::new(WindowProbe { log_ms: AtomicU64::new(0), born: Some(Instant::now()) })
     }
 
-    pub(crate) fn note_cds(&self, on: bool) {
-        self.cds.store(if on { 2 } else { 1 }, Ordering::Relaxed);
-    }
-
-    pub(crate) fn cds(&self) -> Option<bool> {
-        match self.cds.load(Ordering::Relaxed) {
-            0 => None,
-            n => Some(n == 2),
-        }
-    }
-
-    fn mark(&self, slot: &AtomicU64) {
-        if slot.load(Ordering::Relaxed) != 0 {
+    /// Looks at one line of the game's output; the first match is remembered.
+    pub(crate) fn feed(&self, line: &str) {
+        if self.log_ms.load(Ordering::Relaxed) != 0 || !window_log_marker(line) {
             return;
         }
         let ms = self.born.map(|b| b.elapsed().as_millis() as u64).unwrap_or(1).max(1);
-        let _ = slot.compare_exchange(0, ms, Ordering::Relaxed, Ordering::Relaxed);
-    }
-
-    /// Looks at one line of the game's output; the first match of each kind is remembered.
-    pub(crate) fn feed(&self, line: &str) {
-        self.mark(&self.first_ms);
-        if self.log_ms.load(Ordering::Relaxed) != 0
-            && self.loader_ms.load(Ordering::Relaxed) != 0
-            && self.main_ms.load(Ordering::Relaxed) != 0
-        {
-            return;
-        }
-        let low = line.to_ascii_lowercase();
-        if loader_log_marker(&low) {
-            self.mark(&self.loader_ms);
-        }
-        if low.contains("setting user:") {
-            self.mark(&self.main_ms);
-        }
-        if window_log_marker(line) {
-            self.mark(&self.log_ms);
-        }
+        let _ = self.log_ms.compare_exchange(0, ms, Ordering::Relaxed, Ordering::Relaxed);
     }
 
     pub(crate) fn log_ms(&self) -> Option<u64> {
@@ -341,15 +296,6 @@ impl WindowProbe {
             0 => None,
             ms => Some(ms),
         }
-    }
-
-    /// (JVM's first line, loader start, game's main), ms since the process start; None where not seen.
-    pub(crate) fn milestones(&self) -> [Option<u64>; 3] {
-        let get = |a: &AtomicU64| match a.load(Ordering::Relaxed) {
-            0 => None,
-            ms => Some(ms),
-        };
-        [get(&self.first_ms), get(&self.loader_ms), get(&self.main_ms)]
     }
 }
 
@@ -381,27 +327,7 @@ pub(crate) fn pick_window(os_ms: Option<u64>, log_ms: Option<u64>) -> Option<(u6
     }
 }
 
-#[cfg(test)]
 pub(crate) fn window_event(prep_ms: u64, core_ms: u64, after_spawn_ms: u64, via: Via) -> Value {
-    window_event_with(prep_ms, core_ms, after_spawn_ms, via, [None; 3], None)
-}
-
-/// `window_event` with the milestones of the game's start (`jvm`, `ldr`, `usr`: ms after the process
-/// start, present only where the log showed them).
-pub(crate) fn window_event_with(prep_ms: u64, core_ms: u64, after_spawn_ms: u64, via: Via, marks: [Option<u64>; 3], cds: Option<bool>) -> Value {
-    let mut ev = window_event_plain(prep_ms, core_ms, after_spawn_ms, via);
-    if let Some(on) = cds {
-        ev["data"]["cds"] = json!(u8::from(on));
-    }
-    for (key, ms) in ["jvm", "ldr", "usr"].into_iter().zip(marks) {
-        if let Some(ms) = ms {
-            ev["data"][key] = json!(ms);
-        }
-    }
-    ev
-}
-
-fn window_event_plain(prep_ms: u64, core_ms: u64, after_spawn_ms: u64, via: Via) -> Value {
     let total = prep_ms + core_ms + after_spawn_ms;
     json!({
         "data": {
@@ -449,14 +375,14 @@ pub(crate) fn watch_window(app: tauri::AppHandle, profile: String, pid: u32, pro
             if let Some((ms, via)) = pick_window(os_ms, probe.log_ms()) {
                 let _ = app.emit(GAME_WINDOW_EVENT, &profile);
                 if telemetry {
-                    crate::background::send_perf(&app, vec![window_event_with(prep, core, ms, via, probe.milestones(), probe.cds())]);
+                    crate::background::send_perf(&app, vec![window_event(prep, core, ms, via)]);
                 }
                 return;
             }
             if !still_running(pid) {
                 if telemetry {
                     let ms = t0.elapsed().as_millis() as u64;
-                    crate::background::send_perf(&app, vec![window_event_with(prep, core, ms, Via::Exit, probe.milestones(), probe.cds())]);
+                    crate::background::send_perf(&app, vec![window_event(prep, core, ms, Via::Exit)]);
                 }
                 return;
             }
@@ -601,23 +527,6 @@ mod tests {
         std::thread::sleep(Duration::from_millis(10));
         probe.feed("[10:00:06] [Client thread/INFO]: LWJGL Version: 2.9.4");
         assert_eq!(probe.log_ms(), Some(first), "the first mark stands");
-    }
-
-    #[test]
-    fn the_milestones_come_from_the_log_and_ride_on_the_window_event() {
-        let probe = WindowProbe::new();
-        assert_eq!(probe.milestones(), [None, None, None]);
-        probe.feed("[10:00:00] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.5");
-        let [jvm, ldr, usr] = probe.milestones();
-        assert!(jvm.is_some() && ldr.is_some() && usr.is_none());
-        probe.feed("[10:00:09] [Render thread/INFO]: Setting user: Steve");
-        assert!(probe.milestones()[2].is_some());
-        let ev = window_event_with(0, 100, 900, Via::Log, [Some(300), None, Some(800)], Some(true));
-        assert_eq!(ev["data"]["jvm"], 300);
-        assert!(ev["data"].get("ldr").is_none(), "a milestone the log never showed is left out");
-        assert_eq!(ev["data"]["usr"], 800);
-        assert_eq!(ev["data"]["cds"], 1);
-        assert!(ev["data"].as_object().unwrap().len() <= 12, "the collector keeps 12 keys");
     }
 
     #[test]

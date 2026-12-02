@@ -13,7 +13,6 @@ import { pokeGate, purchaseWaitMs } from '../../lib/realtimePace'
 import { accessState, livePriceKopecks, newIdempotencyKey, paidVerdict, purchasesFrom, verdictText } from './paid'
 import type { AccessState, Pricing, Purchase } from './paid'
 import { t } from '../../i18n'
-import { usePaidOpen } from './paidOpen'
 
 /*
  * Покупка и подписка материала каталога Millida из лаунчера — те же адреса и
@@ -57,9 +56,6 @@ export const usePaid = create<PaidState>(() => ({
   dialog: null,
   busy: false,
 }))
-
-// Стартовый хост окна покупки смотрит на этот флаг, а не на сам стор (paidOpen.ts).
-usePaid.subscribe((s) => usePaidOpen.setState({ open: !!s.dialog }))
 
 const setAccess = (slug: string, v: AccessState) => usePaid.setState((s) => ({ access: { ...s.access, [slug]: v } }))
 

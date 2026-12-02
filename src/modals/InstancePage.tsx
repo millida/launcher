@@ -13,8 +13,6 @@ import { normalizeGroup } from '../lib/buildGroups'
 import { ExportModal } from '../components/build/ExportModal'
 import { LinuxToolsRows } from '../components/build/LinuxToolsRows'
 import { HorizonBuildRow } from '../components/build/HorizonBeta'
-import { HorizonModsLate } from '../components/horizon/lazy'
-import { useRustBuild } from '../components/build/RustBadge'
 import { PackwizRow } from '../components/build/PackwizRow'
 import { FtbUpdateRow } from '../components/build/FtbUpdateRow'
 import { DEMO_MODS } from '../lib/demoMods'
@@ -44,7 +42,6 @@ import { uiConfirm } from '../state/confirm'
 import { isOwnModFile, keepAfterOwnModConfirm, skinModOff } from '../lib/millidaModGuard'
 import { copyText } from '../lib/clipboard'
 import { hasTauri } from '../ipc/tauri'
-import { horizonFits } from '../lib/horizon'
 import { listenDragDrop, listenDragState } from '../ipc/events'
 import { followGameLog } from '../lib/gameLogFeed'
 import {
@@ -83,7 +80,6 @@ import {
   removeServer,
   renameProfile,
   saveProfileSettings,
-  setProfileCds,
   ramCheck,
   scanContent,
   setFpsBoost,
@@ -294,9 +290,6 @@ export function InstancePage() {
   const profile = useInstance((s) => s.profile)
   const profiles = useProfiles((s) => s.profiles)
   const pr = profiles.find((x) => x.name === profile) || null
-  // «Моды Horizon» — у сборки, которую Play запускает через Horizon (в превью без ядра — у любой ванильной 26.3).
-  const rustOn = useRustBuild(profile || '', pr?.version || '', pr ? loaderId(pr) : '')
-  const rustBuild = rustOn || (!hasTauri() && !!pr && horizonFits(pr.version, loaderId(pr)))
   const guarded = useGuarded(profile)
 
   const [iconEditor, setIconEditor] = useState(false)
@@ -366,16 +359,6 @@ export function InstancePage() {
   const [javaMajor, setJavaMajor] = useState(0)
   const [gpu, setGpu] = useState<GpuPref>('auto')
   const [gpuOk, setGpuOk] = useState(true)
-  const [cds, setCds] = useState(false)
-  const pickCds = () => {
-    if (!profile) return
-    const next = !cds
-    setCds(next)
-    setProfileCds(profile, next).catch((e) => {
-      setCds(!next)
-      showToast(t('Не удалось сохранить настройку: {error}', { error: tx(e) }), 'error')
-    })
-  }
   const pickGpu = (v: GpuPref) => {
     if (!profile) return
     const prev = gpu
@@ -824,7 +807,6 @@ export function InstancePage() {
           setJavaMajor(Number(cfg.javaMajor) || 0)
           setJavaVendor(cfg.javaVendor === 'zulu' || cfg.javaVendor === 'semeru' ? cfg.javaVendor : 'temurin')
           setGpu(cfg.gpu || 'auto')
-          setCds(cfg.cds === true && cfg.cdsBroken !== true)
           setAuthorLocked(cfg.authorLocked === true)
           setEmbedded(Array.isArray(cfg.embeddedJars) ? cfg.embeddedJars : [])
         })
@@ -1615,7 +1597,6 @@ export function InstancePage() {
           <nav className="inst-tabs">
             {[
               ['content', 'i-blocks', t('Контент')],
-              ...(rustBuild ? [['hzmods', 'i-box2', t('Моды Horizon')]] : []),
               ['worlds', 'i-server', t('Миры и серверы')],
               ['shots', 'i-image', t('Скриншоты')],
               ['logs', 'i-list', t('Логи')],
@@ -2419,7 +2400,6 @@ export function InstancePage() {
               </div>
             ) : null}
 
-            {tab === 'hzmods' && profile && rustBuild ? <HorizonModsLate profile={profile} /> : null}
             {tab === 'files' && profile ? <FilesTab profile={profile} active /> : null}
             {tab === 'snaps' && profile ? <SnapshotsTab profile={profile} active running={thisRunning} onRestored={() => loadMods()} /> : null}
             <div id="bsTabLogs" style={{ display: tab === 'logs' ? '' : 'none' }}>
@@ -2837,17 +2817,6 @@ export function InstancePage() {
                   ]}
                   onChange={(v) => pickGpu(v as GpuPref)}
                 />
-              </div>
-              <div className="set-row">
-                <span className="lab">{t('Быстрый старт Java')}</span>
-                <span
-                  className={'tgl' + (cds ? ' on' : '')}
-                  data-cds={cds ? 'on' : 'off'}
-                  role="switch"
-                  aria-checked={cds}
-                  aria-label={t('Быстрый старт Java')}
-                  onClick={pickCds}
-                ></span>
               </div>
               {gpuOk && gpu === 'integrated' && hasDiscrete ? (
                 <p className="faint-note">

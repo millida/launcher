@@ -6,7 +6,7 @@ import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { nickSkinUrl, paintStill } from '../../lib/characterStage'
 import { detectSlimFromUrl } from '../../lib/skinArms'
-import { DEFAULT_PARTY_CAPACITY, huddleSpot, sameIdentity, slotPlan, slotSpot, type Party, type PartyMember } from '../../lib/party'
+import { DEFAULT_PARTY_CAPACITY, sameIdentity, slotPlan, slotSpot, type Party, type PartyMember } from '../../lib/party'
 import { isLeader, kickFromParty, partyWithOthers, promoteInParty, usePartyStore } from '../../state/party'
 import { useCall } from '../../state/call'
 import { openChat } from '../../state/friends'
@@ -28,18 +28,15 @@ interface Seat {
   figure: number
 }
 
-function seatsOf(party: Party | null, me: string, view: number, panel: boolean): Seat[] {
+function seatsOf(party: Party | null, me: string, view: number): Seat[] {
   const capacity = party ? party.capacity : DEFAULT_PARTY_CAPACITY
   const plan = slotPlan(capacity, party ? party.members : [], me)
   const cos = Math.cos(view)
   const sin = Math.sin(view)
   let figure = 0
-  // Панель пати стоит у правого края: в окне 1200–1280 правая фигура уходила под неё.
-  // Пока панель открыта и мест немного, вся пати встаёт слева.
-  const leftOnly = panel && plan.cells.length <= 3
   return plan.cells.map((cell, i) => {
     // The promo banner holds the right edge of the lobby, so the wider flank goes left.
-    const at = leftOnly ? huddleSpot(i) : slotSpot(i, cell.side === 'right' ? 'left' : 'right')
+    const at = slotSpot(i, cell.side === 'right' ? 'left' : 'right')
     return {
       key: cell.member ? cell.member.userId : 'free' + i,
       member: cell.member,
@@ -111,10 +108,8 @@ function dispose(root: Object3D) {
 export function usePartyStage(engine: SkinViewEngine | null, m3d: Mine3dModule | null, ready: number, enabled: boolean) {
   const party = usePartyStore((s) => s.party)
   const me = usePartyStore((s) => s.me)
-  const searching = useMateSearch((s) => s.searching)
   const view = ready ? viewYaw(engine) : 0
-  const panel = partyWithOthers(party) || searching || !!party?.room?.open
-  const seats = useMemo(() => (enabled ? seatsOf(party, me, view, panel) : []), [enabled, party, me, view, panel])
+  const seats = useMemo(() => (enabled ? seatsOf(party, me, view) : []), [enabled, party, me, view])
   const figuresKey = view + '/' + seats.map((s) => (s.member ? s.member.userId + ':' + s.member.nickname : '-')).join('|')
   const pads = useRef<Group[]>([])
 

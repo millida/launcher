@@ -34,7 +34,7 @@ mock.module('../ipc/commands', () => ({
 
 const { refreshSessionState, hasMillidaSession } = await import('./secure')
 const { isUnauthorized } = await import('./api')
-const { showLogin, signOut, noAccountReason } = await import('./session')
+const { showLogin, signOut } = await import('./session')
 const { restoreAccounts, useAccounts } = await import('../state/accounts')
 const { useUi } = await import('../state/ui')
 
@@ -98,15 +98,5 @@ describe('session loss', () => {
     expect(restoreAccounts()).toBe(true)
     expect(useAccounts.getState().list.map((a) => a.id)).toEqual(['m1'])
     expect(restoreAccounts()).toBe(false)
-  })
-
-  test('a fresh install is not counted as a lost session, a returning player is', () => {
-    expect(noAccountReason(false)).toBe('fresh')
-    expect(noAccountReason(true)).toBe('start-no-account')
-    // «fresh» открывает вход так же, как кнопка, и ничего не стирает
-    useUi.setState({ logged: true } as never)
-    showLogin('fresh')
-    expect(useUi.getState().logged).toBe(false)
-    expect(logouts).toBe(0)
   })
 })

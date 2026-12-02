@@ -119,4 +119,3 @@
 .nb2-ask-box > b { font-size: 18px; }
 .nb2-ask-box ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13.5px; color: var(--m-fg-muted); }
 .nb2-ask-foot { display: grid; gap: 8px; width: 100%; margin-top: 6px; }
-.nb2-rust span { white-space: normal; text-align: center; }

@@ -188,7 +188,7 @@ export function SocialTasks({
                     failure={f}
                     checking={busy === k}
                     linking={opening === k}
-                    linkedAs={(k === 'telegram' ? telegram?.linkedAs : discord?.linkedAs) ?? null}
+                    linkedAs={k === 'telegram' ? telegram?.linkedAs ?? null : null}
                     onGo={() => void go(k)}
                     onOpen={() => open(k)}
                     onRelink={() => void relink()}
@@ -258,7 +258,6 @@ function Task({
 
   function failureLine(k: TaskKind, why: TaskFailure): string {
     if (why === 'miss' && k === 'telegram' && linkedAs) return t('Подписки не видно у @{name} — подпишись с него или привяжи другой Telegram', { name: linkedAs })
-    if (why === 'miss' && k === 'discord' && linkedAs) return t('На сервере не видно {name} — зайди с этого Discord или привяжи другой', { name: linkedAs })
     if (why === 'miss') return k === 'telegram' ? t('Не нашли подписку — подпишись и проверь ещё раз') : t('Тебя нет на сервере — вступи и проверь ещё раз')
     if (why === 'taken') return t('Этот аккаунт уже получил награду на другом профиле')
     if (why === 'link') return t('Не получилось открыть привязку Discord, попробуй ещё раз')

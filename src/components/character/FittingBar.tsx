@@ -71,9 +71,9 @@ export function FittingBar({
   if (!pieces.length) return null
   const short = rubies === null ? 0 : Math.max(0, total - rubies)
   return (
-    <div className="ch-fit ch-set" aria-label={t('Примерка')} data-section="fitting">
+    <div className="ch-fit ch-set" aria-label={t('Сет')} data-section="fitting">
       <div className="ch-set-head">
-        <b>{t('Примерка')}</b>
+        <b>{t('Сет')}</b>
         <small>{things(pieces.length)}</small>
         <button className="btn sm ghost" disabled={busy} data-track="fitting_clear" onClick={onClear}>
           {t('Сбросить')}

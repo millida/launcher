@@ -102,27 +102,7 @@ export const SESSION_EXPIRED_EVENT = 'millida-session-expired'
  */
 export const isUnauthorized = (e: unknown): boolean => /^(error:\s*)?unauthorized$/i.test(String(e).trim())
 
-/**
- * Локальный режим новогоднего события (раздел «Новый год · тест», lib/nyLocal): запросы магазина,
- * сезона, письма и приглашения считает этот ПК, действия на сервер не уходят. Включает тестировщик;
- * флаг читается один раз — раздел перезапускает интерфейс при смене.
- */
-const NY_LOCAL_PATHS = /^\/(rubies|launcher\/(elf-letter|referrals\/me))(\/|\?|$)/
-let nyLocal: boolean | undefined
-function nyLocalOn(): boolean {
-  if (nyLocal === undefined) {
-    try {
-      nyLocal = localStorage.getItem('m-ny-local') !== null
-    } catch {
-      nyLocal = false
-    }
-  }
-  return nyLocal
-}
-
 export async function api<T = any>(pathname: string, opts?: RequestInit): Promise<T> {
-  if (nyLocalOn() && NY_LOCAL_PATHS.test(pathname))
-    return import('./nyLocal').then((m) => m.nyLocalAnswer<T>(pathname, opts, (p) => apiOnce<unknown>(p)))
   const method = ((opts && opts.method) || 'GET').toUpperCase()
   if (!isPolledRoute(pathname, method)) {
     const r = await apiOnce<T>(pathname, opts)

@@ -4,7 +4,6 @@ import { Icon } from '../Icon'
 import { onMediaChange } from '../../lib/mediaQuery'
 import { CatalogFor } from './CatalogTop'
 import { CatalogNotice } from './CatalogShell'
-import { HorizonModsPaneLate } from '../horizon/lazy'
 import { FilterGroup, SiteFilters } from './SiteFilters'
 import { keepCard, useCatalogHide } from './catalogHide'
 import { librariesLast } from './similar'
@@ -429,6 +428,9 @@ function Frame({
   sec,
   narrow,
   filters,
+  active,
+  open,
+  onOpen,
   search,
   count,
   sort,
@@ -439,9 +441,9 @@ function Frame({
   sec: SiteSection
   narrow: boolean
   filters: React.ReactNode
-  active?: number
-  open?: boolean
-  onOpen?: () => void
+  active: number
+  open: boolean
+  onOpen: () => void
   search: React.ReactNode
   count: string | null
   sort: React.ReactNode
@@ -451,6 +453,7 @@ function Frame({
   note?: string | null
   children: React.ReactNode
 }) {
+  const t = useT()
   // Колонка фильтров не длиннее видимой области прокрутки: высоту шапки над ней
   // меряем, а не угадываем (было 100vh − 124px — низ «Категорий» и «Цена» уходили
   // за край окна и не долистывались, 06.10.2026).
@@ -494,19 +497,33 @@ function Frame({
     }
   }, [narrow])
   return (
-    <div className="mr-layout is-bar">
+    <div className="mr-layout">
+      {/* Сборка — первым блоком колонки фильтров (как профиль в Modrinth App): это главный фильтр. */}
+      {!narrow ? (
+        <aside className="mr-aside" aria-label={t('Фильтры')} ref={aside}>
+          <ForBuild sec={sec} />
+          {filters}
+        </aside>
+      ) : null}
       <div className="mr-main">
         {/* Одна строка вместо трёх (владелец 06.10.2026: «до карточек полэкрана»): поиск, «Для: сборка»,
             а заголовок раздела — мелкой подписью с числом. */}
         <div className="mr-toolbar mr-toolbar-one">
           {search}
-          <ForBuild sec={sec} />
+          {narrow ? <ForBuild sec={sec} /> : null}
           <div className="mr-toolbar-row">
+            {narrow ? (
+              <button className={'btn sm secondary mr-fbtn' + (open ? ' on' : '')} aria-expanded={open} data-track="filters" onClick={onOpen}>
+                <Icon id="i-grid" />
+                {t('Фильтры')}
+                {active ? <span className="mr-fbtn-n">{active}</span> : null}
+              </button>
+            ) : null}
             <span className="mr-count" />
             {sort}
           </div>
         </div>
-        {filters}
+        {narrow && open ? <div className="mr-sheet">{filters}</div> : null}
         <div className={'mr-loadbar' + (refreshing ? ' on' : '')} aria-hidden="true" />
         <h1 className="mr-h1 mr-h1-sm">
           {sec.h1}
@@ -694,7 +711,6 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
       facets={s.facets}
       version={s.version}
       loader={s.loader}
-      horizon={sec.kind === 'mod' && store === useSite}
       category={s.category}
       access={sec.slug === 'modpacks' && store === useSite ? s.access : undefined}
       ruCount={sec.slug === 'modpacks' && store === useSite ? s.ruTotal : 0}
@@ -710,8 +726,6 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
     />
   )
   const loading = !s.page && !s.failed
-  // Загрузчик «Horizon»: вместо ленты сайта — наши моды Horizon, ставятся в сборку Horizon.
-  const horizonOn = sec.kind === 'mod' && store === useSite && s.loader === 'horizon'
   // Умный поиск (smartQuery.ts): разбираем «хоррор хуйня» в фильтры, раздел, версию и ядро.
   const [smart, setSmart] = useState<(SmartResult & { raw: string }) | null>(null)
   useEffect(() => setSmart(null), [sec.slug])
@@ -811,7 +825,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
           ) : null}
         </div>
       }
-      count={horizonOn ? null : count}
+      count={count}
       note={loading && s.slow ? t('сервер отвечает дольше обычного…') : null}
       sort={
         <>
@@ -821,9 +835,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
       }
       refreshing={s.busy && s.page > 0}
     >
-      {horizonOn ? (
-        <HorizonModsPaneLate q={q} />
-      ) : s.failed ? (
+      {s.failed ? (
         <CatalogNotice note={{ fail: () => s.load(), retryKey: 'catalog:list' }} />
       ) : loading ? (
         <div className={feedClass}>
@@ -1266,20 +1278,15 @@ export function SiteCatalog({
   const sec = sectionBySlug(section)
   // Своя сборка (Arcania) открывается страницей хаба — каталог при этом снимается.
   // Запоминаем прокрутку, чтобы «Назад» вернул ленту на то же место.
-  const openPackRef = useRef(onOpenPack)
-  openPackRef.current = onOpenPack
-  // Один и тот же адрес на всю жизнь экрана: от него зависит memo карточек ленты.
-  const openPackStable = useMemo(
-    () => (slug: string) => {
-      const sc = scroller(document.querySelector('.mr-cat'))
-      const top = sc ? sc.scrollTop : 0
-      const ok = openPackRef.current?.(slug)
-      if (ok !== false) backTop = top
-      return ok
-    },
-    [],
-  )
-  const openPack = onOpenPack ? openPackStable : undefined
+  const openPack = onOpenPack
+    ? (slug: string) => {
+        const sc = scroller(document.querySelector('.mr-cat'))
+        const top = sc ? sc.scrollTop : 0
+        const ok = onOpenPack(slug)
+        if (ok !== false) backTop = top
+        return ok
+      }
+    : undefined
   const ownTab = own ? extras.find((x) => x.id === own) || null : null
   const extraBtn = (x: ExtraTab) => (
     <button

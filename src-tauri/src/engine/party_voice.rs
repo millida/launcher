@@ -11,7 +11,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
-use millida_voice::client::{Config, Events, Gains, VoiceClient, MAX_VOLUME_PERCENT};
+use millida_voice::client::{Config, Events, VoiceClient};
 use millida_voice::dsp::{Noise, Processing};
 use millida_voice::link::Session;
 use millida_voice::party::{party_voice_player, valid_party_id};
@@ -40,49 +40,6 @@ static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 static MEMBERS: Mutex<Option<HashMap<Uuid, String>>> = Mutex::new(None);
 static BOUND_PARTY: Mutex<Option<String>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
-/// The volume sliders outlive a rejoin: the next client starts at them.
-static VOLUMES: Mutex<Option<Volumes>> = Mutex::new(None);
-
-/// Volume of the whole talk and of each member, in slider percent (100 = as sent).
-#[derive(Clone, Debug, PartialEq)]
-struct Volumes {
-    master: u32,
-    peers: HashMap<String, u32>,
-}
-
-fn volumes_of(master: u32, peers: HashMap<String, u32>) -> Result<Volumes, String> {
-    if master > MAX_VOLUME_PERCENT || peers.len() > MAX_MEMBERS {
-        return Err("Неверная громкость голоса пати".into());
-    }
-    if !peers.iter().all(|(id, v)| valid_member_id(id) && *v <= MAX_VOLUME_PERCENT) {
-        return Err("Неверная громкость голоса пати".into());
-    }
-    Ok(Volumes { master, peers })
-}
-
-/// Members are known to the relay by the player id the service derives from the account.
-fn gains_of(v: &Volumes) -> Gains {
-    Gains {
-        master: Gains::of_percent(v.master),
-        peers: v.peers.iter().map(|(id, pct)| (party_voice_player(id), Gains::of_percent(*pct))).collect(),
-    }
-}
-
-fn current_gains() -> Gains {
-    VOLUMES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(gains_of).unwrap_or_default()
-}
-
-/// Stored even while the talk is off, so the sliders hold for the next join.
-pub fn set_volume(master: u32, peers: HashMap<String, u32>) -> Result<(), String> {
-    let volumes = volumes_of(master, peers)?;
-    let gains = gains_of(&volumes);
-    *VOLUMES.lock().unwrap_or_else(|e| e.into_inner()) = Some(volumes);
-    let slot = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(a) = slot.as_ref() {
-        a.client.set_gains(gains);
-    }
-    Ok(())
-}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -416,7 +373,6 @@ pub async fn join(app: AppHandle, party: String, members: Vec<String>, audio: Au
     if GENERATION.load(Ordering::SeqCst) != generation {
         return Err("Голос пати уже перезапущен".into());
     }
-    started.set_gains(current_gains());
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Active { party: party.clone(), generation, client: started });
     tauri::async_runtime::spawn(renew_loop(party, generation, lifetime));
     Ok(())
@@ -504,22 +460,6 @@ mod tests {
         assert_eq!(device_label(Some("  ".into())), Ok(None), "a blank label is the system default");
         assert!(device_label(Some("Mic\u{0}".into())).is_err(), "control characters never reach the device list");
         assert!(device_label(Some("x".repeat(300))).is_err(), "an endless label is refused");
-    }
-
-    #[test]
-    fn volume_sliders_are_checked_and_follow_the_member_ids() {
-        let peers = |pairs: &[(&str, u32)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<HashMap<_, _>>();
-        let ok = volumes_of(80, peers(&[("user-1", 150), ("user_2", 0)])).expect("sliders in range");
-        let gains = gains_of(&ok);
-        assert_eq!(gains.master, 0.8, "the talk slider");
-        assert_eq!(gains.of(&party_voice_player("user-1")), 0.8 * 1.5, "a member is found by the player id the relay knows");
-        assert_eq!(gains.of(&party_voice_player("user_2")), 0.0, "a member turned to zero is silent");
-        assert_eq!(gains.of(&party_voice_player("someone-else")), 0.8, "everyone else follows the talk slider");
-        assert!(volumes_of(201, HashMap::new()).is_err(), "past the slider");
-        assert!(volumes_of(100, peers(&[("user-1", 201)])).is_err(), "a member past the slider");
-        assert!(volumes_of(100, peers(&[("bad id!", 50)])).is_err(), "a member id the service never issues");
-        let many: HashMap<String, u32> = (0..=MAX_MEMBERS).map(|i| (format!("u{i}"), 100)).collect();
-        assert!(volumes_of(100, many).is_err(), "more members than a party holds");
     }
 
     #[test]

@@ -8,26 +8,16 @@ import { useT } from '../../i18n'
  * из «Позвать играть» у друга, своего сервера ещё не было.
  */
 export function InviteChip() {
-  const list = usePlayInvite((s) => s.pending)
-  if (!list.length) return null
-  return (
-    <>
-      {list.map((p) => (
-        <Chip key={p.id} p={p} />
-      ))}
-    </>
-  )
-}
-
-function Chip({ p }: { p: { id: string; nick: string; room?: boolean } }) {
   const t = useT()
+  const p = usePlayInvite((s) => s.pending)
+  if (!p) return null
   return (
     <span className="host-inv-chip">
       {p.room ? <Icon id="i-users" /> : <Head nick={p.nick} size={24} />}
       <span>
         {t('Позовём')} <b>{p.nick}</b>
       </span>
-      <button className="host-inv-x" aria-label={t('Не звать')} data-track="invite_cancel" onClick={() => cancelPendingInvite(p.id)}>
+      <button className="host-inv-x" aria-label={t('Не звать')} data-track="invite_cancel" onClick={cancelPendingInvite}>
         <Icon id="i-x" />
       </button>
     </span>

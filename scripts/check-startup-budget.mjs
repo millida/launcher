@@ -39,56 +39,22 @@ import { gzipSync } from 'node:zlib'
 // 29.11.2026: entry 351.5 → 352.6 KB, start 843 → 847 KB, gzip 320 → 322.8 KB. Launcher keeps working without the
 // internet or with the API down: the backoff gate parses every status, telemetry and the streak ping back off,
 // friends keep a saved copy, the offline-entry state lives in startup code. The entry logic and the banner are lazy.
-// 27.11.2026: index 351 → 352 КБ на новогоднюю волну 1: main стоял на 350 985 из 351 000 байт, а в стартовом
-// коде осталось +0,4 КБ — вход в тестовый режим в настройках, вещь в предложении месяца, сроки у ящика и
-// наборов, названия сундучков и ярмарки. Блоки события, письмо эльфам и тестовое окно — ленивые чанки.
-// 29.11.2026: gzip 322,8 → 322,9 КБ на арт-сцену Нового года: в стартовом коде +0,1 КБ — крючок сезонного
-// звука в lib/sound (хруст снега вместо клика, колокольчик на награду) и признак радио <html data-radio>
-// для музыки лобби. Сцена, гирлянда, снег и синтез музыки — ленивый чанк FestiveLayer; index стал меньше.
-//
-// 29.11.2026: start 847 → 850 KB, gzip 322.8 → 326 KB. The newcomer path: the grey mannequin skin for accounts
-// without their own skin (state/bareSkin.ts, lobbySkin) and its «Change skin» button in the lobby (SkinCta). The quest
-// card, its styles and state, the «Play with friends» block and the one-button server creation are lazy chunks.
-//
-// 29.11.2026: start 850 → 853 KB: strings of the money toasts (burned SBP link, renew from balance), the gift card
-// in the event feed and the second-step offer. The toast code itself is loaded with import() after login.
-//
-// 29.11.2026: gzip 326 → 326.8 KB, raw 853 → 853.8 KB. «Новогодний набор» (feat/ny-bundle-1129): one set of ~50 winter
-// items on a figure that wears one item per slot (shop/setFit.ts, the bundle branches in SetsV2/ShopKit) and the
-// «Только PLUS / Только Diamond» label on a season cell. The bundle card in the event feed is the lazy EventFeed chunk.
-//
-// 30.11.2026: start 853.8 → 854.5 KB (+0.6 KB), gzip 326.8 → 327.4 KB (Bun 1.2 locally 325.9 KB + the 1.4 KB CI gap) for the New Year TZ gaps and the testers' local mode: the local-mode
-// switch in lib/api (one regex and a localStorage flag), the lobby host of the elf letter tile and the idle host of the
-// wishlist watcher. The tile, the watcher, the local event answers (lib/nyLocal) and the test section are lazy chunks.
-//
 // 29.11.2026: start 847 → 848.8 KB, gzip 322.8 → 323.5 KB (measured 847 931 / 322 613 with Bun 1.3.14). One retry
 // policy for every background request: a table of routes with their own rhythm, a rare mode for a long outage, and
 // identical background reads in flight share one request. It sits in the startup api.ts, which guards the first call.
-// 30.11.2026: start 848.8 → 849.8 KB. Launch errors the player can mend (removed dependency, loader missing for the
-// game version, disk full) are told apart in the launch catch; the dialogs and the disk check are lazy chunks.
-//
-// 30.11.2026: main merged into feat/new-year-wave1: start 854.5 → 857 KB, gzip 327.4 → 328.4 KB (Bun 1.2 locally
-// 856 947 / 326 891 bytes + the 1.4 KB CI gap). Nothing new: the sum of main's retry policy (above) and the New Year wave.
-//
-// 30.11.2026: лимиты опущены (index 352,6 → 305,5 КБ, весь JS 848,8 → 790 КБ, gzip 323,5 → 292,5 КБ, CSS 415 → 411,5 КБ).
-// В ленивые чанки вынесено только то, что открывается по действию или не рисуется на первом экране: апдейтер, карточка
-// лагов (lateMount), окно покупки (в старте флаг paidOpen), compat-сигнал, прогрев Arcania, сцены фона героя.
-// ВАЖНО: замер «время до 10/17 кнопок» (CPU x4, iframe-харнесс, 7 прогонов, vite preview) показал: ленивый PartyHost,
-// ленивая премиум-тема, меню аккаунта и фоновые вотчеры (серия, промо-серверы) двигают главный экран на 0,3-0,5 с позже
-// из-за догрузки цепочкой после первого рендера, их вернули в старт. Звонки — в своей группе codeSplitting (vite.config.ts).
 //
 // Запуск: после `vite build` из корня репозитория: `bun scripts/check-startup-budget.mjs`.
 
 const LIMITS = {
   /** Входной index-*.js, байт. Цель 300 000 (react-dom ≈183 КБ из них). */
-  entryJs: 352_700,
+  entryJs: 352_600,
   /** Whole startup JS (index + modulepreload), bytes. */
-  startJs: 857_000,
+  startJs: 848_800,
   /** Весь стартовый CSS, байт. */
-  startCss: 411_500,
+  startCss: 415_000,
   /** Startup JS in gzip, bytes. Measured with the Bun that CI installs (setup-bun latest): its gzip
    *  comes out about 1.4 KB above Bun 1.2 for the same files. */
-  startJsGzip: 328_400,
+  startJsGzip: 323_500,
 }
 const TARGET_ENTRY_JS = 300_000
 

@@ -31,42 +31,6 @@ const QUEUE_LIMIT_MS: usize = 500;
 /// that can only be noise, and each one costs a decoder.
 pub const MAX_SPEAKERS: usize = 16;
 pub const SPEAKER_IDLE: Duration = Duration::from_secs(10);
-/// Loudest a slider goes: twice the speaker's own level.
-pub const MAX_VOLUME_PERCENT: u32 = 200;
-
-/// What the listener hears: the whole talk and each speaker on their own, 1.0 = as sent.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Gains {
-    pub master: f32,
-    pub peers: HashMap<Uuid, f32>,
-}
-
-impl Default for Gains {
-    fn default() -> Self {
-        Gains { master: 1.0, peers: HashMap::new() }
-    }
-}
-
-impl Gains {
-    /// A slider position as a gain; past the top it stays at the top.
-    pub fn of_percent(percent: u32) -> f32 {
-        percent.min(MAX_VOLUME_PERCENT) as f32 / 100.0
-    }
-
-    pub fn of(&self, speaker: &Uuid) -> f32 {
-        self.master * self.peers.get(speaker).copied().unwrap_or(1.0)
-    }
-}
-
-/// Adds one speaker's frame to the mix at its gain; a muted speaker adds nothing.
-pub fn mix_into(sum: &mut [f32], pcm: &[f32], gain: f32) {
-    if gain <= 0.0 {
-        return;
-    }
-    for (acc, s) in sum.iter_mut().zip(pcm.iter()) {
-        *acc += *s * gain;
-    }
-}
 
 pub trait Events: Send + Sync + 'static {
     fn connected(&self);
@@ -102,7 +66,6 @@ struct Control {
     transmit: AtomicBool,
     deafened: AtomicBool,
     processing: Mutex<Processing>,
-    gains: Mutex<Gains>,
 }
 
 struct Speaker {
@@ -192,11 +155,6 @@ impl VoiceClient {
 
     pub fn set_processing(&self, processing: Processing) {
         *self.control.processing.lock().unwrap_or_else(|e| e.into_inner()) = processing;
-    }
-
-    /// Volume of the talk and of each speaker; applies from the next mixed frame.
-    pub fn set_gains(&self, gains: Gains) {
-        *self.control.gains.lock().unwrap_or_else(|e| e.into_inner()) = gains;
     }
 
     pub fn running(&self) -> bool {
@@ -504,9 +462,8 @@ fn audio_thread(
             }
         }
         let lead = out_rate as usize * PLAYBACK_LEAD_MS / 1000;
-        let gains = control.gains.lock().unwrap_or_else(|e| e.into_inner()).clone();
         while playback.lock().unwrap_or_else(|e| e.into_inner()).len() < lead {
-            let pcm = mixer.mix(&speakers, control.deafened.load(Ordering::SeqCst), &gains);
+            let pcm = mixer.mix(&speakers, control.deafened.load(Ordering::SeqCst));
             push_capped(&playback, pcm.into_iter(), out_rate as usize * QUEUE_LIMIT_MS / 1000);
         }
         if last_levels.elapsed() >= LEVEL_EVERY {
@@ -583,12 +540,12 @@ impl Mixer {
         Mixer { resampler: Resampler::new(SAMPLE_RATE, device_rate) }
     }
 
-    fn mix(&mut self, speakers: &Speakers, deafened: bool, gains: &Gains) -> Vec<f32> {
+    fn mix(&mut self, speakers: &Speakers, deafened: bool) -> Vec<f32> {
         let mut sum = [0f32; FRAME_SAMPLES];
         {
             let mut map = speakers.lock().unwrap_or_else(|e| e.into_inner());
             map.retain(|_, s| s.last_packet.elapsed() < SPEAKER_IDLE || !s.jitter.is_empty());
-            for (id, speaker) in map.iter_mut() {
+            for speaker in map.values_mut() {
                 let pcm = match speaker.jitter.poll() {
                     Frame::Audio(opus) => speaker.decoder.decode(Some(&opus)),
                     Frame::Lost => speaker.decoder.decode(None),
@@ -600,7 +557,9 @@ impl Mixer {
                     speaker.heard = Some(Instant::now());
                 }
                 if !deafened {
-                    mix_into(&mut sum, &pcm, gains.of(id));
+                    for (acc, s) in sum.iter_mut().zip(pcm.iter()) {
+                        *acc += *s;
+                    }
                 }
             }
         }

@@ -91,7 +91,7 @@ function usePlaces(): Place[] {
         key: 'pvp', cat: 'ours', title: t('PvP-дуэли'), sub: t('Тиры · 14 китов'), art: img('/mode-art/kit-rigs/sword.webp'),
         mode: { kind: 'server', slug: 'millida-pvp', name: t('PvP-дуэли'), ip: TIER_SERVER.ip, logo: null, banner: null, versions: TIER_SERVER.versions, licensed: false },
       })
-    if (partners) list.push({ key: 'anarchy', cat: 'ours', title: t('Анархия'), sub: t('Выживание без правил'), art: img('/mode-art/ANARCHY.png'), mode: anarchyMode() })
+    if (partners) list.push({ key: 'anarchy', cat: 'ours', title: t('Анархия'), sub: t('Выживание без правил'), art: img('/mode-art/rigs/ANARCHY.webp'), mode: anarchyMode() })
     for (const s of servers.filter((x) => x.isOnline).slice(0, 40))
       list.push({
         key: 'srv:' + s.slug, cat: 'servers', title: s.name, sub: t('{n} онлайн', { n: fmtN(s.online) }),

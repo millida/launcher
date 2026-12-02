@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { Icon } from '../Icon'
 import { Rays } from '../reward/RewardReveal'
 import { Ruby } from '../Ruby'
-import { RARITY_NAMES, type Achievement, type EconomyProgress, type FragmentCard, type ItemRef, type WeeklyParcel, type Workshop } from '../../lib/rubies'
+import { RARITY_NAMES, type EconomyProgress, type FragmentCard, type ItemRef, type WeeklyParcel, type Workshop } from '../../lib/rubies'
 import { gridCols, Head, ItemArt, Shard, Timer, toneStyle } from './parts'
 import { FragBar, RarityFx, RarityPlate } from './rarityUi'
 import type { WeeklyPath } from './weekly'
@@ -11,14 +11,6 @@ import { intlTag, t, useT } from '../../i18n'
 const num = (n: number) => n.toLocaleString(intlTag())
 /** Часы с одной цифрой после запятой: «1,6». */
 const hrs = (n: number) => (Math.floor(n * 10) / 10).toLocaleString(intlTag())
-
-/** Прогресс достижения события: у часов и минут — единица («12/31 ч»), остальное — штуки («6/10»), их называет условие. */
-const ACH_UNIT: Record<string, '{n} ч' | '{n} мин'> = { ny_frost: '{n} ч', ny_voice: '{n} мин' }
-function achProgress(a: Achievement, t: ReturnType<typeof useT>): string {
-  const unit = ACH_UNIT[a.code]
-  const got = hrs(a.progress ?? 0)
-  return unit === '{n} ч' ? got + '/' + t('{n} ч', { n: a.target ?? 0 }) : unit === '{n} мин' ? got + '/' + t('{n} мин', { n: a.target ?? 0 }) : got + '/' + a.target
-}
 
 /** Прокрутить ленту к блоку по id. */
 const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -291,16 +283,13 @@ export function WeeklyPathBlock({
   busy,
   onClaim,
   onBoost,
-  onGold,
 }: {
   data: WeeklyPath
   busy: string
   onClaim: (at: number) => void
   onBoost: (stars: number) => void
-  onGold?: (item: ItemRef) => void
 }) {
   const t = useT()
-  const workshop = data.theme === 'workshop'
   const prizeStep = data.steps.find((s) => s.reward.kind === 'ITEM')
   const done = data.stars >= data.need
   const owned = !!prizeStep?.claimed
@@ -308,22 +297,9 @@ export function WeeklyPathBlock({
   const pct = Math.min(100, (data.stars / data.need) * 100)
   return (
     <div className={'card sh-block sh-wp' + (done && !owned ? ' is-ready' : '')} id="shop-weekly">
-      <Head title={workshop ? t('Мастерская Деда Мороза') : t('Задания недели')}>
+      <Head title={t('Задания недели')}>
         <Timer to={data.resetsAt} label={t('Новые через')} />
       </Head>
-      {data.gold?.choices.length && onGold ? (
-        <div className="sh-wp-gold">
-          <b>{t('Все вещи Мастерской собраны: золотая расцветка одной из них')}</b>
-          <span className="sh-wp-gold-list">
-            {data.gold.choices.map((it) => (
-              <button key={it.code} className="sh-pick" style={toneStyle(it)} disabled={busy === 'weekly-gold'} data-track="weekly_gold" data-id={it.code} onClick={() => onGold(it)}>
-                <ItemArt item={it} size="lg" />
-                <b className="sh-card-name">{it.name}</b>
-              </button>
-            ))}
-          </span>
-        </div>
-      ) : null}
 
       <div
         className={'sh-wp-hero' + (done && !owned ? ' is-ready' : '') + (owned ? ' is-owned' : '')}
@@ -520,65 +496,5 @@ export function PathBlock({ data }: { data: EconomyProgress }) {
       </div>
 
     </>
-  )
-}
-
-/** День по Москве: «14 декабря». */
-const mskDay = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })
-
-/**
- * Достижения события (новогодние, 01.12–10.01): условие, прогресс и награда —
- * осколки или вещь. Награду выдаёт служба сама; если модель вещи ещё рисуется,
- * засчитанное ждёт дня готовности (`rewardAt`).
- */
-export function EventAchievements({ list }: { list: Achievement[] }) {
-  const t = useT()
-  const ends = list.map((a) => a.endsAt).filter((x): x is string => !!x).sort()[0]
-  const done = list.filter((a) => a.done).length
-  return (
-    <section className="sv-sec" data-section="event_achievements">
-      <div className="card sh-block sh-evach">
-        <Head title={t('Новогодние достижения')}>
-          <span className="sh-tag">
-            {done}/{list.length}
-          </span>
-          {ends ? <Timer to={ends} label={t('До конца')} /> : null}
-        </Head>
-        <div className="sh-wp-tasks">
-          {list.map((a) => {
-            const r = a.reward
-            const pct = a.target ? Math.min(100, ((a.progress ?? 0) / a.target) * 100) : a.done ? 100 : 0
-            const later = a.done && a.rewardAt && Date.parse(a.rewardAt) > Date.now()
-            return (
-              <div key={a.code} className={'sh-ach-row' + (a.done ? ' done' : '')}>
-                <span className="sh-ach-mark">
-                  <Icon id={a.done ? 'i-check' : 'i-trophy'} />
-                </span>
-                <span className="sh-ach-body">
-                  <b>{a.title}</b>
-                  {later ? (
-                    <small className="sh-evach-later">{t('Награда придёт {date}', { date: mskDay(a.rewardAt!) })}</small>
-                  ) : !a.done && a.target ? (
-                    <span className="sh-ach-bar">
-                      <i style={{ width: pct + '%' }} />
-                    </span>
-                  ) : null}
-                </span>
-                <span className="sh-ach-n">{!a.done && a.target ? achProgress(a, t) : ''}</span>
-                {r?.kind === 'ITEM' ? (
-                  <span className="sh-evach-item" style={toneStyle(r.item)} data-tip={r.item.name}>
-                    <ItemArt item={r.item} size="sm" />
-                  </span>
-                ) : r?.kind === 'SHARDS' ? (
-                  <span className="sh-wp-stars">
-                    <Shard size={16} />+{r.amount}
-                  </span>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    </section>
   )
 }

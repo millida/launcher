@@ -1,5 +1,6 @@
 import { Icon } from './Icon'
 import { useUpdate } from '../state/update'
+import { applyUpdate } from '../lib/updater'
 import { useT } from '../i18n'
 
 export function UpdateBanner() {
@@ -22,7 +23,7 @@ export function UpdateBanner() {
     <div className="upd-banner" role="status">
       <Icon id="i-download" />
       <span className="upd-banner-txt">{label}</span>
-      <button className="btn sm primary" onClick={() => void import('../lib/updater').then((m) => m.applyUpdate())} disabled={busy}>
+      <button className="btn sm primary" onClick={() => void applyUpdate()} disabled={busy}>
         {busy ? (
           <>
             <span className="spin" style={{ width: '14px', height: '14px' }}></span>

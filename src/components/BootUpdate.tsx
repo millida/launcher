@@ -1,4 +1,5 @@
 import { useUpdate } from '../state/update'
+import { skipBootUpdate } from '../lib/updater'
 import { t, useT } from '../i18n'
 
 const TITLES: Record<string, string> = {
@@ -35,7 +36,7 @@ export function BootUpdate() {
         {/* «Это займёт несколько секунд» снято: обещание без замера (аудит 22.09.2026). */}
         {phase === 'installing' ? <div className="boot-upd-note">{t('Лаунчер перезапустится сам')}</div> : null}
         {phase === 'downloading' ? (
-          <button type="button" className="btn sm ghost" onClick={() => void import('../lib/updater').then((m) => m.skipBootUpdate())}>
+          <button type="button" className="btn sm ghost" onClick={skipBootUpdate}>
             {t('Продолжить без обновления')}
           </button>
         ) : null}

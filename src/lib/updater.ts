@@ -145,21 +145,6 @@ async function timedCheck(): Promise<Update | null> {
   }
 }
 
-/// A failed check is asked once more after this pause before the core's own channel takes over.
-const CHECK_RETRY_PAUSE_MS = 1500
-
-/// The plugin's check that survives one hiccup: a dropped connection to the update host is the most
-/// common network failure of the launcher and is gone a second later. A second failure is thrown.
-async function checkWithRetry(): Promise<Update | null> {
-  try {
-    return await timedCheck()
-  } catch (e) {
-    console.warn('[updater] the check failed, trying once more', e)
-    await new Promise((res) => setTimeout(res, CHECK_RETRY_PAUSE_MS))
-    return timedCheck()
-  }
-}
-
 /// Download and install work stays out of the way of a launch and of installs: it starts when
 /// nothing of the kind is running (the page registers what "running" means).
 let busyProbe: () => boolean = () => false
@@ -566,17 +551,7 @@ export async function bootUpdate(): Promise<boolean> {
       return true
     }
 
-    let upd: Update | null
-    try {
-      upd = await withTimeout(timedCheck(), BOOT_CHECK_TIMEOUT)
-    } catch (e) {
-      // Not being able to ask the update host is not the player's problem: the launcher opens, and the
-      // check runs again in the background through the retry and the core's channel (autoUpdate).
-      console.warn('[updater] the check at start failed; the background check takes over', e)
-      st.set({ bootPhase: 'idle' })
-      void autoUpdate()
-      return false
-    }
+    const upd = await withTimeout(timedCheck(), BOOT_CHECK_TIMEOUT)
     if (!upd) {
       st.set({ bootPhase: 'idle' })
       return false
@@ -666,17 +641,8 @@ export async function autoUpdate(): Promise<{ version: string } | null> {
     const f = await probeFallback()
     return f ? { version: f.version } : null
   }
-  let upd: Update | null
   try {
-    upd = await checkWithRetry()
-  } catch (e) {
-    // The check itself failed twice: the core asks the same signed list over its own channel (other
-    // addresses, the edge list). Only if that fails too is it reported, once, by probeFallback.
-    console.warn('[updater] the plugin check failed; the core channel takes over', e)
-    const f = await probeFallback()
-    return f ? { version: f.version } : null
-  }
-  try {
+    const upd = await timedCheck()
     if (!upd) {
       if (Date.now() - lastProbe > PROBE_EVERY) {
         const f = await probeFallback()
