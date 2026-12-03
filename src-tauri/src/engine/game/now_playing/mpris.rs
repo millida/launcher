@@ -1,12 +1,12 @@
-// Linux: reads what the player app is playing through the system D-Bus (MPRIS): title, artist, position, commands. It is not sent out, only to the local mod. Covers come from local files only, the launcher does not fetch links from the internet.
+// Linux: reads what the player app is playing through the system D-Bus (MPRIS): title, artist, position, volume, the list of players, commands. It is not sent out, only to the local mod. Covers come from local files only, the launcher does not fetch links from the internet.
 use super::cover::{CoverCache, MAX_SOURCE_BYTES};
-use super::protocol::{clip, Command, NowPlaying};
-use super::{Control, Controller, Reading};
+use super::protocol::{clip, source_ids, Command, NowPlaying, Source, MAX_SOURCES, MAX_VOLUME};
+use super::{Control, Controller, Outlets, Reading};
 use futures::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, MessageStream};
 
@@ -15,7 +15,7 @@ const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 
-pub(super) fn spawn(publish: watch::Sender<Reading>) -> Option<Controller> {
+pub(super) fn spawn(publish: Outlets) -> Option<Controller> {
     let (tx, rx) = mpsc::unbounded_channel();
     tauri::async_runtime::spawn(run(rx, publish));
     Some(Box::new(move |control| {
@@ -23,16 +23,23 @@ pub(super) fn spawn(publish: watch::Sender<Reading>) -> Option<Controller> {
     }))
 }
 
-async fn run(mut control: mpsc::UnboundedReceiver<Control>, publish: watch::Sender<Reading>) {
+async fn run(mut control: mpsc::UnboundedReceiver<Control>, publish: Outlets) {
     let Ok(conn) = Connection::session().await else { return };
     let Some(mut signals) = signals(&conn).await else { return };
     let mut covers = CoverCache::default();
-    let mut player = refresh(&conn, &publish, &mut covers).await;
+    let mut pinned: Option<String> = None;
+    let mut seen = refresh(&conn, &publish, &mut covers, &mut pinned).await;
     loop {
         tokio::select! {
             next = control.recv() => match next {
+                Some(Control::Command(Command::Source(id))) => {
+                    if seen.ids.contains(&id) {
+                        pinned = Some(id);
+                        seen = refresh(&conn, &publish, &mut covers, &mut pinned).await;
+                    }
+                }
                 Some(Control::Command(command)) => {
-                    if let Some(target) = &player {
+                    if let Some(target) = &seen.target {
                         send(&conn, target, command).await;
                     }
                 }
@@ -42,7 +49,7 @@ async fn run(mut control: mpsc::UnboundedReceiver<Control>, publish: watch::Send
                 if signal.is_none() {
                     return;
                 }
-                player = refresh(&conn, &publish, &mut covers).await;
+                seen = refresh(&conn, &publish, &mut covers, &mut pinned).await;
             }
         }
     }
@@ -99,7 +106,21 @@ async fn send(conn: &Connection, target: &Target, command: Command) {
             let Some(track) = target.track.as_deref().and_then(|t| ObjectPath::try_from(t).ok()) else { return };
             conn.call_method(name, PATH, Some(PLAYER), "SetPosition", &(track, micros(ms))).await
         }
+        Command::Volume(level) => {
+            let volume = Value::from(scalar(level));
+            conn.call_method(name, PATH, Some("org.freedesktop.DBus.Properties"), "Set", &(PLAYER, "Volume", volume)).await
+        }
+        Command::Source(_) => return,
     };
+}
+
+fn scalar(level: u8) -> f64 {
+    f64::from(level.min(MAX_VOLUME)) / f64::from(MAX_VOLUME)
+}
+
+/// MPRIS allows a Volume above 1.0 (amplification); the slider tops out at 100.
+fn percent(volume: f64) -> Option<u8> {
+    volume.is_finite().then(|| (volume.clamp(0.0, 1.0) * f64::from(MAX_VOLUME)).round() as u8)
 }
 
 fn micros(ms: u64) -> i64 {
@@ -108,25 +129,46 @@ fn micros(ms: u64) -> i64 {
 
 struct Candidate {
     name: String,
-    playing: bool,
+    status: String,
     properties: HashMap<String, OwnedValue>,
 }
 
-async fn refresh(conn: &Connection, publish: &watch::Sender<Reading>, covers: &mut CoverCache) -> Option<Target> {
-    let chosen = choose(conn).await;
-    let reading = chosen.as_ref().and_then(|c| reading(c, covers));
-    publish.send_if_modified(|current| {
-        let same = match (current.as_deref(), reading.as_deref()) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.same_as(b),
-            _ => false,
-        };
-        if !same {
-            *current = reading;
-        }
-        !same
-    });
-    chosen.map(|c| Target { track: track_id(&c), name: c.name })
+impl Candidate {
+    fn playing(&self) -> bool {
+        self.status == "Playing"
+    }
+}
+
+/// The player commands go to, and the ids the last `sources` line handed out.
+struct Seen {
+    target: Option<Target>,
+    ids: Vec<String>,
+}
+
+async fn refresh(conn: &Connection, publish: &Outlets, covers: &mut CoverCache, pinned: &mut Option<String>) -> Seen {
+    let players = players(conn).await;
+    let ids = source_ids(players.iter().map(|p| p.name.as_str()));
+    if pinned.as_ref().is_some_and(|p| !ids.contains(p)) {
+        *pinned = None;
+    }
+    let chosen = choose(&players, &ids, pinned.as_deref());
+    let candidate = chosen.and_then(|i| players.get(i));
+    publish.reading(candidate.and_then(|c| reading(c, covers)));
+    publish.sources(
+        ids.iter()
+            .zip(&players)
+            .enumerate()
+            .take(MAX_SOURCES)
+            .map(|(i, (id, p))| Source {
+                id: id.clone(),
+                app: clip(app_name(&p.name)),
+                playing: p.playing(),
+                current: chosen == Some(i),
+            })
+            .collect(),
+    );
+    let target = candidate.map(|c| Target { track: track_id(c), name: c.name.clone() });
+    Seen { target, ids }
 }
 
 fn metadata(candidate: &Candidate) -> HashMap<String, Value<'static>> {
@@ -151,16 +193,15 @@ fn seekable(flag: bool, duration_ms: u64, track: Option<&str>) -> bool {
     flag && duration_ms > 0 && track.is_some()
 }
 
-/// The player that is playing wins; otherwise the first paused one.
-async fn choose(conn: &Connection) -> Option<Candidate> {
-    let names: Vec<String> = conn
+async fn players(conn: &Connection) -> Vec<Candidate> {
+    let Ok(reply) = conn
         .call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "ListNames", &())
         .await
-        .ok()?
-        .body()
-        .deserialize()
-        .ok()?;
-    let mut paused = None;
+    else {
+        return Vec::new();
+    };
+    let Ok(names) = reply.body().deserialize::<Vec<String>>() else { return Vec::new() };
+    let mut players = Vec::new();
     for name in names.into_iter().filter(|n| n.starts_with(PREFIX)) {
         let Ok(reply) = conn
             .call_method(Some(name.as_str()), PATH, Some("org.freedesktop.DBus.Properties"), "GetAll", &(PLAYER,))
@@ -170,13 +211,23 @@ async fn choose(conn: &Connection) -> Option<Candidate> {
         };
         let Ok(properties) = reply.body().deserialize::<HashMap<String, OwnedValue>>() else { continue };
         let status = properties.get("PlaybackStatus").and_then(|v| text(v)).unwrap_or_default();
-        match status.as_str() {
-            "Playing" => return Some(Candidate { name, playing: true, properties }),
-            "Paused" if paused.is_none() => paused = Some(Candidate { name, playing: false, properties }),
-            _ => {}
-        }
+        players.push(Candidate { name, status, properties });
     }
-    paused
+    players
+}
+
+/// The player the game picked wins; otherwise the one that is playing, then the first paused one.
+fn choose(players: &[Candidate], ids: &[String], pinned: Option<&str>) -> Option<usize> {
+    let statuses: Vec<&str> = players.iter().map(|p| p.status.as_str()).collect();
+    pick(&statuses, ids, pinned)
+}
+
+fn pick(statuses: &[&str], ids: &[String], pinned: Option<&str>) -> Option<usize> {
+    pinned
+        .and_then(|p| ids.iter().position(|id| id == p))
+        .filter(|i| *i < statuses.len())
+        .or_else(|| statuses.iter().position(|s| *s == "Playing"))
+        .or_else(|| statuses.iter().position(|s| *s == "Paused"))
 }
 
 fn reading(candidate: &Candidate, covers: &mut CoverCache) -> Reading {
@@ -195,10 +246,11 @@ fn reading(candidate: &Candidate, covers: &mut CoverCache) -> Reading {
         app: clip(app_name(&candidate.name)),
         position_ms: if duration_ms > 0 { position_ms.min(duration_ms) } else { position_ms },
         duration_ms,
-        playing: candidate.playing,
+        playing: candidate.playing(),
         can_seek: can_seek(candidate, duration_ms),
         sampled: Instant::now(),
         cover: covers.get(art.as_deref()),
+        volume: candidate.properties.get("Volume").and_then(|v| fraction(v)).and_then(percent),
     }))
 }
 
@@ -236,6 +288,13 @@ fn texts(value: &Value<'_>) -> Vec<String> {
     match plain(value) {
         Value::Array(items) => items.inner().iter().filter_map(text).collect(),
         other => text(other).into_iter().collect(),
+    }
+}
+
+fn fraction(value: &Value<'_>) -> Option<f64> {
+    match plain(value) {
+        Value::F64(n) => Some(*n),
+        _ => None,
     }
 }
 
@@ -288,6 +347,35 @@ mod tests {
         ];
         for ((flag, duration, track), expected, why) in cases {
             assert_eq!(seekable(flag, duration, track.and_then(known_track).as_deref()), expected, "{}", why);
+        }
+    }
+
+    #[test]
+    fn the_picked_player_wins_until_it_is_gone() {
+        let ids: Vec<String> = ["org.mpris.MediaPlayer2.vlc", "org.mpris.MediaPlayer2.spotify", "org.mpris.MediaPlayer2.firefox"]
+            .map(String::from)
+            .to_vec();
+        let statuses = ["Paused", "Playing", "Stopped"];
+        let cases = [
+            (None, Some(1), "without a choice the playing player wins"),
+            (Some("org.mpris.MediaPlayer2.vlc"), Some(0), "the game's choice beats the playing player"),
+            (Some("org.mpris.MediaPlayer2.firefox"), Some(2), "a stopped player can still be picked"),
+            (Some("org.mpris.MediaPlayer2.gone"), Some(1), "a player that left falls back to the playing one"),
+        ];
+        for (pinned, expected, why) in cases {
+            assert_eq!(pick(&statuses, &ids, pinned), expected, "{}", why);
+        }
+        assert_eq!(pick(&["Paused", "Paused"], &ids[..2], None), Some(0), "nothing playing: the first paused one");
+        assert_eq!(pick(&["Stopped"], &ids[..1], None), None, "a stopped player alone is not shown");
+    }
+
+    #[test]
+    fn volume_scalars() {
+        assert_eq!(scalar(40), 0.4, "MPRIS Volume is 0.0-1.0");
+        assert_eq!(scalar(255), 1.0, "a level over 100 never amplifies");
+        let cases = [(0.4, Some(40)), (1.5, Some(100)), (-1.0, Some(0)), (f64::NAN, None)];
+        for (volume, expected) in cases {
+            assert_eq!(percent(volume), expected, "MPRIS Volume {volume}");
         }
     }
 

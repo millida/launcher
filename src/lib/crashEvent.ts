@@ -43,6 +43,9 @@ export function gameCrashData(
   if (modJar) data.modJar = modJar.slice(0, 80)
   const exit = (info?.exit || '').trim()
   if (exit) data.exit = exit.slice(0, 16)
+  if (typeof info?.ranS === 'number' && info.ranS >= 0) data.ranS = String(Math.round(info.ranS))
+  const frame = hide((info?.nativeFrame || '').trim())
+  if (frame) data.hs = frame.slice(0, LONG_MAX)
   if (profile?.version) data.mc = profile.version
   const loader = loaderOf(profile)
   if (loader) data.loader = loader

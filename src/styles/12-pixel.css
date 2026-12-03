@@ -149,11 +149,13 @@
 :root:root :is(
   /* кит */
   .btn, .wp-btn, .hero-gear, .seg, .mk-pill, .set-tab, .tgl, .nav-item, .build-new,
-  .input, .m-select-btn, .login-code, .ovc-search, .px-tip,
+  .input, .m-select-btn, .login-code, .px-tip,
   .card, .sidebar, .modal, .srv-row, .mod-row, .plan-card, .kpi, .fr-row,
   .host-cat-card, .srv-feature, .shot-card, .wm-card, .toast, .mk-menu, .tour-card, .wp-pop,
   .chat-emoji-btn, .wp-item.wp-item-add, .m-slider-thumb,
   .gf,
+  /* pass.css, daily.css */
+  .bp-mark, .bp-take, .bp-plus, .plus-badge,
   /* builds.css */
   .bx-kbd, .nb-loader, .nb-loader.on, .imp-way, .inst-tab.on, .bx-audit,
   /* catalog.css */
@@ -162,6 +164,8 @@
   .ch-look-input, .ch-tile.on, .ch-tile.trying, .ch-looks, .ch-stage, .ch-fit, .ch-tile, .ch-slot.on,
   /* pass.css */
   .bp-card, .bp-day, .bp-arrow,
+  /* streak.css */
+  .sp-card, .sp-node > b, .sp-take, .sp-late, .sp-out-box, .sp-diamond, .sp-diamond-btn, .sp-flag,
   /* daily.css */
   .dc, .dp-cell, .dp-cell.now, .ra-frame, .wi, .wi-art, .dp2-hero, .dp2-arrow, .dp2-cell, .rv-card-in, .rv-missed, .rv-week, .rv-unlock-art, .dc.hero, .mc-cell,
   /* friends.css */
@@ -171,7 +175,7 @@
   /* hosting-settings.css */
   :is(.hs-pitch, .hs-state), .hs-fact, .hs-banner,
   /* lobby.css */
-  .lobby-mode-card, .lobby-who .btn.lobby-wardrobe, .lobby-mate, .lobby-mate-act, .lobby-invite, .ht-gift, .lg2-card, .lb-btn, .lobby-row, .lb-me, .lobby-promo, .lobby-rec,
+  .shsn-cloud, .lobby-mode-card, .lobby-who .btn.lobby-wardrobe, .lobby-mate, .lobby-mate-act, .lobby-invite, .ht-gift, .lg2-card, .lb-btn, .lobby-row, .lb-me, .lobby-promo, .lobby-rec,
   /* party.css */
   .party-slot-empty, .party-plate, .party-invite, .party-card, .party-menu, .pty, .pty-offer, .pty-send, .pty-chip, .lobby-row .play-col .party-leave,
   /* retention.css */
@@ -391,7 +395,7 @@
 
 /* ============ Поля ввода и выпадашки ============ */
 
-:root:root :is(.input, .m-select-btn, .login-code, .ovc-search) {
+:root:root :is(.input, .m-select-btn, .login-code) {
   border-radius: 0;
   --px-n: 5px; clip-path: var(--px-5);
   border-color: transparent;
@@ -418,7 +422,7 @@
   .hero, .hero-live, .prelaunch, .tour-card, .toast, .mk-menu, .wp-pop, .onb-point, .onb-row,
   .fr-row, .host-cat-card, .host-crash, .host-graph, .host-sched, .host-share, .shot-card,
   .wm-card, .safety-row, .pack-preview, .srv-feature, .room-modal, .call-dock, .call-ring-card,
-  .skin-stage, .skin-drop, .srv-banner, .bp-item, .ovc-row, .room-member, .room-pick-row,
+  .skin-stage, .skin-drop, .srv-banner, .bp-item, .room-member, .room-pick-row,
   .ic-ed-big, .ic-ed-stage
 ) {
   border-radius: 0;
@@ -439,7 +443,7 @@
 :root:root .toast.error { --px-fl: var(--m-danger); --px-fl-w: 4px; }
 /* Выбранная карточка темы — кайма акцентом через inset (border срезался бы). */
 /* Меньшие подложки — меньший уступ, иначе срез съедает контент. */
-:root:root :is(.dl-card, .account, .kpi, .bp-item, .ovc-row, .room-member, .room-pick-row, .mod-card) {
+:root:root :is(.dl-card, .account, .kpi, .bp-item, .room-member, .room-pick-row, .mod-card) {
   --px-n: 5px;
   clip-path: var(--px-5);
 }
@@ -639,12 +643,13 @@ img[src$='/millida-logo.svg'] { border-radius: 0 !important; }
 /* «Лаунчер летает» (07.10.2026): при открытии экрана карточки влетают лесенкой
    за ~0,3 с — только transform/opacity, один раз на вход в экран. */
 .screen.on :is(.ph-card, .sh-card, .hs-tile, .tb-row, .mdl-row, .cs3, .sv-card) {
-  animation: fly-in 260ms var(--m-ease-smooth) both;
+  animation: fly-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(2) { animation-delay: 30ms; }
 .screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(3) { animation-delay: 60ms; }
 .screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(4) { animation-delay: 90ms; }
 .screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(n+5) { animation-delay: 120ms; }
+.screen.on .sv-rail > .sv-card { animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
 @keyframes fly-in { from { opacity: 0; transform: translateY(14px); } }
 @media (prefers-reduced-motion: reduce) { .screen.on :is(.ph-card, .sh-card, .hs-tile, .tb-row, .mdl-row, .cs3, .sv-card) { animation: none; } }
 

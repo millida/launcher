@@ -21,6 +21,13 @@ const ENGINE_FILE: &str = "horizon.json";
 const READY_MARK: &str = ".millida-ready";
 const PREPARED_MARK: &str = ".millida-prepared";
 const RESOURCES_MANIFEST: &str = "horizon-resources.json";
+// Archives live at a fixed address on our CDN: github.com/horizon-rust/horizon went 404 on 01.12.2026 (the
+// organisation was taken down), so GitHub is only the second try. The bytes are checked against the sha256 pinned
+// in ASSETS either way, so a CDN file that is not ours never installs.
+// To publish a release: put `horizon-windows-x64.zip` and `horizon-macos-arm64.zip` (the files ASSETS names) under
+// `s3://<launcher bucket>/horizon/<HORIZON_RELEASE>/`, so they answer at CDN_RELEASE_URL/<release>/<name>, then
+// pin their `shasum -a 256` and size in ASSETS and ship a launcher with them.
+const CDN_RELEASE_URL: &str = "https://launcher-storage.millida.net/horizon";
 const RELEASE_URL: &str = "https://github.com/horizon-rust/horizon/releases/download";
 const MOJANG_META: &str = "https://piston-meta.mojang.com/v1/packages";
 const MOJANG_JAR_HOSTS: [&str; 2] = ["piston-data.mojang.com", "launcher.mojang.com"];
@@ -149,16 +156,57 @@ fn engine_path(profile: &str) -> PathBuf {
     profile_dir(profile).join(ENGINE_FILE)
 }
 
-fn engine_on(profile: &str) -> bool {
-    std::fs::read(engine_path(profile))
+/// Two failures in a row on this PC and Horizon stops being the default (a player who turned it on himself keeps it).
+const DEFAULT_OFF_AFTER: u32 = 2;
+
+fn fails_path() -> PathBuf {
+    horizon_root().join("fails.json")
+}
+
+fn recent_failures() -> u32 {
+    std::fs::read(fails_path())
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .is_some_and(|v| v["engine"].as_str() == Some("horizon"))
+        .and_then(|v| v["n"].as_u64())
+        .unwrap_or(0) as u32
+}
+
+fn save_failures(n: u32) {
+    if n == 0 {
+        let _ = std::fs::remove_file(fails_path());
+    } else {
+        let _ = std::fs::create_dir_all(horizon_root());
+        let _ = write_json_atomic(&fails_path(), &json!({ "n": n }));
+    }
+}
+
+fn default_on() -> bool {
+    recent_failures() < DEFAULT_OFF_AFTER
+}
+
+/// The player's own choice is kept in the engine file ("horizon" or "java"); with no file, a fitting vanilla build
+/// runs on Horizon by default.
+fn engine_on(profile: &str, fits: bool) -> bool {
+    let engine = std::fs::read(engine_path(profile))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v["engine"].as_str().map(str::to_string));
+    match engine.as_deref() {
+        Some("horizon") => true,
+        Some(_) => false,
+        None => fits && default_on(),
+    }
 }
 
 /// For the new-build window, before the build exists.
 pub fn horizon_state_for(version: &str, loader: &str) -> HorizonState {
-    state_of(version, loader, false)
+    let fits = host_eligibility(version, loader).is_ok();
+    state_of(version, loader, fits && default_on())
+}
+
+/// A Horizon launch failed (true) or started (false): counts failures in a row for the default.
+fn horizon_report(failed: bool) {
+    save_failures(if failed { recent_failures() + 1 } else { 0 });
 }
 
 pub fn horizon_state(profile: &str) -> HorizonState {
@@ -169,7 +217,10 @@ pub fn horizon_state(profile: &str) -> HorizonState {
             reason: Some(NOT_FOR_CATALOGUE.to_string()),
             release: HORIZON_RELEASE.to_string(),
         },
-        Some(p) => state_of(&p.version, &p.loader_id(), engine_on(profile)),
+        Some(p) => {
+            let fits = host_eligibility(&p.version, &p.loader_id()).is_ok();
+            state_of(&p.version, &p.loader_id(), engine_on(profile, fits))
+        }
         None => state_of("", "", false),
     }
 }
@@ -181,11 +232,8 @@ pub fn set_horizon(profile: &str, on: bool) -> Result<HorizonState, String> {
         build_eligibility(catalogue_build(profile), &p.version, &p.loader_id()).map_err(|u| u.text().to_string())?;
         write_json_atomic(&path, &json!({ "engine": "horizon", "release": HORIZON_RELEASE }))?;
     } else {
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(io_fail("Horizon", &path, &e)),
-        }
+        // An explicit "off" is kept: the default must not turn Horizon back on for this build.
+        write_json_atomic(&path, &json!({ "engine": "java" }))?;
     }
     Ok(horizon_state(profile))
 }
@@ -207,9 +255,17 @@ fn take_java_once(profile: &str) -> bool {
     once.len() != before
 }
 
+/// Horizon is handed only a Microsoft session (microsoft_session): an account with its own skin server would play
+/// it under a bare nick, and Horizon then shows the skin of the Mojang account with that nick instead of the
+/// player's own one, which only the Java start with authlib-injector can show.
+pub(crate) fn horizon_fits_account(yggdrasil: &str) -> bool {
+    yggdrasil.is_empty()
+}
+
 /// Checked again at Play: the build may have moved to another version or loader since Horizon was turned on.
 pub(crate) fn horizon_wanted(profile: &str, version: &str, loader: &str) -> Option<Result<&'static ReleaseAsset, String>> {
-    if !engine_on(profile) || take_java_once(profile) || catalogue_build(profile) {
+    let fits = host_eligibility(version, loader).is_ok();
+    if !engine_on(profile, fits) || take_java_once(profile) || catalogue_build(profile) {
         return None;
     }
     Some(host_eligibility(version, loader).map_err(|u| failure(u.text())))
@@ -303,6 +359,11 @@ fn install_release(archive: &Path, dir: &Path, sha256: &str) -> Result<(), Strin
     Ok(())
 }
 
+/// Where one archive may come from, best first.
+fn release_urls(release: &str, name: &str) -> [String; 2] {
+    [format!("{}/{}/{}", CDN_RELEASE_URL, release, name), format!("{}/{}/{}", RELEASE_URL, release, name)]
+}
+
 async fn ensure_release(app: &AppHandle, asset: &'static ReleaseAsset) -> Result<PathBuf, String> {
     let dir = release_dir();
     if release_ready(&dir, asset) {
@@ -312,7 +373,6 @@ async fn ensure_release(app: &AppHandle, asset: &'static ReleaseAsset) -> Result
     let downloads = horizon_root().join("downloads");
     std::fs::create_dir_all(&downloads).map_err(|e| io_fail("Horizon", &downloads, &e))?;
     let archive = downloads.join(asset.name);
-    let url = format!("{}/{}/{}", RELEASE_URL, HORIZON_RELEASE, asset.name);
     let cancel = launch_cancel_flag();
     let shown = std::sync::atomic::AtomicU32::new(u32::MAX);
     let report = |got: u64, total: Option<u64>| {
@@ -322,9 +382,21 @@ async fn ensure_release(app: &AppHandle, asset: &'static ReleaseAsset) -> Result
             emit(app, "files", 5.0 + pct as f32 * 0.25, "Скачиваем Horizon…");
         }
     };
-    download_checked_progress(&url, &archive, Some(Sum::Sha256(asset.sha256)), Some(asset.size), cancel.as_deref(), &report)
-        .await
-        .map_err(|e| if e == CANCELLED { LAUNCH_CANCELLED.to_string() } else { format!("Не удалось скачать Horizon: {}", e) })?;
+    let mut last = String::new();
+    let mut got_it = false;
+    for url in release_urls(HORIZON_RELEASE, asset.name) {
+        match download_checked_progress(&url, &archive, Some(Sum::Sha256(asset.sha256)), Some(asset.size), cancel.as_deref(), &report).await {
+            Ok(()) => {
+                got_it = true;
+                break;
+            }
+            Err(e) if e == CANCELLED => return Err(LAUNCH_CANCELLED.to_string()),
+            Err(e) => last = e,
+        }
+    }
+    if !got_it {
+        return Err(format!("Не удалось скачать Horizon: {}", last));
+    }
     let (a, d, sum) = (archive.clone(), dir.clone(), asset.sha256);
     tokio::task::spawn_blocking(move || install_release(&a, &d, sum)).await.map_err(|e| e.to_string())??;
     // The archive is not needed once its contents are in place and marked ready.
@@ -536,6 +608,16 @@ pub(crate) struct HorizonAsk {
 static PREPARE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) async fn launch_horizon(app: AppHandle, ask: HorizonAsk, perf: LaunchPerf) -> Result<String, String> {
+    let res = launch_horizon_inner(app, ask, perf).await;
+    match &res {
+        Ok(_) => horizon_report(false),
+        Err(e) if e.starts_with(HORIZON_FAIL_PREFIX) => horizon_report(true),
+        Err(_) => {}
+    }
+    res
+}
+
+async fn launch_horizon_inner(app: AppHandle, ask: HorizonAsk, perf: LaunchPerf) -> Result<String, String> {
     let HorizonAsk { profile, nick, auth, settings, asset } = ask;
     let mut g = Graph::new(Some(launch_board(&app)), Some(perf));
     let vanilla = VersionAsk { version_id: HORIZON_GAME_VERSION.into(), loader: "vanilla".into(), loader_version: None, mode: Mode::Fetch };
@@ -653,6 +735,14 @@ async fn start_client(app: AppHandle, profile: String, nick: String, auth: Auth,
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_archive_comes_from_our_cdn_first_and_github_second() {
+        let urls = release_urls("v0.2.93", "horizon-windows-x64.zip");
+        assert_eq!(urls[0], "https://launcher-storage.millida.net/horizon/v0.2.93/horizon-windows-x64.zip");
+        assert_eq!(urls[1], "https://github.com/horizon-rust/horizon/releases/download/v0.2.93/horizon-windows-x64.zip");
+        assert!(ASSETS.iter().all(|a| a.sha256.len() == 64), "every pinned archive carries a full sha256");
+    }
+
     /// (version, loader, os, arch) -> verdict. Horizon replaces the game, so anything but vanilla 26.3 on a
     /// platform with a pinned build must stay on Java.
     #[test]
@@ -745,6 +835,20 @@ mod tests {
         ];
         for (a, nick, online, why) in cases {
             assert_eq!(microsoft_session(&a, nick).is_some(), online, "{why}");
+        }
+    }
+
+    /// skin server of the account -> may the build start on Horizon. A Millida account on Horizon showed the
+    /// namesake Mojang account's skin on the player (makichan, 01.12.2026).
+    #[test]
+    fn an_account_with_its_own_skin_server_starts_on_java() {
+        let cases: [(String, bool, &str); 3] = [
+            (String::new(), true, "a Microsoft or offline account has no skin server of its own"),
+            (millida_yggdrasil(), false, "a Millida account needs authlib-injector for its skin"),
+            ("https://auth.example.org/yggdrasil".into(), false, "any other skin server needs the agent too"),
+        ];
+        for (yggdrasil, fits, why) in cases {
+            assert_eq!(horizon_fits_account(&yggdrasil), fits, "{why}");
         }
     }
 

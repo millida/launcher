@@ -1,0 +1,29 @@
+/* Тестовый режим события (components/staff/StaffPanel.tsx), только для команды. */
+.stf-bg { z-index: 450; }
+.modal.stf { display: grid; gap: 12px; width: min(560px, calc(100vw - 32px)); padding: 18px; }
+.stf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 18px; }
+.stf-now { margin: 0; font-size: 14px; color: var(--m-fg-muted); }
+.stf-now b { color: var(--m-fg); }
+.stf-now em { font-style: normal; color: var(--m-accent); font-weight: 800; }
+.stf-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.stf-presets .btn { justify-content: flex-start; }
+.stf-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.stf-row .input { flex: 1 1 200px; }
+.stf-note { margin: 0; font-size: 13px; color: var(--m-fg-subtle); }
+.stf-skel { display: block; height: 180px; }
+
+/* Раздел «Новый год · тест» в настройках (components/staff/NewYearLab.tsx). */
+.nyl-card { display: grid; gap: 10px; padding: 12px; }
+.nyl-days { padding: 0 12px 12px; }
+.nyl-report { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.nyl-report li { display: grid; grid-template-columns: 16px minmax(120px, 200px) 1fr; gap: 8px; align-items: baseline; }
+.nyl-report i { font-style: normal; font-weight: 800; text-align: center; }
+.nyl-report b { color: var(--m-fg); }
+.nyl-report span { color: var(--m-fg-muted); overflow-wrap: anywhere; }
+.nyl-report .is-ok i { color: var(--m-accent); }
+.nyl-report .is-none i { color: var(--m-fg-subtle); }
+.nyl-report .is-err i, .nyl-report .is-err span { color: var(--m-danger, #ff6b5e); }
+@media (max-width: 560px) {
+  .nyl-report li { grid-template-columns: 16px 1fr; }
+  .nyl-report span { grid-column: 2; }
+}

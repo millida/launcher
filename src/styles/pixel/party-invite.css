@@ -20,6 +20,7 @@
 @media (hover: hover) and (pointer: fine) { .pim-x:hover { color: #fff; } }
 .pim-list { flex: 1; min-height: 80px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; scrollbar-width: thin; }
 .pim-cap { padding: 6px 2px 2px; font: 800 12px/1 var(--m-font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--m-fg-muted); }
+.pim-cap.pim-full { color: var(--m-warn, #f0b429); }
 .pim-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; background: none; cursor: pointer; }
 .pim-toggle svg { width: 14px; height: 14px; }
 .pim-toggle .up { transform: rotate(180deg); }

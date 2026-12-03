@@ -332,6 +332,7 @@ jobs:
             mkdir -p "$unpacked"
             (cd "$unpacked" && env -u APPIMAGE_EXTRACT_AND_RUN "$image" --appimage-extract > /dev/null)
             find "$unpacked/squashfs-root/usr/lib" -maxdepth 1 -name 'libwayland-*.so*' -delete
+            # The extracted root comes out 0700 and appimagetool refuses to pack a directory other users cannot read.
             chmod -R a+rX "$unpacked/squashfs-root"
             rm "$image"
             ARCH="${TARGET%%-*}" LDAI_OUTPUT="$image" OUTPUT="$image" "$repack_tool" --appdir "$unpacked/squashfs-root"

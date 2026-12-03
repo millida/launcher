@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { tx, useLocale, useMarketOffers, useT } from '../i18n'
 import { BuildIcon } from '../components/playhub/BuildIcon'
@@ -6,6 +6,8 @@ import { Installs } from '../components/Installs'
 import { RunningGames } from '../components/lobby/RunningGames'
 import { LobbyFigure } from '../components/lobby/LobbyFigure'
 import { EmoteBubble } from '../components/lobby/EmoteBubble'
+import { NewbieCard } from '../components/hosts'
+import { SkinCta } from '../components/lobby/SkinCta'
 import { PartyBar } from '../components/lobby/PartyBar'
 import { PartyPanel } from '../components/lobby/PartyPanel'
 import { isLeader, leaveParty, loadParty, partyWithOthers, usePartyStore } from '../state/party'
@@ -16,6 +18,7 @@ import { AnarchyArt } from '../components/playhub/AnarchyTile'
 import { targetsAnarchy } from '../lib/ownServer'
 import { PixelField } from '../components/lobby/PixelField'
 import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
+import { festiveActive, useFestive } from '../lib/festiveStore'
 import { HubTile } from '../components/lobby/HubTile'
 import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
@@ -83,6 +86,20 @@ function ModeReel() {
     return liveInterval(() => setI((n) => (n + 1) % REEL.length), 2600)
   }, [])
   return <img key={i} className="lobby-mode-reel" src={REEL[i]} alt="" />
+}
+
+
+/** Новогодняя тема: зимняя ночь вместо пиксельной сцены, отдельным чанком только в сезон; пока грузится — прежний фон. */
+const WinterNight = lazy(() => import('../components/festive/FestiveLayer').then((m) => ({ default: m.WinterNight })))
+
+function LobbyBackdrop({ on }: { on: boolean }) {
+  const festive = useFestive((s) => festiveActive(s) !== null)
+  if (!festive) return <PixelField on={on} />
+  return (
+    <Suspense fallback={<PixelField on={on} />}>
+      <WinterNight on={on} />
+    </Suspense>
+  )
 }
 
 export function Play({ on }: { on: boolean }) {
@@ -257,12 +274,13 @@ export function Play({ on }: { on: boolean }) {
         onMouseMove={hero.onMouseMove}
         onMouseLeave={hero.onMouseLeave}
       >
-        <PixelField on={on} />
+        <LobbyBackdrop on={on} />
         <LobbyAmbience on={on} />
 
       </div>
       <LobbyFigure />
       <PartyBar on={on} />
+      {social ? null : <NewbieCard />}
       <EmoteBubble />
       {/* Баннер справа виден всем, и новичкам тоже: реклама на самом видном месте (владелец 11.10.2026). */}
       {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : <Recommend on={on} />}
@@ -282,6 +300,7 @@ export function Play({ on }: { on: boolean }) {
       </div>
       {/* Кнопки пати стоят над «Играть» всегда: «Найти пати» на том же месте становится «Отменой». */}
       <div className="lobby-who">
+        <SkinCta />
         <LobbyChips on={on} />
       </div>
 

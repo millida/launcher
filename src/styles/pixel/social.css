@@ -322,7 +322,7 @@
 }
 
 /* Круглые служебные кнопки чата и звонка — в тот же срез, что и кнопки. */
-:root:root :is(.chat-emoji-btn, .chat-send, .chat-rec-x, .chat-quote-x, .chat-down, .msg-act, .call-screen-x, .call-screen-max, .ovc-act) {
+:root:root :is(.chat-emoji-btn, .chat-send, .chat-rec-x, .chat-quote-x, .chat-down, .msg-act, .call-screen-x, .call-screen-max) {
   border-radius: 0;
   --px-n: 5px; clip-path: var(--px-5);
 }

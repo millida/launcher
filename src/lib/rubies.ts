@@ -61,6 +61,43 @@ export interface DailyStatus {
    * Старая служба поля не шлёт — блока нет.
    */
   chests?: PendingChest[] | null
+  /** Новогодний календарь v3 (01.12.2026): огонёк — дни декабря подряд, награды на вехах огонька. */
+  ladder?: DailyLadder | null
+}
+
+export interface LadderStep {
+  /** Огонёк, на котором стоит веха. */
+  at: number
+  free: Reward[]
+  plus: Reward[]
+  freeState: DailyCellState
+  plusState: DailyCellState
+}
+
+export interface LadderGap {
+  missed: number
+  /** Огонёк, который сгорел; 0 — опоздал к старту. */
+  lost: number
+  from: string
+  to: string
+}
+
+export interface DailyLadder {
+  fire: number
+  litToday: boolean
+  best: number
+  /** Самый большой огонёк, до которого ещё можно дойти до конца сезона. */
+  reach: number
+  final: number
+  daysLeft: number
+  steps: LadderStep[]
+  burn: LadderGap | null
+  /** Вернуть огонёк: `cost` — сколько заплатит этот игрок (0 — бесплатно с PLUS). */
+  restore: (LadderGap & { price: number; cost: number; fire: number }) | null
+  restoreUsed: boolean
+  restorePrice: number
+  /** PLUS Diamond: весь календарь открыт и выдан сразу. */
+  diamond: boolean
 }
 
 export interface DailySeason {
@@ -121,7 +158,8 @@ export type Reward =
       /** Вещь только из последней клетки сезона: докупить её нельзя. */
       exclusive?: boolean
     }
-  | { kind: 'ITEM'; rarity?: Rarity; item?: RewardItem; owned?: boolean }
+  /** Вещь целиком. `only` — зимний эксклюзив платной строки: подпись «Только PLUS» / «Только Diamond» на клетке. */
+  | { kind: 'ITEM'; rarity?: Rarity; item?: RewardItem; owned?: boolean; exclusive?: boolean; only?: 'PLUS' | 'DIAMOND'; value?: number; estimated?: boolean }
 
 export interface DailyTrackDay {
   day: number
@@ -169,6 +207,8 @@ export interface PendingChest {
   createdAt: string
   /** Клетка бонуса, из которой сундук (1…28). Старая служба не шлёт — подпись датой. */
   day?: number
+  /** `newyear` — «Новогодний сундучок»: пул хранится в самом сундуке, открытый в январе даёт зимние фрагменты. */
+  theme?: string
 }
 
 export interface OpenedChest {
@@ -387,6 +427,8 @@ export const claimDaily = (cell?: { day: number; row: 'free' | 'plus' }) =>
   api<DailyClaim>('/rubies/daily/claim', cell ? { method: 'POST', body: JSON.stringify(cell) } : { method: 'POST' })
 /** Забрать все открытые клетки сезона разом. */
 export const claimAllDaily = () => api<DailyClaim>('/rubies/daily/claim-all', { method: 'POST' })
+/** Вернуть сгоревший огонёк календаря за рубины (1 раз за сезон). */
+export const restoreFire = () => api<DailyStatus & { balance: number }>('/rubies/daily/restore', { method: 'POST' })
 export const loadChests = () => api<{ pending: PendingChest[]; opened: OpenedChest[] }>('/rubies/chests')
 export const loadShop = (slot?: string) =>
   api<{ items: ShopItem[] }>('/rubies/shop' + (slot ? '?slot=' + encodeURIComponent(slot) : ''))
@@ -397,6 +439,8 @@ export const loadInventory = () => api<Inventory>('/rubies/inventory')
  * обычным путём сундуков (chestId).
  */
 export interface PlayChests {
+  /** `newyear` — «Новогодние сундучки» декабря: фрагменты из пула новогоднего ящика. */
+  theme?: string
   earned: number
   claimed: number
   ready: number
@@ -543,6 +587,8 @@ export interface MonthOffer {
   endsAt: string
   /** Значок выгоды «+N%»: служба считает его сама, иначе клиент — от самого дешёвого пакета. */
   badgePct?: number
+  /** Вещь в составе (декабрь — питомец «Олень Бубенчик»): выдаётся вместе с рубинами. */
+  item?: ItemRef | null
 }
 
 /**
@@ -597,7 +643,8 @@ export interface ShopDay {
   plus: boolean
   day: { featured: ShopCard | null; deal: ShopCard | null; items: ShopCard[]; forYou: ShopCard[]; refreshAt: string }
   bundle: ShopBundle | null
-  nightMarket: { endsAt: string; cards: ShopCard[] } | null
+  /** `theme: 'fair'` — новогодняя ярмарка (14.12–10.01). */
+  nightMarket: { endsAt: string; cards: ShopCard[]; theme?: string } | null
   xray: XrayOffer | null
   packs: ShopPack[]
   /** Предложение месяца (служба 7e81279a7): разовый пакет до конца месяца МСК; null — куплено или нет. */
@@ -640,7 +687,7 @@ export interface Workshop {
   cap: number
   /** Дневной лимит осколков из сундуков, подарка и фрагментов (сутки МСК). Старая служба не шлёт. */
   today?: { earned: number; limit: number; resetsAt: string }
-  /** Начатые вещи: фрагменты копятся до need - 1, остаток докупается за рубины (topUp). */
+  /** Начатые вещи: из сундуков фрагменты копятся до need - 1, остаток докупается за рубины (topUp). Вещи сезона потолка не имеют: клетка сборки собирает их целиком. */
   fragments?: FragmentCard[]
   workshop: { items: { item: ItemRef; cost: number; owned: boolean }[]; rotatesAt: string }
 }
@@ -668,6 +715,12 @@ export interface Achievement {
   reward?: { kind: 'SHARDS'; amount: number } | { kind: 'ITEM'; item: ItemRef; exclusive?: boolean }
   /** Точка интереса: какой экран лаунчера открывает «Перейти». */
   go?: 'play' | 'servers' | 'friends' | 'builds' | 'mods' | 'skins' | 'hosting'
+  /** Достижение события (`newyear`): свой блок в магазине и свои сроки. */
+  group?: string
+  startsAt?: string
+  endsAt?: string
+  /** Засчитано, а вещь ещё рисуется: придёт сама в этот день. */
+  rewardAt?: string | null
 }
 
 export interface EconomyProgress {
@@ -710,6 +763,8 @@ export const loadShopDay = () => api<ShopDay>('/rubies/shop')
 export const buyShopCard = (code: string, source: ShopSource, bundleId?: string, expect?: number) =>
   api<{ balance: number; granted: ItemRef[] }>('/rubies/shop/buy', post({ code, source, bundleId, ...(expect && expect > 0 ? { expect } : {}) }))
 
+export type QuoteWhy = 'owned' | 'calendar' | 'off'
+
 /** Сколько кодов служба оценивает за один запрос `shop/quote`. */
 const QUOTE_BATCH = 40
 
@@ -719,21 +774,26 @@ const QUOTE_BATCH = 40
  * Своей формулы у лаунчера нет: она расходилась со службой, и игрок с PLUS или фрагментами
  * получал «Цена изменилась» без выхода. null — вещь не продаётся или уже куплена.
  */
-export async function quoteWardrobe(codes: string[]): Promise<Map<string, number | null>> {
+export async function quoteWardrobeWhy(codes: string[]): Promise<{ prices: Map<string, number | null>; why: Map<string, QuoteWhy> }> {
   const unique = [...new Set(codes.filter(Boolean))]
-  const out = new Map<string, number | null>()
+  const prices = new Map<string, number | null>()
+  const why = new Map<string, QuoteWhy>()
   for (let i = 0; i < unique.length; i += QUOTE_BATCH) {
     const part = unique.slice(i, i + QUOTE_BATCH)
-    const res = await api<{ prices: Record<string, number | null> }>(
+    const res = await api<{ prices: Record<string, number | null>; why?: Record<string, QuoteWhy> }>(
       '/rubies/shop/quote?source=wardrobe&codes=' + part.map(encodeURIComponent).join(','),
     )
     for (const code of part) {
       const v = res?.prices?.[code]
-      out.set(code, payablePrice(v) ? v : null)
+      prices.set(code, payablePrice(v) ? v : null)
+      const reason = res?.why?.[code]
+      if (reason) why.set(code, reason)
     }
   }
-  return out
+  return { prices, why }
 }
+
+export const quoteWardrobe = async (codes: string[]): Promise<Map<string, number | null>> => (await quoteWardrobeWhy(codes)).prices
 
 /** Цену меньше единицы рубина за платную вещь не показываем и не продаём: это сбой данных, а не подарок. */
 export const payablePrice = (price: number | null | undefined): price is number =>
@@ -804,6 +864,8 @@ export interface DiscordReward {
   amount: number
   claimed: boolean
   linked: boolean
+  /** Имя привязанного Discord; null — награда забрана или имени нет. Старая служба не шлёт. */
+  linkedAs?: string | null
   inviteUrl: string
 }
 export const loadDiscordReward = () => api<DiscordReward>('/rubies/discord')
@@ -862,6 +924,10 @@ export interface SetView {
   title: string
   theme: SetTheme
   ofDay: boolean
+  /** Акционный набор (новогодние −30 %): до какого времени продаётся. */
+  endsAt?: string
+  /** «Новогодний набор»: вся зимняя косметика одной покупкой, цена — округлённая сумма вещей, не скидка. */
+  bundle?: boolean
   colorways: SetColorwayView[]
 }
 
@@ -889,6 +955,8 @@ export interface CaseView {
   color: string
   odds: CaseOddsView[]
   /** Открытий до гарантии (1 — следующее). */
+  /** Сезонный ящик (новогодний — до 10.01): до какого времени продаётся. */
+  endsAt?: string
   pityLeft: number
   pity: number
   /** С какой редкости гарантия: эпическая у обычных, легендарная у мифического. */

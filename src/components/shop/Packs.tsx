@@ -12,6 +12,8 @@ import { daysWord } from '../daily/track'
 import { ChestArt } from '../daily/ChestArt'
 import { CHEST_DROPS, PLUS_PASS } from '../daily/chestDrops'
 import { Shard, Timer } from './parts'
+import { ItemShot } from './Today'
+import { requestTry } from '../../lib/shopTry'
 import { FragmentIcon } from './rarityUi'
 import { useOffscreenPause } from './useOffscreen'
 import '../../styles/pixel/plus-bundle.css'
@@ -220,9 +222,8 @@ function PlusBundle({ tile }: { tile: PlusTile }) {
             {label}
           </button>
           {tile.onGift ? (
-            <button className="btn md secondary" data-track="plus_tile_gift" onClick={() => tile.onGift?.(tier)}>
+            <button className="btn lg secondary pb-gift" aria-label={t('Подарить')} data-tip={t('Подарить')} data-track="plus_tile_gift" onClick={() => tile.onGift?.(tier)}>
               <Icon id="i-gift" />
-              {t('Подарить')}
             </button>
           ) : null}
         </div>
@@ -251,11 +252,24 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
   const t = useT()
   useMoney()
   const pct = offerPct(offer.rubies, offer.kopecks, packs, offer.badgePct)
+  const item = offer.item
+  const art = (
+    <button className="mo-art" aria-label={t('{n} рубинов', { n: offer.rubies })} data-track="buy_month_art" disabled={busy} onClick={onBuy}>
+      <img src="/packs/vault.png" alt="" width={124} height={124} decoding="async" draggable={false} />
+    </button>
+  )
   return (
     <section className="mo" data-section="month_offer" data-kind="ruby_pack" data-id={offer.code}>
-      <button className="mo-art" aria-label={t('{n} рубинов', { n: offer.rubies })} data-track="buy_month_art" disabled={busy} onClick={onBuy}>
-        <img src="/packs/vault.png" alt="" draggable={false} />
-      </button>
+      {item ? (
+        <span className="mo-arts">
+          {art}
+          <button className="sv-card-pick mo-item" aria-label={item.name} disabled={busy} data-track="try_month_item" data-kind="item" data-id={item.code} onClick={() => (requestTry(item.code) ? undefined : onBuy())}>
+            <ItemShot item={item} />
+          </button>
+        </span>
+      ) : (
+        art
+      )}
       <div className="mo-mid">
         <span className="mo-tags">
           <b className="mo-once">{t('Один раз')}</b>
@@ -266,7 +280,7 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
           {offer.rubies.toLocaleString(intlTag())}
           <Ruby size={40} />
         </b>
-        <small className="mo-title">{offer.title}</small>
+        <small className="mo-title">{offer.item ? t('{title} + {item}', { title: offer.title, item: offer.item.name }) : offer.title}</small>
       </div>
       <button className="btn lg primary mo-btn" disabled={busy} data-track="buy_month" onClick={onBuy}>
         {rubyPackPrice(offer.code, offer.kopecks)}

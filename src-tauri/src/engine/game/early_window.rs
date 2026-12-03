@@ -277,7 +277,9 @@ pub(crate) fn jar_providers(path: &Path) -> Vec<Provider> {
 }
 
 /// Every provider in the enabled jars of `mods/`. A turned-off mod (`.jar.disabled`) is not loaded,
-/// so it does not count.
+/// so it does not count. Jars found to register no loading screen are remembered by name, size and
+/// modification time (`millida-early-scan.json` next to `mods/`): a jar does not change while these
+/// stay, and the whole folder used to be opened on every Play of a Forge build.
 fn build_providers(game_dir: &Path) -> Vec<Provider> {
     let Ok(dir) = std::fs::read_dir(game_dir.join("mods")) else {
         return vec![];
@@ -288,7 +290,33 @@ fn build_providers(game_dir: &Path) -> Vec<Provider> {
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jar")))
         .collect();
     jars.sort();
-    jars.iter().flat_map(|p| jar_providers(p)).collect()
+    let memo = game_dir.join("millida-early-scan.json");
+    let mut known: Vec<String> = std::fs::read(&memo)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    known.sort();
+    let mut none: Vec<String> = vec![];
+    let mut out = vec![];
+    for p in &jars {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (size, mtime) = crate::engine::file_stamp(p);
+        let key = format!("{name}|{size}|{mtime}");
+        if known.binary_search(&key).is_ok() {
+            none.push(key);
+            continue;
+        }
+        let found = jar_providers(p);
+        if found.is_empty() {
+            none.push(key);
+        }
+        out.extend(found);
+    }
+    none.sort();
+    if none != known {
+        let _ = crate::engine::write_json_atomic(&memo, &none);
+    }
+    out
 }
 
 /// Sets the loading screen of the build before it starts. Returns what was decided; on `Set` the

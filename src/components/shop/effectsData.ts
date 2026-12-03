@@ -1,0 +1,95 @@
+import { api } from '../../lib/api'
+import type { Rarity } from '../../lib/rubies'
+
+export type EffectKind = 'kill_effect' | 'streak_banner' | 'swing_trail' | 'aura'
+
+export interface EffectCard {
+  code: string
+  style: string
+  name: string
+  rarity: Rarity
+  price: number
+  /** Вид входит в PLUS: маленькая корона на карточке. */
+  plus: boolean
+  owned: boolean
+  equipped: boolean
+  /** Свой по подписке PLUS, а не покупкой. */
+  viaPlus: boolean
+}
+
+export interface EffectShelf {
+  kind: EffectKind
+  title: string
+  items: EffectCard[]
+  equipped: string | null
+}
+
+const KINDS: readonly EffectKind[] = ['kill_effect', 'streak_banner', 'swing_trail', 'aura']
+const RARITIES: readonly string[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** Ответ службы -> витрина; чужое и кривое отбрасывается, пустые полки не показываются. */
+export function readShelves(raw: unknown): EffectShelf[] {
+  const list = obj(raw).shelves
+  if (!Array.isArray(list)) return []
+  return list.flatMap((entry): EffectShelf[] => {
+    const row = obj(entry)
+    const kind = KINDS.find((k) => k === row.kind)
+    if (!kind) return []
+    const items = (Array.isArray(row.items) ? row.items : []).flatMap((it): EffectCard[] => {
+      const c = obj(it)
+      const code = str(c.code)
+      const style = str(c.style)
+      const price = c.price
+      if (!code || !style || typeof price !== 'number' || !Number.isSafeInteger(price) || price <= 0) return []
+      return [{ code, style, name: str(c.name) || style, rarity: (RARITIES.includes(str(c.rarity)) ? str(c.rarity) : 'COMMON') as Rarity, price, plus: c.plus === true, owned: c.owned === true, equipped: c.equipped === true, viaPlus: c.viaPlus === true }]
+    })
+    if (!items.length) return []
+    return [{ kind, title: str(row.title) || kind, items, equipped: str(row.equipped) || null }]
+  })
+}
+
+export type EffectOrder = 'rare' | 'cheap'
+
+const rank = (r: Rarity) => RARITIES.indexOf(r)
+
+/**
+ * Порядок витрины: служба отдаёт виды в порядке каталога (первые шесть — обычные за 150),
+ * витрина ставит вперёд редкие и дорогие или, по выбору, дешёвые. Цена — ступень редкости.
+ */
+export function sortEffects(items: readonly EffectCard[], order: EffectOrder): EffectCard[] {
+  return [...items].sort((a, b) =>
+    order === 'rare'
+      ? rank(b.rarity) - rank(a.rarity) || b.price - a.price || a.name.localeCompare(b.name)
+      : a.price - b.price || rank(a.rarity) - rank(b.rarity) || a.name.localeCompare(b.name),
+  )
+}
+
+export const loadEffects = () => api<unknown>('/cosmetics/effects').then(readShelves)
+
+export const buyEffect = (code: string, expect: number) =>
+  api<{ balance: number; code: string }>('/cosmetics/effects/buy', { method: 'POST', body: JSON.stringify({ code, expect }) })
+
+/** code: null снимает эффект, и действует то, что выбрано в настройках мода. */
+export const equipEffect = (kind: EffectKind, code: string | null) =>
+  api<{ ok: boolean; equipped: string | null }>('/cosmetics/effects/equip', { method: 'POST', body: JSON.stringify({ kind, code }) })
+
+/** После покупки и надевания: карточки на месте, без нового запроса. */
+export function withBought(shelves: EffectShelf[], code: string, equip: boolean): EffectShelf[] {
+  return shelves.map((shelf) => {
+    if (!shelf.items.some((i) => i.code === code)) return shelf
+    return {
+      ...shelf,
+      equipped: equip ? code : shelf.equipped,
+      items: shelf.items.map((i) => ({ ...i, owned: i.owned || i.code === code, equipped: equip ? i.code === code : i.equipped })),
+    }
+  })
+}
+
+export function withWorn(shelves: EffectShelf[], kind: EffectKind, code: string | null): EffectShelf[] {
+  return shelves.map((shelf) =>
+    shelf.kind !== kind ? shelf : { ...shelf, equipped: code, items: shelf.items.map((i) => ({ ...i, equipped: i.code === code })) },
+  )
+}

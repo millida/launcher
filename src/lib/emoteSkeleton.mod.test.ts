@@ -121,7 +121,7 @@ describe('the fitting room reads a pose the way the mod does', () => {
   })
 })
 
-/** A leg goes from a linear key to a catmullrom one and back: between keys the mod eases it by the key it left. */
+/** A leg goes from a linear key to a catmullrom one and back: the key it left picks the curve, a catmullrom one runs through its neighbours. */
 const STEP = {
   'animation.rig.step': {
     loop: true,
@@ -138,7 +138,7 @@ const STEP = {
 /** Moment of the clip -> the left leg as the mod places it (shift in pixels, turn in radians) -> why it is pinned. */
 const EASING: [number, number[], string][] = [
   [0.25, [0, 0, -1, 0.17453, 0, 0], 'from a linear key the leg moves evenly, though the next key is catmullrom'],
-  [1.25, [0, 0, -3.375, 0.58905, 0, 0], 'from a catmullrom key the leg eases out, though the next key is linear'],
+  [1.25, [0, 0, -3.46875, 0.60541, 0, 0], 'from a catmullrom key the leg follows the spline through its neighbours, though the next key is linear'],
 ]
 
 describe('the fitting room eases a clip between keys the way the mod does', () => {
