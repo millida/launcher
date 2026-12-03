@@ -7,7 +7,9 @@ import { playSound } from '../lib/sound'
 import { joinPartyVoice, useCall } from './call'
 import { useGame } from './game'
 import { useMateSearch } from './mateSearch'
-import { isLeader, partyWithOthers, usePartyStore } from './party'
+import { isLeader, partyWithOthers, takeOwnLeave, usePartyStore } from './party'
+import { showToast } from './ui'
+import { t } from '../i18n'
 
 /**
  * Что пати делает сама, без кнопок (владелец 12.10.2026: «нажал найти — сразу
@@ -124,9 +126,12 @@ export function initPartyFlow(): () => void {
   const off = usePartyStore.subscribe((s) => {
     const party = s.party
     if (party === prev) return
+    const before = prev
     const was = prev && party && prev.id === party.id ? prev : null
     prev = party
     if (!party) {
+      // Пати пропала не по своей кнопке — лидер исключил: без слов фигурки просто исчезали.
+      if (!takeOwnLeave() && before && partyWithOthers(before)) showToast(t('Ты больше не в пати'), 'error')
       seen.clear()
       launchedRev = 0
       disarm()

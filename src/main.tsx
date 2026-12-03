@@ -89,6 +89,6 @@ installAspectRatioFallback()
 installBrokenImageGuard()
 
 const root = createRoot(document.getElementById('root')!)
-// Оверлей игры — тот же бандл по якорю, но его код (чат поверх игры) основному окну не нужен.
+// Оверлей игры — тот же бандл по якорю, но его код (карточки поверх игры) основному окну не нужен.
 if (isOverlay) void import('./screens/Overlay').then(({ Overlay }) => root.render(<Overlay />))
 else root.render(<App />)

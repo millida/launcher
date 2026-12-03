@@ -743,7 +743,7 @@
 :root:root .sh-wp-stage { clip-path: var(--px-10); }
 .sh-wp-rays { transform: scale(0.5); }
 .sh-wp-float { position: relative; z-index: 1; animation: sh-sway 2.4s var(--m-ease-smooth) infinite; }
-.sh-wp-float .sh-art.lg { width: 200px; height: 200px; background: transparent; }
+.sh-wp-float .sh-art.lg { width: 200px; height: 200px; background: transparent; box-shadow: none; --px-fb: transparent; }
 .sh-wp-float .sh-art.lg img { width: 180px; height: 180px; }
 .sh-wp-hero.is-owned .sh-wp-stage, .sh-wp-hero.is-owned .sh-wp-float { animation: none; }
 .sh-wp-info { display: flex; flex-direction: column; align-items: flex-start; gap: 9px; min-width: 0; }

@@ -14,20 +14,38 @@ pub const KEY_BYTES: usize = 32;
 const ACCEPT_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const NUDGE_MILLIS: u64 = 1500;
 pub const MAX_SEEK_MS: u64 = 100 * 24 * 60 * 60 * 1000;
+pub const MAX_VOLUME: u8 = 100;
+pub const MAX_SOURCES: usize = 8;
+// Leaves room for a "#n" suffix inside the 128 characters the mod keeps, so an id it echoes back matches.
+const MAX_SOURCE_ID: usize = 120;
 
 pub const OP_TEXT: u8 = 0x1;
 pub const OP_CLOSE: u8 = 0x8;
 pub const OP_PING: u8 = 0x9;
 pub const OP_PONG: u8 = 0xA;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Play,
     Pause,
     Next,
     Previous,
     Seek(u64),
+    Volume(u8),
+    /// An id the mod picked from the `sources` line; the platform drops ids it did not hand out.
+    Source(String),
 }
+
+/// One media session of the system, as the hub's "where it plays from" list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub id: String,
+    pub app: String,
+    pub playing: bool,
+    pub current: bool,
+}
+
+pub(crate) type Sources = Arc<Vec<Source>>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Cover {
@@ -47,6 +65,8 @@ pub struct NowPlaying {
     pub can_seek: bool,
     pub sampled: Instant,
     pub cover: Option<Arc<Cover>>,
+    /// The player's own volume 0-100, `None` where the system does not expose it.
+    pub volume: Option<u8>,
 }
 
 impl NowPlaying {
@@ -67,6 +87,7 @@ impl NowPlaying {
             && self.playing == other.playing
             && self.can_seek == other.can_seek
             && self.duration_ms == other.duration_ms
+            && self.volume == other.volume
             && self.cover.as_ref().map(|c| &c.key) == other.cover.as_ref().map(|c| &c.key)
             && self.position_at(other.sampled).abs_diff(other.position_ms) < NUDGE_MILLIS
     }
@@ -89,20 +110,56 @@ pub fn new_key() -> String {
 
 pub fn state_message(now_playing: Option<&NowPlaying>, now: Instant) -> String {
     match now_playing {
-        Some(np) if !np.title.is_empty() => json!({
-            "type": "state",
-            "title": clip(&np.title),
-            "artist": clip(&np.artist),
-            "app": clip(&np.app),
-            "positionMs": np.position_at(now),
-            "durationMs": np.duration_ms,
-            "playing": np.playing,
-            "canSeek": np.can_seek && np.duration_ms > 0,
-            "coverKey": np.cover.as_ref().map(|c| c.key.clone()),
-        })
-        .to_string(),
+        Some(np) if !np.title.is_empty() => {
+            let mut message = json!({
+                "type": "state",
+                "title": clip(&np.title),
+                "artist": clip(&np.artist),
+                "app": clip(&np.app),
+                "positionMs": np.position_at(now),
+                "durationMs": np.duration_ms,
+                "playing": np.playing,
+                "canSeek": np.can_seek && np.duration_ms > 0,
+                "coverKey": np.cover.as_ref().map(|c| c.key.clone()),
+            });
+            if let Some(level) = np.volume {
+                message["volume"] = json!(level.min(MAX_VOLUME));
+            }
+            message.to_string()
+        }
         _ => json!({ "type": "state", "title": "" }).to_string(),
     }
+}
+
+pub fn sources_message(sources: &[Source]) -> String {
+    let list: Vec<Value> = sources
+        .iter()
+        .take(MAX_SOURCES)
+        .map(|s| json!({ "id": s.id, "app": clip(&s.app), "playing": s.playing, "current": s.current }))
+        .collect();
+    json!({ "type": "sources", "sources": list }).to_string()
+}
+
+/// Ids for the `sources` line, one per session in order. They are what the mod
+/// echoes back after clipping, so they are clipped here and kept distinct.
+pub fn source_ids<'a>(raw: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut ids = Vec::new();
+    for raw in raw {
+        let clipped: String = clip(raw).chars().take(MAX_SOURCE_ID).collect();
+        let base = match clipped.trim_end() {
+            "" => "player".to_string(),
+            text => text.to_string(),
+        };
+        let mut id = base.clone();
+        let mut copy = 1;
+        while !seen.insert(id.clone()) {
+            copy += 1;
+            id = format!("{base}#{copy}");
+        }
+        ids.push(id);
+    }
+    ids
 }
 
 // A 64x64 pixel cover, ARGB in base64, goes to the mod over the local socket.
@@ -181,8 +238,18 @@ pub fn parse_command(text: &str) -> Option<Command> {
         "next" => Some(Command::Next),
         "previous" => Some(Command::Previous),
         "seek" => seek_target(value.get("positionMs")?).map(Command::Seek),
+        "volume" => volume_level(value.get("level")?).map(Command::Volume),
+        "source" => {
+            let id = clip(value.get("id")?.as_str()?);
+            (!id.is_empty()).then_some(Command::Source(id))
+        }
         _ => None,
     }
+}
+
+fn volume_level(value: &Value) -> Option<u8> {
+    let level = value.as_f64().filter(|level| level.is_finite())?;
+    Some(level.round().clamp(0.0, f64::from(MAX_VOLUME)) as u8)
 }
 
 fn seek_target(value: &Value) -> Option<u64> {
@@ -402,6 +469,7 @@ mod tests {
             can_seek: true,
             sampled: at,
             cover: None,
+            volume: None,
         }
     }
 
@@ -451,6 +519,15 @@ mod tests {
             (r#"{"type":"command","command":"seek","positionMs":-5}"#, None, "a negative target is not a position"),
             (r#"{"type":"command","command":"seek","positionMs":"10"}"#, None, "the target is a number, not a string"),
             (r#"{"type":"command","command":"seek"}"#, None, "a seek without a target goes nowhere"),
+            (r#"{"type":"command","command":"volume","level":40}"#, Some(Command::Volume(40)), "volume carries the level"),
+            (r#"{"type":"command","command":"volume","level":39.6}"#, Some(Command::Volume(40)), "a fractional level is rounded"),
+            (r#"{"type":"command","command":"volume","level":250}"#, Some(Command::Volume(100)), "a level over 100 is clamped, never louder than the player allows"),
+            (r#"{"type":"command","command":"volume","level":-7}"#, Some(Command::Volume(0)), "a negative level is clamped to silence"),
+            (r#"{"type":"command","command":"volume","level":"40"}"#, None, "the level is a number, not a string"),
+            (r#"{"type":"command","command":"volume"}"#, None, "a volume without a level goes nowhere"),
+            (r#"{"type":"command","command":"source","id":" Spotify.exe "}"#, Some(Command::Source("Spotify.exe".into())), "an id is clipped the way the mod clips it"),
+            (r#"{"type":"command","command":"source","id":""}"#, None, "an empty id names no session"),
+            (r#"{"type":"command","command":"source","id":7}"#, None, "an id is a string"),
             (r#"{"type":"command","command":"stop"}"#, None, "only the commands of the protocol reach the player"),
             (r#"{"type":"state","command":"play"}"#, None, "a command needs its own type"),
             ("not json", None, "garbage is ignored, not fatal"),
@@ -479,6 +556,44 @@ mod tests {
         live.duration_ms = 0;
         let stream: Value = serde_json::from_str(&state_message(Some(&live), at)).unwrap();
         assert_eq!(stream["canSeek"], false, "a stream without length has nowhere to seek to");
+    }
+
+    #[test]
+    fn volume_rides_on_the_state_only_when_known() {
+        let at = Instant::now();
+        let unknown: Value = serde_json::from_str(&state_message(Some(&track(true, at)), at)).unwrap();
+        assert!(unknown.get("volume").is_none(), "no field makes the hub hide its slider, docs/media.md");
+        let mut loud = track(true, at);
+        loud.volume = Some(40);
+        let known: Value = serde_json::from_str(&state_message(Some(&loud), at)).unwrap();
+        assert_eq!(known["volume"], 40, "the slider shows the player's own level");
+        let mut quieter = loud.clone();
+        quieter.volume = Some(10);
+        assert!(!loud.same_as(&quieter), "a volume change has to reach the game, or the slider snaps back");
+    }
+
+    #[test]
+    fn sources_line_lists_at_most_eight() {
+        let many: Vec<Source> = (0..12)
+            .map(|i| Source { id: format!("p{i}"), app: "a\u{0}pp".into(), playing: i == 0, current: i == 1 })
+            .collect();
+        let value: Value = serde_json::from_str(&sources_message(&many)).unwrap();
+        assert_eq!(value["type"], "sources", "the mod routes by type");
+        let list = value["sources"].as_array().unwrap();
+        assert_eq!(list.len(), MAX_SOURCES, "the hub list holds 8 players");
+        assert_eq!(list[0], json!({"id": "p0", "app": "app", "playing": true, "current": false}));
+        assert_eq!(list[1]["current"], true, "current marks the session the state describes");
+    }
+
+    #[test]
+    fn source_ids_are_distinct_and_survive_the_mods_clip() {
+        let long = "x".repeat(300);
+        let ids = source_ids(["Chrome", "Chrome", "Chrome#2", "", long.as_str(), " Spotify.exe "]);
+        assert_eq!(&ids[..4], &["Chrome", "Chrome#2", "Chrome#2#2", "player"], "two tabs of one browser must stay apart");
+        assert!(ids[4].chars().count() <= MAX_TEXT, "the mod keeps 128 characters, a longer id would never match");
+        assert_eq!(ids[5], "Spotify.exe", "the mod trims ids, so they are trimmed here too");
+        let copy = source_ids([long.as_str(), long.as_str()]);
+        assert!(copy[1].chars().count() <= MAX_TEXT, "the copy suffix fits too");
     }
 
     #[test]

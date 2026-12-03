@@ -105,9 +105,12 @@ import { uiConfirm } from '../state/confirm'
 import { watchPlusPurchase } from '../state/plusWatch'
 import { PlusCelebration } from '../components/PlusCelebration'
 import { useWearIntent, type SetOffer } from '../state/wearIntent'
-import { ChipRow, SectionBar } from '../components/character/Sections'
+import { SectionBar } from '../components/character/Sections'
 import type { Section } from '../components/character/Sections'
 import { ItemGrid, ItemTile } from '../components/character/ItemTile'
+import { onTryRequest } from '../lib/shopTry'
+import { CasesSection } from '../components/shop/Cases'
+import { FeedSection } from '../components/character/FeedSection'
 import { FittingBar } from '../components/character/FittingBar'
 import { nametagSpot } from '../components/character/Nametag'
 import { Outfits } from '../components/character/Outfits'
@@ -148,7 +151,7 @@ import { openPaymentUrl } from '../lib/openPayment'
 import { drawFront, skinCanvas } from '../lib/skinFlat'
 import { noteContextCreated, noteContextLost } from '../lib/gpuLite'
 import { artFit } from '../lib/artFit'
-import { plusPrice } from '../lib/useMoney'
+import { FEED_SORTS, loadFeedSort, saveFeedSort, sortFeed, type FeedSort } from '../lib/feedSort'
 
 interface CatalogSkin {
   key: string
@@ -182,7 +185,7 @@ const priceFor = (c: CosmeticItem, pct: number) => {
 
 const earnedNote = (c: CosmeticItem, sources?: Map<string, string>) =>
   c.access === 'PURCHASE' && !onSale(c)
-    ? (c.channel === 'ACHIEVEMENT' && sources ? achievementNote(sources, c.id, c.baseId) : undefined) ?? EARNED_BY()[c.channel ?? ''] ?? t('Не продаётся')
+    ? (c.calendar ? t('В календаре PLUS') + ' · ' + c.calendar.day + ' ' + t('дек') : undefined) ?? (c.channel === 'ACHIEVEMENT' && sources ? achievementNote(sources, c.id, c.baseId) : undefined) ?? EARNED_BY()[c.channel ?? ''] ?? t('Не продаётся')
     : undefined
 
 
@@ -213,11 +216,14 @@ function LoadMore({ onMore }: { onMore: () => void }) {
     if (!el || typeof IntersectionObserver === 'undefined') return
     const box = el.closest('.ch-panel') as HTMLElement | null
     const root = box && /(auto|scroll)/.test(getComputedStyle(box).overflowY) ? box : null
+    // Верхняя половина окна не считается: хвост раздела выше открытого (его видно, когда вкладка прыгнула
+    // к следующему) не раскрывается, иначе раздел растёт, вкладка сдвигается и так по кругу.
+    const cut = Math.ceil((root ? root.clientHeight : window.innerHeight) / 2)
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) more.current()
       },
-      { root, rootMargin: '0px 0px 600px 0px' },
+      { root, rootMargin: '-' + cut + 'px 0px 600px 0px' },
     )
     io.observe(el)
     return () => io.disconnect()
@@ -803,9 +809,11 @@ export function Skins({ on }: { on: boolean }) {
   // Раздел гардероба и выбранный в нём чип. Чип помнится за разделом: вернулся
   // в «Голову» — снова на тех же шляпах.
   // Гардероб открывается с первого раздела — «Образы» (владелец 24.09.2026).
-  const [section, setSection] = useState('looks')
+  const [section, setSection] = useState(() => (hasMillidaAccount() ? 'cases' : 'looks'))
+  const [trySkin, setTrySkin] = useState<CatalogSkin | null>(null)
+  const [feedSort, setFeedSort] = useState<FeedSort>(loadFeedSort)
   /** Блоки магазина в разделе «Магазин» — то же состояние и покупки, что у экрана магазина. */
-  const shop = useShop(on && section === 'shop')
+  const shop = useShop(on)
   const [chipBy, setChipBy] = useState<Record<string, string>>({})
   const [own, setOwn] = useState('all')
   const [catQuery, setCatQuery] = useState('')
@@ -876,7 +884,7 @@ export function Skins({ on }: { on: boolean }) {
   const [wardrobeFailed, setWardrobeFailed] = useState(false)
   const [plus, setPlus] = useState<PlusStatus | null>(null)
   const shopTier = usePlus((st) => st.tier)
-  const [plusBusy, setPlusBusy] = useState(false)
+  const [, setPlusBusy] = useState(false)
   const [plusJoy, setPlusJoy] = useState(false)
   const stopPlusWatch = useRef<(() => void) | null>(null)
   useEffect(() => () => stopPlusWatch.current?.(), [])
@@ -890,7 +898,7 @@ export function Skins({ on }: { on: boolean }) {
   /** Наборы магазина (раздел «Образы → Наборы») и набор, который сейчас примеряется. */
   const [setList, setSetList] = useState<SetView[]>([])
   const [setOffer, setSetOffer] = useState<SetOffer | null>(null)
-  const [setBusy, setSetBusy] = useState('')
+  const [setBusy] = useState('')
   const [fitLoading, setFitLoading] = useState<string[]>([])
   const [variantById, setVariantById] = useState<Record<string, string>>({})
   const [emoting, setEmoting] = useState(false)
@@ -2106,7 +2114,7 @@ export function Skins({ on }: { on: boolean }) {
     if (!engine) return
     let alive = true
     const masks = skinMasks ? skinMasks.split(' ') : []
-    void textureSource(skinSrc || skinUrl(nick))
+    void textureSource((trySkin ? trySkin.url || skinUrl(trySkin.nick || 'MHF_Steve') : skinSrc) || skinUrl(nick))
       .then((src) =>
         maskedSkin(src, masks, variant === 'slim').catch((e: unknown) => {
           console.warn('[skins] skin under the outfit was not cut', e)
@@ -2134,7 +2142,7 @@ export function Skins({ on }: { on: boolean }) {
     return () => {
       alive = false
     }
-  }, [nick, skinSrc, skinMasks, variant, engineReady])
+  }, [nick, skinSrc, trySkin, skinMasks, variant, engineReady])
 
   useEffect(() => {
     const engine = viewerRef.current
@@ -2432,21 +2440,6 @@ export function Skins({ on }: { on: boolean }) {
     }
   }, [])
 
-  const zoomStage = (e: { deltaY: number; deltaMode?: number; preventDefault(): void }) => {
-    const engine = viewerRef.current
-    if (!engine) return
-    e.preventDefault()
-    const mode = e.deltaMode ?? 0
-    const pixels = e.deltaY * (mode === 1 ? 16 : mode === 2 ? 400 : 1)
-    // Потолок на одно событие: у страницы прокрутки шаг иначе перепрыгивает
-    // весь допустимый разбег за одно движение.
-    const step = Math.exp(-Math.max(-600, Math.min(600, pixels)) * 0.0016)
-    engine.setZoom(Math.max(0.45, Math.min(2.4, engine.getZoom() * step)))
-    const stage = stageRef.current
-    const m = engine.measurePlayerFrame()
-    if (m && stage) setTagAt(nametagSpot(m.ndc, stage.clientWidth, stage.clientHeight))
-  }
-
   const [uploadOpen, setUploadOpen] = useState(false)
   // No preset: a pre-selected "classic" skipped the texture check and saved Alex skins with wide arms.
   const [uploadArms, setUploadArms] = useState<SkinArms | null>(null)
@@ -2679,6 +2672,7 @@ export function Skins({ on }: { on: boolean }) {
   }
 
   const selectCatalog = (it: CatalogSkin) => {
+    setTrySkin(null)
     const texture = it.url || skinUrl(it.nick || 'MHF_Steve')
     if (it.nick) setNick(it.nick)
     // Текстура запоминается целиком: «применить» обязано отправить именно тот
@@ -2699,29 +2693,103 @@ export function Skins({ on }: { on: boolean }) {
 
   const sections = useMemo(() => cosmeticSections(cosmetics), [cosmetics, t])
 
-  const sectionDef = sections.find((s) => s.key === section)
-  const chipKey = chipBy[section] ?? (sectionDef ? sectionDef.chips[0].key : section === 'skin' ? 'mine' : 'all')
-  const chipDef = sectionDef ? sectionDef.chips.find((c) => c.key === chipKey) ?? sectionDef.chips[0] : undefined
+  const skinChip = chipBy['skin'] ?? 'mine'
 
-  const ownOk = (c: CosmeticItem) => {
-    if (own === 'all') return true
-    return !(c.access !== 'FREE' && !cosmeticOwned.includes(c.id))
+  /**
+   * Лента каталога: плащи и все разделы вещей — одна прокручиваемая лента,
+   * вкладки сверху — якоря (клик прокручивает, активная светится при прокрутке).
+   * Образы, магазин и скины — свои экраны.
+   */
+  const feedKeys = useMemo(() => [...(hasMillidaAccount() ? ['cases'] : []), 'looks', 'skin', 'cape', ...sections.map((x) => x.key)], [sections])
+  const inFeed = feedKeys.includes(section)
+  const feedBlocks = useMemo(() => {
+    const keep = (c: CosmeticItem) =>
+      (own === 'all' || !(c.access !== 'FREE' && !cosmeticOwned.includes(c.id))) &&
+      (!cosmeticQueryNorm || c.name.toLowerCase().includes(cosmeticQueryNorm))
+    // Отмеченное звёздочкой идёт первым в любой сортировке.
+    const order = (list: CosmeticItem[]) => starredFirst(sortFeed(list.filter(keep), feedSort), (item) => item.id, stars)
+    const capes = { key: 'cape', name: t('Плащи'), chips: [] as { key: string; name: string }[], chip: '*', slots: ['CAPE'], list: order(cosmetics.filter((c) => c.slot === 'CAPE')) }
+    const rest = sections.map((sec) => {
+      const picked = chipBy['feed:' + sec.key] ?? '*'
+      const def = sec.chips.find((c) => c.key === picked)
+      return {
+        key: sec.key,
+        name: sec.name,
+        chips: [{ key: '*', name: t('Все') }, ...sec.chips.map((c) => ({ key: c.key, name: c.name }))],
+        chip: def ? picked : '*',
+        slots: sec.chips.flatMap((c) => c.slots),
+        list: order(cosmetics.filter((c) => (def ? chipHas(def, c) : sec.chips.some((ch) => chipHas(ch, c))))),
+      }
+    })
+    return [capes, ...rest]
+  }, [cosmetics, sections, chipBy, own, cosmeticOwned, cosmeticQueryNorm, feedSort, stars, t])
+
+  const panelRef = useRef<HTMLDivElement>(null)
+  // Прокрутка к разделу по клику на вкладку; пока она едет, наблюдатель молчит.
+  const feedJump = useRef('')
+  const spyQuiet = useRef(0)
+  const feedAlign = useRef<number | null>(null)
+  const scrollFeed = (key: string) => {
+    if (feedAlign.current !== null) window.clearInterval(feedAlign.current)
+    spyQuiet.current = Date.now() + 2200
+    // Разделы выше собирают плитки по пути и меняют высоту: прыгаем сразу и держим вкладку у верха,
+    // пока высоты не устоялись, или пока человек сам не потянул ленту.
+    const go = (behavior: ScrollBehavior) => document.getElementById('ch-feed-' + key)?.scrollIntoView({ behavior, block: 'start' })
+    go('smooth')
+    const stop = () => {
+      if (feedAlign.current !== null) window.clearInterval(feedAlign.current)
+      feedAlign.current = null
+      spyQuiet.current = 0
+      window.removeEventListener('wheel', stop)
+      window.removeEventListener('pointerdown', stop)
+      window.removeEventListener('keydown', stop)
+    }
+    window.addEventListener('wheel', stop, { passive: true })
+    window.addEventListener('pointerdown', stop)
+    window.addEventListener('keydown', stop)
+    const from = Date.now() + 700
+    const until = Date.now() + 1800
+    feedAlign.current = window.setInterval(() => {
+      if (Date.now() < from) return
+      go('auto')
+      if (Date.now() > until) {
+        stop()
+        spyQuiet.current = Date.now() + 200
+      }
+    }, 100)
   }
-
-  /** Вещи на экране: результаты поиска или содержимое чипа (у плащей — косметические плащи). */
-  const shelf = useMemo(() => {
-    let list: CosmeticItem[]
-    if (cosmeticQueryNorm) list = cosmetics.filter((c) => c.name.toLowerCase().includes(cosmeticQueryNorm))
-    else if (section === 'cape') list = chipKey === 'all' ? cosmetics.filter((c) => c.slot === 'CAPE') : []
-    else if (chipDef) list = cosmetics.filter((c) => chipHas(chipDef, c))
-    else list = []
-    // Отмеченное звёздочкой идёт первым: из сотни вещей подписки человек носит
-    // десяток, и искать их каждый раз заново - работа, а не удовольствие.
-    return starredFirst(list.filter(ownOk), (item) => item.id, stars)
+  useEffect(() => () => {
+    if (feedAlign.current !== null) window.clearInterval(feedAlign.current)
+  }, [])
+  useEffect(() => {
+    if (!inFeed || feedJump.current !== section) return
+    feedJump.current = ''
+    const raf = requestAnimationFrame(() => scrollFeed(section))
+    return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cosmetics, cosmeticQueryNorm, section, chipKey, chipDef, own, cosmeticOwned, stars])
-
-  const shelfKey = cosmeticQueryNorm ? 'q:' + cosmeticQueryNorm : section + ':' + chipKey
+  }, [section, inFeed])
+  // Активная вкладка следует за прокруткой: самый верхний из разделов под полосой вкладок.
+  useEffect(() => {
+    if (!inFeed || !on || typeof IntersectionObserver === 'undefined') return
+    const box = panelRef.current
+    const root = box && /(auto|scroll)/.test(getComputedStyle(box).overflowY) ? box : null
+    const seen = new Map<string, boolean>()
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set((e.target as HTMLElement).dataset.key || '', e.isIntersecting)
+        if (Date.now() < spyQuiet.current) return
+        const top = feedKeys.find((k) => seen.get(k))
+        if (top) setSection((now) => (now === top ? now : top))
+      },
+      { root, rootMargin: '-170px 0px -60% 0px', threshold: 0 },
+    )
+    const blocks = Array.from(document.querySelectorAll<HTMLElement>('#s-skins .ch-feed-sec'))
+    for (const el of blocks) {
+      el.dataset.key = el.id.replace('ch-feed-', '')
+      io.observe(el)
+    }
+    return () => io.disconnect()
+  }, [inFeed, on, feedBlocks, feedKeys])
 
   // Условие задания живёт в окне, а не на карточке: на карточке оно
   // занимало три строки и повторялось в подсказке кнопки.
@@ -3016,7 +3084,7 @@ export function Skins({ on }: { on: boolean }) {
 
   const reloadSets = () => loadSets().then((r) => setSetList(r.sets)).catch(() => setSetList([]))
   useEffect(() => {
-    if (section === 'looks' && hasMillidaAccount()) void reloadSets()
+    if (inFeed && hasMillidaAccount()) void reloadSets()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [section, cosReady])
   // Примерка кончилась — «Докупить набор» тоже.
@@ -3025,35 +3093,28 @@ export function Skins({ on }: { on: boolean }) {
   }, [fitting.length])
 
   /**
-   * Набор из магазина одним нажатием: все свои вещи расцветки встают на игрока
-   * (вытесняя вещи в тех же слотах), одним applyCosmetics, как образ. Чего не
-   * хватает — примеркой на фигуре с кнопкой «Докупить набор».
+   * Набор из ленты магазина на фигуру рядом с лентой: вещи расцветки встают на неё
+   * вместо надетого в тех же местах, ничего не покупается и не надевается по-настоящему.
+   * Недостающее докупается из примерки.
    */
-  const wearSet = async (set: SetView, way: SetColorwayView) => {
-    if (cosmeticBusy || setBusy) return
-    const find = (list: SetColorwayView['items']) =>
-      list.map((x) => cosmetics.find((c) => c.id === x.item.code)).filter((c): c is CosmeticItem => !!c)
-    const mine = find(way.items.filter((x) => x.owned))
-    const missing = find(way.items.filter((x) => !x.owned))
-    if (!mine.length) return
-    const next = worn
-      .filter((w) => !mine.some((c) => c.slot === w.slot))
-      .concat(mine.map((c) => ({ id: c.id, slot: c.slot, variant: variantOf(c)?.name })))
-    setSetBusy(set.id)
-    try {
-      await applyWorn(next)
-      setWorn(next)
-      setFitting((now) => now.filter((c) => !mine.some((m) => m.slot === c.slot) && !missing.some((m) => m.slot === c.slot)).concat(missing))
-      setSetOffer(missing.length && way.price > 0 ? { setId: set.id, colorway: way.name, title: set.title, price: way.price } : null)
-      if (missing.length) showToast(t('«{name}» надет: {n} из {total}', { name: set.title, n: mine.length, total: way.items.length }), 'ok')
-      else showReward({ level: 'small', items: [{ name: set.title, icon: 'looks' }], title: t('«{name}» надет', { name: set.title }) })
-    } catch (e) {
-      trackFailure('skins', e, { step: 'set_wear' })
-      showToast(apiErrorText(e, t('Набор надет не целиком')), 'error')
-    } finally {
-      setSetBusy('')
-    }
+  const trySet = (set: SetView, way: SetColorwayView) => {
+    const items = way.items.map((x) => cosmetics.find((c) => c.id === x.item.code)).filter((c): c is CosmeticItem => !!c)
+    if (!items.length) return
+    setFitting((now) => now.filter((c) => !items.some((i) => i.slot === c.slot)).concat(items))
+    setSetOffer(way.items.some((x) => !x.owned) && way.price > 0 ? { setId: set.id, colorway: way.name, title: set.title, price: way.price } : null)
   }
+
+  // Нажатие на вещь в ленте магазина: примерить на фигуре рядом.
+  const tryRef = useRef<(code: string) => boolean>(() => false)
+  tryRef.current = (code) => {
+    // Скрытый гардероб не примеряет: нажатие в отдельном магазине должно открыть окно вещи.
+    if (!on || !inFeed) return false
+    const item = cosmetics.find((c) => c.id === code)
+    if (!item) return false
+    if (!fitting.some((c) => c.id === item.id)) tryOn(item)
+    return true
+  }
+  useEffect(() => onTryRequest((code) => tryRef.current(code)), [])
 
   /** «Докупить набор»: платишь за недостающее, потом весь набор сразу на игроке. */
   const buySetOffer = async () => {
@@ -3254,44 +3315,33 @@ export function Skins({ on }: { on: boolean }) {
   const sectionList: Section[] = [
     { key: 'looks', name: t('Образы'), icon: 'ws-looks' },
     // Магазин рядом с вещами (06.10.2026, «один в один»): те же блоки, что в магазине.
-    ...(hasMillidaAccount() ? [{ key: 'shop', name: t('Магазин'), icon: 'ws-shop' }] : []),
+    ...(hasMillidaAccount() ? [{ key: 'cases', name: t('Ящики'), icon: 'ws-cases' }, { key: 'shop', name: t('Магазин'), icon: 'ws-shop' }] : []),
     { key: 'skin', name: t('Скины'), icon: 'ws-skin' },
     { key: 'cape', name: t('Плащи'), icon: 'ws-cape', alert: readyRewards > 0 },
     ...sections.map((sec) => ({ key: sec.key, name: sec.name, icon: 'ws-' + sec.key })),
   ]
 
   const pickSection = (key: string) => {
+    if (feedKeys.includes(key)) {
+      if (inFeed) {
+        setSection(key)
+        return scrollFeed(key)
+      }
+      feedJump.current = key
+    }
     setSection(key)
     setCosmeticQuery('')
   }
 
 
-  const pickChip = (key: string) => {
-    setChipBy((now) => ({ ...now, [section]: key }))
-    if (section === 'skin' && key !== 'mine') {
+  const pickSkinChip = (key: string) => {
+    setChipBy((now) => ({ ...now, skin: key }))
+    if (key !== 'mine') {
       const kind = key as ShowcaseKind
-      if (catKind === kind && chipKey === key) void loadCatalog(kind)
+      if (catKind === kind && skinChip === key) void loadCatalog(kind)
       else setCatKind(kind)
     }
   }
-
-  const chipList =
-    section === 'skin'
-      ? SKIN_CHIPS().map((c) => ({ key: c.key, name: c.name }))
-      : section === 'cape'
-        ? earnedCapes.length
-          ? [
-              { key: 'all', name: t('Все'), count: ownCapes.length + cosmetics.filter((c) => c.slot === 'CAPE').length },
-              { key: 'quest', name: t('За задания'), count: earnedCapes.length },
-            ]
-          : []
-        : sectionDef
-          ? sectionDef.chips.map((c) => ({
-              key: c.key,
-              name: c.name,
-              count: cosmetics.filter((x) => chipHas(c, x)).length,
-            }))
-          : []
 
   const ownFilter = (
     <div className="segs ch-own">
@@ -3356,34 +3406,6 @@ export function Skins({ on }: { on: boolean }) {
       />
     )
   }
-
-  /**
-   * Плитки «Открыть с PLUS» больше нет: PLUS не даёт вещей, это только платная
-   * строка бонуса (решение владельца 24.09.2026, 18:22). Вещи бывшего набора —
-   * в магазине за рубины.
-   */
-  const plusTile =
-    false && !plus?.active && own === 'all' && shelf.some((c) => c.access === 'PLUS' && cosmeticLocked(c)) ? (
-      <ItemTile
-        key="plus"
-        action
-        art={
-          <span className="ch-plus-art">
-            <Icon id="i-star" />
-          </span>
-        }
-        name={plusBusy ? t('Открываем…') : t('Открыть с PLUS')}
-        status={t('{price} в месяц', { price: plusPrice('PLUS') ?? '' })}
-        track="plus_subscribe"
-        onClick={plusBusy ? undefined : () => void startPlus()}
-      />
-    ) : null
-
-  const shownShelf = shelf.slice(0, shownIn(shelfKey))
-  const shelfTail =
-    shelf.length > shownShelf.length ? (
-      <LoadMore key={shelfKey + ':' + shownShelf.length} onMore={() => showMoreIn(shelfKey)} />
-    ) : null
 
   const capesShown = (list: CapeOption[]) =>
     list
@@ -3456,7 +3478,7 @@ export function Skins({ on }: { on: boolean }) {
         </div>
       ) : null}
 
-      {chipKey === 'mine' ? (
+      {skinChip === 'mine' ? (
         <>
           {hasMillidaAccount() ? null : (
             <div className="ch-warn">
@@ -3612,7 +3634,7 @@ export function Skins({ on }: { on: boolean }) {
                 key={c.name}
                 art={<CatalogThumb nick={c.name} url={url} />}
                 name={c.name}
-                onClick={() => selectCatalog({ key: c.name, nick: c.name, label: c.name, url })}
+                onClick={() => setTrySkin({ key: c.name, nick: c.name, label: c.name, url })}
               />
             )
           })}
@@ -3622,39 +3644,6 @@ export function Skins({ on }: { on: boolean }) {
       )}
     </>
   )
-
-  const capePanel =
-    chipKey === 'quest' && !cosmeticQueryNorm ? (
-      <ItemGrid>{capesShown(earnedCapes).map(capeTile)}</ItemGrid>
-    ) : (
-      <>
-        {capesShown(ownCapes).length || shownShelf.length ? (
-          <ItemGrid>
-            {capesShown(ownCapes).map(capeTile)}
-            {shownShelf.map(cosmeticTile)}
-          </ItemGrid>
-        ) : (
-          nothing
-        )}
-        {shelfTail}
-      </>
-    )
-
-  const cosmeticPanel = catalogBroken || (
-    <>
-      {shelf.length ? (
-        <ItemGrid>
-          {plusTile}
-          {shownShelf.map(cosmeticTile)}
-        </ItemGrid>
-      ) : (
-        nothing
-      )}
-      {shelfTail}
-    </>
-  )
-
-  const sectionName = sectionList.find((s) => s.key === section)?.name ?? t('Гардероб')
 
   return (
     <section className={'screen' + (on ? ' on' : '')} id="s-skins">
@@ -3673,14 +3662,29 @@ export function Skins({ on }: { on: boolean }) {
             onPointerUp={endTurn}
             onPointerCancel={endTurn}
             onPointerMove={turnOrAim}
-            onWheel={zoomStage}
             onPointerLeave={endTurn}
+            // Колесо над фигурой листает ленту, а не крутит или приближает персонажа.
+            onWheel={(e) => panelRef.current?.scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 16 : 1) })}
             onDoubleClick={() => {
               viewerRef.current?.setPlayerYaw(0)
               viewerRef.current?.setZoom(1)
             }}
           >
             <div className="skin-aura" aria-hidden="true"></div>
+            {fitting.length || trySkin ? (
+              <span className="ch-trying" onPointerDown={(e) => e.stopPropagation()}>
+                <b>{trySkin ? trySkin.label : t('Примерка')}</b>
+                {trySkin ? (
+                  <button className="btn sm primary" data-track="try_skin_wear" onClick={() => selectCatalog(trySkin)}>
+                    {t('Надеть')}
+                  </button>
+                ) : null}
+                <button className="btn sm ghost" data-track="fitting_reset_stage" onClick={() => (setFitting([]), setTrySkin(null))}>
+                  <Icon id="i-x" />
+                  {t('Сбросить')}
+                </button>
+              </span>
+            ) : null}
             <canvas
               key={glEpoch}
               id="skinCanvas"
@@ -3764,8 +3768,30 @@ export function Skins({ on }: { on: boolean }) {
 
         </div>
 
-        <div className="ch-panel">
-          <SectionBar sections={sectionList} active={section} onPick={pickSection} />
+        <div className="ch-panel" ref={panelRef}>
+          <div className="ch-sticky">
+            <SectionBar sections={sectionList} active={section} onPick={pickSection} />
+            {inFeed ? (
+              <div className="ch-feed-tools">
+                {searchBox(t('Поиск'), cosmeticQuery, setCosmeticQuery)}
+                <div className="segs ch-sort" role="tablist" aria-label={t('Сортировка')}>
+                  {FEED_SORTS.map((k) => (
+                    <button
+                      key={k}
+                      role="tab"
+                      aria-selected={feedSort === k}
+                      className={'seg' + (feedSort === k ? ' on' : '')}
+                      data-track={'wardrobe_sort_' + k}
+                      onClick={() => (setFeedSort(k), saveFeedSort(k))}
+                    >
+                      {k === 'popular' ? t('Популярные') : k === 'new' ? t('Новое') : k === 'cheap' ? t('Дешевле') : t('Дороже')}
+                    </button>
+                  ))}
+                </div>
+                {ownFilter}
+              </div>
+            ) : null}
+          </div>
 
           {gameNick.conflict ? (
             <div className="ch-warn">
@@ -3779,88 +3805,109 @@ export function Skins({ on }: { on: boolean }) {
             </div>
           ) : null}
 
-          {section === 'shop' ? null : (
-          <div className="ch-bar">
-            {chipList.length > 1 ? (
-              <ChipRow chips={chipList} active={chipKey} onPick={pickChip} />
-            ) : (
-              <h3 className="ch-bar-title">{sectionName}</h3>
-            )}
-            {/* Одна раскладка во всех разделах (владелец 24.09.2026, 19:34): чипы
-                слева, справа «Снять» (если в разделе что-то надето) и «Все/Мои».
-                Remove all is in the top bar, next to Import. */}
-            {(() => {
-              const off = sectionTakeOff(
-                section,
-                (sections.find((x) => x.key === section)?.chips ?? []).flatMap((c) => c.slots),
-                worn,
-                !!currentCape,
-              )
-              const cosmetic = section !== 'skin' && section !== 'looks'
-              if (!off && !cosmetic) return null
-              return (
-                <div className="ch-tools">
-                  {off ? (
-                    <button
-                      className="btn sm secondary"
-                      disabled={!!cosmeticBusy}
-                      data-track="take_off_section"
-                      onClick={() => {
-                        if (off.accountCape) takeOffCape()
-                        void takeOffSlots(off.slots)
-                      }}
-                    >
-                      <Icon id="i-x" /> {t('Снять')}
-                    </button>
-                  ) : null}
-                  {cosmetic ? ownFilter : null}
-                </div>
-              )
-            })()}
-          </div>
-          )}
-
-          {section === 'skin' && chipKey !== 'mine' ? (
-            <div className="ch-bar">
-              {searchBox(t('Ник или название…'), catQuery, setCatQuery, () => {
-                if (NICK_RE.test(catQuery.trim()))
-                  selectCatalog({ key: '', nick: catQuery.trim(), label: catQuery.trim() })
-              })}
-            </div>
-          ) : null}
-
-          {section !== 'shop' && section !== 'skin' && section !== 'looks' ? (
-            <div className="ch-bar">{searchBox(t('Поиск'), cosmeticQuery, setCosmeticQuery)}</div>
-          ) : null}
-
           {plusJoy ? <PlusCelebration items={plus?.items ?? 100} onDone={endPlusJoy} /> : null}
 
-          {section === 'skin' ? (
-            skinPanel
-          ) : section === 'looks' ? (
-            <>
-            <SetLooks sets={setList} busy={setBusy} onWear={(st, w) => void wearSet(st, w)} />
-            {setList.some((x) => x.colorways.some((c) => c.have > 0)) ? <h3 className="ch-bar-title ch-sub">{t('Мои')}</h3> : null}
-            <Outfits
-              list={outfits}
-              activeId={activeOutfit}
-              busyId={outfitBusy}
-              art={outfitArt}
-              currentArt={figureArt(112)}
-              onSave={saveOutfit}
-              onWear={(o) => void wearOutfit(o)}
-              onRename={(id, name) => keepOutfits(renameOutfit(outfits, id, name))}
-              onRemove={dropOutfit}
-            />
-            </>
-          ) : section === 'shop' ? (
+          {section === 'shop' ? (
             <div className="ch-shop">
-              <ShopFeed s={shop} chip />
+              <ShopFeed s={shop} chip onTrySet={trySet} />
             </div>
-          ) : section === 'cape' ? (
-            capePanel
           ) : (
-            cosmeticPanel
+            <div className="ch-feed">
+              {hasMillidaAccount() ? (
+                <section id="ch-feed-cases" className="ch-feed-sec">
+                  <CasesSection cases={shop.cases} drops={shop.drops} refreshAt={shop.casesAt || undefined} ofDayPct={shop.ofDayPct} balance={shop.balance} busy={!!shop.opening} sub={!!shop.tier} onOpen={shop.doOpenCase} />
+                </section>
+              ) : null}
+              <FeedSection id="ch-feed-looks" title={t('Образы')} height={300}>
+                {() => (
+                  <>
+                    <SetLooks sets={setList} busy={setBusy} onWear={(st, w) => trySet(st, w)} />
+                    {setList.some((x) => x.colorways.some((c) => c.have > 0)) ? <h3 className="ch-bar-title ch-sub">{t('Мои')}</h3> : null}
+                    <Outfits
+                      list={outfits}
+                      activeId={activeOutfit}
+                      busyId={outfitBusy}
+                      art={outfitArt}
+                      currentArt={figureArt(112)}
+                      onSave={saveOutfit}
+                      onWear={(o) => void wearOutfit(o)}
+                      onRename={(id, name) => keepOutfits(renameOutfit(outfits, id, name))}
+                      onRemove={dropOutfit}
+                    />
+                  </>
+                )}
+              </FeedSection>
+              <FeedSection
+                id="ch-feed-skin"
+                title={t('Скины')}
+                chips={SKIN_CHIPS().map((c) => ({ key: c.key, name: c.name }))}
+                chip={skinChip}
+                onChip={pickSkinChip}
+                height={300}
+              >
+                {() => (
+                  <>
+                    {skinChip !== 'mine' ? (
+                      <div className="ch-bar">
+                        {searchBox(t('Ник или название…'), catQuery, setCatQuery, () => {
+                          if (NICK_RE.test(catQuery.trim())) selectCatalog({ key: '', nick: catQuery.trim(), label: catQuery.trim() })
+                        })}
+                      </div>
+                    ) : null}
+                    {skinPanel}
+                  </>
+                )}
+              </FeedSection>
+
+              {catalogBroken || (
+              <>
+                {feedBlocks.map((b) => {
+                  const capeTiles = b.key === 'cape' ? [...capesShown(ownCapes), ...capesShown(earnedCapes)] : []
+                  if (!b.list.length && !capeTiles.length) return null
+                  const key = 'feed:' + b.key + ':' + b.chip
+                  const count = shownIn(key)
+                  const off = sectionTakeOff(b.key, b.slots, worn, b.key === 'cape' && !!currentCape)
+                  return (
+                    <FeedSection
+                      key={b.key}
+                      id={'ch-feed-' + b.key}
+                      title={b.name}
+                      chips={b.chips}
+                      chip={b.chip}
+                      onChip={(c) => setChipBy((now) => ({ ...now, ['feed:' + b.key]: c }))}
+                      height={Math.min(24, b.list.length + capeTiles.length) * 52 + 40}
+                      tools={
+                        off ? (
+                          <button
+                            className="btn sm secondary"
+                            disabled={!!cosmeticBusy}
+                            data-track="take_off_section"
+                            onClick={() => {
+                              if (off.accountCape) takeOffCape()
+                              void takeOffSlots(off.slots)
+                            }}
+                          >
+                            <Icon id="i-x" /> {t('Снять')}
+                          </button>
+                        ) : null
+                      }
+                    >
+                      {() => (
+                        <>
+                          <ItemGrid>
+                            {capeTiles.map(capeTile)}
+                            {b.list.slice(0, count).map(cosmeticTile)}
+                          </ItemGrid>
+                          {b.list.length > count ? <LoadMore key={key + ':' + count} onMore={() => showMoreIn(key)} /> : null}
+                        </>
+                      )}
+                    </FeedSection>
+                  )
+                })}
+                {feedBlocks.every((b) => !b.list.length && b.key !== 'cape') && !capesShown(ownCapes).length ? nothing : null}
+              </>
+              )}
+            </div>
           )}
         </div>
       </div>

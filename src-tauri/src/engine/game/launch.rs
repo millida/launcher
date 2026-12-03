@@ -42,14 +42,6 @@ pub fn running_games() -> Vec<String> {
     RUNNING.lock().map(|v| v.iter().map(|(p, _)| p.clone()).collect()).unwrap_or_default()
 }
 
-/// Gives the foreground back to the game started last. The in-game chat (Alt+M) takes focus to be
-/// typed in; closed without handing it back, a fullscreen game stayed without focus and with its
-/// cursor hidden («в полноэкранном режиме пропадает курсор», 17.11.2026).
-pub fn focus_running_game() -> bool {
-    let pid = RUNNING.lock().ok().and_then(|v| v.last().map(|(_, pid)| *pid));
-    pid.is_some_and(super::gamewin::bring_to_front)
-}
-
 fn forget_running(pid: u32) {
     if let Ok(mut v) = RUNNING.lock() {
         v.retain(|(_, id)| *id != pid);
@@ -816,12 +808,55 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         (reason, "api_mismatch")
     } else if window_failed(&low) {
         ("Игра не смогла открыть окно — дело в видеокарте или её драйвере. Обнови драйвер видеокарты.", "gpu")
+    } else if let Some((reason, kind)) = frequent_cause(&low) {
+        (reason, kind)
     } else if text.trim().is_empty() {
         ("Игра закрылась без единой строчки в логе — чаще всего её закрыл антивирус. Добавь папку игры в исключения.", "no_log")
     } else {
         ("Игра вылетела. Загляни в лог — там причина.", "unknown")
     };
     verdict(reason.to_string(), kind)
+}
+
+/// Частые вылеты, которые раньше оседали в «unknown» (разбор 30.11.2026: ~9 тыс. игроков за 3 дня
+/// из 18 тыс. с вылетом). Каждая запись — признак в логе, текст игроку и стабильный класс. Слова в тексте
+/// подобраны под `crashfix::diagnose`: «оператив» даёт кнопку памяти, «Java … верси» — кнопку Java,
+/// «драйвер видеокарты» — ссылку на сайт производителя, а у повреждённых файлов главной остаётся «Починить сборку».
+const FREQUENT_CAUSES: [(&[&str], &str, &str); 6] = [
+    (
+        &["zip end header not found", "invalid or corrupt jarfile", "zip file is empty", "datapacks/bundle/pack.mcmeta", "end of input at line 1 column 1"],
+        "Файл игры или мода повреждён (обрыв загрузки или сбой диска). Нажми «Починить сборку» — лаунчер проверит файлы и перекачает битые.",
+        "corrupt_files",
+    ),
+    (
+        &["headlessexception"],
+        "У этой Java нет графической части (headless), и окно игры она открыть не может. Поставь обычную Java нужной версии кнопкой ниже.",
+        "java_headless",
+    ),
+    (
+        &["unable to create openal context", "failed to open openal device"],
+        "Игре не удалось включить звук: в Windows не выбрано устройство вывода звука или оно занято. Подключи наушники или колонки, выбери их в настройках звука Windows и запусти игру снова.",
+        "audio",
+    ),
+    (
+        &["failed to complete gpu fence"],
+        "Видеокарта не справилась с кадром. Обнови драйвер видеокарты до последней версии, а если это ноутбук — в настройках сборки переключи видеокарту.",
+        "gpu_driver",
+    ),
+    (
+        &["detected that a single server tick took too long"],
+        "Игра зависла: один шаг мира тянулся слишком долго, и она закрылась сама. Чаще всего не хватает оперативной памяти или сборка слишком тяжёлая — добавь памяти в настройках сборки.",
+        "watchdog",
+    ),
+    (
+        &["mod loading has failed", "modloadingexception"],
+        "Загрузчик не смог запустить моды сборки. Выключи виновный мод кнопкой ниже или убери моды, добавленные последними.",
+        "mod_loading",
+    ),
+];
+
+fn frequent_cause(low: &str) -> Option<(&'static str, &'static str)> {
+    FREQUENT_CAUSES.iter().find(|(marks, _, _)| marks.iter().any(|m| low.contains(m))).map(|(_, reason, kind)| (*reason, *kind))
 }
 
 const TAIL_LINES: usize = 18;
@@ -1724,6 +1759,7 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
         let log_file = Arc::new(Mutex::new(log_file));
         let server_now: ServerSlot = Arc::new(Mutex::new(quick_server.as_deref().map(canon_addr)));
         let window_probe = super::launch_perf::WindowProbe::new();
+        window_probe.note_cds(args.iter().any(|a| a == super::cds::AUTO_FLAG));
         let mut readers = Vec::new();
         if let Some(o) = child.stdout.take() {
             readers.push(spawn_log_reader_probed(Box::new(o), log_file.clone(), app.clone(), server_now.clone(), Some(window_probe.clone())));
@@ -1838,6 +1874,10 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             Ok(s) => !s.success() || super::crashcause::reports_crash(&log_text),
             Err(_) => false,
         };
+        // The JVM refused its class archive: the next launch goes without it, and stays without it.
+        if crashed && super::cds::failure_in(&log_text) {
+            crate::engine::merge_settings(&pname, serde_json::Map::from_iter([("cdsBroken".to_string(), Value::Bool(true))]));
+        }
         let review_ok = (status.is_ok() && !crashed) || elapsed >= LAUNCH_CHECK_ALIVE;
         if review_ok && !crashed && elapsed >= EARLY_EXIT_SECS {
             super::goodrun::record_good_run(&pname, &mods_at_start);
@@ -1935,6 +1975,15 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             }
             let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
             let cause = super::crashcause::scrub_cause(&verdict.cause, home.as_deref(), &crash_nick);
+            let exit = status.as_ref().map(super::earlyexit::exit_of).unwrap_or_default();
+            let hs_text = evidence.iter().find(|(n, _)| *n == "hs_err_pid").map(|(_, t)| t.as_str());
+            let native_frame = hs_text
+                .map(|t| super::crashcause::scrub_cause(&super::earlyexit::native_frame_line(t), home.as_deref(), &crash_nick))
+                .unwrap_or_default();
+            if super::earlyexit::closed_from_outside(&exit, kind, &verdict.cause, elapsed, hs_text.is_some()) {
+                reason = "Игру закрыли снаружи: окно, диспетчер задач или антивирус. Ошибки в логе нет.".into();
+                kind = "closed_outside";
+            }
             let log_file = save_crash_snapshot(&gdir, &launch_id, &evidence)
                 .map_err(|e| eprintln!("[crash] {}", e))
                 .ok();
@@ -1943,7 +1992,8 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 "game-crash",
                 diagnose(&pname, &reason, &tail, &log_text).classified(kind, cause).with_log_file(log_file)
                     .with_mod_jar(&own_mod_jar)
-                    .with_exit(status.as_ref().map(super::earlyexit::exit_of).unwrap_or_default()),
+                    .with_exit(exit)
+                    .with_run(elapsed, native_frame),
             );
             if !review_ok {
                 let checked = pname.clone();
@@ -2562,6 +2612,25 @@ mod tests {
                 assert_eq!(v.reason == API_MISMATCH_GAME_REASON, game, "{why}: reason {:?}", v.reason);
             }
         }
+    }
+
+    /// Частые вылеты 30.11.2026 получают свой класс вместо «unknown», а сетевой шум не становится причиной.
+    #[test]
+    fn frequent_causes_get_their_own_kind() {
+        let cases = [
+            ("java.util.zip.ZipException: zip END header not found", "corrupt_files"),
+            ("java.awt.HeadlessException: null", "java_headless"),
+            ("java.lang.IllegalStateException: Unable to create OpenAL context", "audio"),
+            ("java.lang.IllegalStateException: Failed to complete GPU fence: 0", "gpu_driver"),
+            ("java.lang.Error: Watchdog\nA single server tick took too long", "unknown"),
+            ("java.lang.Error: Watchdog detected that a single server tick took too long", "watchdog"),
+            ("java.lang.Exception: Mod Loading has failed", "mod_loading"),
+        ];
+        for (log, kind) in cases {
+            assert_eq!(crash_verdict(log).kind, kind, "{log}");
+        }
+        let noisy = "[Render thread/ERROR]: Couldn't connect to realms\ncom.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401\n[main/ERROR]: Something real broke";
+        assert!(!crash_verdict(noisy).cause.contains("realms"), "{}", crash_verdict(noisy).cause);
     }
 
     /// Окно — только до меню. «GLFW»/«OpenGL» в отчёте о вылете посреди игры

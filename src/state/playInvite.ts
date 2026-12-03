@@ -33,10 +33,10 @@ interface PlayInviteState {
   at: number
   /// Кого позвать, когда сервер будет готов. Живёт до перезапуска лаунчера:
   /// через час «позови Кирпича» уже ничего не значит.
-  pending: (InviteTarget & { at: number }) | null
+  pending: (InviteTarget & { at: number })[]
 }
 
-export const usePlayInvite = create<PlayInviteState>(() => ({ servers: null, at: 0, pending: null }))
+export const usePlayInvite = create<PlayInviteState>(() => ({ servers: null, at: 0, pending: [] }))
 
 const PENDING_TTL = 60 * 60_000
 
@@ -92,8 +92,15 @@ export async function sendServerInvite(target: InviteTarget, s: MyServer): Promi
 
 /** Своего сервера нет — в создание, приглашение подождёт. */
 export function inviteViaNewServer(t: InviteTarget) {
-  usePlayInvite.setState({ pending: { ...t, at: Date.now() } })
+  queueInvites([t])
   setScreen('hosting')
+}
+
+export function queueInvites(targets: InviteTarget[]) {
+  const at = Date.now()
+  usePlayInvite.setState((s) => ({
+    pending: [...s.pending.filter((p) => !targets.some((x) => x.id === p.id)), ...targets.map((x) => ({ ...x, at }))],
+  }))
 }
 
 export async function invitePlay(t: InviteTarget) {
@@ -106,23 +113,21 @@ export async function invitePlay(t: InviteTarget) {
   inviteViaNewServer(t)
 }
 
-export const cancelPendingInvite = () => usePlayInvite.setState({ pending: null })
+export const cancelPendingInvite = (id?: string) =>
+  usePlayInvite.setState((s) => ({ pending: id ? s.pending.filter((p) => p.id !== id) : [] }))
 
 let delivering = false
 
 /** Вызывается с каждым свежим списком серверов (хостинг опрашивает его сам). */
 export async function deliverPendingInvite(list: MyServer[]) {
-  const p = usePlayInvite.getState().pending
-  if (!p || delivering) return
-  if (Date.now() - p.at > PENDING_TTL) {
-    cancelPendingInvite()
-    return
-  }
+  if (!usePlayInvite.getState().pending.length || delivering) return
   const s = inviteServer(list)
-  if (!s) return
   delivering = true
   try {
-    if (await sendServerInvite(p, s)) cancelPendingInvite()
+    for (const p of usePlayInvite.getState().pending) {
+      if (Date.now() - p.at > PENDING_TTL) cancelPendingInvite(p.id)
+      else if (s && (await sendServerInvite(p, s))) cancelPendingInvite(p.id)
+    }
   } finally {
     delivering = false
   }

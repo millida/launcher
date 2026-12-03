@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { liteOn } from '../lib/liteMode'
+import { hydratePrefs, writePref } from '../lib/prefs'
 import { convertFileSrc } from '../ipc/commands'
 import { stillOf } from '../lib/wallpaper'
 import { showToast } from './ui'
@@ -38,6 +39,7 @@ const initCustom = readCustom() || initGallery[0] || null
 // it must not come back on screen by itself.
 const PICTURES_BACK = 'm-wp-pictures'
 if (localStorage.getItem(PICTURES_BACK) !== '1') {
+  // Только в хранилище вебвью, не в копию на диске: та помнит выбор, сделанный уже после переезда на картинки.
   localStorage.setItem(PICTURES_BACK, '1')
   localStorage.setItem('m-wp', 'pixels')
   localStorage.setItem('m-wp-mode', 'fixed')
@@ -104,39 +106,40 @@ export const useWallpaper = create<WallpaperState>((set) => ({
   setPopOpen: (v) => set({ popOpen: v }),
   setCur: (id) => set({ wpCur: id }),
   pick: (id, name) => {
-    localStorage.setItem('m-wp', id)
-    localStorage.setItem('m-wp-mode', 'fixed')
+    writePref('m-wp', id)
+    writePref('m-wp-mode', 'fixed')
     set({ wpCur: id, wpMode: 'fixed' })
     showToast(t('Фон: {name}', { name }))
   },
   setCustom: (c) => {
-    localStorage.setItem('m-wp-custom', JSON.stringify(c))
-    localStorage.setItem('m-wp', 'custom')
-    localStorage.setItem('m-wp-mode', 'fixed')
+    writePref('m-wp-custom', JSON.stringify(c))
+    writePref('m-wp', 'custom')
+    writePref('m-wp-mode', 'fixed')
     set({ custom: c, wpCur: 'custom', wpMode: 'fixed' })
     showToast(t('Фон: {name}', { name: c.name || t('свой фон') }))
   },
   addCustom: (c) =>
     set((s) => {
       const gallery = [c, ...s.gallery.filter((x) => x.path !== c.path)].slice(0, 4)
-      localStorage.setItem('m-wp-gallery', JSON.stringify(gallery))
-      localStorage.setItem('m-wp-custom', JSON.stringify(c))
-      localStorage.setItem('m-wp', 'custom')
-      localStorage.setItem('m-wp-mode', 'fixed')
+      writePref('m-wp-gallery', JSON.stringify(gallery))
+      writePref('m-wp-custom', JSON.stringify(c))
+      writePref('m-wp', 'custom')
+      writePref('m-wp-mode', 'fixed')
       showToast(t('Свой фон установлен'))
       return { gallery, custom: c, wpCur: 'custom', wpMode: 'fixed' }
     }),
   removeCustom: (path) =>
     set((s) => {
       const gallery = s.gallery.filter((x) => x.path !== path)
-      localStorage.setItem('m-wp-gallery', JSON.stringify(gallery))
+      writePref('m-wp-gallery', JSON.stringify(gallery))
       const wasActive = s.custom && s.custom.path === path
       const custom = wasActive ? gallery[0] || null : s.custom
       if (wasActive) {
-        if (custom) localStorage.setItem('m-wp-custom', JSON.stringify(custom))
+        if (custom) writePref('m-wp-custom', JSON.stringify(custom))
         else {
-          localStorage.removeItem('m-wp-custom')
-          localStorage.setItem('m-wp', PIXELS)
+          // 'null' вместо удаления: копия на диске тоже должна забыть картинку (readCustom читает его как «нет»).
+          writePref('m-wp-custom', 'null')
+          writePref('m-wp', PIXELS)
         }
       }
       return {
@@ -146,7 +149,7 @@ export const useWallpaper = create<WallpaperState>((set) => ({
       }
     }),
   setMode: (m) => {
-    localStorage.setItem('m-wp-mode', m)
+    writePref('m-wp-mode', m)
     if (m === 'random') {
       const id = ['bg1', 'bg2', 'bg3', 'bg4'][Math.floor(Math.random() * 4)]
       set({ wpMode: m, wpCur: id })
@@ -162,3 +165,21 @@ export const useWallpaper = create<WallpaperState>((set) => ({
       return { wpAnimOn: v }
     }),
 }))
+
+/**
+ * Выбор фона из копии на диске (lib/prefs): хранилище вебвью пишется лениво, и выход через трей или
+ * перезапуск после обновления откатывал последний выбор — свой фон сменялся сценой. Копия на диске
+ * побеждает при запуске; выбранное сейчас — `null`, если менять нечего.
+ */
+export function restoredPick(s: Pick<WallpaperState, 'wpCur' | 'wpMode'>, stored: string | null, custom: CustomWp | null): string | null {
+  if (!stored || s.wpMode === 'random') return null
+  const cur = notScene(stored === 'custom' ? (custom ? 'custom' : PIXELS) : stored)
+  return cur === s.wpCur ? null : cur
+}
+
+void hydratePrefs().then(() => {
+  const s = useWallpaper.getState()
+  const custom = readCustom() || readGallery()[0] || null
+  const cur = restoredPick(s, localStorage.getItem('m-wp'), custom)
+  if (cur) useWallpaper.setState({ wpCur: cur, custom, gallery: readGallery() })
+})

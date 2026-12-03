@@ -16,7 +16,7 @@ import type { ItemRef, ShopCard, ShopDay, ShopSource, Workshop } from '../../lib
  * тогда список собирается на клиенте из магазина дня и мастерской (без дат).
  */
 export type WishStatus = 'SHOP' | 'RETURNS' | 'WORKSHOP' | 'EARN' | 'OWNED'
-export type WishHow = 'SEASON' | 'ACHIEVEMENT' | 'HOURS' | 'PLUS' | 'QUEST'
+export type WishHow = 'SEASON' | 'ACHIEVEMENT' | 'HOURS' | 'PLUS' | 'QUEST' | 'EVENT'
 
 export interface WishEntry {
   item: ItemRef

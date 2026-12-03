@@ -8,7 +8,7 @@ import {
   shareProfile,
 } from '../ipc/commands'
 import type { Profile } from '../ipc/commands'
-import { identityOf, launchAgreed, launchBlock, launchToRun, sameIdentity, type PartyHave, type PartyLaunch, type PartyTarget } from './party'
+import { identityOf, launchAgreed, launchBlock, nextLaunch, sameIdentity, type LaunchMark, type PartyHave, type PartyLaunch, type PartyTarget } from './party'
 import type { LobbyMode } from '../state/lobbyMode'
 import { useLobby } from '../state/lobbyMode'
 import { installedPack, openPremiumPack } from './lobbyPlay'
@@ -200,30 +200,38 @@ export async function runLaunch(launch: PartyLaunch): Promise<void> {
   realLaunch(name)
 }
 
-function readLastSeq(): number {
+const LAUNCH_KEY = 'm-party-launch-mark'
+
+function readMark(): LaunchMark {
   try {
-    return Number(sessionStorage.getItem('m-party-launch') || 0) || 0
-  } catch {
-    return 0
+    const v = JSON.parse(sessionStorage.getItem(LAUNCH_KEY) || 'null') as Partial<LaunchMark> | null
+    if (v && typeof v.party === 'string' && typeof v.seq === 'number') return { party: v.party, seq: v.seq }
+  } catch {}
+  return { party: '', seq: 0 }
+}
+
+let mark = readMark()
+/** Запуск, который уже стартовал игру здесь: лидер стартует свой сам, и отклик службы не должен повторить его. */
+let ran = ''
+
+function saveMark(next: LaunchMark) {
+  if (next.party === mark.party && next.seq === mark.seq) return
+  mark = next
+  try {
+    sessionStorage.setItem(LAUNCH_KEY, JSON.stringify(mark))
+  } catch (e) {
+    console.error('[party] launch mark', e)
   }
 }
 
-let lastSeq = readLastSeq()
-
 export function maybeRunLaunch() {
   const { party, me } = usePartyStore.getState()
-  const launch = party ? launchToRun(party.launch, lastSeq, Date.now()) : null
-  if (!launch) {
-    if (party?.launch) lastSeq = Math.max(lastSeq, party.launch.seq)
-    return
-  }
-  lastSeq = launch.seq
-  try {
-    sessionStorage.setItem('m-party-launch', String(lastSeq))
-  } catch (e) {
-    console.error('[party] launch seq', e)
-  }
-  if (!party || !launchAgreed(party, launch, me)) {
+  const next = nextLaunch(party, mark, Date.now())
+  saveMark(next.mark)
+  const launch = next.run
+  if (!launch || !party || ran === party.id + ':' + launch.seq) return
+  ran = party.id + ':' + launch.seq
+  if (!launchAgreed(party, launch, me)) {
     showToast(t('Лидер запустил игру, но ты не отмечал «Готов» на эту цель — игра не запущена'), 'error')
     return
   }
@@ -354,7 +362,7 @@ export async function partyPlayPressed(mode: LobbyMode | null): Promise<void> {
  */
 async function launchTogether(target: PartyTarget): Promise<boolean> {
   const addr = await leaderAddr(target)
-  if (!addr && (target.kind === 'premium' || target.kind === 'build')) {
+  if (!addr && target.kind !== 'server') {
     // Без сервера каждый окажется в своём одиночном мире, и встроенный голос сборки
     // скажет «только в сетевой игре». Говорим заранее, запуск не держим.
     showToast(t('У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN'))
@@ -365,7 +373,14 @@ async function launchTogether(target: PartyTarget): Promise<boolean> {
     await runLaunch({ seq: 0, at: Date.now(), addr, target })
     return true
   }
-  maybeRunLaunch()
+  // Свой запуск лидер стартует сам: отметка запуска могла ещё не видеть эту пати,
+  // и тогда maybeRunLaunch принял бы его за историю.
+  const launch = res.launch
+  if (launch && ran !== res.id + ':' + launch.seq) {
+    ran = res.id + ':' + launch.seq
+    saveMark({ party: res.id, seq: Math.max(launch.seq, mark.party === res.id ? mark.seq : 0) })
+    void runLaunch(launch)
+  }
   return true
 }
 

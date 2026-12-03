@@ -100,7 +100,16 @@ function dropMillidaSession() {
 }
 
 /** Почему лаунчер открыл вход сам: по ним в телеметрии видно, откуда «выкидывает». */
-export type LoginReason = 'button' | 'start-no-session' | 'start-no-account' | 'expired' | 'back-online'
+export type LoginReason = 'button' | 'fresh' | 'start-no-session' | 'start-no-account' | 'expired' | 'back-online'
+
+/**
+ * Старт без аккаунта Millida: человек, который входил раньше, потерял вход (`start-no-account`);
+ * новая установка просто показывает вход (`fresh`) — в телеметрию «потерянных сессий» она не идёт
+ * (30.11.2026: половина из 411 «потерь» за 3 дня были установками младше трёх суток).
+ */
+export const noAccountReason = (everSignedIn: boolean): LoginReason => (everSignedIn ? 'start-no-account' : 'fresh')
+
+const UNTRACKED_REASONS: LoginReason[] = ['button', 'fresh']
 
 /**
  * Экран входа — и только он (04.11.2026: «разлогинивает», «забывает аккаунт»). Раньше вход и выход
@@ -109,7 +118,7 @@ export type LoginReason = 'button' | 'start-no-session' | 'start-no-account' | '
  * отказ сервера (401 на продлении) ядро уже обработало само, а новый вход займёт ту же строку.
  */
 export function showLogin(reason: LoginReason = 'button') {
-  if (reason !== 'button') track('error', { where: 'session_lost', code: reason }, { ok: false })
+  if (!UNTRACKED_REASONS.includes(reason)) track('error', { where: 'session_lost', code: reason }, { ok: false })
   // Ядро уже стёрло токены: флаг входа, профиль и кошелёк в вебвью тоже должны это знать, иначе
   // вход игровым аккаунтом поднял бы оболочку с мёртвой сессией Millida.
   if (reason === 'expired') {

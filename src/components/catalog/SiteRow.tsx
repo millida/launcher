@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useState } from 'react'
 import { prefetchPack } from './packPrefetch'
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { Icon } from '../Icon'
@@ -568,7 +568,7 @@ export function shortAuthor(a: string): string {
   return t('{name} и ещё {n}', { name: names[0] ?? '', n: names.length - 1 })
 }
 
-export function SiteRow(props: RowProps) {
+function SiteRowImpl(props: RowProps) {
   const t = useT()
   const { card, sec } = props
   const { hit, resolve } = useCardHit(card)
@@ -643,7 +643,7 @@ export function SiteRow(props: RowProps) {
  * название и автор, описание в две строки — что это за вещь, метки (категория и загрузчики),
  * скачивания и тихая «В сборку».
  */
-export function SiteGalleryCard(props: RowProps) {
+function SiteGalleryCardImpl(props: RowProps) {
   const t = useT()
   const { card, sec } = props
   const { hit, resolve } = useCardHit(card)
@@ -949,3 +949,8 @@ export function MapRow({ m, pos }: { m: MapHit; pos?: number }) {
     </article>
   )
 }
+
+/** Лента перерисовывается на каждое изменение стора; карточка с теми же данными — нет. */
+const sameRow = (a: RowProps, b: RowProps) => a.card === b.card && a.sec === b.sec && a.pos === b.pos && a.list === b.list && a.onOpenPack === b.onOpenPack
+export const SiteRow = memo(SiteRowImpl, sameRow)
+export const SiteGalleryCard = memo(SiteGalleryCardImpl, sameRow)

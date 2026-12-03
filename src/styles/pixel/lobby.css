@@ -860,8 +860,23 @@ body:has(#s-play.on) #toast { bottom: auto; top: 72px; }
 }
 .lobby-rec.lobby-an.lobby-chat.is-coll { --an-night: #3a1838; --an-lava: var(--m-rarity-legendary); --an-lava-hover: var(--m-warning); --an-ink: var(--m-bg); background: #3a1838; }
 .lobby-chat.is-coll .lco-art { right: 0; top: 8px; height: 140px; image-rendering: pixelated; }
-.lobby-chat.is-coll .lco-title { top: 34px; max-width: 170px; font: 900 26px/1 var(--m-font); text-transform: none; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45); }
-.lco-clock { position: absolute; left: 14px; top: 66px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding-inline: 7px; font: 700 11px/1 var(--m-font); color: rgba(255, 255, 255, 0.7); background: rgba(0, 0, 0, 0.32); clip-path: var(--c4, none); white-space: nowrap; }
+/* Карточка коллекции — сеткой, а не точками на холсте (03.12.2026): строка «Коллекция» с таймером,
+   название (не больше двух строк), пустое место, кнопка. Абсолютные top/bottom давали наезды: таймер
+   под названием попадал на вторую строку, длинное название упиралось в кнопку. Арт остаётся сзади справа. */
+.lobby-rec.lobby-an.lobby-chat.is-coll {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 0;
+  justify-items: start; align-content: stretch;
+  padding: 9px 14px 18px; text-align: start;
+}
+.lobby-an.is-coll > .lco-top, .lobby-an.is-coll > .lco-title, .lobby-an.is-coll > .lan-foot { position: relative; inset: auto; }
+.lco-top { z-index: 2; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: 22px; }
+.lobby-chat.is-coll .lco-title {
+  margin-top: 8px; max-width: 170px; padding-bottom: 3px; font: 900 26px/1 var(--m-font); text-transform: none; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
+.lobby-chat.is-coll .lan-foot { grid-row: 4; margin-top: 8px; }
+.lco-clock { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding-inline: 7px; font: 700 11px/1 var(--m-font); color: rgba(255, 255, 255, 0.7); background: rgba(0, 0, 0, 0.32); clip-path: var(--c4, none); white-space: nowrap; }
 .lco-clock b { color: #fff; font-weight: 800; }
 .lco-clock svg { width: 12px; height: 12px; }
-.lrec-wrap .lobby-chat.is-coll .lco-top, .lrec-wrap .lobby-chat.is-coll .lco-title, .lrec-wrap .lobby-chat.is-coll .lan-foot { left: 26px; }
+/* В карусели левая стрелка заходит на 18 px внутрь — текст начинается правее неё. */
+.lrec-wrap .lobby-rec.lobby-an.lobby-chat.is-coll { padding-left: 26px; }
