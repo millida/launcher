@@ -423,8 +423,8 @@ mod tests {
     #[test]
     fn profile_button_points_only_at_our_profile_page() {
         let cases: [(&str, Option<&str>); 7] = [
-            ("danielgrash", Some("https://millida.net/u/danielgrash")),
-            ("DanielGrash", Some("https://millida.net/u/danielgrash")),
+            ("steve", Some("https://millida.net/u/steve")),
+            ("Steve", Some("https://millida.net/u/steve")),
             ("some_nick-2", Some("https://millida.net/u/some_nick-2")),
             ("", None),
             ("../admin", None),

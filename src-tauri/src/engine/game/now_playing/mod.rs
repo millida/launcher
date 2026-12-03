@@ -1,4 +1,4 @@
-// What is playing on the computer (title, artist, cover) is given to the Millida mod at the local address 127.0.0.1, with a random port and a key for each game launch, so the mod can show a player in the game.
+// What is playing on the computer (title, artist, cover, the player's volume, the list of player apps) is given to the Millida mod at the local address 127.0.0.1, with a random port and a key for each game launch, so the mod can show a player in the game.
 // None of it goes to the internet. On by default, turned off by the "gameMedia" setting. Works only in modpacks that have our mod.
 //! What plays on the computer, handed to the Millida mod's Dynamic Island over
 //! a loopback WebSocket. The contract is millida-mod/docs/media.md.
@@ -9,6 +9,8 @@ mod server;
 #[cfg(target_os = "linux")]
 mod mpris;
 #[cfg(windows)]
+mod mixer;
+#[cfg(windows)]
 mod smtc;
 
 #[cfg(target_os = "linux")]
@@ -16,7 +18,7 @@ use mpris as platform;
 #[cfg(windows)]
 use smtc as platform;
 
-use protocol::{Command, NowPlaying};
+use protocol::{Command, NowPlaying, Source, Sources};
 pub use protocol::PerfSample;
 use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::{broadcast, watch};
@@ -36,10 +38,43 @@ pub(crate) enum Control {
 
 type Controller = Box<dyn Fn(Control) + Send + Sync>;
 
+/// Where a platform reader publishes; both only notify the games when something changed.
+pub(crate) struct Outlets {
+    state: watch::Sender<Reading>,
+    sources: watch::Sender<Sources>,
+}
+
+impl Outlets {
+    pub(crate) fn reading(&self, reading: Reading) {
+        self.state.send_if_modified(|current| {
+            let same = match (current.as_deref(), reading.as_deref()) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.same_as(b),
+                _ => false,
+            };
+            if !same {
+                *current = reading;
+            }
+            !same
+        });
+    }
+
+    pub(crate) fn sources(&self, sources: Vec<Source>) {
+        self.sources.send_if_modified(|current| {
+            let changed = **current != sources;
+            if changed {
+                *current = Arc::new(sources);
+            }
+            changed
+        });
+    }
+}
+
 /// One reader of the system media session, shared by every running game and
 /// stopped when the last of them exits.
 pub(crate) struct Hub {
     state: watch::Receiver<Reading>,
+    sources: watch::Receiver<Sources>,
     control: Controller,
 }
 
@@ -53,8 +88,9 @@ impl Hub {
             return Some(hub);
         }
         let (publish, state) = watch::channel(None);
-        let control = platform::spawn(publish)?;
-        let hub = Arc::new(Hub { state, control });
+        let (listed, sources) = watch::channel(Sources::default());
+        let control = platform::spawn(Outlets { state: publish, sources: listed })?;
+        let hub = Arc::new(Hub { state, sources, control });
         *slot = Arc::downgrade(&hub);
         Some(hub)
     }
@@ -68,11 +104,16 @@ impl Hub {
     /// notices, and the island keeps seeing "nothing plays".
     fn silent() -> Arc<Hub> {
         let (_, state) = watch::channel(None);
-        Arc::new(Hub { state, control: Box::new(|_| {}) })
+        let (_, sources) = watch::channel(Sources::default());
+        Arc::new(Hub { state, sources, control: Box::new(|_| {}) })
     }
 
     pub(crate) fn state(&self) -> watch::Receiver<Reading> {
         self.state.clone()
+    }
+
+    pub(crate) fn sources(&self) -> watch::Receiver<Sources> {
+        self.sources.clone()
     }
 
     pub(crate) fn command(&self, command: Command) {

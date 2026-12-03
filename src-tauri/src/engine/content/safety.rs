@@ -220,12 +220,65 @@ fn names_millida(meta: &str, text: &str) -> bool {
     fabric || quilt
 }
 
+/// Jars already read and found not to patch our mod: `name|size|mtime`. A jar's contents do not
+/// change while its size and modification time stay, so a launch opens only new and changed jars
+/// (a hundred-mod build used to be opened jar by jar on every Play, seconds on a slow disk).
+fn patch_scan_memo(profile: &str) -> std::path::PathBuf {
+    profile_dir(profile).join("millida-patch-scan.json")
+}
+
+fn patch_scan_key(jar: &Jar) -> String {
+    let (size, mtime) = super::localmeta::file_stamp(&jar.path);
+    format!("{}|{}|{}", jar.file, size, mtime)
+}
+
+/// The files among `jars` (enabled ones only) that patch our mod, and the memo to store: the keys of
+/// every enabled jar found clean, old ones dropped. Unread jars are read side by side.
+fn scan_for_patches(jars: &[Jar], known: &std::collections::HashSet<String>) -> (Vec<String>, Vec<String>) {
+    let keyed: Vec<(&Jar, String)> = jars.iter().filter(|j| j.enabled).map(|j| (j, patch_scan_key(j))).collect();
+    let mut clean: Vec<String> = keyed.iter().filter(|(_, k)| known.contains(k)).map(|(_, k)| k.clone()).collect();
+    let todo: Vec<&(&Jar, String)> = keyed.iter().filter(|(_, k)| !known.contains(k)).collect();
+    let mut found: Vec<String> = vec![];
+    if !todo.is_empty() {
+        let lanes = todo.len().min(4);
+        let per = todo.len().div_ceil(lanes);
+        let done: Vec<Vec<(String, String, bool)>> = std::thread::scope(|s| {
+            let handles: Vec<_> = todo
+                .chunks(per)
+                .map(|chunk| {
+                    s.spawn(move || {
+                        chunk.iter().map(|(j, k)| (j.file.clone(), k.clone(), patches_millida(&j.path))).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+        });
+        for (file, key, patches) in done.into_iter().flatten() {
+            if patches {
+                found.push(file);
+            } else {
+                clean.push(key);
+            }
+        }
+    }
+    clean.sort();
+    (found, clean)
+}
+
 /// Turns off the add-ons of our mod before a launch with it. Returns the files
 /// turned off and the files that could not be.
 pub(crate) async fn disable_millida_patches(profile: &str) -> Result<(Vec<String>, Vec<String>), String> {
     let jars = jars_of(profile);
+    let memo = patch_scan_memo(profile);
     let found: Vec<String> = tauri::async_runtime::spawn_blocking(move || {
-        jars.into_iter().filter(|jar| jar.enabled && patches_millida(&jar.path)).map(|jar| jar.file).collect()
+        let mut known: Vec<String> = std::fs::read(&memo).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        known.sort();
+        let set: std::collections::HashSet<String> = known.iter().cloned().collect();
+        let (found, clean) = scan_for_patches(&jars, &set);
+        if clean != known {
+            let _ = write_json_atomic(&memo, &clean);
+        }
+        found
     })
     .await
     .map_err(|e| format!("фоновая задача прервалась: {e}"))?;

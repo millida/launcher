@@ -25,3 +25,7 @@
   --px-ol: var(--m-accent); --px-ol-w: 3px; --px-ft: transparent; --px-fb: rgba(0, 0, 0, 0.22); --px-fb-w: 4px;
 }
 .hz-new.on .hz-title b { color: var(--m-accent); }
+
+/* Mods of Horizon: build chips above the list. */
+.hz-builds { margin-bottom: 12px; flex-wrap: wrap; }
+.hz-mods .hz-badge { align-self: center; }

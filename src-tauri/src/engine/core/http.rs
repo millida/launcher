@@ -27,6 +27,61 @@ const TRIES: u32 = 3;
  */
 const RESUME_MIN_BYTES: u64 = 64 * 1024 * 1024;
 
+/// A file whose size or hash is known is checked at the end anyway, so a cut is continued from much
+/// less: client.jar (~25 MB) from piston-data cut off every time on the same slow line, and each retry
+/// started over (stall and timeout reports from ~50 players, 27-30.11.2026).
+const RESUME_VERIFIED_MIN_BYTES: u64 = 2 * 1024 * 1024;
+
+/// After the last route fails, the whole list is walked again this many times, with a growing pause:
+/// Mojang, then our mirror, then Mojang again. A line that dropped for ten seconds does not fail the install.
+const EXTRA_ROUNDS: usize = 2;
+
+fn round_pause(round: usize) -> Duration {
+    if cfg!(test) {
+        return Duration::from_millis(20);
+    }
+    Duration::from_secs(3 * round as u64)
+}
+
+/// Only a dead line, a hang or a throttle is worth another round; an answer like 404 or a wrong hash will not change.
+fn worth_another_round(err: &str) -> bool {
+    err.contains(super::mirror::NO_LINK) || is_stall(err) || is_throttled(err) || err.contains("обрыв загрузки") || is_transient(err)
+}
+
+const MIRROR_PATH: &str = "/launcher/dl?url=";
+
+/// An error that names our mirror reads as a bare address (the report code was the address itself, ~105
+/// players). The address of the mirror is replaced by the file's own host and the sentence says what happened.
+pub(crate) fn plain_route_error(err: &str) -> String {
+    let Some(at) = err.find(MIRROR_PATH) else { return err.to_string() };
+    let start = err[..at].rfind("http").unwrap_or(0);
+    let end = err[at..].find(char::is_whitespace).map_or(err.len(), |i| at + i);
+    let raw = &err[at + MIRROR_PATH.len()..end];
+    let raw = raw.trim_end_matches([':', ',', ';', ')']);
+    let tail_at = at + MIRROR_PATH.len() + raw.len();
+    let target = percent_decode(raw);
+    let host = url::Url::parse(&target).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(target);
+    format!("{}{} (через зеркало Millida){}", &err[..start], host, &err[tail_at..])
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 3 <= b.len() {
+            if let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// How long a launch waits for fresh metadata it already holds a copy of. Past
 /// it the copy is used and a late answer still lands in the cache for the next
 /// launch: a dead or filtered connection used to hold the game back for minutes
@@ -1022,6 +1077,17 @@ async fn fetch_via(
     if via.swap && routes.len() > 1 {
         routes.rotate_left(1);
     }
+    let verified = sum.is_some() || size.is_some();
+    for round in 0..=EXTRA_ROUNDS {
+        if round > 0 {
+            if !worth_another_round(&last) {
+                break;
+            }
+            tokio::time::sleep(round_pause(round)).await;
+            if cancelled(cancel) {
+                return Err(CANCELLED.into());
+            }
+        }
     for (ri, route) in routes.iter().enumerate() {
         let has_next = ri + 1 < routes.len();
         let mut attempt = 1;
@@ -1052,7 +1118,7 @@ async fn fetch_via(
                      * опаснее: файл дописался бы поверх чужого начала.
                      */
                     let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-                    resume_from = resume_after(&e, have);
+                    resume_from = resume_after(&e, have, verified);
                     if resume_from == 0 {
                         let _ = std::fs::remove_file(&part);
                     }
@@ -1083,7 +1149,8 @@ async fn fetch_via(
             attempt += 1;
         }
     }
-    Err(last)
+    }
+    Err(plain_route_error(&last))
 }
 
 /// Our mirror answers 429 when a parallel pack install outruns its per-address
@@ -1209,8 +1276,8 @@ async fn watch<F: std::future::Future>(fut: F, halt: &Halt, stop_on_pause: bool)
 /// скачанный кусок, и докачка поверх него даст файл, который не сойдётся уже
 /// никогда. Всё остальное — обрыв связи, ответ щита пятисоткой, закрытое
 /// соединение — портит только хвост, и его довозит следующая попытка.
-fn resume_after(err: &str, have: u64) -> u64 {
-    if have < RESUME_MIN_BYTES {
+fn resume_after(err: &str, have: u64, verified: bool) -> u64 {
+    if have < if verified { RESUME_VERIFIED_MIN_BYTES } else { RESUME_MIN_BYTES } {
         return 0;
     }
     if err.contains("контрольная сумма") || err.contains("размер") {
@@ -1915,7 +1982,40 @@ mod tests {
             ("https://x/y.zip → 502 Bad Gateway", 0, 0, "нечего продолжать"),
         ];
         for (err, have, want, why) in table {
-            assert_eq!(resume_after(err, have), want, "{}", why);
+            assert_eq!(resume_after(err, have, false), want, "{}", why);
+        }
+        let cut = "https://x/client.jar: обрыв загрузки (connection reset)";
+        let ten_mb = 10 * 1024 * 1024;
+        assert_eq!(resume_after(cut, ten_mb, true), ten_mb, "файл с известным размером или хешем докачивается и с десяти мегабайт");
+        assert_eq!(resume_after(cut, ten_mb, false), 0, "без сверки в конце мелочь качается заново");
+        assert_eq!(resume_after(cut, 1024, true), 0, "несколько килобайт проще получить заново");
+        assert_eq!(resume_after("https://x/client.jar: контрольная сумма не сошлась", ten_mb, true), 0, "битое не продолжаем");
+    }
+
+    /// Адрес нашего зеркала в тексте ошибки заменяется хостом самого файла: код отчёта был голым адресом.
+    #[test]
+    fn a_mirror_failure_names_the_file_host_not_the_mirror_address() {
+        let mirror = "https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fpiston-data.mojang.com%2Fv1%2Fobjects%2Fabc%2Fclient.jar";
+        let first = plain_route_error(&format!("{}: нет связи (operation timed out)", mirror));
+        assert!(first.starts_with("piston-data.mojang.com (через зеркало Millida): нет связи"), "got {first:?}");
+        assert!(!first.contains("api.millida.net") && !first.contains("%3A"), "got {first:?}");
+        let second = plain_route_error(&format!("{}: timed out — no data for 10 s", mirror));
+        assert!(second.contains("timed out — no data for") && !second.contains("launcher/dl"), "классификатор страницы читает «timed out»: {second:?}");
+        let direct = "https://piston-data.mojang.com/a/client.jar: нет связи (reset)";
+        assert_eq!(plain_route_error(direct), direct, "прямой адрес остаётся как есть");
+    }
+
+    #[test]
+    fn only_a_changeable_failure_earns_another_round() {
+        let table: [(&str, bool); 5] = [
+            ("https://x/c.jar: нет связи (operation timed out)", true),
+            ("https://x/c.jar: timed out — no data for 10 s", true),
+            ("https://x/c.jar: обрыв загрузки (reset)", true),
+            ("https://x/c.jar: контрольная сумма не сошлась", false),
+            ("https://x/c.jar: 404 Not Found", false),
+        ];
+        for (err, want) in table {
+            assert_eq!(worth_another_round(err), want, "{}", err);
         }
     }
 
@@ -2887,8 +2987,8 @@ mod launch_speed_tests {
             "the page's error classifier (errorKind.ts) reads this phrase as a timeout: {err}"
         );
         assert!(!dest.exists(), "nothing half-written is left under the final name");
-        assert!(started.elapsed() < Duration::from_secs(8), "three quarter-second tries, not three minutes");
-        assert_eq!(seen.load(Ordering::Relaxed), 3, "the same route is retried while it is the only one");
+        assert!(started.elapsed() < Duration::from_secs(8), "nine quarter-second tries, not minutes");
+        assert_eq!(seen.load(Ordering::Relaxed), TRIES as usize * (EXTRA_ROUNDS + 1), "the same route is retried in every round while it is the only one");
     }
 
     /// A byte every 40 ms, as long as anyone listens.

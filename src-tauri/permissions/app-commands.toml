@@ -93,6 +93,8 @@ permissions = [
   "allow-breaking-stages",
   "allow-list-mods",
   "allow-toggle-mod",
+  "allow-disable-mods-named",
+  "allow-restore-removed-deps",
   "allow-delete-mod",
   "allow-delete-profile",
   "allow-rename-profile",
@@ -129,6 +131,9 @@ permissions = [
   "allow-horizon-state",
   "allow-horizon-state-for",
   "allow-set-horizon",
+  "allow-horizon-mods-state",
+  "allow-horizon-mod-install",
+  "allow-horizon-mod-remove",
   "allow-horizon-java-once",
   "allow-linux-tools-state",
   "allow-set-linux-tools",
@@ -142,6 +147,7 @@ permissions = [
   "allow-set-pack-visibility",
   "allow-load-profile-settings",
   "allow-set-profile-gpu",
+  "allow-set-profile-cds",
   "allow-milli-files-list",
   "allow-milli-files-read",
   "allow-milli-files-write",
@@ -294,6 +300,7 @@ permissions = [
   "allow-repair-profile",
   "allow-cache-size",
   "allow-clear-cache",
+  "allow-free-disk-space",
   "allow-disk-usage",
   "allow-clean-old-logs",
   "allow-is-flatpak",
@@ -317,7 +324,6 @@ permissions = [
   "allow-set-ui-pref",
   "allow-overlay-state",
   "allow-overlay-set-enabled",
-  "allow-overlay-set-hotkey",
   "allow-overlay-notify",
   "allow-overlay-set-toasts",
   "allow-overlay-set-card-ms",
@@ -384,7 +390,8 @@ permissions = [
   "allow-party-voice-deafen",
   "allow-party-voice-members",
   "allow-party-voice-bind",
-  "allow-party-voice-audio"
+  "allow-party-voice-audio",
+  "allow-party-voice-volume"
 ]
 
 [[set]]

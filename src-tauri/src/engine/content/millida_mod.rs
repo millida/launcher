@@ -337,14 +337,18 @@ async fn run_install(app: &AppHandle, profile: String, wait: Option<Duration>) -
     job.finish(app, res)
 }
 
-const LAUNCH_WAIT: Duration = Duration::from_secs(8);
+const LAUNCH_WAIT: Duration = Duration::from_secs(12);
+
+/// The jar is already on its way (the background prefetch or an earlier launch started it): the
+/// launch joins that download and gives it longer, with a countdown, instead of dropping the mod.
+const LAUNCH_WAIT_ACTIVE: Duration = Duration::from_secs(30);
 
 /// Rounds of the whole download after its own quick retries gave up, started
 /// further along the doubling so a round never comes sooner than the last retry.
 const PATIENT_ROUNDS: u32 = 6;
 const ROUND_BACKOFF_FROM: u32 = 3;
 
-const FETCH_LATER: &str = "Сервер косметики сейчас перегружен — сборка запускается без новой версии мода, она докачается в фоне и встанет при следующем запуске";
+pub(crate) const FETCH_LATER: &str = "Запускаем без мода, он догрузится к следующему запуску";
 
 #[derive(Clone)]
 struct JarSource {
@@ -418,6 +422,95 @@ fn shared_fetch(src: JarSource) -> SharedFetch {
     fetch
 }
 
+/// Where the jar of the variant the state picked comes from, and what it must hash to.
+fn jar_source(manifest: &Value, state: &MillidaModState) -> Result<JarSource, String> {
+    let version = manifest["version"].as_str().unwrap_or("");
+    let variant = manifest["variants"]
+        .as_array()
+        .and_then(|variants| {
+            variants.iter().find(|v| v["artifact"].as_str().unwrap_or("").replace("{version}", version) == state.available)
+        })
+        .ok_or("Вариант мода пропал из каталога")?;
+    let sha256 = variant["sha256"].as_str().unwrap_or("");
+    if sha256.is_empty() {
+        return Err("Каталог не дал контрольную сумму файла".into());
+    }
+    let base = manifest["baseUrl"].as_str().filter(|b| mod_base_allowed(b)).unwrap_or(MOD_BASE);
+    Ok(JarSource {
+        url: format!("{}/{}", base.trim_end_matches('/'), state.available),
+        artifact: state.available.clone(),
+        sha256: sha256.to_string(),
+        size: variant["size"].as_u64(),
+    })
+}
+
+fn fetch_running(artifact: &str) -> bool {
+    in_flight().lock().unwrap_or_else(|e| e.into_inner()).contains_key(artifact)
+}
+
+/// A launch that waits for the jar tells the player how long, once a second, and gives up with
+/// `FETCH_LATER` only when the budget is gone; the download itself goes on either way.
+async fn fetch_jar_reporting(app: &AppHandle, job: &Job, src: JarSource, wait: Option<Duration>) -> Result<PathBuf, String> {
+    let Some(limit) = wait else { return fetch_jar(src, None).await };
+    let began = std::time::Instant::now();
+    let mut fetch = shared_fetch(src);
+    loop {
+        let left = limit.saturating_sub(began.elapsed());
+        if left.is_zero() {
+            return Err(FETCH_LATER.into());
+        }
+        match tokio::time::timeout(left.min(Duration::from_secs(1)), &mut fetch).await {
+            Ok(res) => return res,
+            Err(_) => {
+                job.check()?;
+                let pct = 45.0 + 45.0 * (began.elapsed().as_secs_f32() / limit.as_secs_f32()).min(1.0);
+                job.emit(app, pct, &launch_wait_text(left));
+            }
+        }
+    }
+}
+
+fn launch_wait_text(left: Duration) -> String {
+    format!("Мод Millida догружается — запустим с ним через {} с", left.as_secs().max(1))
+}
+
+/// Brings the newest jar of every build's mod into the launcher cache ahead of Play, so a launch
+/// finds a jar already checked by sha256 and copies it. Run after the launcher starts and on a
+/// timer: a new release in variants.json is fetched within minutes of landing.
+pub(crate) async fn prefetch_mod_jars() -> usize {
+    if !millida_mod_enabled() {
+        return 0;
+    }
+    let Ok(list) = manifest(ManifestSource::Fresh).await else { return 0 };
+    let mut seen = std::collections::HashSet::new();
+    let mut got = 0;
+    for entry in load_profiles() {
+        if !millida_mod_wanted(&entry.name) {
+            continue;
+        }
+        let Ok(state) = mod_state(entry.name.clone(), ManifestSource::Launch).await else { continue };
+        if state.available.is_empty() || !seen.insert(state.available.clone()) {
+            continue;
+        }
+        let Ok(src) = jar_source(&list, &state) else { continue };
+        if shared_fetch(src).await.is_ok() {
+            got += 1;
+        }
+    }
+    got
+}
+
+/// First look a minute after start (the lobby comes first), then every half hour.
+pub(crate) fn arm_mod_prefetch() {
+    tauri::async_runtime::spawn(async {
+        tokio::time::sleep(Duration::from_secs(45)).await;
+        loop {
+            let _ = prefetch_mod_jars().await;
+            tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+        }
+    });
+}
+
 async fn fetch_jar(src: JarSource, wait: Option<Duration>) -> Result<PathBuf, String> {
     let fetch = shared_fetch(src);
     match wait {
@@ -459,37 +552,17 @@ async fn install_job(app: &AppHandle, job: &Job, profile: String, wait: Option<D
         return Err(if state.reason.is_empty() { "Мод не подошёл к сборке".into() } else { state.reason });
     }
     let manifest = manifest(source).await?;
-    let version = manifest["version"].as_str().unwrap_or("");
-    let variant = manifest["variants"]
-        .as_array()
-        .and_then(|variants| {
-            variants.iter().find(|v| {
-                v["artifact"].as_str().unwrap_or("").replace("{version}", version) == state.available
-            })
-        })
-        .ok_or("Вариант мода пропал из каталога")?;
-
-    let sha256 = variant["sha256"].as_str().unwrap_or("");
-    if sha256.is_empty() {
-        return Err("Каталог не дал контрольную сумму файла".into());
-    }
-    let base = manifest["baseUrl"].as_str().filter(|b| mod_base_allowed(b)).unwrap_or(MOD_BASE);
-    let url = format!("{}/{}", base.trim_end_matches('/'), state.available);
-
+    let src = jar_source(&manifest, &state)?;
     let mods = profile_dir(&profile).join("mods");
     std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
     let dest = safe_child(&mods, &state.available)?;
     job.check()?;
     job.emit(app, 45.0, "Скачиваем…");
-    let src = JarSource {
-        url,
-        artifact: state.available.clone(),
-        sha256: sha256.to_string(),
-        size: variant["size"].as_u64(),
-    };
-    let cached = fetch_jar(src, wait.map(|w| w.saturating_sub(started.elapsed()))).await?;
+    let sha256 = src.sha256.clone();
+    let budget = wait.map(|w| if fetch_running(&src.artifact) { w.max(LAUNCH_WAIT_ACTIVE) } else { w });
+    let cached = fetch_jar_reporting(app, job, src, budget.map(|w| w.saturating_sub(started.elapsed()))).await?;
     job.check()?;
-    let (check_path, check_sum) = (cached.clone(), sha256.to_string());
+    let (check_path, check_sum) = (cached.clone(), sha256.clone());
     let intact = tokio::task::spawn_blocking(move || file_is(&check_path, &check_sum)).await.unwrap_or(false);
     if !intact {
         let _ = std::fs::remove_file(&cached);
@@ -1783,7 +1856,29 @@ mod tests {
             .map(|round| throttle_pause(round + ROUND_BACKOFF_FROM - 1, None, 1.0))
             .sum();
         assert!(total <= Duration::from_secs(15 * 60), "the worst case schedule runs {:?}", total);
-        assert!(LAUNCH_WAIT <= Duration::from_secs(10), "a launch must not stand on the mod longer than a few seconds");
+        assert!(LAUNCH_WAIT <= Duration::from_secs(15), "a launch must not stand on a cold download longer than a few seconds");
+        assert!(LAUNCH_WAIT_ACTIVE <= Duration::from_secs(30) && LAUNCH_WAIT_ACTIVE > LAUNCH_WAIT);
+    }
+
+    #[test]
+    fn the_wait_text_counts_down_and_the_fallback_tells_the_truth() {
+        assert_eq!(launch_wait_text(Duration::from_millis(400)), "Мод Millida догружается — запустим с ним через 1 с");
+        assert_eq!(launch_wait_text(Duration::from_secs(9)), "Мод Millida догружается — запустим с ним через 9 с");
+        assert!(!FETCH_LATER.contains("перегружен"));
+    }
+
+    #[test]
+    fn jar_source_takes_sha_and_url_from_the_list() {
+        let list = json!({"version":"0.2.55","baseUrl":"https://evil.example/x","variants":[
+            {"id":"a","artifact":"millida-mod-{version}-a.jar","sha256":"ab12","size":22}]});
+        let state = MillidaModState { available: "millida-mod-0.2.55-a.jar".into(), ..Default::default() };
+        let src = jar_source(&list, &state).unwrap();
+        assert_eq!(src.url, "https://cdn.millida.net/mod/millida-mod-0.2.55-a.jar");
+        assert_eq!((src.sha256.as_str(), src.size), ("ab12", Some(22)));
+        let gone = MillidaModState { available: "other.jar".into(), ..Default::default() };
+        assert!(jar_source(&list, &gone).is_err());
+        let no_sum = json!({"version":"1","variants":[{"artifact":"x.jar","sha256":""}]});
+        assert!(jar_source(&no_sum, &MillidaModState { available: "x.jar".into(), ..Default::default() }).is_err());
     }
 
     #[test]

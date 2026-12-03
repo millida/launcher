@@ -6,6 +6,7 @@ import { Rays } from '../reward/RewardReveal'
 import { useDaily } from '../../state/daily'
 import { usePlus } from '../../state/plus'
 import { nextResetAt, passCols, readyCells, type Row, type TrackReward } from '../daily/track'
+import { ladderOf, nextStep } from '../daily/streak'
 import { shardWord, word } from './rarity'
 import { Countdown, Shard } from './parts'
 import './gift.css'
@@ -47,6 +48,12 @@ export function FreeDaily() {
     if (cell) {
       const col = cols[cell.day - 1]
       return { cell, ready: true, reward: pick(cell.row === 'free' ? col.free : col.plus) }
+    }
+    // Огонёк: между вехами клетки пустые — показываем награду ближайшей вехи, а не подарок-заглушку.
+    const ladder = ladderOf(status)
+    if (ladder) {
+      const step = nextStep(ladder)
+      return { cell: null, ready: false, reward: step ? pick(step.free) : null }
     }
     const next = cols.find((c) => c.freeState === 'future')
     return { cell: null, ready: false, reward: next ? pick(next.free) : null }

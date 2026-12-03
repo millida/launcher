@@ -167,7 +167,7 @@ export function FriendRow({
               className="fr-menu fr-menu-float"
               data-private
               data-section="friend_menu"
-              style={{ position: 'fixed', right: at.right, top: at.top, bottom: at.bottom, width: MENU_W }}
+              style={{ position: 'fixed', right: at.right, top: at.top ?? 'auto', bottom: at.bottom ?? 'auto', width: MENU_W }}
               onClick={(e) => e.stopPropagation()}
             >
               {canJoin ? (

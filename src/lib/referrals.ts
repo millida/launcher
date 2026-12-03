@@ -1,5 +1,6 @@
 // Inviting friends: requests to the Millida API (invite status, rewards). The core adds the token.
 import { api } from './api'
+import type { ItemRef } from './rubies'
 import { pluralForm as plural, t } from '../i18n'
 
 export type InviteFriendStatus = 'pending' | 'qualified' | 'rejected'
@@ -58,6 +59,11 @@ export interface InviteOverview {
   friends: InviteFriend[]
   invitedBy: { nickname: string | null; status: InviteFriendStatus } | null
   canApply: boolean
+  /**
+   * Акция месяца (декабрь — «Посох Деда Мороза»): вещь за друга сверх ступени.
+   * `waiting` — друг засчитан, вещь придёт через 72 часа. Старая служба не шлёт.
+   */
+  season?: { item: ItemRef; endsAt: string; state: 'none' | 'waiting' | 'granted' } | null
 }
 
 export const loadInvites = () => api<InviteOverview>('/launcher/referrals/me')

@@ -44,7 +44,10 @@
 .pty-steps li.done::before { background: var(--m-accent); }
 .pty-steps li.now { color: #06200e; background-color: #ffd23f; }
 .pty-steps li.now::before { background: #06200e; color: #ffd23f; }
-.pty-mates { display: flex; flex-direction: column; gap: 4px; }
+/* Состав сжимается и листается, а не выталкивает поле чата за край панели. */
+.pty-mates { display: flex; flex-direction: column; gap: 4px; flex: 0 1 auto; min-height: 80px; overflow-y: auto; scrollbar-width: none; }
+.pty-mates::-webkit-scrollbar { display: none; }
+.pty-mate { flex: none; }
 .pty-mate {
   display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 5px;
   background-color: rgba(255, 255, 255, 0.05);
@@ -69,6 +72,13 @@
 /* Кик и жалоба не шумят, пока на строку не навели. */
 .pty-mate .pty-ico { opacity: 0.45; }
 .pty-mate:hover .pty-ico, .pty-mate .pty-ico:focus-visible { opacity: 1; }
+
+/* Громкость человека: ползунок прямо в его строке, без всплывашки (её резал бы срез панели). */
+.pty-mate.tune > b { flex: 0 1 auto; max-width: 92px; }
+.pty-vol { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; margin-inline-start: 4px; }
+.pty-vol i { flex: none; width: 38px; font: 800 12px/1 var(--m-font); font-style: normal; text-align: end; color: var(--m-fg-muted); font-variant-numeric: tabular-nums; }
+.pty-mate .pty-vol-btn.on { opacity: 1; color: var(--m-accent); }
+.pty-mate .pty-vol-btn.off { opacity: 1; color: var(--m-danger); }
 
 /* ---------- Голос: на своей строке ---------- */
 .pty-mini {
@@ -124,7 +134,7 @@
 
 /* ---------- Чат ---------- */
 .pty-chat {
-  flex: 1; min-height: 84px; display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 10px; overflow-y: auto;
+  flex: 1 1 0; min-height: 44px; display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 10px; overflow-y: auto;
   background-color: rgba(0, 0, 0, 0.28); clip-path: var(--px-5);
   scrollbar-width: thin;
 }
@@ -187,5 +197,14 @@
 
 /* Узкое и низкое окно: панель не должна лечь на док и на фигурки. */
 @media (max-width: 1180px) { .pty { width: 300px; } }
-@media (max-height: 760px) { .pty { gap: 8px; } .pty-where-list { max-height: 32px; } }
+/* Окно ниже 860 (по умолчанию лаунчер 1200×760): шаги уходят — их дублируют «Готов» и отсчёт,
+   а поле сообщения и «Куда идём?» остаются видны. 30.11.2026 они резались краем панели. */
+@media (max-height: 860px) {
+  .pty { gap: 8px; }
+  .pty-steps { display: none; }
+  .pty-where-list { max-height: 32px; }
+  .pty-offer { padding: 8px 10px 12px; gap: 4px 10px; }
+  .pty-offer-title { font-size: 18px; }
+  :root .pty-offer .btn.sm { height: 30px; }
+}
 @media (min-width: 1800px) { .pty { zoom: 1.25; } }

@@ -47,10 +47,48 @@ fn installer_tail(out: &std::process::Output) -> String {
     tail.chars().take(400).collect()
 }
 
+/// The installer's processors download on their own (Java's sockets, not ours), and a line dropped or a host
+/// that did not answer ends them with one of these. 24 players in 3 days (30.11.2026): "Failed to run
+/// processor: java.net.ConnectException: Connection timed out".
+const NETWORK_MARKS: [&str; 7] = [
+    "ConnectException",
+    "SocketTimeoutException",
+    "UnknownHostException",
+    "SocketException",
+    "Connection timed out",
+    "Connection reset",
+    "Read timed out",
+];
+
+fn installer_network_failure(out: &std::process::Output) -> bool {
+    if out.status.success() {
+        return false;
+    }
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+    NETWORK_MARKS.iter().any(|m| said.contains(m))
+}
+
+/// Pauses before the repeats of an installer that lost its network (the line often comes back within seconds).
+const INSTALLER_NET_PAUSES: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(15)];
+
+/// A wait that a cancel of «Играть» cuts short.
+fn pause_unless_stopped(total: Duration, stop: Option<&Halt>) {
+    let end = std::time::Instant::now() + total;
+    while std::time::Instant::now() < end && !stop.is_some_and(|s| s.cancelled()) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 fn installer_failure(out: &std::process::Output) -> String {
     let tail = installer_tail(out);
     if tail.is_empty() {
         return "Инсталлер загрузчика завершился с ошибкой и ничего не сообщил — чаще всего это антивирус или нет доступа к папке игры".into();
+    }
+    if installer_network_failure(out) {
+        return format!(
+            "Инсталлер загрузчика завершился с ошибкой: {} — не удалось связаться с сервером библиотек: проверь интернет, VPN и антивирус и нажми «Играть» ещё раз",
+            tail
+        );
     }
     format!("Инсталлер загрузчика завершился с ошибкой: {}", tail)
 }
@@ -1643,10 +1681,25 @@ async fn forge_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: O
                     // The takeover must never cost an install the published
                     // installer would have finished, so its failure is
                     // answered by the installer as it ships.
-                    if shadow.is_some() && !taken.status.success() && !stop.as_ref().is_some_and(|s| s.cancelled()) {
-                        return run_installer(&jp, &ip, &rp, None, stop.as_deref());
+                    let cancelled = || stop.as_ref().is_some_and(|s| s.cancelled());
+                    let mut out = if shadow.is_some() && !taken.status.success() && !cancelled() {
+                        run_installer(&jp, &ip, &rp, None, stop.as_deref())?
+                    } else {
+                        taken
+                    };
+                    // A network failure inside the installer is repeated after a pause: what its processors
+                    // already laid down stays, and a dropped line is usually back within seconds.
+                    for pause in INSTALLER_NET_PAUSES {
+                        if !installer_network_failure(&out) || cancelled() {
+                            break;
+                        }
+                        pause_unless_stopped(pause, stop.as_deref());
+                        if cancelled() {
+                            break;
+                        }
+                        out = run_installer(&jp, &ip, &rp, None, stop.as_deref())?;
                     }
-                    Ok(taken)
+                    Ok::<_, String>(out)
                 }).await.map_err(|e| e.to_string())??;
                 let _ = std::fs::remove_file(&inst);
                 if !out.status.success() {
@@ -2036,6 +2089,12 @@ mod tests {
 
         let only_stdout = installer_failure(&output(1, "Failed to download library", ""));
         assert!(only_stdout.contains("Failed to download library"), "installers print to stdout too, got {only_stdout:?}");
+
+        let dropped = installer_failure(&output(1, "", "Failed to run processor: java.net.ConnectException: Connection timed out"));
+        assert!(dropped.contains("ConnectException") && dropped.contains("ещё раз"), "a dropped line says what to do, got {dropped:?}");
+        assert!(installer_network_failure(&output(1, "", "java.net.SocketException: Connection reset")), "a reset is a network failure");
+        assert!(!installer_network_failure(&output(1, "", "java.io.FileNotFoundException: access denied")), "a disk failure is not repeated");
+        assert!(!installer_network_failure(&output(0, "", "ConnectException logged and survived")), "a finished install is never repeated");
 
         let mute = installer_failure(&output(1, "  
 ", ""));

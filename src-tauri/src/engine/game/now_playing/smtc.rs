@@ -1,11 +1,11 @@
-// Windows: reads what the player app is playing through the system SMTC interface: title, artist, cover, position, commands. Goes only to the local mod in the game, not to the internet.
+// Windows: reads what the player app is playing through the system SMTC interface: title, artist, cover, position, the player's volume, the list of players, commands. Goes only to the local mod in the game, not to the internet.
 use super::cover::{CoverCache, MAX_SOURCE_BYTES};
-use super::protocol::{clip, Command, Cover, NowPlaying};
-use super::{Control, Controller, Reading};
+use super::mixer;
+use super::protocol::{clip, source_ids, Command, Cover, NowPlaying, Source, MAX_SOURCES};
+use super::{Control, Controller, Outlets, Reading};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::watch;
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
@@ -26,7 +26,7 @@ enum Event {
     Playback,
 }
 
-pub(super) fn spawn(publish: watch::Sender<Reading>) -> Option<Controller> {
+pub(super) fn spawn(publish: Outlets) -> Option<Controller> {
     let (tx, rx) = channel();
     let events = tx.clone();
     std::thread::Builder::new()
@@ -59,8 +59,8 @@ struct Watched {
 }
 
 impl Watched {
-    fn attach(manager: &Manager, events: &Sender<Event>) -> Option<Watched> {
-        let session = preferred(manager)?;
+    fn attach(manager: &Manager, events: &Sender<Event>, pinned: Option<&str>) -> Option<Watched> {
+        let session = preferred(manager, pinned)?;
         let media = session.MediaPropertiesChanged(&notify(events, || Event::Media)).ok()?;
         let playback = session.PlaybackInfoChanged(&notify(events, || Event::Playback)).unwrap_or_default();
         let timeline = session.TimelinePropertiesChanged(&notify(events, || Event::Playback)).unwrap_or_default();
@@ -107,6 +107,35 @@ fn media_sessions(manager: &Manager) -> Vec<Session> {
     (0..count).filter_map(|i| sessions.GetAt(i).ok()).filter(is_media).collect()
 }
 
+fn app_id(session: &Session) -> String {
+    session.SourceAppUserModelId().map(|id| id.to_string()).unwrap_or_default()
+}
+
+/// Media sessions with the ids the `sources` line hands out; a `source` command is honoured only for these.
+fn listed(manager: &Manager) -> Vec<(String, Session)> {
+    let sessions = media_sessions(manager);
+    let raw: Vec<String> = sessions.iter().map(app_id).collect();
+    source_ids(raw.iter().map(String::as_str)).into_iter().zip(sessions).collect()
+}
+
+fn pinned_session(manager: &Manager, pinned: Option<&str>) -> Option<Session> {
+    let pinned = pinned?;
+    listed(manager).into_iter().find(|(id, _)| id == pinned).map(|(_, session)| session)
+}
+
+fn sources(known: &[(String, Session)], watched: Option<&Watched>) -> Vec<Source> {
+    known
+        .iter()
+        .take(MAX_SOURCES)
+        .map(|(id, session)| Source {
+            id: id.clone(),
+            app: app_name(&app_id(session)),
+            playing: is_playing(session),
+            current: watched.is_some_and(|w| w.session == *session),
+        })
+        .collect()
+}
+
 fn current_media(manager: &Manager) -> Option<Session> {
     manager.GetCurrentSession().ok().filter(is_media)
 }
@@ -115,7 +144,10 @@ fn playing_elsewhere(manager: &Manager) -> Option<Session> {
     media_sessions(manager).into_iter().find(is_playing)
 }
 
-fn preferred(manager: &Manager) -> Option<Session> {
+fn preferred(manager: &Manager, pinned: Option<&str>) -> Option<Session> {
+    if let Some(chosen) = pinned_session(manager, pinned) {
+        return Some(chosen);
+    }
     let current = current_media(manager);
     if current.as_ref().is_some_and(is_playing) {
         return current;
@@ -123,7 +155,10 @@ fn preferred(manager: &Manager) -> Option<Session> {
     playing_elsewhere(manager).or(current)
 }
 
-fn should_switch(manager: &Manager, watched: Option<&Watched>) -> bool {
+fn should_switch(manager: &Manager, watched: Option<&Watched>, pinned: Option<&str>) -> bool {
+    if let Some(chosen) = pinned_session(manager, pinned) {
+        return watched.is_none_or(|w| w.session != chosen);
+    }
     if watched.is_some_and(|w| is_playing(&w.session)) {
         return false;
     }
@@ -133,14 +168,16 @@ fn should_switch(manager: &Manager, watched: Option<&Watched>) -> bool {
     }
 }
 
-fn run(events: &Sender<Event>, rx: Receiver<Event>, publish: &watch::Sender<Reading>) {
+fn run(events: &Sender<Event>, rx: Receiver<Event>, publish: &Outlets) {
     let Ok(manager) = Manager::RequestAsync().and_then(|op| op.get()) else { return };
     let session_token = manager.CurrentSessionChanged(&notify(events, || Event::Session)).ok();
     let sessions_token = manager.SessionsChanged(&notify(events, || Event::Session)).ok();
     let mut covers = CoverCache::default();
-    let mut watched = Watched::attach(&manager, events);
+    let mut pinned: Option<String> = None;
+    let mut watched = Watched::attach(&manager, events, None);
     let mut media = watched.as_ref().and_then(|w| read_media(&w.session, &mut covers));
-    publish_reading(publish, read(watched.as_ref(), media.as_ref()));
+    publish.reading(read(watched.as_ref(), media.as_ref()));
+    publish.sources(sources(&listed(&manager), watched.as_ref()));
     loop {
         let first = match rx.recv_timeout(RESCAN) {
             Ok(event) => Some(event),
@@ -148,10 +185,8 @@ fn run(events: &Sender<Event>, rx: Receiver<Event>, publish: &watch::Sender<Read
             Err(RecvTimeoutError::Disconnected) => break,
         };
         let (mut session_changed, mut media_changed) = (false, false);
-        if first.is_none() {
-            if !should_switch(&manager, watched.as_ref()) {
-                continue;
-            }
+        // The rescan also catches what no event reports: a volume moved in the mixer, another player starting.
+        if first.is_none() && should_switch(&manager, watched.as_ref(), pinned.as_deref()) {
             session_changed = true;
         }
         let mut next = first;
@@ -169,6 +204,12 @@ fn run(events: &Sender<Event>, rx: Receiver<Event>, publish: &watch::Sender<Read
                     }
                     return;
                 }
+                Event::Control(Control::Command(Command::Source(id))) => {
+                    if listed(&manager).iter().any(|(known, _)| *known == id) {
+                        pinned = Some(id);
+                        session_changed = true;
+                    }
+                }
                 Event::Control(Control::Command(command)) => {
                     if let Some(w) = &watched {
                         send_command(&w.session, command);
@@ -180,32 +221,24 @@ fn run(events: &Sender<Event>, rx: Receiver<Event>, publish: &watch::Sender<Read
             }
             next = rx.try_recv().ok();
         }
+        let known = listed(&manager);
+        if pinned.as_ref().is_some_and(|p| !known.iter().any(|(id, _)| id == p)) {
+            pinned = None;
+            session_changed = true;
+        }
         if session_changed {
             if let Some(w) = watched.take() {
                 w.detach();
             }
-            watched = Watched::attach(&manager, events);
+            watched = Watched::attach(&manager, events, pinned.as_deref());
             media_changed = true;
         }
         if media_changed {
             media = watched.as_ref().and_then(|w| read_media(&w.session, &mut covers));
         }
-        publish_reading(publish, read(watched.as_ref(), media.as_ref()));
+        publish.reading(read(watched.as_ref(), media.as_ref()));
+        publish.sources(sources(&known, watched.as_ref()));
     }
-}
-
-fn publish_reading(publish: &watch::Sender<Reading>, reading: Reading) {
-    publish.send_if_modified(|current| {
-        let same = match (current.as_deref(), reading.as_deref()) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.same_as(b),
-            _ => false,
-        };
-        if !same {
-            *current = reading;
-        }
-        !same
-    });
 }
 
 fn send_command(session: &Session, command: Command) {
@@ -218,6 +251,11 @@ fn send_command(session: &Session, command: Command) {
             let start = session.GetTimelineProperties().and_then(|t| t.StartTime()).map(|s| s.Duration).unwrap_or(0);
             session.TryChangePlaybackPositionAsync(seek_ticks(start, ms))
         }
+        Command::Volume(level) => {
+            mixer::set_level(&app_id(session), level);
+            return;
+        }
+        Command::Source(_) => return,
     };
 }
 
@@ -281,17 +319,18 @@ fn read(watched: Option<&Watched>, media: Option<&Media>) -> Reading {
             ))
         })
         .unwrap_or((0, 0));
-    let app = session.SourceAppUserModelId().map(|id| app_name(&id.to_string())).unwrap_or_default();
+    let id = app_id(session);
     Some(Arc::new(NowPlaying {
         title: clip(&media.title),
         artist: clip(&media.artist),
-        app,
+        app: app_name(&id),
         position_ms,
         duration_ms,
         playing,
         can_seek: duration_ms > 0 && can_seek(session),
         sampled: Instant::now(),
         cover: media.cover.clone(),
+        volume: mixer::level(&id),
     }))
 }
 

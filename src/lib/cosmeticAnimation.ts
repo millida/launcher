@@ -154,6 +154,13 @@ export function readAnimations(source: unknown): Record<string, AnimationClip> {
   return clips
 }
 
+/** A point of the uniform Catmull-Rom spline from p1 (t=0) to p2 (t=1); p0 and p3 are the keys around them. */
+export function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t
+  const t3 = t2 * t
+  return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (3 * p1 - p0 - 3 * p2 + p3) * t3)
+}
+
 function at(list: Keyframe[], clock: MolangClock, fallback: number): [number, number, number] {
   if (!list.length) return [fallback, fallback, fallback]
   const time = clock.animTime
@@ -168,14 +175,20 @@ function at(list: Keyframe[], clock: MolangClock, fallback: number): [number, nu
     if (time < from.time || time > to.time) continue
     const span = to.time - from.time
     const k = span <= 0 ? 0 : (time - from.time) / span
-    // The key the curve leaves sets its easing: the game eases a segment by its opening key.
-    const t = from.interpolation === 'catmullrom' ? k * k * (3 - 2 * k) : k
     const start = resolved(from.value, clock)
     const target = resolved(to.before ?? to.value, clock)
+    // The key the curve leaves sets its easing. Catmull-Rom runs through the neighbouring keys as
+    // Blockbench draws it: eased per segment, the motion stopped at every key and jerked (the
+    // "Hot cocoa" sip, portal bug 02.12).
+    if (from.interpolation === 'catmullrom') {
+      const before = i > 0 ? resolved((list[i - 1] as Keyframe).value, clock) : start
+      const after = i + 2 < list.length ? resolved((list[i + 2] as Keyframe).before ?? (list[i + 2] as Keyframe).value, clock) : target
+      return [0, 1, 2].map((c) => catmullRom(before[c]!, start[c]!, target[c]!, after[c]!, k)) as [number, number, number]
+    }
     return [
-      start[0] + (target[0] - start[0]) * t,
-      start[1] + (target[1] - start[1]) * t,
-      start[2] + (target[2] - start[2]) * t,
+      start[0] + (target[0] - start[0]) * k,
+      start[1] + (target[1] - start[1]) * k,
+      start[2] + (target[2] - start[2]) * k,
     ]
   }
   return resolved(last.value, clock)

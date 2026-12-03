@@ -358,3 +358,9 @@ export function rowTotals(cols: TrackCol[], row: Row) {
   }
   return { shards, rubies, chests }
 }
+
+/** «30 д 12 ч», а в последние сутки — «12:34:56»: сколько осталось до конца события. */
+export function eventLeft(ms: number): string {
+  if (ms >= DAY_MS) return t('{d} д {h} ч', { d: Math.floor(ms / DAY_MS), h: Math.floor((ms % DAY_MS) / 3_600_000) })
+  return timerText(ms)
+}

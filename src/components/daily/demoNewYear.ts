@@ -2,8 +2,9 @@ import type { ChestTier, NextSeason, Rarity, Reward, RewardItem, Rules, SeasonRo
 import { FRAGMENTS_NEED } from './chestDrops'
 
 /**
- * ТОЛЬКО DEV: новогодний сезон на 31 клетку для демо-входа
- * (`?preview=user&daily-newyear=1`) и витрины preview.html (`&newyear=1`).
+ * Новогодний сезон на 31 клетку для демо-входа (`?preview=user&daily-newyear=1`),
+ * витрины preview.html (`&newyear=1`) и локального режима тестировщиков в релизе
+ * (lib/nyLocal: свой чанк, грузится, только когда его включили в «Новый год · тест»).
  *
  * Награды здесь — ЗАГЛУШКИ по простому правилу, не настоящая таблица: дерево
  * лаунчера публичное, а таблица сезона и его вещи живут только в службе.
@@ -12,7 +13,7 @@ import { FRAGMENTS_NEED } from './chestDrops'
 
 export const NEWYEAR_DAYS = 31
 
-type Cat = { id: string; preview?: string | null }[]
+type Cat = { id: string; name?: string; preview?: string | null }[]
 
 interface DemoItem {
   code: string
@@ -43,6 +44,14 @@ function fragmentsOn(item: DemoItem, n: number): { amount: number; total: number
   const per = Math.floor(need / days)
   const i = n - item.from
   return { amount: n === item.to ? need - per * (days - 1) : per, total: n === item.to ? need : per * (i + 1) }
+}
+
+/** Зимние вещи платной строки (NY_EXCLUSIVES службы): клетка → вещь и кому она. */
+const EXCLUSIVES: Record<number, { code: string; rarity: Rarity; only: 'PLUS' | 'DIAMOND' }> = {
+  10: { code: 'MILLIDA_GLACIAL_WINGS', rarity: 'LEGENDARY', only: 'PLUS' },
+  18: { code: 'ICE_MAGIC', rarity: 'EPIC', only: 'PLUS' },
+  24: { code: 'MILLIDA_FROST_MAGE_HELMET', rarity: 'EPIC', only: 'PLUS' },
+  29: { code: 'AURORA_BOREALIS', rarity: 'LEGENDARY', only: 'DIAMOND' },
 }
 
 const chest = (tier: ChestTier): Reward => ({ kind: 'CHEST', tier })
@@ -86,6 +95,11 @@ function row(items: DemoItem[], offset: number, plus: boolean, n: number, cat: C
   })
   const more = extra(n, plus)
   if (more) out.push(more)
+  const only = plus ? EXCLUSIVES[n] : undefined
+  if (only) {
+    const found = cat.find((c) => c.id === only.code)
+    out.push({ kind: 'ITEM', rarity: only.rarity, exclusive: true, only: only.only, item: { code: only.code, name: found?.name ?? only.code, rarity: only.rarity, preview: found?.preview ?? null } })
+  }
   return out
 }
 
@@ -120,4 +134,54 @@ export function newYearNext(cat: Cat = []): Rules['season'] {
     plus: { ...plus, items: PLUS_ITEMS.map((it, i) => refOf(it, FREE_ITEMS.length + i, cat)) },
   }
   return { cells: 28, free, plus, next }
+}
+
+type Live = <T>(path: string) => Promise<T | null>
+
+/** Похожие вещи живого каталога вместо ещё не открытых новогодних: картинка и редкость. */
+async function liveRef(live: Live, id: string, name: string): Promise<RewardItem> {
+  const cat = await live<{ items?: { id: string; preview?: string | null; rarity?: string; slot?: string }[] }>('/cosmetics/catalog')
+  const it = cat?.items?.find((x) => x.id === id)
+  return { code: id, name, slot: it?.slot, rarity: (it?.rarity ?? 'RARE') as Rarity, preview: it?.preview ?? null }
+}
+
+const DAY = 86_400_000
+
+/** `&ny-shop=1`: дописывает в демо-ответы поля новогоднего события, как их отдаёт служба. */
+export async function nyShopPatch(path: string, answer: unknown, live: Live): Promise<unknown> {
+  const a = answer as Record<string, unknown> | null
+  if (!a || typeof a !== 'object') return answer
+  if (path === '/rubies/shop') {
+    const offer = a.monthOffer as Record<string, unknown> | null | undefined
+    const market = a.nightMarket as Record<string, unknown> | null | undefined
+    return {
+      ...a,
+      ...(offer ? { monthOffer: { ...offer, kopecks: 49_900, item: await liveRef(live, 'REINDEER', 'Демо: Олень Бубенчик') } } : {}),
+      ...(market ? { nightMarket: { ...market, theme: 'fair' } } : {}),
+    }
+  }
+  if (path === '/rubies/weekly' && Array.isArray(a.steps)) {
+    const pool = await Promise.all([['SNOWMAN', 'Демо: шар'], ['ICE_CROWN', 'Демо: снежинка'], ['PENGUIN', 'Демо: пряник']].map(([id, n]) => liveRef(live, id, n)))
+    return { ...a, theme: 'workshop', collected: pool.map((p) => p.code), gold: { choices: pool } }
+  }
+  if (path === '/rubies/play-chests') return { ...a, theme: 'newyear' }
+  if (path === '/launcher/referrals/me')
+    return { ...a, season: { item: await liveRef(live, 'ICE_STAFF', 'Демо: Посох Деда Мороза'), endsAt: new Date(Date.now() + 5 * DAY).toISOString(), state: 'none' } }
+  if (path === '/rubies/progress') {
+    const ends = new Date(Date.now() + 40 * DAY).toISOString()
+    const ach = (code: string, title: string, progress: number, target: number, reward: unknown, extra: Record<string, unknown> = {}) => ({
+      code, title, points: 0, done: progress >= target, progress, target, reward, group: 'newyear', endsAt: ends, ...extra,
+    })
+    return {
+      ...a,
+      achievements: [
+        ...((a.achievements as unknown[]) ?? []),
+        ach('ny_first_snow', 'Первый снег', 1, 1, { kind: 'SHARDS', amount: 50 }),
+        ach('ny_voice', 'Голос праздника', 12, 30, { kind: 'SHARDS', amount: 100 }),
+        ach('ny_frost', 'Морозостойкий', 31, 31, { kind: 'ITEM', item: await liveRef(live, 'USHANKA_HAT', 'Демо: Шапка-ушанка') }, { rewardAt: new Date(Date.now() + 3 * DAY).toISOString() }),
+        ach('ny_collector', 'Коллекционер зимы', 6, 10, { kind: 'ITEM', item: await liveRef(live, 'SNOWMAN', 'Демо: Снежный голем'), exclusive: true }),
+      ],
+    }
+  }
+  return answer
 }

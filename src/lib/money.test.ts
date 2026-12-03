@@ -221,9 +221,15 @@ const CHECKOUTS: Array<[why: string, current: Quote | null, statusQuote: Quote |
 
 for (const [why, current, statusQuote, want] of CHECKOUTS) {
   test('PLUS checkout: ' + why, () => {
-    expect(plusCheckout(current, statusQuote), 'the checkout must match the currency of the price on screen').toBe(want)
+    expect(plusCheckout(current, statusQuote, 'RU'), 'the checkout must match the currency of the price on screen').toBe(want)
   })
 }
+
+test('PLUS checkout: a CIS launcher sees rubles yet pays from the balance, the ruble gateway is Russian', () => {
+  expect(plusCheckout(PLUS_RUB, undefined, 'CIS')).toBe('balance')
+  expect(plusCheckout(null, undefined, 'CIS')).toBe('balance')
+  expect(plusCheckout(PLUS_USD, undefined, 'INTL')).toBe('balance')
+})
 
 const LOCALES: Array<[why: string, locale: Locale]> = [
   ['Russian asks for the ruble list', 'ru'],

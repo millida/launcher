@@ -28,6 +28,15 @@ const seasonName = (theme?: string) => (theme === 'newyear' ? t('Новогод�
 const startDay = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })
 
 function RowItems({ items }: { items: RewardItem[] }) {
+  // Служба прислала пустой список: вещи ещё скрыты (обкатка у команды) — подарок вместо них, как в договоре.
+  if (!items.length)
+    return (
+      <span className="ns-items">
+        <span className="ns-item" title={t('Подарок')}>
+          <PxIcon name="gift" size={48} />
+        </span>
+      </span>
+    )
   return (
     <span className="ns-items">
       {items.map((it) => (
@@ -40,22 +49,29 @@ function RowItems({ items }: { items: RewardItem[] }) {
 }
 
 /** Следующий сезон до его начала: когда, какие вещи и сколько наград. Оформления сезона не включает. */
-export default function NextSeason({ active }: { active: boolean }) {
+export default function NextSeason({ active, hold }: { active: boolean; hold?: boolean }) {
   const t = useT()
   const [next, setNext] = useState<Next | null>(null)
   const running = useDaily((s) => isNewYear(s.status))
+  const [ready, setReady] = useState(false)
 
   useEffect(() => {
     if (!active) return
     let alive = true
     rulesOnce()
-      .then((r) => alive && setNext(nextSeasonOf(r)))
+      .then(async (r) => {
+        const { festiveNow } = await import('../../lib/festive')
+        if (alive) setNext(nextSeasonOf(r, festiveNow()))
+      })
       .catch(() => undefined)
+      .finally(() => alive && setReady(true))
     return () => {
       alive = false
     }
   }, [active])
 
+  // В магазине место держит заглушка, пока правила не пришли: блоки ниже не прыгают.
+  if (hold && !ready && !running) return <div className="ns-hold" aria-hidden="true" />
   if (!next || (running && next.theme === 'newyear')) return null
   const started = () => {
     cache = null
@@ -78,7 +94,7 @@ export default function NextSeason({ active }: { active: boolean }) {
         {rows.map(({ id, label, row }) => (
           <div key={id} className={'ns-row is-' + id}>
             <span className="ns-label">{label}</span>
-            {row.items?.length ? <RowItems items={row.items} /> : null}
+            {row.items ? <RowItems items={row.items} /> : null}
             <span className="ns-sum">
               <span>
                 <Ruby size={18} />

@@ -8,11 +8,13 @@
 export const SHOT_W = 240
 export const SHOT_H = 320
 
-export type ShotFocus = 'full' | 'body' | 'head' | 'upper' | 'legs' | 'back'
+export type ShotFocus = 'full' | 'body' | 'head' | 'upper' | 'legs' | 'back' | 'wide'
 
 const SLOT_FOCUS: Record<string, ShotFocus> = {
   HAT: 'head', HEAD: 'head', FACE: 'head', EARS: 'head',
-  BACK: 'back', WINGS: 'back', CAPE: 'back',
+  BACK: 'back', CAPE: 'back',
+  // Крылья шире плеч: крупный план со спины резал их рамкой плитки, поэтому кадр шире и со спины.
+  WINGS: 'wide',
   SHOES: 'legs', FEET: 'legs', PANTS: 'legs', SKIRT: 'legs',
   PET: 'full',
   // Частицы эффекта и ауры идут вокруг всей фигуры: крупный план тела резал их краем плитки (13.11.2026).
