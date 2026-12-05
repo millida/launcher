@@ -305,6 +305,15 @@ pub fn take_window_resume() -> crate::background::WindowResume { crate::backgrou
 #[tauri::command]
 pub fn remember_beat(path: String, body: serde_json::Value) -> Result<(), String> { crate::background::remember_beat(path, body) }
 
+/// A launcher beat over the core's socket: "sent" or "same" when the server has it, "http" to send it the old way.
+#[tauri::command]
+pub async fn realtime_beat(body: serde_json::Value) -> Result<&'static str, String> {
+    if !body.is_object() || body.to_string().len() > crate::background::MAX_BEAT_BYTES {
+        return Err("bad beat".into());
+    }
+    Ok(crate::realtime_core::beat(crate::realtime_core::BEAT_METHOD, &body).await.as_str())
+}
+
 #[tauri::command]
 pub async fn set_tray_last_build(build: String) -> Result<(), String> {
     super::blocking(move || crate::tray::set_last_build(&build)).await?
@@ -430,6 +439,13 @@ pub async fn cache_size() -> Result<u64, String> {
 // Clears the launcher cache (the cache folder inside the launcher data, not the game folder).
 pub async fn clear_cache() -> Result<u64, String> {
     super::blocking(engine::clear_cache).await
+}
+
+/// Free bytes on the disk that holds the game folder; `None` when the system does not say.
+#[tauri::command]
+pub async fn free_disk_space() -> Option<u64> {
+    super::blocking(|| engine::free_disk_bytes(&engine::game_root())).await.ok()
+        .flatten()
 }
 
 /// Settings → «Место на диске»: what every build takes, by folder. Walks the whole game folder.

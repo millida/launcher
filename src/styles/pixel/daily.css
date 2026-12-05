@@ -253,6 +253,7 @@
 }
 :root:root .ra-frame { --px-n: 4px; clip-path: var(--px-4); }
 .ra-frame img { width: 94%; height: 94%; object-fit: contain; }
+.ra-gift { display: grid; place-items: center; width: 100%; height: 100%; color: var(--ra-tone); }
 .ra-item.owned .ra-frame { opacity: 0.55; }
 /* Закрытая карта: вещь той недели ещё неизвестна клиенту. */
 .ra-q { font-size: calc(var(--ra-size, 52px) * 0.5); font-weight: 900; line-height: 1; color: var(--ra-tone); }
@@ -394,7 +395,7 @@
   display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px 7px;
   background: #ffc933; color: #3a2400;
   font-size: 14px; font-weight: 900; letter-spacing: 0.06em; line-height: 1;
-  box-shadow: inset 0 -3px 0 #c98a00, inset 0 2px 0 #ffe79a;
+  --px-n: 4px; --px-ft: #ffe79a; --px-ft-w: 2px; --px-fb: #c98a00; --px-fb-w: 3px;
   clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
 }
 .plus-badge > svg.icon { width: 16px; height: 16px; color: #3a2400; }

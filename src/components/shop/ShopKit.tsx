@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { hasMillidaAccount } from '../../lib/api'
 import { onRealtime } from '../../lib/realtime'
 import { apiErrorText } from '../../lib/apiError'
@@ -6,11 +6,12 @@ import {
   buyPack,
   buySet,
   buyShopCard,
-  quoteWardrobe,
+  quoteWardrobeWhy,
   giftQuote,
   giftShopItem,
   newRequestId,
   type GiftQuote,
+  type QuoteWhy,
   claimPackQuest,
   loadCases,
   loadPackQuests,
@@ -50,6 +51,9 @@ import { Guard } from '../Guard'
 import { MonthOfferBlock, PackArt, PackCount, Packs } from './Packs'
 import { SECOND_ART } from './packMath'
 import { claimWeeklyStep, loadWeeklyAny, type WeeklyPath } from './weekly'
+
+/** Блоки события (Мастерская, достижения, письмо эльфам): свой чанк, в стартовый набор не входят. */
+const EventFeed = lazy(() => import('./EventFeed'))
 import { useShopGift } from './giftState'
 import { Shard } from './parts'
 import { PLUS_PASS, topUpOf } from '../daily/chestDrops'
@@ -73,6 +77,7 @@ import { questsToShow } from './packQuests'
 import { SocialTasks } from './SocialTasks'
 import { claimFailure, type TaskFailure, type TaskKind } from './taskRules'
 import { SetsSection, type SetActs } from './SetsV2'
+import { fitSlots } from './setFit'
 import { ShopStage } from './ShopStage'
 import { CaseArt, CaseOpening, CasesSection, caseHex, casePriceOf, type CaseMode, type CaseRun } from './Cases'
 import { BonusesSection, TasksSection } from './TasksSection'
@@ -81,6 +86,7 @@ import { SHOP_SECTIONS } from './ShopNav'
 import { PlusChip } from './PlusBanner'
 import { ItemShot, ItemStage, TodaySection, TrendSection, type TodayActs } from './Today'
 import { CollectionsSection } from './Collections'
+import { EffectsSection } from './Effects'
 import { BuyLabel, BuySheetHost, openSheet, useBuySheet } from './BuySheet'
 import { PlusTermPrice, PlusTermSegs, plusTermMonths, resetPlusTerm } from './PlusTerms'
 import { openGiftPicker, openProductGift, type GiftTarget } from './giftPick'
@@ -108,7 +114,8 @@ const wearItems = (list: ItemRef[]) => wearNow(list.map((it) => ({ code: it.code
 import { ShardsSection } from './Shards'
 import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
 import { SHARDS_CHANGED } from '../feedbackStatus'
-import { affords, openTopup, plusPrice, refreshMoney, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
+import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
+import { openCheckout, payAmountKopecks, payPack, watchPay } from '../../lib/nyPay'
 import { formatMoney, isQuote, moneyShortfall, quoteText, scaleQuote, shortfallText, type MoneyShortfall } from '../../lib/money'
 import { PackPromoField, forgetPackPromo } from './PackPromo'
 import { fragmentWord } from './rarity'
@@ -362,7 +369,18 @@ export function useShop(on: boolean) {
   }
 
   /** Вещь витрины: окно с вещью на игроке, после оплаты — вспышка и «Надеть». */
+  // Пока тянем расцветки и цену службы, карточка занята: без этого нажатие молчало секунды, и вещь жали повторно.
   const doBuy = async (shown: ShopCard, source: ShopSource, after?: () => void) => {
+    if (!signedIn) return showLogin()
+    setBusy(shown.item.code)
+    try {
+      await doBuyInner(shown, source, after)
+    } finally {
+      setBusy((b) => (b === shown.item.code ? '' : b))
+    }
+  }
+
+  const doBuyInner = async (shown: ShopCard, source: ShopSource, after?: () => void) => {
     if (!signedIn) return showLogin()
     if (shown.owned) return doOwned(shown, source)
     // Другие расцветки и всё, что покупается из гардероба, стоят столько, сколько скажет служба
@@ -370,7 +388,8 @@ export function useShop(on: boolean) {
     const ways = await colorwaysOf(shown.item.code)
     const others = ways.filter((w) => w.id !== shown.item.code).map((w) => w.id)
     const ask = source === 'wardrobe' ? [shown.item.code, ...others] : others
-    const quoted = ask.length ? await quoteWardrobe(ask).catch(() => null) : new Map<string, number | null>()
+    const answer = ask.length ? await quoteWardrobeWhy(ask).catch(() => null) : { prices: new Map<string, number | null>(), why: new Map<string, QuoteWhy>() }
+    const quoted = answer?.prices ?? null
     let card = shown
     if (source === 'wardrobe') {
       if (!quoted) {
@@ -379,7 +398,11 @@ export function useShop(on: boolean) {
       }
       const price = quoted.get(shown.item.code)
       if (price == null) {
-        showToast(t('Эта вещь уже твоя или снята с продажи'), 'error')
+        const reason = answer?.why.get(shown.item.code)
+        showToast(
+          reason === 'owned' ? t('Уже есть у тебя') : reason === 'calendar' ? t('Только в календаре') : reason === 'off' ? t('Снята с продажи') : t('Эта вещь уже твоя или снята с продажи'),
+          'error',
+        )
         void reloadShop()
         return
       }
@@ -391,7 +414,7 @@ export function useShop(on: boolean) {
       return
     }
     const result = purchaseFlow('item', card.item.code, card.price, 'rubies')
-    if (short(card.price, result, { from: 'item', item: { card, source } })) return
+    // Не хватает рубинов — окно вещи всё равно открываем (крупно на игроке, цена): «Купить» в нём ведёт к пополнению.
     const view = (item: ItemRef, price: number, from: ShopSource) => ({
       name: item.name,
       art: (
@@ -404,6 +427,7 @@ export function useShop(on: boolean) {
       gift: () => doGift(item, from),
       run: async () => {
         if (price > balanceRef.current) {
+          result(false, 'insufficient')
           openPackNeed({ target: price, from: 'item', title: item.name })
           return null
         }
@@ -454,7 +478,8 @@ export function useShop(on: boolean) {
     }
     const result = purchaseFlow('bundle', set.id + (way.name ? '~' + way.name : ''), way.price, 'rubies')
     if (short(way.price, result, { from: 'set', title: set.title })) return
-    const all = way.items.map((x) => x.item)
+    // «Новогодний набор»: на фигуре из каждого места одна вещь, купить и получить — все.
+    const all = set.bundle ? fitSlots(way) : way.items.map((x) => x.item)
     openSheet({
       kind: 'set',
       name: set.title,
@@ -482,7 +507,7 @@ export function useShop(on: boolean) {
       },
     })
   }
-  const doWearSet = (_set: SetView, way: SetColorwayView) => wearItems(way.items.map((x) => x.item))
+  const doWearSet = (set: SetView, way: SetColorwayView) => wearItems(set.bundle ? fitSlots(way) : way.items.map((x) => x.item))
 
   /**
    * Ящик: окно с сундуком, потом оверлей открытия сам шлёт запрос. ×10 — цена
@@ -629,6 +654,7 @@ export function useShop(on: boolean) {
         <>
           {tier === 'DIAMOND' ? 'Diamond ' : 'PLUS '}
           <PlusTermPrice tier={tier} />
+          {plusTermMonths(tier) === 1 ? ' ' + t('в мес') : ''}
         </>
       ),
       run: async () => {
@@ -677,6 +703,36 @@ export function useShop(on: boolean) {
       await refreshMoney()
       missing = shortfallFor(quote)
     }
+    // Не хватает денег: одна кнопка «Оплатить N ₽», а не «пополни на сайте, вернись и купи заново».
+    // Службе без этой ручки (404) остаётся прежний путь через сайт.
+    const oneStep = !!missing && missing.missingKopecks !== null && accountCurrency() === 'RUB'
+    const done = async (balanceAfter: number, from: number) => {
+      result(true)
+      if (promo) forgetPackPromo()
+      setDay((d) => (d ? { ...d, balance: balanceAfter } : d))
+      if (picked) {
+        track('pack_bought', { pack: pack.code, recommended: picked.recommended, left: balanceAfter - picked.target })
+        if (picked.item) pendingBuy.current = picked.item
+      }
+      // «Второй шаг» открывается первой оплатой: служба отдаёт его в свежей витрине, предлагаем прямо в окне с рубинами.
+      const fresh = pack.code === 'second' ? null : await reloadShop()
+      const second = fresh?.secondOffer
+      return {
+        rubies: { from, to: balanceAfter },
+        ...(second
+          ? {
+              next: {
+                label: t('{title}: {n} за {price}', {
+                  title: second.title,
+                  n: second.rubies.toLocaleString(intlTag()),
+                  price: rubyPackPrice(second.code, second.kopecks) ?? '',
+                }),
+                onClick: () => void doPack(second, SECOND_ART),
+              },
+            }
+          : {}),
+      }
+    }
     openSheet({
       kind: missing ? 'topup' : 'pack',
       art: (
@@ -685,9 +741,11 @@ export function useShop(on: boolean) {
           <PackCount n={pack.rubies} />
         </span>
       ),
-      confirm: missing?.topup
-        ? t('Пополнить {sum}', { sum: formatMoney(missing.topup.amountMinor, missing.topup.currency) })
-        : ((promo ? quoteText(quote) : rubyPackPrice(pack.code, pack.kopecks)) ?? ''),
+      confirm: oneStep
+        ? t('Оплатить {sum}', { sum: formatMoney(payAmountKopecks(missing?.missingKopecks ?? 0), 'RUB') })
+        : missing?.topup
+          ? t('Пополнить {sum}', { sum: formatMoney(missing.topup.amountMinor, missing.topup.currency) })
+          : ((promo ? quoteText(quote) : rubyPackPrice(pack.code, pack.kopecks)) ?? ''),
       giftWide: true,
       gift: giftable
         ? () => {
@@ -698,7 +756,7 @@ export function useShop(on: boolean) {
       extra: <PackPromoField key={promo?.code ?? ''} pack={pack.code} applied={promo} onApplied={(next) => void doPack(pack, art, next, picked)} />,
       onCancel: () => result(false, 'cancel'),
       run: async () => {
-        if (missing) {
+        if (missing && !oneStep) {
           result(false, 'insufficient')
           doWalletTopUp(missing)
           return null
@@ -706,32 +764,53 @@ export function useShop(on: boolean) {
         setBusy(pack.code)
         const from = balance
         try {
+          if (oneStep) {
+            const start = await payPack(pack.code, promo?.code).catch((e) => {
+              if (/404|not found|нет такой/i.test(String((e as { message?: string })?.message ?? e))) return null
+              throw e
+            })
+            if (!start) {
+              result(false, 'insufficient')
+              if (missing) doWalletTopUp(missing)
+              return null
+            }
+            if (start.status === 'topup') {
+              if (!openCheckout(start)) return null
+              result(false, 'checkout')
+              track('pay_step_open', { pack: pack.code, kopecks: start.amountKopecks })
+              if (picked?.item) pendingBuy.current = picked.item
+              watchPay(
+                start.topupId,
+                () => {
+                  track('pay_step_done', { pack: pack.code })
+                  if (promo) forgetPackPromo()
+                  void refreshMoney()
+                  void reloadShop().then((d) => {
+                    if (!d) return
+                    // «Второй шаг» открывается первой оплатой: после оплаты в браузере тот же следующий пакет, что и после оплаты с баланса.
+                    const second = pack.code === 'second' ? null : d.secondOffer
+                    if (!second) return showToast(t('Рубины пришли: {n}', { n: pack.rubies.toLocaleString(intlTag()) }), 'ok')
+                    showToast(
+                      t('Рубины пришли: {n}. Следом: {title}, {price}', {
+                        n: pack.rubies.toLocaleString(intlTag()),
+                        title: second.title,
+                        price: rubyPackPrice(second.code, second.kopecks) ?? '',
+                      }),
+                      'ok',
+                      undefined,
+                      { label: t('Взять'), run: () => void doPack(second, SECOND_ART) },
+                    )
+                  })
+                },
+                () => showToast(t('Оплата не прошла'), 'error'),
+              )
+              showToast(t('Оплати в браузере, рубины придут сами'), 'ok')
+              return null
+            }
+            return await done(start.balance ?? (await reloadShop())?.balance ?? from, from)
+          }
           const res = await buyPack(pack.code, promo?.code)
-          result(true)
-          if (promo) forgetPackPromo()
-          setDay((d) => (d ? { ...d, balance: res.balance } : d))
-          if (picked) {
-            track('pack_bought', { pack: pack.code, recommended: picked.recommended, left: res.balance - picked.target })
-            if (picked.item) pendingBuy.current = picked.item
-          }
-          // «Второй шаг» открывается первой оплатой: служба отдаёт его в свежей витрине, предлагаем прямо в окне с рубинами.
-          const fresh = pack.code === 'second' ? null : await reloadShop()
-          const second = fresh?.secondOffer
-          return {
-            rubies: { from, to: res.balance },
-            ...(second
-              ? {
-                  next: {
-                    label: t('{title}: {n} за {price}', {
-                      title: second.title,
-                      n: second.rubies.toLocaleString(intlTag()),
-                      price: rubyPackPrice(second.code, second.kopecks) ?? '',
-                    }),
-                    onClick: () => void doPack(second, SECOND_ART),
-                  },
-                }
-              : {}),
-          }
+          return await done(res.balance, from)
         } catch (e) {
           const miss = moneyShortfall(e)
           result(false, miss ? 'insufficient' : 'error', e)
@@ -878,7 +957,7 @@ export function useShop(on: boolean) {
   const order = SHOP_SECTIONS.map((x) => x.id as string)
   const dayCase = cases?.find((c) => c.ofDay) ?? null
   const dayList = sets ?? []
-  const daySet = dayList.find((x) => x.ofDay) ?? dayList[0] ?? null
+  const daySet = dayList.find((x) => x.ofDay) ?? dayList.find((x) => !x.bundle) ?? null
 
   /** Плитка подписки первой в рубинах: у подписчика — апгрейд или «Продлить».
    *  Апгрейд PLUS → Diamond показывает состав Diamond: плитка продаёт то, что на кнопке. */
@@ -900,7 +979,7 @@ export function useShop(on: boolean) {
 
   return {
     on, signedIn, day, setDay, rules, busy, plus, tier, balance, error, bump, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, setOpening, caseResult,
-    weekly, quests, telegram, discord, workshop, habit, order, dayCase, daySet, plusTile, todayActs, setActs, scrollTo, toPacks,
+    weekly, setWeekly, quests, telegram, discord, workshop, habit, order, dayCase, daySet, plusTile, todayActs, setActs, scrollTo, toPacks,
     reloadShop, reloadSets, reloadCases, doOpenCase, doWeekly, doPackQuest, claimTask, relinkTelegram, doPlus, doManage, doPack, doCraft, doNeedBuy, doTopUpFragments,
   }
 }
@@ -930,9 +1009,17 @@ function ShardLabel({ n }: { n: number }) {
  * ящик дня, бонусы, скидки дня, наборы, ящики, за осколки, баннеры, код.
  */
 /** chip — чип подписки в шапке «Пополнить рубины» (гардероб: своей верхней панели магазина там нет). */
-export function ShopFeed({ s, chip = false }: { s: Shop; chip?: boolean }) {
+export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolean; /** Фигура игрока рядом с лентой: набор примеряется на ней. */ onTrySet?: SetActs['onTry'] }) {
   const t = useT()
   const { on, day, plus, busy, tier, balance, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, weekly, quests, telegram, discord, plusTile, todayActs, setActs } = s
+  const signedIn = hasMillidaAccount()
+  // Лента события приходит позже: пока ждём (≤ 6 с) — держим её место, блоки ниже не прыгают.
+  const [eventWait, setEventWait] = useState(true)
+  useEffect(() => {
+    if (weekly) return setEventWait(false)
+    const id = window.setTimeout(() => setEventWait(false), 6000)
+    return () => window.clearTimeout(id)
+  }, [!!weekly])
   const { reloadShop, reloadSets, doOpenCase, doWeekly, doPackQuest, claimTask, relinkTelegram, doPlus, doManage, doPack } = s
   if (!day)
     return (
@@ -984,6 +1071,14 @@ export function ShopFeed({ s, chip = false }: { s: Shop; chip?: boolean }) {
           />
         </Guard>
 
+        <Guard what="Событие" silent>
+          <div className="sh-event-slot" data-hold={signedIn && eventWait ? '' : undefined}>
+            <Suspense fallback={null}>
+              <EventFeed s={s} />
+            </Suspense>
+          </div>
+        </Guard>
+
         {day.monthOffer ? (
           <Guard what="Предложение месяца" silent>
             <MonthOfferBlock offer={day.monthOffer} packs={day.packs} busy={busy === day.monthOffer.code} onBuy={() => void doPack(day.monthOffer!, '/packs/vault.png')} onEnd={() => void reloadShop()} />
@@ -1013,11 +1108,15 @@ export function ShopFeed({ s, chip = false }: { s: Shop; chip?: boolean }) {
         </Guard>
 
         <Guard what="Наборы" silent>
-          <SetsSection sets={sets} refreshAt={setsAt} on={on} onEnd={() => void reloadSets()} acts={setActs} />
+          <SetsSection sets={sets} refreshAt={setsAt} on={on} onEnd={() => void reloadSets()} acts={onTrySet ? { ...setActs, onTry: onTrySet } : setActs} />
         </Guard>
 
         <Guard what="Ящики" silent>
           <CasesSection cases={cases} drops={drops} refreshAt={casesAt || undefined} ofDayPct={ofDayPct} balance={balance} busy={!!opening} sub={!!tier} onOpen={doOpenCase} />
+        </Guard>
+
+        <Guard what="Эффекты" silent>
+          <EffectsSection balance={balance} signedIn={s.signedIn} plusActive={!!tier} onPlus={() => doPlus('PLUS')} onBalance={(rubies) => s.setDay((d) => (d ? { ...d, balance: rubies } : d))} />
         </Guard>
 
         {s.workshop ? (

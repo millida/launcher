@@ -49,6 +49,7 @@ const LIVE_BEAT_EVERY: Duration = Duration::from_secs(90);
 /// The longest wait between beats while the server keeps failing.
 const BEAT_FAIL_CAP: Duration = Duration::from_secs(600);
 const LIVE_BEAT_PATH: &str = "/launcher/heartbeat";
+const PRESENCE_BEAT_PATH: &str = "/friends/presence/heartbeat";
 const SAMPLE_EVERY: Duration = Duration::from_secs(30 * 60);
 /// WebView2 processes take a moment to exit after the window is gone.
 const SAMPLE_AFTER_UNLOAD: Duration = Duration::from_secs(20);
@@ -64,7 +65,7 @@ const REPLAY_CHUNK: usize = 30;
 const REPLAY_PAUSE: Duration = Duration::from_millis(20);
 const MAX_LINKS: usize = 8;
 const MAX_SCREEN: usize = 64;
-const MAX_BEAT_BYTES: usize = 4096;
+pub const MAX_BEAT_BYTES: usize = 4096;
 const BEAT_PATHS: &[&str] = &["/friends/presence/heartbeat", "/launcher/heartbeat"];
 
 static UNLOADED: AtomicBool = AtomicBool::new(false);
@@ -72,6 +73,8 @@ static PARKED: AtomicBool = AtomicBool::new(false);
 /// Parked with the page put to sleep (`TrySuspend`): it cannot answer anything, not even a tray «Выход».
 static ASLEEP: AtomicBool = AtomicBool::new(false);
 static REOPENING: AtomicBool = AtomicBool::new(false);
+/// The window was asked for before the start window was in Tauri's list (`reopen_step`).
+static SHOW_WHEN_READY: AtomicBool = AtomicBool::new(false);
 /// 1 for the window the app started with, +1 for each rebuilt one.
 static GENERATION: AtomicU32 = AtomicU32::new(1);
 /// A newer unload or a reopened window ends the previous background loop.
@@ -281,7 +284,6 @@ pub fn unload(app: &AppHandle, reason: Reason, page_hold: Option<Hold>, screen: 
         crate::tray::hide_main(app);
         return "skipped";
     }
-    crate::overlay::main_unloaded(app);
     run_background(app.clone(), reason);
     "unloaded"
 }
@@ -347,12 +349,42 @@ pub fn unpark(app: &AppHandle) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Reopen {
+    /// A window is there (or the app is leaving): nothing to build.
+    Nothing,
+    /// No window, but none was unloaded either: the one the app starts with is still being built.
+    WaitForFirst,
+    Build,
+}
+
+/// Only a window this module destroyed is built again. Tauri lists the start window only after its
+/// WebView2 is up, and that wait pumps messages: a second start (shortcut clicked again, a link) is
+/// handled inside it and found no window. Building one then gave two windows under the label `main`;
+/// Tauri keeps one entry per label, so when either was unloaded the other lost its entry and every
+/// call from its page failed with "failed to acquire webview reference" (Play first: 438 players in
+/// 3 days on Windows, 30.11.2026).
+fn reopen_step(exiting: bool, has_window: bool, unloaded: bool) -> Reopen {
+    if exiting || has_window {
+        Reopen::Nothing
+    } else if !unloaded {
+        Reopen::WaitForFirst
+    } else {
+        Reopen::Build
+    }
+}
+
 /// Builds the main window again from its configuration. Runs off the main
 /// thread: building a window synchronously from an event handler deadlocks on
 /// Windows (tauri#4121).
 pub fn reopen(app: &AppHandle) {
-    if crate::exiting() || app.get_webview_window(MAIN).is_some() {
-        return;
+    match reopen_step(crate::exiting(), app.get_webview_window(MAIN).is_some(), unloaded()) {
+        Reopen::Nothing => return,
+        Reopen::WaitForFirst => {
+            SHOW_WHEN_READY.store(true, Ordering::SeqCst);
+            return;
+        }
+        Reopen::Build => {}
     }
     if REOPENING.swap(true, Ordering::SeqCst) {
         return;
@@ -365,6 +397,17 @@ pub fn reopen(app: &AppHandle) {
             crate::tray::show_main(&app);
         }
     });
+}
+
+/// Called from `setup`, once the start window is in Tauri's list: a show asked for while it was being built is done
+/// now, even for a start at login that hid it, since the player started the launcher again. Counted (`window_early_show`)
+/// to see how often a second window used to be built there.
+pub fn first_window_ready(app: &AppHandle) {
+    if !SHOW_WHEN_READY.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    crate::tray::show_main(app);
+    send_perf(app, vec![serde_json::json!({ "data": { "what": "window_early_show" }, "ok": true })]);
 }
 
 fn build_main(app: &AppHandle) -> bool {
@@ -708,6 +751,9 @@ fn spread() -> f64 {
 async fn send_beat() -> Result<(), String> {
     let Some((path, body)) = lock(&BEAT).clone() else { return Ok(()) };
     let body = beat_body(body);
+    if path == PRESENCE_BEAT_PATH && crate::realtime_core::beat(crate::realtime_core::PRESENCE_METHOD, &body).await != crate::realtime_core::Outcome::Http {
+        return Ok(());
+    }
     crate::engine::millida_api_auth_in(path, "POST".into(), Some(body), None, None, None).await.map(drop)
 }
 
@@ -730,6 +776,9 @@ async fn send_live_beat(playing: bool) -> Result<(), String> {
     }
     let Some(body) = lock(&LIVE_BEAT).clone() else { return Ok(()) };
     let body = live_beat_body(body, playing);
+    if crate::realtime_core::beat(crate::realtime_core::BEAT_METHOD, &body).await != crate::realtime_core::Outcome::Http {
+        return Ok(());
+    }
     crate::engine::millida_api_auth_in(LIVE_BEAT_PATH.into(), "POST".into(), Some(body), None, None, None).await.map(drop)
 }
 
@@ -1146,6 +1195,21 @@ fn send_sample(app: &AppHandle, state: &'static str, why: &'static str, measured
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// (exiting, window in Tauri's list, unloaded by us) -> what a show does when the window is missing.
+    #[test]
+    fn only_an_unloaded_window_is_built_again() {
+        let cases = [
+            ((false, false, true), Reopen::Build, "unloaded into the tray or for the game: built again"),
+            ((false, false, false), Reopen::WaitForFirst, "start window still being built: a second one would share its label"),
+            ((false, true, true), Reopen::Nothing, "the unloaded window is not gone yet"),
+            ((false, true, false), Reopen::Nothing, "a window is there: it is only shown"),
+            ((true, false, true), Reopen::Nothing, "leaving: no window is built on the way out"),
+        ];
+        for ((exiting, has_window, unloaded), want, why) in cases {
+            assert_eq!(reopen_step(exiting, has_window, unloaded), want, "{why}");
+        }
+    }
 
     #[test]
     fn only_webview_processes_of_our_tree_are_counted() {

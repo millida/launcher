@@ -31,8 +31,10 @@ import {
   partyVoiceLeave,
   partyVoiceMembers,
   partyVoiceTransmit,
+  partyVoiceVolume,
   type PartyVoiceAudio,
 } from '../ipc/commands'
+import { PEER_VOLUME_KEY, readPeerVolumes, relayPeers, withPeerVolume, type PeerVolumes } from '../lib/call/peerVolume'
 import { listenPartyVoiceLevels, listenPartyVoiceState, type PartyVoiceLevels, type PartyVoiceState } from '../ipc/events'
 import { tauri } from '../ipc/tauri'
 import { restoreLauncher } from '../lib/window'
@@ -88,6 +90,8 @@ interface CallState {
   /** Чей экран развёрнут: в группе показывать могут несколько человек сразу. */
   screenOf: string
   volume: number
+  /** Громкость каждого в голосе пати, % (нет ключа — 100). */
+  peerVolume: PeerVolumes
   noise: NoiseMode
   micGain: number
   set: (patch: Partial<CallState>) => void
@@ -120,6 +124,14 @@ const IDLE = {
 
 const PTT_KEY = 'm-voice-ptt'
 
+function storedPeerVolumes(): PeerVolumes {
+  try {
+    return readPeerVolumes(localStorage.getItem(PEER_VOLUME_KEY))
+  } catch {
+    return {}
+  }
+}
+
 function storedPtt(): boolean {
   try {
     return localStorage.getItem(PTT_KEY) === '1'
@@ -132,6 +144,7 @@ export const useCall = create<CallState>((set) => ({
   ...IDLE,
   ptt: storedPtt(),
   volume: storedCallVolume(),
+  peerVolume: storedPeerVolumes(),
   noise: storedNoiseMode(),
   micGain: storedMicGain(),
   set: (patch) => set(patch as CallState),
@@ -604,6 +617,27 @@ export async function toggleCamera() {
 export function setCallVolume(pct: number) {
   st().set({ volume: pct })
   if (session) session.setVolume(pct)
+  pushRelayVolume()
+}
+
+/** Громкость одного человека в голосе пати: слышно через ядро, хранится на этой машине. */
+export function setPeerVolume(userId: string, pct: number) {
+  const peerVolume = withPeerVolume(st().peerVolume, userId, pct)
+  st().set({ peerVolume })
+  try {
+    localStorage.setItem(PEER_VOLUME_KEY, JSON.stringify(peerVolume))
+  } catch {}
+  pushRelayVolume()
+}
+
+/** Ползунки громкости доходят до ядра: общий — для всего разговора, личные — по людям пати. */
+function pushRelayVolume() {
+  if (!relay) return
+  const cur = st()
+  const members = usePartyStore.getState().party?.members.map((m) => m.userId) ?? []
+  void partyVoiceVolume(cur.volume, relayPeers(cur.peerVolume, members)).catch((e: unknown) =>
+    console.error('[call] party voice volume', e),
+  )
 }
 
 /// Режим шумоподавления правит оба слоя сразу: наши ворота в обработке и
@@ -750,6 +784,7 @@ async function joinRelayVoice(partyId: string, startMuted = false): Promise<stri
   myId = reply.me || myId
   st().set({ status: 'active', answeredAt: Date.now(), relayed: true })
   relayFlags({ muted: st().muted, deafened: st().deafened })
+  pushRelayVolume()
   beatTimer = setInterval(() => void beatVoice(), VOICE_BEAT_MS)
   await applyRoster(partyId, reply.members || [])
   return null
@@ -815,6 +850,7 @@ function watchPartyForRelay() {
       void partyVoiceMembers(members ? members.split(',') : []).catch((e: unknown) =>
         console.error('[call] party voice members', e),
       )
+      pushRelayVolume()
     }
   })
   useGame.subscribe((g) => {

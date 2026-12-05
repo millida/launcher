@@ -40,6 +40,9 @@ const remembered: Array<[string, unknown]> = []
 const forgets: unknown[] = []
 let forgetFails = false
 let sendFails = false
+/// What the core's socket answers to a launcher beat; 'http' is a server that does not take socket beats yet.
+let socketAnswer: 'sent' | 'same' | 'http' | 'throw' = 'http'
+const httpBeats: unknown[] = []
 
 mock.module('../ipc/tauri', () => ({ hasTauri: () => true }))
 mock.module('../ipc/commands', () => ({
@@ -49,6 +52,10 @@ mock.module('../ipc/commands', () => ({
   setUiPref: async (k: string, v: string) => void prefWrites.push([k, v]),
   rememberInstallId: async () => {},
   rememberBeat: async (path: string, body: unknown) => void remembered.push([path, body]),
+  realtimeBeat: async () => {
+    if (socketAnswer === 'throw') throw new Error('core without the command')
+    return socketAnswer
+  },
   deviceSpecs: async () => ({ os: 'windows', os_version: '11', arch: 'x86_64' }),
   diskKind: async () => {
     if (disk === null) throw new Error('no core')
@@ -59,6 +66,7 @@ mock.module('../ipc/commands', () => ({
       forgets.push(JSON.parse(JSON.stringify(body)))
       return forgetFails ? Promise.reject(new Error('offline')) : Promise.resolve({})
     }
+    if (path === '/launcher/heartbeat') httpBeats.push(body)
     if (path !== '/launcher/telemetry') return Promise.resolve({})
     sent.push(JSON.parse(JSON.stringify(body)))
     if (sendFails) return Promise.reject(new Error('http 503'))
@@ -252,6 +260,28 @@ describe('очередь телеметрии', () => {
     await T.rememberLiveBeat('idle', {})
     expect(remembered).toHaveLength(0)
     T.setTelemetryEnabled(true)
+  })
+
+  test('a server or core without socket beats gets the HTTP beat exactly as before', async () => {
+    for (const answer of ['http', 'throw'] as const) {
+      socketAnswer = answer
+      httpBeats.length = 0
+      await T.liveBeat('idle', {}, true)
+      expect(httpBeats, answer).toHaveLength(1)
+    }
+    socketAnswer = 'http'
+  })
+
+  test('a socket that carries the state leaves no HTTP beat, and the core still remembers the body', async () => {
+    for (const answer of ['sent', 'same'] as const) {
+      socketAnswer = answer
+      httpBeats.length = 0
+      remembered.length = 0
+      await T.liveBeat('playing', { build: 'b' }, true)
+      expect(httpBeats, answer).toHaveLength(0)
+      expect(remembered[0]?.[1], answer).toMatchObject({ status: 'playing', build: 'b' })
+    }
+    socketAnswer = 'http'
   })
 
   // Отказ от статистики просит сервер забыть уже отправленное: иначе «удалить свои данные» нельзя.

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { throttleTail } from '../../lib/throttleTail'
 import { ACCENT_EVENT, accentBase, shade } from '../../lib/accent'
 import { currentDeviceTier, currentSceneFpsCap, maxCanvasPixelRatio } from '../../lib/deviceTier'
 import { onRenderGate, renderLive } from '../../lib/renderGate'
@@ -54,6 +55,8 @@ interface Scene {
   base: HTMLCanvasElement
   vignette: HTMLCanvasElement
   waves: Wave[]
+  calm: boolean
+  waveRGB: string | null
   nextWave: number
   /** Волна на прошлом кадре была — нужен ещё кадр, чтобы стереть её след. */
   dirty: boolean
@@ -90,7 +93,18 @@ function image(src: string, onload: () => void) {
   return null
 }
 
-function build(w: number, h: number, dpr: number, stage: boolean, backdrop: string | null, onImg: () => void): Scene {
+/** Свой вид сцены (новогодняя тема): цвет волны, раскладка фона и цвета «шариков» в искрах. */
+export interface FieldLook {
+  tone: string
+  paint: (W: number, H: number, dpr: number) => HTMLCanvasElement
+  colors: string[]
+  /** Без волны клеток: на коротких заставках её рваный фронт читается как сбой. */
+  calm?: boolean
+  /** Цвет вспышки волны (r,g,b): у праздничных видов — тихий светлый вместо густого цвета сцены. */
+  wave?: string
+}
+
+function build(w: number, h: number, dpr: number, stage: boolean, backdrop: string | null, onImg: () => void, look?: FieldLook): Scene {
   const W = Math.round(w * dpr)
   const H = Math.round(h * dpr)
   const grid = stageGrid(W, H, dpr)
@@ -99,7 +113,7 @@ function build(w: number, h: number, dpr: number, stage: boolean, backdrop: stri
   // Рваный фронт волны: у каждой клетки своя задержка (0–3 клетки).
   const jitter = new Float32Array(cols * rows)
   for (let i = 0; i < jitter.length; i++) jitter[i] = Math.random() * 3
-  const pal = makePal(accentBase(), shade)
+  const pal = makePal(look?.tone ?? accentBase(), shade)
   const picture = backdrop ? image(backdrop, onImg) : null
   const waiting = !!backdrop && !picture && !reported.has(backdrop)
   return {
@@ -111,9 +125,11 @@ function build(w: number, h: number, dpr: number, stage: boolean, backdrop: stri
     jitter,
     pal,
     picture: !!picture || waiting,
-    base: waiting ? paintWaiting(W, H) : paintScene(W, H, dpr, pal, picture, stage),
+    base: waiting ? paintWaiting(W, H) : look ? look.paint(W, H, dpr) : paintScene(W, H, dpr, pal, picture, stage),
     vignette: paintVignette(W, H, pal, dpr),
     waves: [],
+    calm: !!look?.calm,
+    waveRGB: look?.wave ?? null,
     nextWave: performance.now() + 1200,
     dirty: true,
     cell: grid.cell,
@@ -148,7 +164,7 @@ function paint(ctx: CanvasRenderingContext2D, s: Scene, now: number, animate: bo
     s.dirty = false
     if (!animate) return
   }
-  if (now > s.nextWave) spawnWave(s, now)
+  if (now > s.nextWave && !s.calm) spawnWave(s, now)
   const life = (Math.hypot(w, h) * 0.72 + 3 * WCELL) / WAVE_SPEED + FLASH_MS
   s.waves = s.waves.filter((v) => now - v.t0 < life)
   if (!s.waves.length && !s.prev.size) return
@@ -186,9 +202,11 @@ function paint(ctx: CanvasRenderingContext2D, s: Scene, now: number, animate: bo
       }
       next.add(i)
       const [RX, RY] = restore(i)
-      ctx.fillStyle = s.picture
-        ? 'rgba(255,255,255,' + (0.16 * k).toFixed(3) + ')'
-        : 'rgba(' + s.pal.flash + ',' + (0.75 * k).toFixed(3) + ')'
+      ctx.fillStyle = s.waveRGB
+        ? 'rgba(' + s.waveRGB + ',' + (0.2 * k).toFixed(3) + ')'
+        : s.picture
+          ? 'rgba(255,255,255,' + (0.16 * k).toFixed(3) + ')'
+          : 'rgba(' + s.pal.flash + ',' + (0.75 * k).toFixed(3) + ')'
       ctx.fillRect(RX, RY, cs, cs)
       ctx.fillStyle = 'rgba(255,255,255,' + (0.25 * k).toFixed(3) + ')'
       ctx.fillRect(RX, RY, cs, top)
@@ -212,10 +230,11 @@ interface Spark {
   warm: boolean
   size: number
   star: boolean
+  color?: string
 }
 
-function spawnSpark(w: number, h: number, now: number, star = false): Spark {
-  const x = star ? w * (0.2 + Math.random() * 0.6) : w * (0.32 + Math.random() * 0.36)
+function spawnSpark(w: number, h: number, now: number, star = false, colors?: string[]): Spark {
+  const x = colors ? w * (0.1 + Math.random() * 0.8) : star ? w * (0.2 + Math.random() * 0.6) : w * (0.32 + Math.random() * 0.36)
   const y = star ? h * (0.12 + Math.random() * 0.5) : h * (0.35 + Math.random() * 0.4)
   return {
     x,
@@ -227,12 +246,13 @@ function spawnSpark(w: number, h: number, now: number, star = false): Spark {
     warm: Math.random() < 0.4,
     size: star ? 3 : Math.random() < 0.3 ? 8 : 5,
     star,
+    color: colors && !star ? colors[Math.floor(Math.random() * colors.length)] : undefined,
   }
 }
 
 function paintSparks(g: CanvasRenderingContext2D, list: Spark[], now: number, dpr: number, pal: Pal) {
   g.clearRect(0, 0, g.canvas.width, g.canvas.height)
-  const green = 'rgb(' + pal.light + ')'
+  const green = 'rgb(' + pal.light + ')' // цвет сцены: у зимней — холодный
   const warm = '#ffe27a'
   for (const p of list) {
     const t = (now - p.born) / p.life
@@ -243,7 +263,7 @@ function paintSparks(g: CanvasRenderingContext2D, list: Spark[], now: number, dp
     const a = Math.ceil(env * tw * 4) / 4
     if (a <= 0) continue
     g.globalAlpha = a
-    g.fillStyle = p.warm ? warm : green
+    g.fillStyle = p.color ?? (p.warm ? warm : green)
     const px = Math.round((p.x + Math.sin((now - p.born) / 700 + p.sway) * 6) * dpr)
     const py = Math.round((p.y - (p.vy * (now - p.born)) / 1000) * dpr)
     const u = Math.round(p.size * dpr)
@@ -256,15 +276,22 @@ function paintSparks(g: CanvasRenderingContext2D, list: Spark[], now: number, dp
       g.fillRect(px, py, u, u)
     } else {
       g.fillRect(px, py, u, u)
+      if (p.color) {
+        // Шарик: светлый блик в углу.
+        g.fillStyle = 'rgba(255,255,255,0.55)'
+        g.fillRect(px, py, Math.max(1, Math.round(u / 3)), Math.max(1, Math.round(u / 3)))
+      }
     }
   }
   g.globalAlpha = 1
 }
 
-export function PixelField({ on }: { on: boolean }) {
+/** look — свой вид сцены вместо цвета кнопок (новогодняя тема), обои при этом не берутся. */
+export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const fxRef = useRef<HTMLCanvasElement>(null)
-  const backdrop = useWallpaper(backdropOf)
+  const picked = useWallpaper(backdropOf)
+  const backdrop = look ? null : picked
 
   useEffect(() => {
     const cv = ref.current
@@ -292,7 +319,7 @@ export function PixelField({ on }: { on: boolean }) {
       // Два холста во всё окно: при DPR 2 это ~40 МБ видеопамяти. Пиксель-арт
       // выше 1.5 не выигрывает, в лёгкой графике — 1; слабые устройства режут сильнее.
       const dpr = lite ? 1 : Math.min(window.devicePixelRatio || 1, 1.5, maxCanvasPixelRatio(currentDeviceTier()))
-      scene = build(r.width, r.height, dpr, !!cv.closest('.lobby'), backdrop, fit)
+      scene = build(r.width, r.height, dpr, !!cv.closest('.lobby'), backdrop, fit, look)
       cv.width = scene.W
       cv.height = scene.H
       // Искр без движения нет — и буфер под них не нужен.
@@ -322,12 +349,12 @@ export function PixelField({ on }: { on: boolean }) {
         const h = scene.H / scene.dpr
         sparks = sparks.filter((p) => now - p.born < p.life)
         while (sparks.filter((p) => !p.star).length < 34) {
-          const p = spawnSpark(w, h, now)
+          const p = spawnSpark(w, h, now, false, look?.colors)
           p.born -= Math.random() * p.life * 0.9
           sparks.push(p)
         }
         if (now > nextStar) {
-          sparks.push(spawnSpark(w, h, now, true))
+          sparks.push(spawnSpark(w, h, now, true, look?.colors))
           nextStar = now + 350 + Math.random() * 700
         }
         paintSparks(fxg, sparks, now, scene.dpr, scene.pal)
@@ -346,11 +373,15 @@ export function PixelField({ on }: { on: boolean }) {
 
     fit()
     run()
-    const ro = new ResizeObserver(() => {
+    const refit = () => {
       const had = !!scene
       fit()
       if (had !== !!scene) run()
-    })
+    }
+    // Пока тянут рамку окна, сцена пересобирается не каждый кадр, а раз в 200 мс (между —
+    // растянутый прежний кадр): пересборка и два холста во всё окно на каждом шаге лагали.
+    const resizing = throttleTail(refit, 200)
+    const ro = new ResizeObserver(() => (scene ? resizing.call() : refit()))
     ro.observe(cv)
     document.addEventListener('visibilitychange', run)
     window.addEventListener(VIEW_PREFS_EVENT, run)
@@ -370,13 +401,14 @@ export function PixelField({ on }: { on: boolean }) {
       clearTimeout(recolor)
       cancelAnimationFrame(raf)
       ro.disconnect()
+      resizing.cancel()
       document.removeEventListener('visibilitychange', run)
       window.removeEventListener(VIEW_PREFS_EVENT, run)
       offGate()
       offLite()
       window.removeEventListener(ACCENT_EVENT, onAccent)
     }
-  }, [on, backdrop])
+  }, [on, backdrop, look])
 
   return (
     <>

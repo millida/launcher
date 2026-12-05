@@ -85,6 +85,36 @@ pub(crate) fn exit_tag(code: Option<i32>) -> Option<String> {
     code.map(|c| if c >= 0 { c.to_string() } else { format!("0x{:08X}", c as u32) })
 }
 
+/// Код, с которым Windows выходит, когда игру закрыли снаружи (кнопка закрытия окна
+/// посреди загрузки или зависания, «Снять задачу»): 0xCFFFFFFF. У настоящего вылета
+/// Майнкрафта код 0xFFFFFFFF (-1) и есть отчёт в crash-reports; здесь отчёта нет, а в
+/// логе только сетевой шум входа. Разбор 30.11.2026: ~3 000 игроков за 3 дня.
+const EXIT_CLOSED_FROM_OUTSIDE: &str = "0xCFFFFFFF";
+/// Раньше этого игру закрыл не игрок: она не успела подняться.
+const CLOSED_MIN_SECS: u64 = 60;
+
+/// Игру закрыли снаружи, а не она упала: код 0xCFFFFFFF, живая сессия, ни отчёта JVM,
+/// ни настоящего исключения (пусто или шум входа). Экран вылета тут не нужен.
+pub(crate) fn closed_from_outside(exit: &str, kind: &str, cause: &str, ran_s: u64, has_native_report: bool) -> bool {
+    exit == EXIT_CLOSED_FROM_OUTSIDE
+        && matches!(kind, "unknown" | "no_log")
+        && ran_s >= CLOSED_MIN_SECS
+        && !has_native_report
+        && (cause.trim().is_empty() || super::crashcause::is_offline_noise(&cause.to_lowercase()))
+}
+
+/// Кадр падения JVM из hs_err: исключение и «Problematic frame», одной строкой.
+pub(crate) fn native_frame_line(hs: &str) -> String {
+    let exc = hs.lines().map(|l| l.trim_start_matches('#').trim()).find(|l| {
+        l.starts_with("EXCEPTION_") || l.starts_with("SIGSEGV") || l.starts_with("SIGBUS") || l.contains("insufficient memory")
+    });
+    let frame = hs.find("# Problematic frame:").and_then(|i| {
+        hs[i..].lines().nth(1).map(|l| l.trim_start_matches('#').trim()).filter(|l| !l.is_empty())
+    });
+    let exc = exc.map(|e| e.split(" at pc=").next().unwrap_or(e).trim());
+    [exc, frame].into_iter().flatten().collect::<Vec<_>>().join(" | ")
+}
+
 /// How the game process ended, for the crash statistics. A log that stops in
 /// the middle of loading with no exception and no JVM report says nothing by
 /// itself; the code tells a driver fault from a kill or an exit of the game's own.
@@ -307,6 +337,30 @@ mod tests {
     }
 
     /// exit code -> what the game_crash event carries as `exit`.
+    #[test]
+    fn closed_from_outside_needs_the_code_a_live_session_and_no_real_error() {
+        let noise = "Couldn't connect to realms";
+        let cases: Vec<(&str, &str, &str, u64, bool, bool, &str)> = vec![
+            ("0xCFFFFFFF", "unknown", noise, 600, false, true, "шум входа и долгая сессия: закрыли снаружи"),
+            ("0xCFFFFFFF", "unknown", "", 120, false, true, "пустая причина тоже"),
+            ("0xCFFFFFFF", "unknown", noise, 10, false, false, "не успела подняться: это вылет на старте"),
+            ("0xCFFFFFFF", "unknown", noise, 600, true, false, "есть отчёт JVM: настоящее падение"),
+            ("0xCFFFFFFF", "unknown", "java.lang.IllegalStateException: x", 600, false, false, "настоящее исключение"),
+            ("0xCFFFFFFF", "oom", "", 600, false, false, "класс уже назван"),
+            ("0xFFFFFFFF", "unknown", "", 600, false, false, "-1 — свой выход Майнкрафта при вылете"),
+        ];
+        for (exit, kind, cause, ran, native, want, why) in cases {
+            assert_eq!(closed_from_outside(exit, kind, cause, ran, native), want, "{}", why);
+        }
+    }
+
+    #[test]
+    fn native_frame_keeps_exception_and_frame_without_address() {
+        let hs = "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ff8, pid=1, tid=2\n#\n# Problematic frame:\n# C  [nvoglv64.dll+0x9a1b30]\n#\n";
+        assert_eq!(native_frame_line(hs), "EXCEPTION_ACCESS_VIOLATION (0xc0000005) | C  [nvoglv64.dll+0x9a1b30]");
+        assert_eq!(native_frame_line("обычный лог"), "");
+    }
+
     #[test]
     fn crash_statistics_get_the_exit_code_support_reads() {
         let cases: [(Option<i32>, Option<&str>, &str); 5] = [

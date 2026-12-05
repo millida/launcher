@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { openModal } from './ui'
 
 /// Tab of the build page. Matches the identifiers used in InstancePage.
-export type InstanceTab = 'content' | 'worlds' | 'shots' | 'logs' | 'opts'
+export type InstanceTab = 'content' | 'hzmods' | 'worlds' | 'shots' | 'logs' | 'opts'
 
 interface InstanceState {
   profile: string | null

@@ -385,10 +385,11 @@ async fn texture_ok(url: &str) -> bool {
 
 /// What our own side answers for this nickname: the profile the mod asks for and
 /// the two textures it then downloads.
-async fn server_report(nick: &str, root: &str) -> Value {
+async fn server_report(nick: &str, root: &str, licensed: bool) -> Value {
     let url = format!("{}{}", root, nick);
-    let profile = match get_json(&url).await {
-        Ok(v) => v,
+    let profile = match get_json_optional(&url).await {
+        Ok(Some(v)) => v,
+        Ok(None) => return no_profile_report(licensed),
         Err(e) => {
             return json!({ "ok": false, "reason": format!("профиль скина не отдаётся: {}", e) });
         }
@@ -419,6 +420,10 @@ async fn server_report(nick: &str, root: &str) -> Value {
         "jsonRouteOk": json_route,
         "capeReadable": cape_ok,
     })
+}
+
+fn no_profile_report(licensed: bool) -> Value {
+    json!({ "ok": false, "profile": false, "licensed": licensed, "skin": false, "cape": false })
 }
 
 /// The other route a skin takes, and the only one a vanilla build has: the
@@ -553,7 +558,13 @@ pub(crate) fn overall(
         );
     }
     if !server["ok"].as_bool().unwrap_or(false) {
-        let text = if server["skin"].as_bool() == Some(false) {
+        let text = if server["profile"].as_bool() == Some(false) {
+            if server["licensed"].as_bool() == Some(true) {
+                "У этого ника нет профиля Millida, поэтому скин лицензии игра берёт с Mojang."
+            } else {
+                "У этого ника нет профиля Millida, поэтому скина для него на нашем сервере нет."
+            }
+        } else if server["skin"].as_bool() == Some(false) {
             "В твоём профиле нет применённого скина — открой гардероб и нажми «Применить»."
         } else {
             "Текстуры скина сейчас не отдаются нашим сервером — это на нашей стороне, уже смотрим."
@@ -612,14 +623,14 @@ pub(crate) fn overall(
 }
 
 /// Answers "why is my skin not in the game" without asking the player for logs.
-pub async fn skin_diagnose(nick: &str, online: bool) -> Value {
+pub async fn skin_diagnose(nick: &str, online: bool, licensed: bool) -> Value {
     let nick = nick.trim();
     if nick.is_empty() {
         return json!({ "verdict": "offline", "text": "Не выбран аккаунт — в гардеробе некому применять скин.", "builds": [] });
     }
     let root = format!("{}/yggdrasil/csl/", MILLIDA_API);
     let (server, session, owned) = if online {
-        tokio::join!(server_report(nick, &root), session_report(nick), owned_count())
+        tokio::join!(server_report(nick, &root, licensed), session_report(nick), owned_count())
     } else {
         (Value::Null, Value::Null, None)
     };
@@ -692,6 +703,19 @@ mod tests {
         let played = |s| facts(s, Some(100));
         assert_eq!(overall(&good, &live, &[played(BuildSkin::OwnMod)], true).0, "ok");
         assert_eq!(overall(&good, &live, &[played(BuildSkin::OwnModNoToken)], true).0, "mod_no_token");
+    }
+
+    #[test]
+    fn a_nick_without_a_millida_profile_is_not_reported_as_our_failure() {
+        for (licensed, mojang) in [(true, true), (false, false)] {
+            let (verdict, text, _) = overall(&no_profile_report(licensed), &Value::Null, &[], true);
+            assert_eq!(verdict, "server");
+            assert!(text.contains("нет профиля Millida"), "{}", text);
+            assert!(!text.contains("на нашей стороне"), "{}", text);
+            assert_eq!(text.contains("Mojang"), mojang, "{}", text);
+        }
+        let failed = json!({ "ok": false, "reason": "503" });
+        assert!(overall(&failed, &Value::Null, &[], true).1.contains("на нашей стороне"));
     }
 
     #[test]

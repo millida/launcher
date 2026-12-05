@@ -267,12 +267,15 @@ function CollectionPromo({ coll }: { coll: CollectionFace }) {
           if (e.currentTarget.src !== coll.fallback) e.currentTarget.src = coll.fallback
         }}
       />
-      <span className="lan-co">{t('Коллекция')}</span>
-      <span className="lan-title lco-title">{coll.title}</span>
-      <span className="lco-clock">
-        <Icon id="i-clock" />
-        {t('Уйдёт через')} <b><Countdown to={coll.to} /></b>
+      {/* Таймер — в строке «Коллекция», не под названием: название в две строки наезжало на него (баг портала 01.12). */}
+      <span className="lco-top">
+        <span className="lan-co">{t('Коллекция')}</span>
+        <span className="lco-clock">
+          <Icon id="i-clock" />
+          {t('Уйдёт через')} <b><Countdown to={coll.to} /></b>
+        </span>
       </span>
+      <span className="lan-title lco-title">{coll.title}</span>
       <span className="lan-foot">
         <span className="lan-go">
           <Icon id="i-play" /> {t('Смотреть')}

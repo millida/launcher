@@ -21,6 +21,11 @@ use super::paths::open_path;
 // Fallback address of the version list. It returns json with the version, the file link and the signature. The main path goes through the Tauri updater plugin.
 const FALLBACK_ENDPOINTS: &[&str] = &["https://launcher-storage.millida.net/latest.json"];
 
+/// The same signed list attached to the public release (manifest-public.yml). Asked last, when the
+/// CDN hosts above do not answer: another host and another network path, checked by the same key.
+/// No beta twin: a release carries only the stable list.
+const RELEASE_MANIFEST: &str = "https://github.com/millida/launcher/releases/latest/download/latest.json";
+
 // Testing channel. The player opts in from settings and then sees a release
 // before everyone else, so a heavy change lands on a few hundred machines
 // before it lands on all of them.
@@ -147,6 +152,7 @@ fn channel_order(configured: &[String], beta: bool) -> Vec<String> {
         }
         push(url, &mut out);
     }
+    push(RELEASE_MANIFEST.to_string(), &mut out);
     out
 }
 
@@ -1027,6 +1033,7 @@ mod tests {
             vec![
                 "https://launcher-storage.millida.net/v2/latest.json".to_string(),
                 "https://launcher-storage.millida.net/latest.json".to_string(),
+                RELEASE_MANIFEST.to_string(),
             ],
             "без галки бета не спрашивается вовсе"
         );
@@ -1039,6 +1046,7 @@ mod tests {
                 "https://launcher-storage.millida.net/v2/latest.json".to_string(),
                 "https://launcher-storage.millida.net/beta.json".to_string(),
                 "https://launcher-storage.millida.net/latest.json".to_string(),
+                RELEASE_MANIFEST.to_string(),
             ],
             "с галкой каждая бета идёт перед своим стабильным соседом"
         );

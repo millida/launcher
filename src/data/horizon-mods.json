@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "api": "0.2",
+  "game": "26.3",
+  "mods": [
+    {
+      "id": "voltz",
+      "name": "Voltz",
+      "summary": "Энергосети, машины, руды и взрывчатка",
+      "author": "d3xc0",
+      "license": "MIT",
+      "source": "https://github.com/d3xc0/voltz-horizon",
+      "status": "ready",
+      "version": "0.3.0",
+      "api": "0.2",
+      "game": "26.3",
+      "files": [
+        { "role": "content", "url": "https://github.com/d3xc0/voltz-horizon/releases/download/v0.3.0/voltz-0.3.0.hmod", "sha256": "241548ff66203b4587bdbe5f48d04e8ac24b61ffc8773ea6714b1bd494f96c0a", "size": 720920 },
+        { "role": "native", "id": "voltz_core", "url": "https://github.com/d3xc0/voltz-horizon/releases/download/v0.3.0/voltz_core-0.3.0.hnmod", "sha256": "07671d2d8267871a88c4a78ebe890b7b3f63210345f1d889c7f348d317e8d5cf", "size": 43131 }
+      ]
+    },
+    {
+      "id": "projecte",
+      "name": "ProjectE",
+      "summary": "ЭМС, трансмутация и жезлы материи",
+      "author": "d3xc0",
+      "license": "MIT",
+      "source": "https://github.com/d3xc0/projecte-horizon",
+      "status": "ready",
+      "version": "0.1.0",
+      "api": "0.2",
+      "game": "26.3",
+      "files": [
+        { "role": "content", "url": "https://github.com/d3xc0/projecte-horizon/releases/download/v0.1.0/projecte-0.1.0.hmod", "sha256": "da08dffc1d021463e43576db233bc79e943aaf4e76a8a1ea37b66aa8ebab883f", "size": 344286 },
+        { "role": "native", "id": "projecte_core", "url": "https://github.com/d3xc0/projecte-horizon/releases/download/v0.1.0/projecte_core-0.1.0.hnmod", "sha256": "ea0cd9cdb85cb8f3bd9f35a99d7b2c8e4f95ea2c0ba321509be02ee8f4b3df85", "size": 48217 }
+      ]
+    },
+    {
+      "id": "create",
+      "name": "Create",
+      "summary": "Шестерни, ремни и механизмы",
+      "author": "Delete228",
+      "license": "MIT",
+      "source": "https://github.com/Delete228/create-horizon",
+      "status": "soon"
+    },
+    {
+      "id": "ae2",
+      "name": "Applied Energistics 2",
+      "summary": "ME-сети и хранилища",
+      "author": "Joeypc6",
+      "source": "https://github.com/millida/ae2-horizon",
+      "status": "soon"
+    },
+    {
+      "id": "technomagic",
+      "name": "ТехноМагия",
+      "summary": "Острова, техника и магия от Millida",
+      "author": "Millida",
+      "source": "https://github.com/millida/technomagic-horizon",
+      "status": "soon"
+    }
+  ]
+}

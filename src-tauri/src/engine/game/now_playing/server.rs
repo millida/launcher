@@ -1,4 +1,4 @@
-// Local WebSocket server for the Millida mod: accepts only connections from this same computer and only with the launch key in the Authorization header. Sends the player state and takes the commands pause, next, seek.
+// Local WebSocket server for the Millida mod: accepts only connections from this same computer and only with the launch key in the Authorization header. Sends the player state and the list of player apps, and takes the commands pause, next, seek, volume and the choice of player.
 use super::protocol::{self, FrameError};
 use super::{Hub, PerfSink, Reading};
 use std::collections::HashSet;
@@ -94,6 +94,13 @@ async fn session(
     let reader = tokio::spawn(read_frames(read, incoming_tx));
     let mut state = hub.state();
     let mut state_alive = true;
+    let mut sources = hub.sources();
+    let listed = sources.borrow_and_update().clone();
+    if !listed.is_empty() && send_text(&mut write, &protocol::sources_message(&listed)).await.is_err() {
+        reader.abort();
+        return;
+    }
+    let mut sources_alive = true;
     let mut notices_alive = true;
     let mut sent_covers = HashSet::new();
     let mut pulse = tokio::time::interval(PULSE);
@@ -107,6 +114,16 @@ async fn session(
                     pulse.reset();
                 }
                 state_alive
+            }
+            changed = sources.changed(), if sources_alive => {
+                sources_alive = changed.is_ok();
+                if sources_alive {
+                    let listed = sources.borrow_and_update().clone();
+                    if send_text(&mut write, &protocol::sources_message(&listed)).await.is_err() {
+                        break None;
+                    }
+                }
+                false
             }
             notice = notices.recv(), if notices_alive => match notice {
                 Ok(text) => {
@@ -227,7 +244,7 @@ fn close_code(error: &FrameError) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::protocol::{Command, Cover, NowPlaying, PerfSample};
+    use super::super::protocol::{Command, Cover, NowPlaying, PerfSample, Source, Sources};
     use super::super::{Control, Hub};
     use super::*;
     use std::sync::Mutex;
@@ -249,14 +266,21 @@ mod tests {
     type Started = (u16, Arc<Mutex<Vec<Command>>>, watch::Sender<Reading>, broadcast::Sender<Arc<str>>, Arc<Mutex<Vec<PerfSample>>>);
 
     async fn start_full(reading: Reading) -> Started {
+        let (started, _) = start_listed(reading, Sources::default()).await;
+        started
+    }
+
+    async fn start_listed(reading: Reading, listed: Sources) -> (Started, watch::Sender<Sources>) {
         let samples = Arc::new(Mutex::new(Vec::new()));
         let got = samples.clone();
         let perf_sink: PerfSink = Arc::new(move |s| got.lock().unwrap().push(s));
         let commands = Arc::new(Mutex::new(Vec::new()));
         let seen = commands.clone();
         let (publish, state) = watch::channel(reading);
+        let (list, sources) = watch::channel(listed);
         let hub = Arc::new(Hub {
             state,
+            sources,
             control: Box::new(move |control| {
                 if let Control::Command(c) = control {
                     seen.lock().unwrap().push(c);
@@ -268,7 +292,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let (notices, _) = broadcast::channel(8);
         tokio::spawn(serve(listener, KEY.to_string(), hub, notices.clone(), Some(perf_sink)));
-        (port, commands, publish, notices, samples)
+        ((port, commands, publish, notices, samples), list)
     }
 
     async fn connect(port: u16, auth: &str) -> (TcpStream, String) {
@@ -319,7 +343,45 @@ mod tests {
             can_seek: true,
             sampled: Instant::now(),
             cover: Some(Arc::new(Cover { key: "k1".into(), size: 1, argb: vec![255, 0, 0, 0] })),
+            volume: Some(40),
         }))
+    }
+
+    fn player(id: &str, current: bool) -> Source {
+        Source { id: id.into(), app: id.into(), playing: current, current }
+    }
+
+    async fn wait_for_commands(commands: &Mutex<Vec<Command>>, count: usize) {
+        for _ in 0..50 {
+            if commands.lock().unwrap().len() >= count {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn the_game_sees_every_player_and_picks_one() {
+        let listed = Arc::new(vec![player("Spotify.exe", true), player("Chrome", false)]);
+        let ((port, commands, _, _, _), list) = start_listed(track(), listed).await;
+        let (mut stream, _) = connect(port, &format!("Authorization: Bearer {}\r\n", KEY)).await;
+        let first = next_text(&mut stream).await;
+        assert!(first.contains("\"type\":\"sources\""), "the player list arrives right after connecting: {}", first);
+        assert!(first.contains("\"id\":\"Chrome\""), "every session is listed");
+        assert!(next_text(&mut stream).await.contains("\"type\":\"cover\""));
+        let state = next_text(&mut stream).await;
+        assert!(state.contains("\"volume\":40"), "the player's volume rides on the state: {}", state);
+        list.send_replace(Arc::new(vec![player("Spotify.exe", false), player("Chrome", true)]));
+        let changed = next_text(&mut stream).await;
+        assert!(changed.contains("\"type\":\"sources\""), "a change of the list is pushed without a pulse: {}", changed);
+        stream.write_all(&masked_text(r#"{"type":"command","command":"source","id":"Chrome"}"#)).await.unwrap();
+        stream.write_all(&masked_text(r#"{"type":"command","command":"volume","level":400}"#)).await.unwrap();
+        wait_for_commands(&commands, 2).await;
+        assert_eq!(
+            *commands.lock().unwrap(),
+            vec![Command::Source("Chrome".into()), Command::Volume(100)],
+            "the choice of player and the clamped volume reach the platform reader"
+        );
     }
 
     #[tokio::test]
@@ -344,20 +406,10 @@ mod tests {
         publish.send_replace(track());
         assert!(next_text(&mut stream).await.contains("\"title\":\"Song\""), "a cover already sent is not sent again");
         stream.write_all(&masked_text(r#"{"type":"command","command":"next"}"#)).await.unwrap();
-        for _ in 0..50 {
-            if !commands.lock().unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        wait_for_commands(&commands, 1).await;
         assert_eq!(*commands.lock().unwrap(), vec![Command::Next], "island buttons must reach the player");
         stream.write_all(&masked_text(r#"{"type":"command","command":"seek","positionMs":4000}"#)).await.unwrap();
-        for _ in 0..50 {
-            if commands.lock().unwrap().len() > 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        wait_for_commands(&commands, 2).await;
         assert_eq!(*commands.lock().unwrap(), vec![Command::Next, Command::Seek(4000)], "a click on the island bar must reach the player");
     }
 

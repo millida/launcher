@@ -1,0 +1,16 @@
+/* «Играй с друзьями»: картинка, чипы друзей, одна кнопка. Срез 10, чипы срез 5. */
+.fr-play { display: flex; gap: 14px; margin-bottom: 10px; padding: 0 16px 0 0; overflow: hidden; background: color-mix(in srgb, var(--m-accent) 13%, var(--m-surface)); clip-path: var(--px-10); }
+.fr-play-art { flex: none; align-self: flex-end; width: 150px; height: 120px; object-fit: cover; object-position: 50% 18%; }
+.fr-play-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
+.fr-play-top { display: flex; align-items: center; gap: 10px; }
+.fr-play-title { font-size: 18px; font-weight: 800; }
+.fr-play-free { padding: 3px 8px 4px; font: 800 12px/1 var(--m-font); color: var(--px-on-accent, #06200e); background: var(--m-accent); clip-path: var(--px-4); }
+.fr-play-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fr-chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 5px; font: 700 13px/1 var(--m-font); color: var(--m-fg); background: var(--m-surface-2); border: 0; cursor: pointer; clip-path: var(--px-5); }
+.fr-chip.off:not(.on) { opacity: 0.6; }
+.fr-chip.on { color: var(--px-on-accent, #06200e); background: var(--m-accent); }
+.fr-chip.add { padding-left: 10px; color: var(--m-fg-muted); }
+.fr-chip svg { width: 14px; height: 14px; }
+.fr-play-go { display: flex; }
+.fr-play-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px; padding: 0 5px; font: 800 12px/1 var(--m-font); font-style: normal; color: var(--m-accent); background: #0b1c10; clip-path: var(--px-4); }
+@media (max-width: 760px) { .fr-play-art { display: none; } .fr-play { padding-left: 14px; } }

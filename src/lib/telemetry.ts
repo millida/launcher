@@ -2,7 +2,7 @@
 // to api.millida.net/v2/launcher/telemetry. Also a "in lobby / in game" pulse to /launcher/heartbeat. What exactly is sent and how to turn it off:
 // TELEMETRY.md in the root. The switch is m-telemetry-off in localStorage. The install id (a random UUID) is stored here too.
 import { hasTauri } from '../ipc/tauri'
-import { appVersion, deviceSpecs, diskKind, millidaApi, rememberBeat, rememberInstallId, setGameTelemetry } from '../ipc/commands'
+import { appVersion, deviceSpecs, diskKind, millidaApi, realtimeBeat, rememberBeat, rememberInstallId, setGameTelemetry } from '../ipc/commands'
 import { LAUNCHER_API, apiHeaders } from './api'
 import { apiGate, createBackoff } from './net/backoff'
 import { detectGpu } from './gpu'
@@ -37,6 +37,8 @@ export type TelemetryEventType =
   | 'shortfall_click'
   | 'pack_picker_open'
   | 'pack_bought'
+  | 'pay_step_open'
+  | 'pay_step_done'
   | 'afford_notice_shown'
   | 'afford_notice_click'
   | 'ui_click'
@@ -428,11 +430,25 @@ export async function realtimeClientInfo(): Promise<{ installId: string | null; 
   return { installId: telemetryEnabled() ? dev.installId : null, version: dev.appVersion, os: dev.os }
 }
 
+/** The core's socket carries the state on a change and keeps the launcher online without beats; false: send it over HTTP. */
+async function socketBeat(body: LiveBeatPayload): Promise<boolean> {
+  let outcome: Awaited<ReturnType<typeof realtimeBeat>>
+  try {
+    outcome = await realtimeBeat(body)
+  } catch {
+    return false
+  }
+  if (outcome === 'http') return false
+  void Promise.resolve(rememberBeat('/launcher/heartbeat', body)).catch(noted('telemetry-beat'))
+  return true
+}
+
 export async function liveBeat(
   status: 'idle' | 'playing',
   meta?: { build?: string | null; mc?: string | null; server?: string | null },
   force = false,
 ): Promise<void> {
+  if (hasTauri() && telemetryEnabled() && (await socketBeat(await liveBeatBody(status, meta)))) return
   const payload = await liveBeatPayload(status, meta, force)
   if (!payload) return
   if (hasTauri()) {
