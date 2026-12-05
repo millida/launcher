@@ -140,7 +140,7 @@ const BACKGROUND_ROUTES: readonly BackgroundRoute[] = [
   route('GET', '/friends/call/poll', 20_000),
   route('POST', '/friends/presence/heartbeat', 45_000),
   route('POST', '/launcher/heartbeat', 40_000),
-  route('POST', '/launcher/telemetry', 120_000),
+  route('POST', '/launcher/telemetry', 300_000),
   route('GET', '/realtime/token', 60_000),
   route('POST', '/rubies/daily/active', 30_000),
   route('GET', '/launcher/promo', 180_000),

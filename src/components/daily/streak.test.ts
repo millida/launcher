@@ -35,7 +35,7 @@ const ladder = (over: Partial<DailyLadder>): DailyLadder => ({
 })
 
 describe('календарь v3: огонёк глазами игрока', () => {
-  test('до крыльев при 5 огоньках сегодня — 26 дней; сегодняшний вход ещё не засчитан — сегодня считается шагом', () => {
+  test('до финальной вехи при 5 огоньках сегодня — 26 дней; сегодняшний вход ещё не засчитан — сегодня считается шагом', () => {
     expect(daysTo(ladder({}), 31)).toBe(26)
     expect(daysTo(ladder({ fire: 4, litToday: false }), 31)).toBe(26)
     expect(daysTo(ladder({ fire: 0, litToday: false }), 1)).toBe(0)

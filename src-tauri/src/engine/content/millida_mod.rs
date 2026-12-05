@@ -500,15 +500,35 @@ pub(crate) async fn prefetch_mod_jars() -> usize {
     got
 }
 
-/// First look a minute after start (the lobby comes first), then every half hour.
+/// How often an open launcher brings the lists and jars up to date: sooner than the kill switch
+/// copy stops being trusted (`KILL_SWITCH_TTL`), so Play finds it usable and does not wait for
+/// the live list.
+const PREFETCH_EVERY: Duration = Duration::from_secs(25 * 60);
+const _: () = assert!(
+    PREFETCH_EVERY.as_secs() < KILL_SWITCH_TTL.as_secs(),
+    "a kill switch copy older than its trust makes every Play wait for the live list"
+);
+
+/// The two small lists a few seconds after start, the jars a little later (the lobby comes
+/// first), then both every `PREFETCH_EVERY`.
 pub(crate) fn arm_mod_prefetch() {
     tauri::async_runtime::spawn(async {
-        tokio::time::sleep(Duration::from_secs(45)).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        warm_lists_if_used().await;
+        tokio::time::sleep(Duration::from_secs(40)).await;
         loop {
             let _ = prefetch_mod_jars().await;
-            tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+            tokio::time::sleep(PREFETCH_EVERY).await;
+            warm_lists_if_used().await;
         }
     });
+}
+
+async fn warm_lists_if_used() {
+    let modded = |p: &Profile| matches!(p.loader_id().as_str(), "fabric" | "quilt" | "forge" | "neoforge");
+    if load_profiles().iter().any(|p| modded(p) && millida_mod_wanted(&p.name)) {
+        warm_mod_lists().await;
+    }
 }
 
 async fn fetch_jar(src: JarSource, wait: Option<Duration>) -> Result<PathBuf, String> {
@@ -986,6 +1006,10 @@ fn fabric_api_state(profile: &str, game_version: &str) -> FabricApi {
         if !by_name && !by_meta {
             continue;
         }
+        let key = jar_check_key(&e.path(), game_version);
+        if key.is_some() && launch_state_value(profile, "fabricApiReady") == key {
+            return FabricApi::Ready;
+        }
         let decl = read_declared(&e.path());
         let is_api = by_meta || decl.as_ref().is_some_and(|d| d.ids.iter().any(|i| id_hit(i)));
         if !is_api {
@@ -993,7 +1017,12 @@ fn fabric_api_state(profile: &str, game_version: &str) -> FabricApi {
         }
         match decl {
             Some(d) if !d.fits_game(game_version) => unfit = true,
-            _ => return FabricApi::Ready,
+            _ => {
+                if key.is_some() {
+                    set_launch_state_value(profile, "fabricApiReady", key.as_deref());
+                }
+                return FabricApi::Ready;
+            }
         }
     }
     if unfit { FabricApi::Unfit } else { FabricApi::Missing }
@@ -1164,6 +1193,43 @@ pub enum Misfit {
     Loader,
     Java,
     Unreadable,
+}
+
+/// A jar is read once per state on disk: name, size and modification time, plus what the verdict
+/// depended on. Our jar is 7-10 MB, and reading it on every Play made the launch wait on the disk
+/// and the antivirus for an answer that had not changed since the last one.
+fn jar_check_key(path: &Path, depends_on: &str) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    let (size, mtime) = super::localmeta::file_stamp(path);
+    (size > 0).then(|| format!("{name}|{size}|{mtime}|{depends_on}"))
+}
+
+/// Only a passed check is remembered: a failed one changes the build, and the next launch looks again.
+fn jar_check_passed(profile: &str, slot: &str, key: Option<&str>, check: impl FnOnce() -> bool) -> bool {
+    if key.is_some_and(|k| launch_state_value(profile, slot).as_deref() == Some(k)) {
+        return true;
+    }
+    let passed = check();
+    if let (true, Some(k)) = (passed, key) {
+        set_launch_state_value(profile, slot, Some(k));
+    }
+    passed
+}
+
+fn jar_intact(profile: &str, path: &Path, want_sha256: &str) -> bool {
+    let key = jar_check_key(path, want_sha256);
+    jar_check_passed(profile, "jarIntact", key.as_deref(), || file_is(path, want_sha256))
+}
+
+fn jar_misfit_cached(profile: &str, path: &Path, entry: &Profile) -> Option<Misfit> {
+    let needs = format!("{}|{}|{}|{:?}", entry.version, entry.loader_id(), loader_version_of(entry), build_java(entry));
+    let key = jar_check_key(path, &needs);
+    let mut misfit = None;
+    jar_check_passed(profile, "jarFits", key.as_deref(), || {
+        misfit = jar_misfit(path, entry);
+        misfit.is_none()
+    });
+    misfit
 }
 
 fn jar_misfit(path: &Path, entry: &Profile) -> Option<Misfit> {
@@ -1455,7 +1521,7 @@ pub async fn ensure_millida_mod(
     nick: &str,
     licensed: bool,
 ) -> Result<ModPlaced, String> {
-    ensure_millida_mod_with(app, profile, nick, licensed, KillPrefetch::none()).await
+    ensure_millida_mod_with(app, profile, nick, licensed, KillPrefetch::none(), &mut ModLaps::start()).await
 }
 
 /// What the launch's mod step did with our mod.
@@ -1583,6 +1649,29 @@ pub(crate) fn millida_mod_installed(profile: &str) -> bool {
     !installed_jar(profile).is_empty()
 }
 
+/// Milliseconds of each step of placing our mod, in the order they ran, for the launch's statistics.
+pub(crate) struct ModLaps {
+    from: std::time::Instant,
+    pub(crate) list: Vec<(&'static str, u64)>,
+}
+
+impl ModLaps {
+    pub(crate) fn start() -> Self {
+        ModLaps { from: std::time::Instant::now(), list: vec![] }
+    }
+
+    /// Closes `step` at this moment; a step met twice adds up.
+    pub(crate) fn lap(&mut self, step: &'static str) {
+        let now = std::time::Instant::now();
+        let ms = now.saturating_duration_since(self.from).as_millis() as u64;
+        self.from = now;
+        match self.list.iter_mut().find(|(name, _)| *name == step) {
+            Some((_, total)) => *total += ms,
+            None => self.list.push((step, ms)),
+        }
+    }
+}
+
 /// The launch's version: the list of versions comes from the copy (refreshed in the background)
 /// and the kill switch from the request the launch started earlier.
 pub(crate) async fn ensure_millida_mod_with(
@@ -1591,6 +1680,7 @@ pub(crate) async fn ensure_millida_mod_with(
     nick: &str,
     licensed: bool,
     prefetch: KillPrefetch,
+    laps: &mut ModLaps,
 ) -> Result<ModPlaced, String> {
     if !millida_mod_wanted(profile) {
         // Мод выключен насовсем: сборку не трогаем и не забираем у неё
@@ -1604,6 +1694,7 @@ pub(crate) async fn ensure_millida_mod_with(
         Ok(state) => state,
         Err(e) => return keep_installed(profile, &dir, nick, licensed).map(ModPlaced::Jar).ok_or(e),
     };
+    laps.lap("state");
     if state.available.is_empty() {
         // Под эту связку варианта нет, а jar от прежней версии сборки мог
         // остаться: загрузчик прочтёт его и упадёт.
@@ -1612,7 +1703,9 @@ pub(crate) async fn ensure_millida_mod_with(
     }
     // Рубильник: сломанный выпуск не должен дойти до игры. Файл убираем, но
     // карантина нет - со следующей версией в каталоге мод поставится сам.
-    if kill_switch_blocked(app, &state.variant, &state.version, prefetch).await {
+    let blocked = kill_switch_blocked(app, &state.variant, &state.version, prefetch).await;
+    laps.lap("kill");
+    if blocked {
         remove_mod_from(profile);
         write_settings(&dir, licensed)?;
         place_local_skin(&dir, nick);
@@ -1636,7 +1729,9 @@ pub(crate) async fn ensure_millida_mod_with(
     }
     // The Fabric jar declares a hard dependency on Fabric API: without it the
     // loader refuses the whole build before the game even opens.
-    if needs_fabric_api(&state.loader) && !ensure_fabric_api(app, profile, &state.game_version).await {
+    let api_missing = needs_fabric_api(&state.loader) && !ensure_fabric_api(app, profile, &state.game_version).await;
+    laps.lap("fabricApi");
+    if api_missing {
         remove_mod_from(profile);
         return Ok(ModPlaced::Absent(NoMod::FabricApi));
     }
@@ -1645,7 +1740,7 @@ pub(crate) async fn ensure_millida_mod_with(
     // ловит.
     let stale = !state.installed.is_empty()
         && state.installed == state.available
-        && !file_is(&mods.join(&state.installed), &state.sha256);
+        && !jar_intact(profile, &mods.join(&state.installed), &state.sha256);
     if state.installed != state.available || stale {
         if stale {
             let _ = std::fs::remove_file(mods.join(&state.installed));
@@ -1654,15 +1749,17 @@ pub(crate) async fn ensure_millida_mod_with(
             return keep_installed(profile, &dir, nick, licensed).map(ModPlaced::Jar).ok_or(e);
         }
     }
+    laps.lap("jar");
     // Даже когда версия та самая: лишний jar рядом с ней роняет загрузчик, а
     // проверка выше сравнивает только ОДНО имя из папки.
     // Последнее слово за самим jar: объявленные им версии игры и загрузчика.
     if let Some(entry) = profile_of(profile) {
-        if let Some(misfit) = jar_misfit(&mods.join(&state.available), &entry) {
+        if let Some(misfit) = jar_misfit_cached(profile, &mods.join(&state.available), &entry) {
             remove_mod_from(profile);
             return Ok(ModPlaced::Absent(NoMod::Unfit(misfit)));
         }
     }
+    laps.lap("misfit");
     let stuck = keep_only(profile, &state.available);
     if !stuck.is_empty() {
         warn(
@@ -1687,9 +1784,11 @@ pub(crate) async fn ensure_millida_mod_with(
         }
         Err(e) => warn(app, &format!("Не удалось проверить моды сборки на подмену мода Millida: {e}")),
     }
+    laps.lap("patches");
     write_settings(&dir, licensed)?;
     place_local_skin(&dir, nick);
     drop_launcher_csl(&mods);
+    laps.lap("settings");
     Ok(ModPlaced::Jar(state.available))
 }
 
@@ -1727,6 +1826,27 @@ mod tests {
         assert_eq!(folder(BETA.url), folder(STABLE.url), "the beta list must come from the same CDN folder as the stable one");
         assert_eq!(folder(BETA.url).as_deref(), Some(MOD_BASE), "the beta list must live in the mod folder whose jars it names");
         assert_ne!(BETA.copy, STABLE.copy, "a shared copy on disk would mix the channels");
+    }
+
+    /// (what changed) -> whether a remembered check of the jar still stands.
+    #[test]
+    fn a_remembered_jar_check_stands_only_for_the_same_file_and_build() {
+        let dir = std::env::temp_dir().join(format!("millida-jar-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let jar = dir.join("millida-mod-fabric-1.21-0.2.55.jar");
+        std::fs::write(&jar, b"first").unwrap();
+        let build = "1.21.11|fabric|0.18.1|Some(21)";
+        let before = jar_check_key(&jar, build);
+        assert!(before.is_some(), "a jar on disk has a key");
+        assert_eq!(jar_check_key(&jar, build), before, "nothing changed: the jar is not read again");
+        assert_ne!(jar_check_key(&jar, "1.21.10|fabric|0.18.1|Some(21)"), before, "another game version is another question");
+        std::fs::write(&jar, b"second, longer").unwrap();
+        assert_ne!(jar_check_key(&jar, build), before, "a replaced jar is read again");
+        std::fs::write(&jar, b"").unwrap();
+        assert_eq!(jar_check_key(&jar, build), None, "an empty file is never taken as checked");
+        assert_eq!(jar_check_key(&dir.join("gone.jar"), build), None, "a missing jar is never taken as checked");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

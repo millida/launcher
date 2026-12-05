@@ -362,6 +362,8 @@ const SEAM = 0.3
 const LOOP_FRAME_H = 480
 /** Render density of strip frames: enough to shrink to LOOP_FRAME_H with anti-aliasing. */
 const LOOP_DENSITY = 2
+/** How long strip frames render in one task before the thread is given back. */
+const STRIP_SLICE_MS = 12
 
 type Pinned = { position?: { x: number; z: number } }
 
@@ -542,7 +544,15 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
         if (!ctx) return null
         const seam = shows.length ? Math.round(n * SEAM) : 0
         if (seam) ctx.globalCompositeOperation = 'lighter'
+        let slice = performance.now()
         for (let k = 0; k < n + seam; k += 1) {
+          // Up to 31 renders, each read back, ran as one long task: on a weak GPU the shop froze mid-scroll.
+          // cosmeticClock is global, so it is cleared while other scenes draw.
+          if (performance.now() - slice > STRIP_SLICE_MS) {
+            cosmeticClock.now = null
+            await new Promise((r) => setTimeout(r, 0))
+            slice = performance.now()
+          }
           // The middle of a step: right at the seam of intro and loop a prop can still hold its intro pose.
           at((seconds * (k + 0.5)) / n)
           for (const show of shows) show.advance(seconds / n)

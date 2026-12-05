@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, memo, startTransition, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react'
 import { hasMillidaAccount } from '../../lib/api'
 import { onRealtime } from '../../lib/realtime'
 import { apiErrorText } from '../../lib/apiError'
@@ -110,6 +110,9 @@ const err = () => t('Магазин не ответил, попробуй поз
 const entry = (it: ItemRef): RewardEntry => ({ name: it.name, preview: it.preview, rarity: it.rarity })
 /** «Надеть» — сразу на фигуру (владелец 24.09.2026, 19:56). */
 const wearItems = (list: ItemRef[]) => wearNow(list.map((it) => ({ code: it.code, variant: it.variant })))
+function keepSame<T>(was: T, next: T): T {
+  return JSON.stringify(was) === JSON.stringify(next) ? was : next
+}
 
 import { ShardsSection } from './Shards'
 import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
@@ -174,12 +177,16 @@ export function useShop(on: boolean) {
   const pendingBuy = useRef<PackNeed['item'] | null>(null)
   const claimed = useDaily((st) => st.reveal)
 
+  // Service answers redraw the shop as a transition: React renders it in short slices instead of one long task
+  // per answer (about ten of them arrive while the screen opens).
   const reloadShop = () =>
     loadShopDay()
       .then((d) => {
-        setDay(d)
+        startTransition(() => {
+          setDay(d)
+          setError('')
+        })
         useShopGift.getState().setDay(d)
-        setError('')
         return d
       })
       .catch((e) => {
@@ -190,22 +197,26 @@ export function useShop(on: boolean) {
 
   const reloadSets = () =>
     loadSets()
-      .then((r) => {
-        setSets(r.sets)
-        setSetsAt(r.refreshAt)
-      })
+      .then((r) =>
+        startTransition(() => {
+          setSets(r.sets)
+          setSetsAt(r.refreshAt)
+        }),
+      )
       .catch((e) => {
         trackFailure('shop', e, { step: 'sets' })
         setSets((was) => was ?? [])
       })
   const reloadCases = () =>
     loadCases()
-      .then((r) => {
-        setCases(r.cases)
-        setDrops(r.drops ?? [])
-        setCasesAt(r.refreshAt ?? '')
-        setOfDayPct(r.ofDayPct ?? 30)
-      })
+      .then((r) =>
+        startTransition(() => {
+          setCases(r.cases)
+          setDrops(r.drops ?? [])
+          setCasesAt(r.refreshAt ?? '')
+          setOfDayPct(r.ofDayPct ?? 30)
+        }),
+      )
       .catch((e) => {
         trackFailure('shop', e, { step: 'cases' })
         setCases((was) => was ?? [])
@@ -213,7 +224,9 @@ export function useShop(on: boolean) {
 
   useEffect(() => {
     if (!on) return
-    loadRules().then(setRules).catch(() => setRules(null))
+    loadRules()
+      .then((r) => startTransition(() => setRules(r)))
+      .catch(() => setRules(null))
     if (!signedIn) return
     void useDaily.getState().load()
     void reloadShop().then((d) => {
@@ -222,11 +235,13 @@ export function useShop(on: boolean) {
     void reloadSets()
     void reloadCases()
     loadWeeklyAny()
-      .then((w) => setWeekly(w?.path ?? null))
+      .then((w) => startTransition(() => setWeekly(w?.path ?? null)))
       .catch(() => setWeekly(null))
-    loadPlusEconomy().then(setPlus).catch(() => setPlus(null))
+    loadPlusEconomy()
+      .then((p) => startTransition(() => setPlus(p)))
+      .catch(() => setPlus(null))
     loadPackQuests()
-      .then((r) => setQuests(questsToShow(r)))
+      .then((r) => startTransition(() => setQuests(questsToShow(r))))
       .catch(() => setQuests([]))
   }, [on, signedIn])
 
@@ -234,8 +249,13 @@ export function useShop(on: boolean) {
     if (!on || !signedIn) return
     const reload = () => {
       // Сбой сети не прячет задание посреди шага: остаётся то, что было видно.
-      loadTelegramReward().then(setTelegram).catch(noted('shop-tasks'))
-      loadDiscordReward().then(setDiscord).catch(noted('shop-tasks'))
+      // The same answer on every window focus keeps the old object, so the shop does not redraw.
+      loadTelegramReward()
+        .then((r) => startTransition(() => setTelegram((was) => keepSame(was, r))))
+        .catch(noted('shop-tasks'))
+      loadDiscordReward()
+        .then((r) => startTransition(() => setDiscord((was) => keepSame(was, r))))
+        .catch(noted('shop-tasks'))
     }
     reload()
     window.addEventListener('focus', reload)
@@ -828,7 +848,9 @@ export function useShop(on: boolean) {
   const [workshop, setWorkshop] = useState<Workshop | null>(null)
   useEffect(() => {
     if (!on || !signedIn) return
-    loadWorkshop().then(setWorkshop).catch(() => setWorkshop(null))
+    loadWorkshop()
+      .then((w) => startTransition(() => setWorkshop(w)))
+      .catch(() => setWorkshop(null))
     const reload = () => void loadWorkshop().then(setWorkshop).catch(() => undefined)
     window.addEventListener(SHARDS_CHANGED, reload)
     return () => window.removeEventListener(SHARDS_CHANGED, reload)
@@ -1011,8 +1033,12 @@ function ShardLabel({ n }: { n: number }) {
 /** chip — чип подписки в шапке «Пополнить рубины» (гардероб: своей верхней панели магазина там нет). */
 export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolean; /** Фигура игрока рядом с лентой: набор примеряется на ней. */ onTrySet?: SetActs['onTry'] }) {
   const t = useT()
-  const { on, day, plus, busy, tier, balance, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, weekly, quests, telegram, discord, plusTile, todayActs, setActs } = s
+  const { on, day, plus, busy, tier, balance, weekly, quests, plusTile } = s
   const signedIn = hasMillidaAccount()
+  // Every shop answer and every opening of the screen used to redraw the whole feed in one long task.
+  // The blocks below the event render from a deferred copy: React draws them in the background in short
+  // slices, and an urgent redraw skips them (FeedRest is memoized on this copy).
+  const rest = useDeferredValue<FeedRestProps | null>({ s, chip, onTrySet }, null)
   // Лента события приходит позже: пока ждём (≤ 6 с) — держим её место, блоки ниже не прыгают.
   const [eventWait, setEventWait] = useState(true)
   useEffect(() => {
@@ -1020,7 +1046,7 @@ export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolea
     const id = window.setTimeout(() => setEventWait(false), 6000)
     return () => window.clearTimeout(id)
   }, [!!weekly])
-  const { reloadShop, reloadSets, doOpenCase, doWeekly, doPackQuest, claimTask, relinkTelegram, doPlus, doManage, doPack } = s
+  const { reloadShop, doWeekly, doPackQuest, doPlus, doManage, doPack } = s
   if (!day)
     return (
       <div className="sh-flow" aria-hidden="true">
@@ -1079,64 +1105,80 @@ export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolea
           </div>
         </Guard>
 
-        {day.monthOffer ? (
-          <Guard what="Предложение месяца" silent>
-            <MonthOfferBlock offer={day.monthOffer} packs={day.packs} busy={busy === day.monthOffer.code} onBuy={() => void doPack(day.monthOffer!, '/packs/vault.png')} onEnd={() => void reloadShop()} />
-          </Guard>
-        ) : null}
-
-        <ShortfallBar day={day} />
-
-        <Guard what="Коллекции" silent>
-          <CollectionsSection acts={todayActs} />
-        </Guard>
-
-        <Guard what="Скидки дня" silent>
-          <TodaySection day={day} acts={todayActs} onEnd={() => void reloadShop()} />
-        </Guard>
-
-        <Guard what="В тренде" silent>
-          <TrendSection acts={todayActs} />
-        </Guard>
-
-        <Guard what="Бонусы" silent>
-          <BonusesSection on={on} />
-        </Guard>
-
-        <Guard what="Задания Telegram и Discord" silent>
-          <SocialTasks telegram={telegram} discord={discord} busy={busy} onClaim={claimTask} onRelink={relinkTelegram} />
-        </Guard>
-
-        <Guard what="Наборы" silent>
-          <SetsSection sets={sets} refreshAt={setsAt} on={on} onEnd={() => void reloadSets()} acts={onTrySet ? { ...setActs, onTry: onTrySet } : setActs} />
-        </Guard>
-
-        <Guard what="Ящики" silent>
-          <CasesSection cases={cases} drops={drops} refreshAt={casesAt || undefined} ofDayPct={ofDayPct} balance={balance} busy={!!opening} sub={!!tier} onOpen={doOpenCase} />
-        </Guard>
-
-        <Guard what="Эффекты" silent>
-          <EffectsSection balance={balance} signedIn={s.signedIn} plusActive={!!tier} onPlus={() => doPlus('PLUS')} onBalance={(rubies) => s.setDay((d) => (d ? { ...d, balance: rubies } : d))} />
-        </Guard>
-
-        {s.workshop ? (
-          <Guard what="За осколки" silent>
-            <ShardsSection data={s.workshop} busy={busy} onCraft={s.doCraft} onTopUp={s.doTopUpFragments} showBalance={chip} />
-          </Guard>
-        ) : null}
-
-        <div className="sv-banners">
-          <Guard what="Стать автором" silent>
-            <CreatorBanner />
-          </Guard>
-          <Guard what="Код автора" silent>
-            <CreatorCode />
-          </Guard>
-        </div>
+        <FeedRest rest={rest} />
       </div>
     </>
   )
 }
+
+type FeedRestProps = { s: Shop; chip: boolean; onTrySet?: SetActs['onTry'] }
+
+/** The feed below the event block: rendered from ShopFeed's deferred copy, see there. */
+const FeedRest = memo(function FeedRest({ rest }: { rest: FeedRestProps | null }) {
+  const day = rest?.s.day
+  if (!rest || !day) return <span className="skel sh-skel" style={{ height: '300px' }} aria-hidden="true" />
+  const { s, chip, onTrySet } = rest
+  const { on, busy, tier, balance, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, telegram, discord, todayActs, setActs } = s
+  const { reloadShop, reloadSets, doOpenCase, claimTask, relinkTelegram, doPlus, doPack } = s
+  return (
+    <>
+      {day.monthOffer ? (
+        <Guard what="Предложение месяца" silent>
+          <MonthOfferBlock offer={day.monthOffer} packs={day.packs} busy={busy === day.monthOffer.code} onBuy={() => void doPack(day.monthOffer!, '/packs/vault.png')} onEnd={() => void reloadShop()} />
+        </Guard>
+      ) : null}
+
+      <ShortfallBar day={day} />
+
+      <Guard what="Коллекции" silent>
+        <CollectionsSection acts={todayActs} />
+      </Guard>
+
+      <Guard what="Скидки дня" silent>
+        <TodaySection day={day} acts={todayActs} onEnd={() => void reloadShop()} />
+      </Guard>
+
+      <Guard what="В тренде" silent>
+        <TrendSection acts={todayActs} />
+      </Guard>
+
+      <Guard what="Бонусы" silent>
+        <BonusesSection on={on} />
+      </Guard>
+
+      <Guard what="Задания Telegram и Discord" silent>
+        <SocialTasks telegram={telegram} discord={discord} busy={busy} onClaim={claimTask} onRelink={relinkTelegram} />
+      </Guard>
+
+      <Guard what="Наборы" silent>
+        <SetsSection sets={sets} refreshAt={setsAt} on={on} onEnd={() => void reloadSets()} acts={onTrySet ? { ...setActs, onTry: onTrySet } : setActs} />
+      </Guard>
+
+      <Guard what="Ящики" silent>
+        <CasesSection cases={cases} drops={drops} refreshAt={casesAt || undefined} ofDayPct={ofDayPct} balance={balance} busy={!!opening} sub={!!tier} onOpen={doOpenCase} />
+      </Guard>
+
+      <Guard what="Эффекты" silent>
+        <EffectsSection balance={balance} signedIn={s.signedIn} plusActive={!!tier} onPlus={() => doPlus('PLUS')} onBalance={(rubies) => s.setDay((d) => (d ? { ...d, balance: rubies } : d))} />
+      </Guard>
+
+      {s.workshop ? (
+        <Guard what="За осколки" silent>
+          <ShardsSection data={s.workshop} busy={busy} onCraft={s.doCraft} onTopUp={s.doTopUpFragments} showBalance={chip} />
+        </Guard>
+      ) : null}
+
+      <div className="sv-banners">
+        <Guard what="Стать автором" silent>
+          <CreatorBanner />
+        </Guard>
+        <Guard what="Код автора" silent>
+          <CreatorCode />
+        </Guard>
+      </div>
+    </>
+  )
+})
 
 /** Окно покупки и открытие ящика: рисует только видимый экран. */
 export function ShopOverlays({ s }: { s: Shop }) {

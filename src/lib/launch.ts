@@ -7,9 +7,11 @@ import { listenLaunchProgress } from '../ipc/events'
 import type { UnlistenFn } from '../ipc/tauri'
 import type { LaunchAuth } from '../ipc/commands'
 import { api, hasMillidaAccount } from './api'
+import { pinAutoAdd } from './autoadd'
 import { joinPageUrl } from './invite'
 import { beatKey, beatStatus, presenceBeatDue } from './presence'
-import { isPresenceTracked } from './realtime'
+import { isPresenceTracked, realtimeRpc } from './realtime'
+import { PRESENCE_RPC } from './realtimePace'
 import { effectiveNick, getAccount, isMillidaKind, launchAuthKind, millidaGameNick, profileSlug } from '../state/accounts'
 import { ensureMsAuth, startMsLogin } from '../state/msLogin'
 import { uiChoice, uiConfirm } from '../state/confirm'
@@ -220,10 +222,10 @@ export function heartbeat(status?: string, server?: string | null) {
       sendingBeat = key
       try {
         const telemetry = await liveBeatPayload(liveStatus, meta).catch(() => null)
-        const r = await api('/friends/presence/heartbeat', {
-          method: 'POST',
-          body: JSON.stringify({ ...state, ...(telemetry ? { telemetry } : {}) }),
-        })
+        const body = { ...state, ...(telemetry ? { telemetry } : {}) }
+        const r = await presenceOverSocket(body).catch(() =>
+          api('/friends/presence/heartbeat', { method: 'POST', body: JSON.stringify(body) }),
+        )
         sentBeat = key
         setVerifiedSeconds((r as { verifiedSeconds?: number | null })?.verifiedSeconds ?? null)
       } finally {
@@ -231,6 +233,12 @@ export function heartbeat(status?: string, server?: string | null) {
       }
     })
     .catch(() => {})
+}
+
+/** With socket presence the state goes as an RPC on the same socket; any refusal sends it over HTTP. */
+async function presenceOverSocket(body: unknown): Promise<unknown> {
+  if (!isPresenceTracked()) throw new Error('no socket presence')
+  return realtimeRpc(PRESENCE_RPC, body)
 }
 
 /** A fresh socket has to hear the current state once, even when nothing changed since the last beat. */
@@ -518,7 +526,7 @@ function doJoin(profile: string, world: string | null, server: string | null, se
  */
 function pinJoinedServer(profile: string, server: string | null, serverName?: string | null) {
   if (!server || !hasTauri()) {
-    pinHostServer(profile)
+    void pinAutoAdd(profile).finally(() => pinHostServer(profile))
     return
   }
   void pinServerDat(profile, serverName || server, server)
@@ -672,7 +680,8 @@ function doLaunch(name: string) {
     setGameSession(name)
     heartbeat('playing')
   } catch {}
-  pinHostServer(name || useProfiles.getState().selected || '')
+  const pinProf = name || useProfiles.getState().selected || ''
+  void pinAutoAdd(pinProf).finally(() => pinHostServer(pinProf))
   // The subscription can resolve after the launch finished; unsubscribe explicitly or it leaks.
   let unlisten: UnlistenFn | null = null
   let finished = false

@@ -46,7 +46,7 @@ export function lostRewards(ladder: DailyLadder, own: boolean): { at: number; re
 
 export type Goal = { kind: 'got' } | { kind: 'ready' } | { kind: 'lost' } | { kind: 'ahead'; days: number }
 
-/** Финал глазами игрока: крылья уже твои, ждут, потеряны или до них N дней. */
+/** Финал глазами игрока: шапка уже твоя, ждёт, потеряна или до неё N дней. */
 export function goalOf(ladder: DailyLadder): Goal {
   const fin = finalStep(ladder)
   if (!fin) return { kind: 'lost' }
