@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Ruby } from '../Ruby'
+import { PxIcon } from '../PxIcon'
 import { CurrencyIcon, type CurrencyArt } from '../CurrencyIcon'
 import { useVariantPreview } from '../../lib/variantArt'
 import { Shard } from '../shop/parts'
@@ -65,9 +66,25 @@ export function rewardTitle(r: TrackReward): string {
   return t('{name}, навсегда', { name: r.item?.name || RARITY_NAME_SHORT[rewardRarity(r)] })
 }
 
+/** Рисунки вещей календаря, которых ещё нет в каталоге (модель не нарисована): свой значок на каждую. */
+const NY_ART = new Set(['NY26_GARLAND', 'NY26_BULLFINCH', 'NY26_FROST_CLOAK', 'NY26_NUTCRACKER_SUIT', 'NY26_ANGEL_WINGS', 'NY26_FIREWORKS_AURA'])
+const warned = new Set<string>()
+
+/** Картинка вещи: превью каталога, иначе значок календаря; без обоих — null (клетка покажет подарок). */
+export function itemArt(it: { code?: string; preview?: string | null } | undefined): string | null {
+  if (!it) return null
+  if (it.preview) return it.preview
+  if (it.code && NY_ART.has(it.code)) return '/ny-cal/' + it.code + '.png'
+  if (it.code && !warned.has(it.code)) {
+    warned.add(it.code)
+    console.warn('[pass] item has no preview and no art:', it.code)
+  }
+  return null
+}
+
 export function RewardArt({ reward, size, inScene }: { reward: TrackReward; size: number; inScene?: boolean }) {
   const it = reward.kind === 'ITEM' || reward.kind === 'FRAGMENTS' ? reward.item : undefined
-  const preview = useVariantPreview(it?.preview, it?.tintFrom, it?.tintFrom ? it.color : null)
+  const preview = useVariantPreview(itemArt(it), it?.tintFrom, it?.tintFrom ? it.color : null)
   const style = { '--ra-size': size + 'px', '--ra-tone': rarityTone(reward) } as CSSProperties
   if (reward.kind === 'MYSTERY') {
     // Закрытая карта: вещь той недели клиенту ещё неизвестна.
@@ -122,7 +139,16 @@ export function RewardArt({ reward, size, inScene }: { reward: TrackReward; size
   }
   return (
     <span className={'ra ra-item' + (reward.owned ? ' owned' : '')} style={style}>
-      <span className="ra-frame">{preview ? <img src={preview} alt="" draggable={false} /> : null}</span>
+      <span className="ra-frame">
+        {preview ? (
+          <img src={preview} alt="" draggable={false} />
+        ) : (
+          // Вещи без модели (заглушка календаря) приходят с названием и без превью: подарок вместо пустой рамки.
+          <span className="ra-gift" aria-hidden="true">
+            <PxIcon name="gift" size={Math.round(size * 0.5)} />
+          </span>
+        )}
+      </span>
     </span>
   )
 }

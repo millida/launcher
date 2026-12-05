@@ -35,6 +35,11 @@ const SNAPSHOT_DIRS: [(&str, &[&str]); 4] = [
 /// What a snapshot written before `dirs` existed holds. Restoring one must not
 /// touch folders it never captured, or the player's packs would be wiped.
 const LEGACY_SNAPSHOT_DIRS: [&str; 2] = ["mods", "config"];
+/// Chromium of the Millida mod's in-game browser: MCEF Modern unpacks it into
+/// `config/mcef-modern`, CinemaMod MCEF into `mods/mcef-libraries`. Hundreds of
+/// megabytes per snapshot that the mod downloads again by itself, and no part
+/// of the player's setup, so snapshots leave it out and a restore keeps it.
+const SNAPSHOT_SKIP: [&str; 2] = ["config/mcef-modern", "mods/mcef-libraries"];
 const OPTIONS: &str = "options.txt";
 
 // One lock for every mutating call: a restore racing a snapshot or a write
@@ -321,7 +326,7 @@ struct CopyStats {
 /// between builds and the game never writes into them. Everything else is
 /// copied, because the game rewrites it in place and a link would carry that
 /// edit into the snapshot. A failed link falls back to a copy.
-fn mirror_tree(src: &Path, dst: &Path, link_exts: &[&str], stats: &mut CopyStats) -> Result<(), String> {
+fn mirror_tree(src: &Path, dst: &Path, link_exts: &[&str], skip: &[PathBuf], stats: &mut CopyStats) -> Result<(), String> {
     std::fs::create_dir_all(dst).map_err(|e| io_fail("Снимок сборки", dst, &e))?;
     let rd = std::fs::read_dir(src).map_err(|e| io_fail("Снимок сборки", src, &e))?;
     for e in rd.flatten() {
@@ -332,7 +337,9 @@ fn mirror_tree(src: &Path, dst: &Path, link_exts: &[&str], stats: &mut CopyStats
         let from = e.path();
         let to = dst.join(e.file_name());
         if ft.is_dir() {
-            mirror_tree(&from, &to, link_exts, stats)?;
+            if !skip.contains(&from) {
+                mirror_tree(&from, &to, link_exts, skip, stats)?;
+            }
             continue;
         }
         let len = e.metadata().map(|m| m.len()).unwrap_or(0);
@@ -405,11 +412,12 @@ fn capture(pdir: &Path, label: &str, auto: bool) -> Result<MilliSnap, String> {
     // The snapshot draft is deleted before a new one is made: the .part folder inside this modpack.
     let _ = std::fs::remove_dir_all(&staging);
     let mut stats = CopyStats::default();
+    let skip = snapshot_skip(pdir);
     let built = (|| -> Result<(), String> {
         for (d, link_exts) in SNAPSHOT_DIRS {
             let src = pdir.join(d);
             if src.is_dir() {
-                mirror_tree(&src, &staging.join(d), link_exts, &mut stats)?;
+                mirror_tree(&src, &staging.join(d), link_exts, &skip, &mut stats)?;
             }
         }
         let opts = pdir.join(OPTIONS);
@@ -461,6 +469,10 @@ fn capture(pdir: &Path, label: &str, auto: bool) -> Result<MilliSnap, String> {
         return Err(e);
     }
     Ok(snap)
+}
+
+fn snapshot_skip(pdir: &Path) -> Vec<PathBuf> {
+    SNAPSHOT_SKIP.iter().map(|rel| pdir.join(rel)).collect()
 }
 
 fn take_snapshot(pdir: &Path, label: &str, auto: bool) -> Result<MilliSnap, String> {
@@ -517,7 +529,7 @@ fn swap_in_snapshot(pdir: &Path, src: &Path, meta: &MilliSnap) -> Result<(), Str
         let from = src.join(d);
         let to = staged.join(d);
         if from.is_dir() {
-            mirror_tree(&from, &to, link_exts, &mut stats)?;
+            mirror_tree(&from, &to, link_exts, &[], &mut stats)?;
         } else {
             std::fs::create_dir_all(&to).map_err(|e| io_fail("Откат сборки", &to, &e))?;
         }
@@ -542,6 +554,7 @@ fn swap_in_snapshot(pdir: &Path, src: &Path, meta: &MilliSnap) -> Result<(), Str
         }
         swapped.push(d);
     }
+    keep_browser_engine(pdir, &trash);
     let opts = src.join(OPTIONS);
     if opts.is_file() {
         let bytes = std::fs::read(&opts).map_err(|e| io_fail("Откат сборки", &opts, &e))?;
@@ -564,6 +577,22 @@ fn swap_in_snapshot(pdir: &Path, src: &Path, meta: &MilliSnap) -> Result<(), Str
     }
     let _ = std::fs::remove_dir_all(&work);
     Ok(())
+}
+
+/// Moves the browser engine of the replaced folders back into the build, unless
+/// the restored snapshot (an older one) brought its own. A failed move only
+/// costs a download: the mod fetches the engine again.
+fn keep_browser_engine(pdir: &Path, trash: &Path) {
+    for rel in SNAPSHOT_SKIP {
+        let (old, live) = (trash.join(rel), pdir.join(rel));
+        if !old.is_dir() || live.exists() {
+            continue;
+        }
+        if let Some(parent) = live.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::rename(&old, &live);
+    }
 }
 
 fn undo_swap(pdir: &Path, trash: &Path, swapped: &[&str]) {
@@ -903,6 +932,39 @@ mod tests {
         milli_snapshot_restore(&pdir, &before.id).unwrap();
         assert!(pdir.join("mods/bad.jar").exists(), "restoring the 'before' snapshot must undo the rollback");
         assert!(!milli_dir(&pdir).join("restore").exists(), "staging must be cleaned up");
+    }
+
+    /// (folder, why it stays out). Pinned because each is hundreds of megabytes
+    /// of Chromium that the mod downloads itself and a snapshot copies in full.
+    #[test]
+    fn snapshots_leave_the_browser_engine_out_and_restores_keep_it() {
+        let cases: [(&str, &str); 2] = [
+            ("config/mcef-modern", "MCEF Modern unpacks Chromium next to its config"),
+            ("mods/mcef-libraries", "CinemaMod MCEF unpacks Chromium inside mods"),
+        ];
+        assert_eq!(SNAPSHOT_SKIP.to_vec(), cases.map(|(rel, _)| rel).to_vec(), "every skipped folder needs a pinned reason");
+        let pdir = tmp("browser-engine");
+        std::fs::create_dir_all(pdir.join("config/mcef-modern/jcef")).unwrap();
+        std::fs::create_dir_all(pdir.join("mods/mcef-libraries/windows_amd64")).unwrap();
+        std::fs::write(pdir.join("config/mcef-modern/jcef/libcef.dll"), "chromium").unwrap();
+        std::fs::write(pdir.join("mods/mcef-libraries/windows_amd64/libcef.dll"), "chromium").unwrap();
+        std::fs::write(pdir.join("config/mcef-modern.json"), "{}").unwrap();
+        std::fs::write(pdir.join("mods/good.jar"), "good").unwrap();
+        let snap = milli_snapshot(&pdir, "Без браузера", false).unwrap();
+        let kept = snaps_dir(&pdir).join(&snap.id);
+        for (rel, why) in cases {
+            assert!(!kept.join(rel).exists(), "{rel} must stay out of the snapshot: {why}");
+        }
+        assert!(kept.join("config/mcef-modern.json").exists(), "only the engine folder is skipped, not configs that share its name");
+        assert_eq!((snap.mods, snap.files), (1, 2), "the engine is not counted as captured");
+
+        std::fs::write(pdir.join("mods/bad.jar"), "bad").unwrap();
+        milli_snapshot_restore(&pdir, &snap.id).unwrap();
+        assert!(!pdir.join("mods/bad.jar").exists(), "the restore still replaces mods");
+        for (rel, why) in cases {
+            assert!(pdir.join(rel).join(if rel.starts_with("config") { "jcef/libcef.dll" } else { "windows_amd64/libcef.dll" }).exists(),
+                "a restore must not delete {rel}, or the browser downloads again: {why}");
+        }
     }
 
     /// Resource and shader packs ride along with the mods. The shader settings

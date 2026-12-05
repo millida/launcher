@@ -56,7 +56,27 @@ fn open_in_app(app: &AppHandle, url: &url::Url) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn open_resolved(url: &url::Url) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const OPENERS: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"]), ("kde-open", &["--"])];
+    let mut refused = String::new();
+    for (program, args) in OPENERS {
+        let mut cmd = Command::new(program);
+        cmd.args(*args).arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+        match super::proc::outside_appimage(&mut cmd).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                return Ok(());
+            }
+            Err(e) => refused = format!("{program}: {e}"),
+        }
+    }
+    Err(refused)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_resolved(url: &url::Url) -> Result<(), String> {
     tauri_plugin_opener::open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())
 }

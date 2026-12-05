@@ -1,4 +1,4 @@
-// Overlay settings commands (small cards on top of the game): on/off, hotkey, duration.
+// Overlay settings commands (small cards on top of the game): on/off, duration.
 // No network. Everything is kept in the launcher settings file.
 use crate::overlay;
 
@@ -7,7 +7,6 @@ use crate::overlay;
 pub struct OverlayState {
     pub enabled: bool,
     pub toasts: bool,
-    pub hotkey: String,
     pub card_ms: u64,
 }
 
@@ -17,7 +16,6 @@ pub async fn overlay_state() -> Result<OverlayState, String> {
     super::blocking(|| OverlayState {
         enabled: overlay::enabled(),
         toasts: overlay::toasts_enabled(),
-        hotkey: overlay::hotkey(),
         card_ms: overlay::card_ms(),
     })
     .await
@@ -27,19 +25,9 @@ pub async fn overlay_state() -> Result<OverlayState, String> {
 pub fn overlay_set_enabled(app: tauri::AppHandle, on: bool) -> Result<(), String> {
     crate::engine::set_ui_pref("overlay-enabled".into(), if on { "1".into() } else { "0".into() })?;
     if on {
-        overlay::show(&app, false)?;
-        overlay::hide(&app);
-    } else {
-        overlay::hide(&app);
+        overlay::show(&app)?;
     }
-    overlay::rebind_hotkey(&app);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn overlay_set_hotkey(app: tauri::AppHandle, hotkey: String) -> Result<(), String> {
-    crate::engine::set_ui_pref("overlay-hotkey".into(), hotkey)?;
-    overlay::rebind_hotkey(&app);
+    overlay::hide(&app);
     Ok(())
 }
 
@@ -94,15 +82,10 @@ pub fn overlay_hit_areas(rects: Vec<[f64; 4]>) {
     overlay::set_hit_areas(rects.into_iter().filter(|r| r[2] > 0.0 && r[3] > 0.0).take(8).collect());
 }
 
-/// A click on a card: open the conversation over the game, or hand it to the
-/// launcher when no game is running.
+/// A click on a card: the launcher comes up on the conversation the card was about.
 #[tauri::command]
-pub fn overlay_open(
-    app: tauri::AppHandle,
-    payload: serde_json::Value,
-    to_launcher: Option<bool>,
-) -> Result<(), String> {
-    overlay::open_card(&app, payload, to_launcher.unwrap_or(false))
+pub fn overlay_open(app: tauri::AppHandle, payload: serde_json::Value) {
+    overlay::open_card(&app, payload);
 }
 
 /// The overlay webview says it is listening. Anything queued while it was

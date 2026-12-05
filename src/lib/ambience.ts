@@ -29,9 +29,10 @@ export interface ParticleStyle {
   drift: number
   count: number
   sparks: string[]
+  flakes?: boolean
 }
 
-const SNOW: Omit<ParticleStyle, 'sparks'> = { colors: ['#ffffff', '#dfefff'], size: [2, 4], fall: [18, 46], drift: 14, count: 70 }
+const SNOW: Omit<ParticleStyle, 'sparks'> = { colors: ['#ffffff', '#dfefff'], size: [2, 4], fall: [18, 46], drift: 14, count: 60, flakes: true }
 
 export function particleStyle(s: Season): ParticleStyle {
   switch (s) {

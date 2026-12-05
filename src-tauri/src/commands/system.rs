@@ -432,6 +432,13 @@ pub async fn clear_cache() -> Result<u64, String> {
     super::blocking(engine::clear_cache).await
 }
 
+/// Free bytes on the disk that holds the game folder; `None` when the system does not say.
+#[tauri::command]
+pub async fn free_disk_space() -> Option<u64> {
+    super::blocking(|| engine::free_disk_bytes(&engine::game_root())).await.ok()
+        .flatten()
+}
+
 /// Settings → «Место на диске»: what every build takes, by folder. Walks the whole game folder.
 #[tauri::command]
 pub async fn disk_usage() -> Result<engine::DiskUsage, String> {

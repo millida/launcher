@@ -4,6 +4,7 @@ import { lookHint } from './lookHint'
 import { lookOwner } from '../state/accounts'
 import { detectSlimFromUrl } from './skinArms'
 import { answerOr, type Wait } from './lobbyLook'
+import { MANNEQUIN_URL, noteBareSkin } from '../state/bareSkin'
 
 /** Скин, плащ и тип рук игрока: то, во что одета фигура на главной до косметики. */
 export interface LookSkin {
@@ -35,11 +36,18 @@ export async function loadLookSkin(nick: string, signedIn: boolean): Promise<Loo
   if (!signedIn) return nickLookSkin(nick)
   // Скин только что применили здесь же (lib/lookHint) — берём ответ применения, гардероб не спрашиваем.
   const applied = lookHint(lookOwner())?.texture
-  const active = applied ?? (await loadWardrobe().catch(() => null))?.active
+  const wardrobe = applied ? null : await loadWardrobe().catch(() => null)
+  const active = applied ?? wardrobe?.active
   // Мимо кэша — только после смены скина или плаща: адрес на аккаунте бывает тем же, а смена одних
   // вещей скин не меняет, и картинка берётся из памяти (lib/textureSource).
   const fresh = (u: string) => (textureVersion && !/^(data|blob):/i.test(u) ? u + (u.includes('?') ? '&' : '?') + 'v=' + textureVersion : u)
   const cape = active?.capeUrl ? fresh(active.capeUrl) : null
+  // Гардероб ответил и своего скина нет: серый манекен вместо Стива, чтобы его хотелось сменить.
+  if (active && !active.skinUrl) {
+    noteBareSkin(true)
+    return { skin: MANNEQUIN_URL, slim: false, cape }
+  }
+  if (active?.skinUrl) noteBareSkin(false)
   if (active?.skinUrl) return { skin: fresh(active.skinUrl), slim: active.model === 'slim', cape }
   return { ...(await nickLookSkin(nick)), cape }
 }

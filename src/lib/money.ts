@@ -1,4 +1,5 @@
-import { getLocale, intlTag, t, type Locale } from '../i18n'
+import { getLocale, getMarket, intlTag, t, type Locale } from '../i18n'
+import type { Market } from '../i18n/locales'
 
 export type MoneyCurrency = 'RUB' | 'USD' | 'INR'
 
@@ -131,7 +132,14 @@ export function goodsQuote(rubKopecks: number, currency: MoneyCurrency | null, r
 
 /// The ruble gateway charges rubles, so a buyer shown any other price pays from the balance at that price.
 /// The price list follows the interface language and is reloaded when it changes; a PLUS status may be older.
-export function plusCheckout(current: Quote | null | undefined, statusQuote: Quote | null | undefined): 'gateway' | 'balance' {
+/// The gateway is Russian (СБП, Russian cards): a CIS launcher sees ruble prices too, yet pays from the
+/// balance like everyone abroad (portal bug 02.12: Ukrainian was sent to СБП).
+export function plusCheckout(
+  current: Quote | null | undefined,
+  statusQuote: Quote | null | undefined,
+  market: Market = getMarket(),
+): 'gateway' | 'balance' {
+  if (market !== 'RU') return 'balance'
   const currency = current?.displayCurrency ?? statusQuote?.displayCurrency
   return !currency || currency === 'RUB' ? 'gateway' : 'balance'
 }
@@ -162,7 +170,7 @@ export function shortfallOf(q: Quote | null | undefined, view: MoneyView | null)
 }
 
 const MONEY_PATHS =
-  /^\/(me\/money|pricing|launcher\/plus(\/.*)?|rubies\/(rules|packs(\/.*)?|shop\/packs(\/.*)?|topup)|hosting\/plans(\/.*)?|hosting\/servers(\/[^/?]+\/plan(\/.*)?)?|vds\/plans|catalog\/(purchases\/quotes|items\/[^/?]+\/(access|buy|subscribe)))(\?.*)?$/
+  /^\/(me\/money|pricing|launcher\/(plus(\/.*)?|pay\/.+)|rubies\/(rules|packs(\/.*)?|shop\/packs(\/.*)?|topup)|hosting\/plans(\/.*)?|hosting\/servers(\/[^/?]+\/plan(\/.*)?)?|vds\/plans|catalog\/(purchases\/quotes|items\/[^/?]+\/(access|buy|subscribe)))(\?.*)?$/
 
 /// The server prices by the interface language (Russian in rubles, any other in dollars),
 /// so every request that shows or charges a price names it; other requests stay as they were.

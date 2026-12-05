@@ -383,6 +383,44 @@ pub fn clear_cache() -> u64 {
     freed
 }
 
+/// Free bytes on the disk that holds `path` (the nearest folder that exists); `None` when the
+/// system does not say. Windows and macOS only: elsewhere the launcher does not guess.
+pub fn free_disk_bytes(path: &std::path::Path) -> Option<u64> {
+    let mut dir = path.to_path_buf();
+    while !dir.exists() {
+        if !dir.pop() {
+            return None;
+        }
+    }
+    free_bytes_at(&dir)
+}
+
+#[cfg(windows)]
+fn free_bytes_at(dir: &std::path::Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut free: u64 = 0;
+    // SAFETY: `wide` is NUL-terminated and outlives the call; the two unused outputs may be null.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(target_os = "macos")]
+fn free_bytes_at(dir: &std::path::Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `c` is a valid NUL-terminated path and `st` is a plain-old-data out parameter.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(c.as_ptr(), &mut st) };
+    (rc == 0).then(|| (st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn free_bytes_at(_dir: &std::path::Path) -> Option<u64> {
+    None
+}
+
 /// Uses the system API rather than spawning a shell.
 pub fn open_path(path: &str) {
     let _ = tauri_plugin_opener::open_path(path, None::<&str>);

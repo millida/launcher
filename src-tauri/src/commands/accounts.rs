@@ -186,8 +186,8 @@ pub fn set_local_skin(skin: Option<String>, cape: Option<String>, slim: bool) ->
 /// Why the applied skin is not in the game. The webview names the account it
 /// shows, never a URL: the address of our own API is the core's to know.
 #[tauri::command]
-pub async fn skin_diagnose(nick: String, online: bool) -> serde_json::Value {
-    engine::skin_diagnose(&nick, online).await
+pub async fn skin_diagnose(nick: String, online: bool, kind: Option<String>) -> serde_json::Value {
+    engine::skin_diagnose(&nick, online, kind.as_deref() == Some("microsoft")).await
 }
 
 #[tauri::command(async)]

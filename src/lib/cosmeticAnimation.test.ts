@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'bun:test'
-import { poseOf, readAnimations } from './cosmeticAnimation'
+import { describe, expect, it, test } from 'bun:test'
+import { catmullRom, poseOf, readAnimations } from './cosmeticAnimation'
 
 /**
  * A switching keyframe -> the value on each side of it. The animation format writes an
@@ -22,4 +22,13 @@ describe('a switching keyframe', () => {
   it('takes the new value after it', () => {
     expect(poseOf(CLIPS['animation.cat']!, 'eyes_open', 2.5)!.scale[0], 'после переключения голова скрыта').toBeCloseTo(0, 5)
   })
+})
+
+test('a catmullrom curve keeps moving through its keys instead of stopping at each', () => {
+  // Evenly spaced keys lie on a straight line: the spline follows it at an even speed.
+  expect(catmullRom(0, 1, 2, 3, 0.25)).toBeCloseTo(1.25, 6)
+  expect(catmullRom(0, 1, 2, 3, 0.75)).toBeCloseTo(1.75, 6)
+  // It starts and ends exactly on the keys of its segment.
+  expect(catmullRom(5, -4, 7, 1, 0)).toBe(-4)
+  expect(catmullRom(5, -4, 7, 1, 1)).toBeCloseTo(7, 6)
 })

@@ -1,3 +1,4 @@
+import { HORIZON_MODS } from '../../lib/horizonMods'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Icon } from '../Icon'
@@ -101,11 +102,6 @@ function Opt({ o, name }: { o: FilterOpt; name?: string }) {
 
 /* ── Ключи: компактная панель как на сайте (`mr-filters.tsx`, 30.09.2026) ── */
 
-const LOADERS_VISIBLE = 6
-const CATS_VISIBLE = 12
-const CATS_VISIBLE_TIGHT = 6
-const USES_VISIBLE = 6
-
 const sorts = (): [SiteSort, string][] => [
   ['relevance', t('По релевантности')],
   ['recommended', t('Рекомендуемые')],
@@ -117,30 +113,6 @@ const sorts = (): [SiteSort, string][] => [
 /** Без поиска релевантности нет; подписчиков и «обновлённых» — только если сервер их знает. */
 const sortsFor = (searching: boolean, server: string[]) =>
   sorts().filter(([id]) => (id === 'relevance' ? searching : id === 'follows' || id === 'updated' ? server.includes(id) : true))
-
-function Key({ o, name, plain }: { o: FilterOpt; name?: string; plain?: boolean }) {
-  const tone = o.tone ? ({ color: o.tone } as CSSProperties) : undefined
-  return (
-    <button
-      type="button"
-      className={'seg mr-key' + (o.active ? ' on' : '')}
-      aria-pressed={o.active}
-      data-track={name ? 'filter_' + name : undefined}
-      data-id={name ? o.key : undefined}
-      onClick={o.onPick}
-    >
-      {!plain && o.icon ? (
-        <span className="mr-key-ic" style={tone}>
-          {o.icon}
-        </span>
-      ) : null}
-      <span className="mr-key-t" style={tone}>
-        {o.label}
-      </span>
-      {o.count !== undefined ? <span className="mr-key-n">{fmtNum(o.count)}</span> : null}
-    </button>
-  )
-}
 
 /** Закрывает раскрытый список по клику мимо и по Escape. */
 function useDismiss(open: boolean, close: () => void) {
@@ -161,151 +133,6 @@ function useDismiss(open: boolean, close: () => void) {
     }
   }, [open, close])
   return ref
-}
-
-function PickBtn({ open, onClick, children, label }: { open: boolean; onClick: () => void; children: ReactNode; label: string }) {
-  return (
-    <button type="button" className={'seg mr-pick-btn' + (open ? ' is-open' : '')} aria-expanded={open} aria-label={label} onClick={onClick}>
-      {children}
-      <Icon id="i-chev-d" />
-    </button>
-  )
-}
-
-function SortPicker({ value, onPick, searching, server }: { value: SiteSort; onPick: (v: SiteSort) => void; searching: boolean; server: string[] }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const ref = useDismiss(open, () => setOpen(false))
-  const list = sortsFor(searching, server)
-  const cur = sorts().find(([id]) => id === value) ?? list[0]!
-  return (
-    <div className="mr-pick" ref={ref}>
-      <PickBtn open={open} onClick={() => setOpen((v) => !v)} label={t('Сортировка')}>
-        <span className="mr-pick-v">
-          <span className="mr-pick-l">{t('Сорт.:')}</span> {cur[1]}
-        </span>
-      </PickBtn>
-      {open ? (
-        <div className="mr-pick-pop">
-          {list.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={'seg mr-key mr-key-wide' + (id === value ? ' on' : '')}
-              data-track={'sort_' + id}
-              onClick={() => {
-                onPick(id)
-                setOpen(false)
-              }}
-            >
-              <span className="mr-key-t">{label}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function VersionPicker({ opts, current, quick }: { opts: FilterOpt[]; current: string | null; quick: FilterOpt[] }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const [q, setQ] = useState('')
-  const ref = useDismiss(open, () => setOpen(false))
-  const needle = q.trim().toLowerCase()
-  const list = needle ? opts.filter((o) => o.label.toLowerCase().includes(needle)) : opts
-  return (
-    <div className="mr-pick" ref={ref}>
-      <PickBtn open={open} onClick={() => setOpen((v) => !v)} label={t('Версия игры')}>
-        <span className={'mr-pick-v' + (current ? '' : ' is-empty')}>{current ?? t('Все версии')}</span>
-      </PickBtn>
-      {open ? (
-        <div className="mr-pick-pop">
-          <label className="mr-pick-q">
-            <Icon id="i-search" />
-            <input type="search" inputMode="decimal" autoFocus value={q} placeholder={t('Найти версию')} aria-label={t('Найти версию')} onChange={(e) => setQ(e.target.value)} />
-          </label>
-          <div className="mr-pick-list">
-            {list.map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                className={'seg mr-key' + (o.active ? ' on' : '')}
-                aria-pressed={o.active}
-                data-track="filter_version"
-                data-id={o.key}
-                onClick={() => {
-                  o.onPick()
-                  setOpen(false)
-                }}
-              >
-                <span className="mr-key-t">{o.label}</span>
-                {o.count !== undefined ? <span className="mr-key-n">{fmtNum(o.count)}</span> : null}
-              </button>
-            ))}
-            {list.length === 0 ? <div className="mr-pick-none">{t('Нет такой версии')}</div> : null}
-          </div>
-        </div>
-      ) : null}
-      {!open && quick.length > 1 ? (
-        <div className="mr-quick">
-          {quick.map((o) => (
-            <button key={o.key} type="button" className={'seg mr-key' + (o.active ? ' on' : '')} aria-pressed={o.active} data-track="filter_version" data-id={o.key} onClick={o.onPick}>
-              <span className="mr-key-t">{o.label}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function KeySection({
-  title,
-  opts,
-  split = VISIBLE,
-  name,
-  plain,
-  moreLabel,
-}: {
-  title: string
-  opts: FilterOpt[]
-  split?: number
-  name: string
-  plain?: boolean
-  moreLabel?: string
-}) {
-  const t = useT()
-  const cut = Math.max(1, Math.min(opts.length, split))
-  // Хвост из одного ключа не прячем: «Ещё 1» занимает столько же места.
-  const head = opts.length - cut <= 1 ? opts : opts.slice(0, cut)
-  const rest = opts.slice(head.length)
-  const [more, setMore] = useState(() => rest.some((o) => o.active))
-  if (!opts.length) return null
-  return (
-    <section className="mr-fsec">
-      <div className="mr-fsec-t">{title}</div>
-      <div className="mr-keys">
-        {head.map((o) => (
-          <Key key={o.key} o={o} name={name} plain={plain} />
-        ))}
-        {rest.length && !more ? (
-          <button type="button" className="seg mr-key mr-more" data-track={'filter_' + name + '_more'} onClick={() => setMore(true)}>
-            <span className="mr-key-t">{moreLabel ?? t('Ещё')}</span>
-            <span className="mr-key-n">{rest.length}</span>
-            <Icon id="i-chev-d" />
-          </button>
-        ) : null}
-        {more ? rest.map((o) => <Key key={o.key} o={o} name={name} plain={plain} />) : null}
-        {rest.length && more ? (
-          <button type="button" className="seg mr-key mr-more mr-more-close" data-track={'filter_' + name + '_less'} onClick={() => setMore(false)}>
-            <span className="mr-key-t">{t('Свернуть')}</span>
-            <Icon id="i-chev-d" />
-          </button>
-        ) : null}
-      </div>
-    </section>
-  )
 }
 
 const prices = (): [PriceFilter, string][] => [
@@ -331,6 +158,7 @@ export function SiteFilters({
   side = null,
   sort,
   onSort,
+  horizon = false,
   searching,
   serverSorts,
   onPatch,
@@ -357,6 +185,8 @@ export function SiteFilters({
   searching?: boolean
   /** Сортировки, которые знает сервер. */
   serverSorts?: string[]
+  /** Раздел «Моды» самого лаунчера: в загрузчиках стоит и Horizon (моды берутся из нашего списка). */
+  horizon?: boolean
   onPatch: (p: {
     version?: string | null
     loader?: string | null
@@ -371,7 +201,6 @@ export function SiteFilters({
   const t = useT()
   const hide = useCatalogHide()
   if (!facets) return <FiltersSkeleton />
-  const filled = new Set(facets.versions.filter((v) => v.count >= 12 || v.value === version).map((v) => v.value))
   const versions: FilterOpt[] = facets.versions.map((v) => ({
     key: v.value,
     label: v.value,
@@ -400,6 +229,16 @@ export function SiteFilters({
         }
       })
     : []
+  if (sec.loaderAxis && horizon) {
+    loaders.push({
+      key: 'horizon',
+      label: 'Horizon',
+      count: HORIZON_MODS.length,
+      icon: <TagGlyph node={<img src="/loaders/horizon.png" alt="" width={12} height={12} draggable={false} />} />,
+      active: loader === 'horizon',
+      onPick: () => onPatch({ loader: loader === 'horizon' ? null : 'horizon' }),
+    })
+  }
   const cats: FilterOpt[] = (facets.categories || []).map((c) => {
     const src = categoryIconSrc(c.value)
     return {
@@ -455,14 +294,6 @@ export function SiteFilters({
           },
         ]
       : []
-  // Быстрые ключи под списком — четыре самые наполненные версии Java. Версии другого издания нумеруются так же
-  // («26.10», «26.30») — в ключах Java-раздела они путали (владелец: «26.10, 26.30 — что это»).
-  const otherEdition = (v: string) => /^2\d\.(\d+)0(\.\d+)?$/.test(v) && Number(v.split('.')[1]) >= 10
-  const quick = versions
-    .filter((o) => filled.has(o.key) && !otherEdition(o.key))
-    .slice()
-    .sort((x, y) => (y.count ?? 0) - (x.count ?? 0))
-    .slice(0, 4)
   const hideOpts: FilterOpt[] = SITE_SECTIONS.includes(sec)
     ? [{ key: 'installed', label: t('Установленное'), active: hide.installed, onPick: () => hide.setInstalled(!hide.installed) }]
     : []
@@ -473,31 +304,117 @@ export function SiteFilters({
     onPick: () => hide.toggleExcluded(c.value),
   }))
   const anyActive = !!(version || loader || category || use || price || side || (access && access !== 'all'))
-  const tight = uses.length > 0
+  const hideAll: FilterOpt[] = [
+    ...hideOpts,
+    ...excludeOpts.map((o) => ({ ...o, label: t('Без: {name}', { name: o.label }) })),
+  ]
+  const chips: BarChipSpec[] = [
+    ...(access && ruCount ? [{ id: 'lang', label: t('Язык'), opts: langOpts }] : []),
+    { id: 'version', label: t('Версия'), opts: versions, search: true, wide: true },
+    { id: 'loader', label: t('Загрузчик'), opts: loaders },
+    { id: 'use', label: t('Для чего'), opts: uses },
+    { id: 'category', label: t('Категория'), opts: cats, search: cats.length > 12, wide: true },
+    { id: 'side', label: t('Сторона'), opts: sides },
+    ...(access && accessOpts.length ? [{ id: 'access', label: t('Доступ'), opts: accessOpts }] : []),
+    ...(!access && priceOpts.length ? [{ id: 'price', label: t('Цена'), opts: priceOpts }] : []),
+    { id: 'hide', label: t('Скрыть'), opts: hideAll, multi: true },
+  ].filter((c) => c.opts.length > 0)
   return (
-    <div className="card mr-filters mr-fbox">
-      {sort && onSort ? <SortPicker value={sort} onPick={onSort} searching={!!searching} server={serverSorts || []} /> : null}
+    <div className="mr-fbar" role="group" aria-label={t('Фильтры')}>
+      {chips.map((c) => (
+        <BarChip key={c.id} {...c} />
+      ))}
       {anyActive ? (
-        <button type="button" className="mr-reset" data-track="filter_reset" onClick={onReset}>
+        <button type="button" className="seg cf-reset" data-track="filter_reset" onClick={onReset}>
+          <Icon id="i-x" />
           {t('Сбросить')}
         </button>
       ) : null}
-      {access && ruCount ? <KeySection title={t('Язык')} name="lang" opts={langOpts} /> : null}
-      {versions.length ? (
-        <section className="mr-fsec">
-          <div className="mr-fsec-t">{t('Версия')}</div>
-          <VersionPicker opts={versions} current={version} quick={quick} />
-        </section>
+      {sort && onSort ? <SortChip value={sort} onPick={onSort} searching={!!searching} server={serverSorts || []} /> : null}
+    </div>
+  )
+}
+
+interface BarChipSpec {
+  id: string
+  label: string
+  opts: FilterOpt[]
+  /** Поле поиска в списке (версии, много категорий). */
+  search?: boolean
+  /** Можно отметить несколько — список не закрывается после выбора. */
+  multi?: boolean
+  wide?: boolean
+  /** Выбор всегда есть (сортировка): подпись как есть, без крестика и подсветки. */
+  fixed?: boolean
+}
+
+/** Чип фильтра: название, выбранное значение, список по нажатию; активный снимается крестиком. */
+function BarChip({ id, label, opts, search, multi, wide, fixed }: BarChipSpec) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const ref = useDismiss(open, () => setOpen(false))
+  const act = fixed ? [] : opts.filter((o) => o.active)
+  const text = act.length === 0 ? label : act.length === 1 ? label + ': ' + act[0]!.label : label + ': ' + act.length
+  const needle = q.trim().toLowerCase()
+  const list = needle ? opts.filter((o) => o.label.toLowerCase().includes(needle)) : opts
+  return (
+    <div className="cf-chip" ref={ref}>
+      <span className="cf-pair">
+        <button type="button" className={'seg cf-btn' + (act.length ? ' on' : '')} aria-expanded={open} data-track={'filter_' + id + '_open'} onClick={() => setOpen((v) => !v)}>
+          <span className="cf-t">{text}</span>
+          {act.length ? null : <Icon id="i-chev-d" />}
+        </button>
+        {act.length ? (
+          <button type="button" className="seg cf-x on" aria-label={t('Снять: {name}', { name: label })} data-track={'filter_' + id + '_clear'} onClick={() => act.forEach((o) => o.onPick())}>
+            <Icon id="i-x" />
+          </button>
+        ) : null}
+      </span>
+      {open ? (
+        <div className={'card cf-pop' + (wide ? ' is-wide' : '')}>
+          {search ? (
+            <label className="mr-pick-q">
+              <Icon id="i-search" />
+              <input type="search" autoFocus value={q} placeholder={t('Найти')} aria-label={t('Найти')} onChange={(e) => setQ(e.target.value)} />
+            </label>
+          ) : null}
+          <div className="cf-list">
+            {list.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                className={'cf-opt' + (o.active ? ' is-on' : '')}
+                aria-pressed={o.active}
+                data-track={'filter_' + id}
+                data-id={o.key}
+                onClick={() => {
+                  o.onPick()
+                  if (!multi) setOpen(false)
+                }}
+              >
+                <span className={'mr-check' + (o.active ? ' is-on' : '')} aria-hidden="true" />
+                {o.icon ? <span className="mr-key-ic" style={o.tone ? ({ color: o.tone } as CSSProperties) : undefined}>{o.icon}</span> : null}
+                <span className="cf-t">{o.label}</span>
+                {o.count !== undefined ? <span className="mr-key-n">{fmtNum(o.count)}</span> : null}
+              </button>
+            ))}
+            {list.length === 0 ? <div className="mr-pick-none">{t('Ничего нет')}</div> : null}
+          </div>
+        </div>
       ) : null}
-      {/* «Доступ» — только когда выбран: платных единицы (владелец 30.09.2026, 20:39). */}
-      {(access === 'premium' || access === 'free') && accessOpts.length ? <KeySection title={t('Доступ')} name="access" opts={accessOpts} plain /> : null}
-      <KeySection title={t('Загрузчик')} name="loader" opts={loaders} split={LOADERS_VISIBLE} />
-      <KeySection title={t('Сторона')} name="side" opts={sides} plain />
-      <KeySection title={t('Для чего')} name="use" opts={uses} split={USES_VISIBLE} plain />
-      <KeySection title={t('Категории')} name="category" opts={cats} split={tight ? CATS_VISIBLE_TIGHT : CATS_VISIBLE} plain moreLabel={t('Все категории')} />
-      <KeySection title={t('Скрыть')} name="hide" opts={hideOpts} plain />
-      <KeySection title={t('Без категорий')} name="exclude" opts={[...excludeOpts.filter((o) => o.active), ...excludeOpts.filter((o) => !o.active)]} split={Math.max(2, hide.excluded.length)} plain moreLabel={t('Все категории')} />
-      {access || !priceOpts.length ? null : <KeySection title={t('Цена')} name="price" opts={priceOpts} plain />}
+    </div>
+  )
+}
+
+function SortChip({ value, onPick, searching, server }: { value: SiteSort; onPick: (v: SiteSort) => void; searching: boolean; server: string[] }) {
+  const t = useT()
+  const list = sortsFor(searching, server)
+  const cur = sorts().find(([id]) => id === value) ?? list[0]!
+  const opts: FilterOpt[] = list.map(([id, label]) => ({ key: id, label, active: id === value, onPick: () => onPick(id) }))
+  return (
+    <div className="cf-sort">
+      <BarChip id="sort" label={t('Сорт.:') + ' ' + cur[1]} opts={opts} fixed />
     </div>
   )
 }
@@ -514,31 +431,14 @@ function loaderFitsSection(sec: Pick<SiteSection, 'kind' | 'slug'>, value: strin
   return true
 }
 
-/** Пока фильтры в пути — та же колонка с настоящими заголовками и полосками вместо строк. */
+/** Пока фильтры в пути — тот же ряд из серых чипов. */
 function FiltersSkeleton() {
-  const t = useT()
-  const row = (w: number, k: number) => (
-    <span key={k} className="seg mr-key">
-      <span className="skel-text" style={{ width: w + '%' }} />
-    </span>
-  )
   return (
-    <div className="card mr-filters mr-fbox cat-skel" aria-hidden="true">
-      <section className="mr-fsec">
-        <div className="mr-fsec-t">{t('Версия')}</div>
-        <span className="seg mr-key">
-          <span className="skel-text" style={{ width: '45%' }} />
+    <div className="mr-fbar cat-skel" aria-hidden="true">
+      {[84, 104, 96, 110, 90].map((w, k) => (
+        <span key={k} className="seg cf-btn" style={{ width: w }}>
+          <span className="skel-text" style={{ width: '70%' }} />
         </span>
-      </section>
-      {[
-        [t('Загрузчик'), [52, 44, 60, 38]],
-        [t('Для чего'), [56, 40, 64, 48, 36]],
-        [t('Категории'), [62, 50, 70, 44, 58, 40]],
-      ].map(([title, rows]) => (
-        <section key={title as string} className="mr-fsec">
-          <div className="mr-fsec-t">{title as string}</div>
-          <div className="segs mr-keys">{(rows as number[]).map(row)}</div>
-        </section>
       ))}
     </div>
   )

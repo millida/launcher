@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { acceptPartyInvite, declinePartyInvite, usePartyStore } from '../../state/party'
 import { useHasMillida } from '../../state/auth'
 import { useT } from '../../i18n'
+import { liveInterval } from '../../lib/liveInterval'
 
 export const PTT_KEY_CODE = 'KeyV'
 
@@ -11,8 +12,13 @@ export const PTT_KEY_CODE = 'KeyV'
 export function PartyBar({ on }: { on: boolean }) {
   const t = useT()
   const millida = useHasMillida()
-  const invite = usePartyStore((s) => s.invites[0])
+  const invites = usePartyStore((s) => s.invites)
   const [busy, setBusy] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  const waiting = on && invites.length > 0
+  useEffect(() => (waiting ? liveInterval(() => setNow(Date.now()), 1000) : undefined), [waiting])
+  // Приглашение живёт 10 минут: истёкшее не показываем, «Войти» по нему всё равно не сработает.
+  const invite = invites.find((i) => i.expiresAt > now)
   if (!on || !millida || !invite) return null
 
   const answer = async (accept: boolean) => {

@@ -85,13 +85,22 @@ fn with_levels(text: &str) -> Vec<(&str, bool)> {
 /// и спокойно играет дальше. Причиной вылета такие строки не бывают — а разбор брал
 /// именно их, потому что они первые под ERROR (около 30 установок за полтора часа
 /// 12.10.2026 ушли в телеметрию с «Realms authentication error» вместо настоящей причины).
-fn is_offline_noise(low: &str) -> bool {
-    const NOISE: [&str; 5] = [
+pub(crate) fn is_offline_noise(low: &str) -> bool {
+    // Сетевой шум тоже: без интернета или за блокировкой игра пишет такое при каждом запуске
+    // («Couldn't connect to realms», сброс соединения, 401 сессии, 403 от проверки списка модов) —
+    // 3,5 тыс. игроков за 3 дня получили «причиной» именно эти строки (30.11.2026).
+    const NOISE: [&str; 11] = [
         "realms authentication error",
         "realmsserviceexception",
         "could not retrieve profile key pair",
         "invalidcredentialsexception",
         "failed to parse into signedjwt",
+        "couldn't connect to realms",
+        "failed to fetch realms feature flags",
+        "minecraftclienthttpexception",
+        "stopmodreposts.org",
+        "java.net.socketexception",
+        "java.net.unknownhostexception",
     ];
     NOISE.iter().any(|m| low.contains(m))
 }
@@ -1760,9 +1769,9 @@ mod tests {
 
     #[test]
     fn cause_leaves_no_home_build_nick_or_token() {
-        let raw = "java.io.FileNotFoundException: C:\\Users\\Вася\\AppData\\Roaming\\net.millida.launcher\\minecraft\\profiles\\Моя сборка\\config\\Grash.json (Session ID is token:eyJhbGciOi.abc) player Grash";
-        let got = scrub_cause(raw, Some("C:\\Users\\Вася"), "grash");
-        for leaked in ["Вася", "Моя сборка", "Grash", "eyJhbGciOi"] {
+        let raw = "java.io.FileNotFoundException: C:\\Users\\Вася\\AppData\\Roaming\\net.millida.launcher\\minecraft\\profiles\\Моя сборка\\config\\Steve.json (Session ID is token:eyJhbGciOi.abc) player Steve";
+        let got = scrub_cause(raw, Some("C:\\Users\\Вася"), "steve");
+        for leaked in ["Вася", "Моя сборка", "Steve", "eyJhbGciOi"] {
             assert!(!got.contains(leaked), "{leaked} утёк: {got}");
         }
         assert!(got.contains("~\\AppData") && got.contains("profiles\\<build>\\config"), "{got}");

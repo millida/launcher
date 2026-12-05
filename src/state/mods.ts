@@ -1,4 +1,5 @@
 // Mod search and list: requests go to our API (/launcher/mr and the Millida catalog), results are cached in memory.
+import { horizonFits } from '../lib/horizon'
 import { create } from 'zustand'
 import { hasTauri } from '../ipc/tauri'
 import { cfSearch, listContent, listWorldInstalls, millidaPacks, packReviewQueue } from '../ipc/commands'
@@ -213,6 +214,8 @@ function scopeFilters(build: string | null): { fVer: string; fLoader: string } {
   const pr = build ? useProfiles.getState().profiles.find((p) => p.name === build) : null
   if (!pr) return { fVer: ANY_VERSION, fLoader: ANY_LOADER }
   const loader = pr.loader || (pr.fabric ? 'fabric' : 'vanilla')
+  // Сборка Horizon: каталог сразу на загрузчике Horizon.
+  if (horizonFits(pr.version, loader)) return { fVer: pr.version, fLoader: 'horizon' }
   return {
     fVer: pr.version || ANY_VERSION,
     fLoader: F_LOADERS.includes(loader) ? loader : ANY_LOADER,
