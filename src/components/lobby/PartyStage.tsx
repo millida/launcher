@@ -5,8 +5,8 @@ import type { Mine3dModule } from '../../lib/mine3d'
 import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { nickSkinUrl, paintStill } from '../../lib/characterStage'
-import { detectSlimFromUrl } from '../../lib/skinArms'
-import { DEFAULT_PARTY_CAPACITY, huddleSpot, sameIdentity, slotPlan, slotSpot, type Party, type PartyMember } from '../../lib/party'
+import { detectSlim, loadImg } from '../../lib/skinArms'
+import { DEFAULT_PARTY_CAPACITY, huddleSpot, sameIdentity, slotPlan, slotSpot, type PartyMember } from '../../lib/party'
 import { isLeader, kickFromParty, partyWithOthers, promoteInParty, usePartyStore } from '../../state/party'
 import { useCall } from '../../state/call'
 import { openChat } from '../../state/friends'
@@ -28,9 +28,8 @@ interface Seat {
   figure: number
 }
 
-function seatsOf(party: Party | null, me: string, view: number, panel: boolean): Seat[] {
-  const capacity = party ? party.capacity : DEFAULT_PARTY_CAPACITY
-  const plan = slotPlan(capacity, party ? party.members : [], me)
+function seatsOf(capacity: number, members: PartyMember[], me: string, view: number, panel: boolean): Seat[] {
+  const plan = slotPlan(capacity, members, me)
   const cos = Math.cos(view)
   const sin = Math.sin(view)
   let figure = 0
@@ -93,6 +92,33 @@ function anchor(x: number, z: number, taken: boolean): Group {
   return group
 }
 
+const NO_MEMBERS: PartyMember[] = []
+
+interface FigureSkin {
+  skin: HTMLImageElement | string
+  slim: boolean
+}
+
+const figureSkins = new Map<string, Promise<FigureSkin>>()
+
+/**
+ * Each mate's skin is fetched and decoded once: someone joining rebuilds every figure, and
+ * each rebuild loaded every skin twice (once to tell the arm width, once more for the model).
+ */
+function figureSkin(url: string): Promise<FigureSkin> {
+  const hit = figureSkins.get(url)
+  if (hit) return hit
+  const task = loadImg(url).then(
+    (img): FigureSkin => ({ skin: img, slim: detectSlim(img) }),
+    (): FigureSkin => {
+      figureSkins.delete(url)
+      return { skin: url, slim: false }
+    },
+  )
+  figureSkins.set(url, task)
+  return task
+}
+
 function dispose(root: Object3D) {
   root.traverse((node) => {
     const mesh = node as Mesh
@@ -109,13 +135,22 @@ function dispose(root: Object3D) {
  * DOM laid over the canvas and follow the projected heads every frame.
  */
 export function usePartyStage(engine: SkinViewEngine | null, m3d: Mine3dModule | null, ready: number, enabled: boolean) {
-  const party = usePartyStore((s) => s.party)
+  // Narrow picks: this hook lives in the lobby character, and chat lines, voice and polls
+  // must not re-render it. The members array keeps its identity until a member changes.
+  const members = usePartyStore((s) => s.party?.members ?? NO_MEMBERS)
+  const capacity = usePartyStore((s) => s.party?.capacity ?? DEFAULT_PARTY_CAPACITY)
   const me = usePartyStore((s) => s.me)
+  const partyPanel = usePartyStore((s) => partyWithOthers(s.party) || !!s.party?.room?.open)
   const searching = useMateSearch((s) => s.searching)
   const view = ready ? viewYaw(engine) : 0
-  const panel = partyWithOthers(party) || searching || !!party?.room?.open
-  const seats = useMemo(() => (enabled ? seatsOf(party, me, view, panel) : []), [enabled, party, me, view, panel])
+  const panel = partyPanel || searching
+  const seats = useMemo(
+    () => (enabled ? seatsOf(capacity, members, me, view, panel) : []),
+    [enabled, capacity, members, me, view, panel],
+  )
   const figuresKey = view + '/' + seats.map((s) => (s.member ? s.member.userId + ':' + s.member.nickname : '-')).join('|')
+  // A ready mark changes the members but not where anyone stands: the pads stay as they are.
+  const padsKey = seats.map((s) => s.spot.x + ',' + s.spot.z + (s.member ? '+' : '-')).join('|')
   const pads = useRef<Group[]>([])
 
   useEffect(() => {
@@ -134,17 +169,16 @@ export function usePartyStage(engine: SkinViewEngine | null, m3d: Mine3dModule |
       group.parent?.remove(group)
       dispose(group)
     }
-  }, [engine, m3d, ready, seats])
+  }, [engine, m3d, ready, padsKey])
 
   useEffect(() => {
     if (!engine || !m3d || !ready) return
     let alive = true
-    const members = seats.filter((s) => s.member)
+    const taken = seats.filter((s) => s.member)
     void Promise.all(
-      members.map(async (s) => {
-        const url = nickSkinUrl(s.member!.nickname || 'MHF_Steve')
-        const slim = await detectSlimFromUrl(url).catch(() => false)
-        return { skin: url, slim, animation: m3d.createSkinAnimation('idle'), at: { x: s.spot.x, y: 0, z: s.spot.z, yaw: s.spot.yaw } }
+      taken.map(async (s) => {
+        const { skin, slim } = await figureSkin(nickSkinUrl(s.member!.nickname || 'MHF_Steve'))
+        return { skin, slim, animation: m3d.createSkinAnimation('idle'), at: { x: s.spot.x, y: 0, z: s.spot.z, yaw: s.spot.yaw } }
       }),
     ).then((figures) => {
       if (!alive) return
@@ -169,14 +203,15 @@ export function usePartyStage(engine: SkinViewEngine | null, m3d: Mine3dModule |
     }
   }, [engine, ready])
 
-  return { seats, pads, party, me }
+  return { seats, pads }
 }
 
 type Point = { x: number; y: number }
+type Size = { w: number; h: number }
 
-function project(engine: SkinViewEngine, stage: HTMLElement, at: Vector3): Point {
+function project(engine: SkinViewEngine, size: Size, at: Vector3): Point {
   at.project(engine.stageCamera)
-  return { x: ((at.x + 1) / 2) * stage.clientWidth, y: ((1 - at.y) / 2) * stage.clientHeight }
+  return { x: ((at.x + 1) / 2) * size.w, y: ((1 - at.y) / 2) * size.h }
 }
 
 function MemberMenu({
@@ -295,21 +330,20 @@ export function PartyOverlay({
   stage,
   seats,
   pads,
-  party,
-  me,
   awake,
 }: {
   engine: SkinViewEngine | null
   stage: RefObject<HTMLDivElement | null>
   seats: Seat[]
   pads: RefObject<Group[]>
-  party: Party | null
-  me: string
   awake: boolean
 }) {
   const t = useT()
   const millida = useHasMillida()
-  const parts = useCall((s) => s.parts)
+  const party = usePartyStore((s) => s.party)
+  const me = usePartyStore((s) => s.me)
+  // Who is talking, as one string: voice levels move many times a second, the labels only care who speaks.
+  const speakers = useCall((s) => s.parts.filter((p) => p.speaking).map((p) => p.userId).join('\n'))
   const callRoom = useCall((s) => s.roomId)
   const [menu, setMenu] = useState('')
   const refs = useRef<Record<string, HTMLElement | null>>({})
@@ -322,9 +356,13 @@ export function PartyOverlay({
     if (!engine || !seats.length) return
     let raf = 0
     const v = new Vector3()
+    const written = new WeakMap<HTMLElement, string>()
     const place = () => {
       const host = stage.current
       if (!host) return false
+      // The stage is measured once per frame, before any label moves: reading it after a
+      // write forced a fresh layout for every seat on every frame.
+      const size = { w: host.clientWidth, h: host.clientHeight }
       let all = true
       seats.forEach((seat, i) => {
         const el = refs.current[seat.key]
@@ -338,26 +376,34 @@ export function PartyOverlay({
           if (!head) return void (all = false)
           head.getWorldPosition(v)
           v.y += OVER_HEAD
-          top = project(engine, host, v)
+          top = project(engine, size, v)
         } else {
           padMesh.localToWorld(v.set(0, CHEST - FLOOR - 16, 0))
-          top = project(engine, host, v)
+          top = project(engine, size, v)
         }
         padMesh.localToWorld(v.set(0, 0, 0))
-        foot = project(engine, host, v)
-        el.style.transform = 'translate(' + Math.round(top.x) + 'px,' + Math.round(top.y) + 'px)'
-        el.style.setProperty('--seat-h', Math.max(0, Math.round(foot.y - top.y)) + 'px')
+        foot = project(engine, size, v)
+        const x = Math.round(top.x)
+        const y = Math.round(top.y)
+        const h = Math.max(0, Math.round(foot.y - top.y))
+        const spot = x + ',' + y + ',' + h
+        // A figure at rest projects to the same pixels frame after frame: no style to recalc then.
+        if (written.get(el) === spot) return
+        written.set(el, spot)
+        el.style.transform = 'translate(' + x + 'px,' + y + 'px)'
+        el.style.setProperty('--seat-h', h + 'px')
       })
       return all
     }
     let t = 0
     // Labels built while the window stands still are put in place once: unplaced
-    // they pile up in the corner of the stage until the next focus.
+    // they pile up in the corner of the stage until the next focus. Once placed,
+    // a still stage has nothing to follow, so the check stops instead of waking twice a second.
     let placed = false
     const loop = () => {
       if (awake || !placed) placed = place()
       if (awake) raf = requestAnimationFrame(loop)
-      else t = window.setTimeout(loop, 500)
+      else if (!placed) t = window.setTimeout(loop, 500)
     }
     raf = requestAnimationFrame(loop)
     return () => {
@@ -369,6 +415,7 @@ export function PartyOverlay({
   if (!millida || !seats.length) return null
   const leader = isLeader(party, me)
   const inVoice = !!party && callRoom === party.id
+  const talking = inVoice && speakers ? speakers.split('\n') : []
 
   // One way to call someone, not a «+» on every empty seat (владелец 11.10.2026):
   // the button stands on the next seat to fill, the rest stay bare.
@@ -415,8 +462,7 @@ export function PartyOverlay({
             </span>
           )
         }
-        const part = inVoice ? parts.find((p) => p.userId === m.userId) : undefined
-        const speaking = !!part && part.speaking
+        const speaking = talking.includes(m.userId)
         const ready = m.role === 'leader' || (m.ready && !!party?.target && sameIdentity(m.have, party.target))
         const open = menu === m.userId
         return (

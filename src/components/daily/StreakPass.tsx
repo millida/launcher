@@ -328,12 +328,12 @@ export function StreakPass({
 
   const goalText =
     goal.kind === 'got'
-      ? t('крылья твои')
+      ? t('шапка твоя')
       : goal.kind === 'ready' || (goal.kind === 'ahead' && !goal.days)
-        ? t('крылья ждут')
+        ? t('шапка ждёт')
         : goal.kind === 'lost'
-          ? t('крылья потеряны')
-          : t('до крыльев {days}', { days: daysWord(goal.days) })
+          ? t('шапка потеряна')
+          : t('до шапки {days}', { days: daysWord(goal.days) })
 
   return (
     <div className={'bp newyear sp' + (compact ? ' compact' : '') + (own ? ' own' : '')}>

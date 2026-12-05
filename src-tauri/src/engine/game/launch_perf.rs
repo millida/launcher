@@ -51,6 +51,11 @@ pub(crate) struct GraphFacts {
     pub no_mod: &'static str,
     /// What the launch got for our mod (`ModToken::code`); empty when the mod is not in the build.
     pub mod_token: &'static str,
+    /// Own time of the mods step and of the dependencies step after it, ms.
+    pub mods_ms: Option<u64>,
+    pub deps_ms: Option<u64>,
+    /// The parts of the mods step (`ModLaps`), ms each.
+    pub mods_laps: Vec<(&'static str, u64)>,
 }
 
 /// One launch's stopwatch. Cloning shares the same numbers.
@@ -238,6 +243,7 @@ pub(crate) fn report(app: &tauri::AppHandle, perf: &LaunchPerf, ok: bool) {
     let mut events = vec![stages_event(&stages, ok, total)];
     events.extend(bytes_event(&stages, total));
     events.extend(perf.graph_facts().map(|g| graph_event(&g, ok)));
+    events.extend(perf.graph_facts().and_then(|g| mods_steps_event(&g)));
     crate::background::send_perf(app, events);
 }
 
@@ -261,6 +267,22 @@ pub(crate) fn graph_event(g: &GraphFacts, ok: bool) -> Value {
         data.insert("modToken".into(), json!(g.mod_token));
     }
     json!({ "data": Value::Object(data), "durationMs": g.plan_ms + g.prep_ms, "ok": ok })
+}
+
+/// The `mods_steps` event: where the mods step of a launch spent its time. Step names and
+/// milliseconds only; at most 12 data keys, as the collector keeps no more.
+pub(crate) fn mods_steps_event(g: &GraphFacts) -> Option<Value> {
+    let mods = g.mods_ms?;
+    let mut data = Map::new();
+    data.insert("what".into(), json!("mods_steps"));
+    data.insert("node".into(), json!(mods));
+    if let Some(ms) = g.deps_ms {
+        data.insert("deps".into(), json!(ms));
+    }
+    for (step, ms) in g.mods_laps.iter().take(12usize.saturating_sub(data.len())) {
+        data.insert((*step).into(), json!(ms));
+    }
+    Some(json!({ "data": Value::Object(data), "durationMs": mods + g.deps_ms.unwrap_or(0) }))
 }
 
 /// Lines the game prints right as its window is made: the first sign of a window on systems
@@ -525,6 +547,22 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         let snap = perf.snapshot();
         assert!(snap["assets"].ms >= 15, "the stage that was running when the launch ended gets its time");
+    }
+
+    /// (laps of the mods step) -> keys sent. The collector drops an event over 12 keys, and the
+    /// last step holds the Forge checks that slow Forge builds down.
+    #[test]
+    fn the_mods_steps_event_keeps_every_step_within_the_collector_limit() {
+        let laps = vec![("state", 1), ("kill", 2), ("fabricApi", 3), ("jar", 4), ("misfit", 5), ("patches", 6), ("settings", 7), ("skinMod", 8), ("rest", 9)];
+        let g = GraphFacts { mods_ms: Some(50), deps_ms: Some(7), mods_laps: laps, ..Default::default() };
+        let ev = mods_steps_event(&g).expect("a launch with the mods step reports its parts");
+        let data = ev["data"].as_object().expect("the event data is an object");
+        assert!(data.len() <= 12, "the collector drops events over 12 keys: {data:?}");
+        assert_eq!(data["rest"], 9, "every step of the mods node must fit, the last one too");
+        assert_eq!(data["node"], 50);
+        assert_eq!(data["deps"], 7);
+        assert_eq!(ev["durationMs"], 57, "the event lasts as long as both steps together");
+        assert!(mods_steps_event(&GraphFacts::default()).is_none(), "a launch without the mods step sends nothing");
     }
 
     #[test]

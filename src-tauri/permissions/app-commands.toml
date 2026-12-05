@@ -319,6 +319,7 @@ permissions = [
   "allow-unload-main-window",
   "allow-take-window-resume",
   "allow-remember-beat",
+  "allow-realtime-beat",
   "allow-set-tray-last-build",
   "allow-ui-prefs",
   "allow-set-ui-pref",

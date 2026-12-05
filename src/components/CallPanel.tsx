@@ -16,6 +16,7 @@ import {
   toggleMute,
   toggleScreen,
   useCall,
+  usePartyVoiceDocked,
   type CallParticipant,
 } from '../state/call'
 import { CAM_MAX_VIEWERS, SCREEN_MAX_VIEWERS, canShareScreenTo, canShowCamTo } from '../lib/call/mesh-rules'
@@ -508,6 +509,7 @@ export function CallPanel() {
   const volume = useCall((s) => s.volume)
   const relayed = useCall((s) => s.relayed)
   const set = useCall((s) => s.set)
+  const docked = usePartyVoiceDocked()
   const peer = parts[0]
   const peerMuted = mode === 'dm' && !!peer?.muted
   const peerSpeaking = parts.some((p) => p.speaking)
@@ -526,7 +528,7 @@ export function CallPanel() {
     if (hasScreen) widenTo(DOCK_SCREEN_W)
   }, [hasScreen, widenTo])
 
-  if (status === 'idle') return null
+  if (status === 'idle' || docked) return null
   if (status === 'incoming') return <IncomingCard />
 
   const q = qualityLabel(quality?.rttMs ?? null, quality?.lossPct ?? 0)
