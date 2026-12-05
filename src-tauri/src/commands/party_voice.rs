@@ -1,5 +1,6 @@
 // Party voice chat commands: join, leave, volume and microphone. The microphone and the network are handled in engine/party_voice.rs.
 use crate::engine::party_voice::{self, AudioPrefs};
+use std::collections::HashMap;
 use tauri::AppHandle;
 
 #[tauri::command]
@@ -40,4 +41,9 @@ pub fn party_voice_members(members: Vec<String>) -> Result<(), String> {
 #[tauri::command]
 pub fn party_voice_bind(party_id: Option<String>) -> Result<(), String> {
     party_voice::bind_party(party_id)
+}
+
+#[tauri::command]
+pub fn party_voice_volume(master: u32, peers: HashMap<String, u32>) -> Result<(), String> {
+    party_voice::set_volume(master, peers)
 }

@@ -1,0 +1,14 @@
+/* Блоки события в магазине (shop/EventFeed.tsx): свой чанк, в стартовый набор не входят. */
+/* Мастерская: выбор золотой расцветки (Earn.tsx, WeeklyPathBlock). */
+.sh-wp-gold { display: grid; gap: 10px; padding: 12px; background: color-mix(in srgb, var(--m-rarity-legendary) 16%, var(--m-inset)); clip-path: var(--px-10); }
+.sh-wp-gold > b { color: var(--m-rarity-legendary); }
+.sh-wp-gold-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+/* Достижения события (Earn.tsx, EventAchievements). */
+.sh-evach-item { display: grid; place-items: center; width: 44px; height: 44px; background: var(--m-inset); clip-path: var(--px-5); }
+.sh-evach-later { color: var(--m-fg-muted); font-size: 12px; font-weight: 700; }
+/* Плитка «Подарить другу» в магазине (EventFeed). */
+.sh-elf { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px 18px; border: 0; cursor: pointer; font: inherit; color: var(--m-fg); text-align: start; background-color: #4a2a1a; }
+.sh-elf:hover { background-color: #5a3420; }
+.sh-elf-txt { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.sh-elf-txt b { font-size: 20px; font-weight: 900; }
+.sh-elf-txt small { color: var(--m-fg-muted); font-size: 14px; }

@@ -1,0 +1,42 @@
+/* Раздел «Эффекты» магазина (01.12.2026): живые петли на холсте (components/shop/fx),
+   сетка вместо ленты, сначала редкие. Пиксели холста растянуты без сглаживания.
+   Рамки — общие: .sh-card и .seg уже в слое ступенчатой рамки 12-pixel.css;
+   у новых элементов среза рамки нет — только заливка (корона, чип редкости). */
+
+.fx-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.fx-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.fx-sort { display: inline-flex; gap: 6px; }
+
+/* Одна строка про PLUS над сеткой вместо плашки на каждой карточке. */
+.fx-plusline { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; font-weight: 800; color: var(--m-fg-muted); }
+.fx-plusline > span { min-width: 0; }
+.fx-plusline .btn.sm { height: 32px; padding: 0 12px; }
+
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
+.fx-card { padding: 8px 8px 10px; gap: 8px; }
+.fx-card .sv-card-pick { aspect-ratio: 1 / 1; background: color-mix(in srgb, var(--rar, var(--m-rarity-common)) 13%, #0b0d0c); }
+.fx-card[data-rar='COMMON'] .sv-card-pick { background: #101312; }
+.fx-card:hover .sv-card-pick { background: color-mix(in srgb, var(--rar, var(--m-rarity-common)) 20%, #0b0d0c); }
+
+.fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
+.fx-text { image-rendering: auto; }
+
+.fx-chip.rar-chip { left: 8px; bottom: 8px; }
+.fx-crown {
+  position: absolute; z-index: 5; top: 6px; right: 6px; display: grid; place-items: center; width: 26px; height: 26px;
+  background: color-mix(in srgb, #000 55%, transparent); --px-n: 4px; clip-path: var(--px-4); pointer-events: none;
+}
+
+/* Окно эффекта: петля крупно на подложке цвета редкости. */
+.fx-stage { position: absolute; inset: 0; background: color-mix(in srgb, var(--rar, var(--m-rarity-common)) 12%, #0b0d0c); }
+.fx-note { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: -4px; }
+.fx-rar {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 10px; font-size: 13px; font-weight: 900;
+  background: var(--rar); color: #0b0d0c; --px-n: 4px; clip-path: var(--px-4);
+}
+.fx-rar[data-rar='EPIC'] { color: #fff; }
+.fx-note-plus { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--m-fg-muted); }
+
+@container shop (max-width: 760px) {
+  .fx-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
+}

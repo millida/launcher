@@ -9,7 +9,8 @@ import type { LaunchAuth } from '../ipc/commands'
 import { api, hasMillidaAccount } from './api'
 import { joinPageUrl } from './invite'
 import { beatKey, beatStatus, presenceBeatDue } from './presence'
-import { isPresenceTracked } from './realtime'
+import { isPresenceTracked, realtimeRpc } from './realtime'
+import { PRESENCE_RPC } from './realtimePace'
 import { effectiveNick, getAccount, isMillidaKind, launchAuthKind, millidaGameNick, profileSlug } from '../state/accounts'
 import { ensureMsAuth, startMsLogin } from '../state/msLogin'
 import { uiChoice, uiConfirm } from '../state/confirm'
@@ -220,10 +221,10 @@ export function heartbeat(status?: string, server?: string | null) {
       sendingBeat = key
       try {
         const telemetry = await liveBeatPayload(liveStatus, meta).catch(() => null)
-        const r = await api('/friends/presence/heartbeat', {
-          method: 'POST',
-          body: JSON.stringify({ ...state, ...(telemetry ? { telemetry } : {}) }),
-        })
+        const body = { ...state, ...(telemetry ? { telemetry } : {}) }
+        const r = await presenceOverSocket(body).catch(() =>
+          api('/friends/presence/heartbeat', { method: 'POST', body: JSON.stringify(body) }),
+        )
         sentBeat = key
         setVerifiedSeconds((r as { verifiedSeconds?: number | null })?.verifiedSeconds ?? null)
       } finally {
@@ -231,6 +232,12 @@ export function heartbeat(status?: string, server?: string | null) {
       }
     })
     .catch(() => {})
+}
+
+/** With socket presence the state goes as an RPC on the same socket; any refusal sends it over HTTP. */
+async function presenceOverSocket(body: unknown): Promise<unknown> {
+  if (!isPresenceTracked()) throw new Error('no socket presence')
+  return realtimeRpc(PRESENCE_RPC, body)
 }
 
 /** A fresh socket has to hear the current state once, even when nothing changed since the last beat. */
@@ -625,7 +632,22 @@ export function realLaunch(name: string) {
     })
     return
   }
-  doLaunch(name)
+  launchWithRoom(name)
+}
+
+let checkingRoom = false
+/// The launch downloads before it starts: with no room on the disk it would fail halfway, so
+/// the player is told the numbers first.
+function launchWithRoom(name: string) {
+  if (checkingRoom) return
+  checkingRoom = true
+  void import('./launchFix')
+    .then((m) => m.roomBeforeLaunch())
+    .catch(() => true)
+    .then((go) => {
+      checkingRoom = false
+      if (go) doLaunch(name)
+    })
 }
 
 function doLaunch(name: string) {
@@ -779,7 +801,19 @@ function doLaunch(name: string) {
       if (horizon && prof) {
         surfaceLaunchFailure()
         void import('./horizon')
-          .then((m) => m.offerJavaStart(prof, horizon, () => realLaunch(prof)))
+          .then((m) => m.javaFallback(prof, horizon, () => realLaunch(prof)))
+          .catch(() => showLaunchError(err))
+        return
+      }
+      if (prof) {
+        // One button for what the player can mend, instead of a red line to read.
+        void import('./launchFix')
+          .then(async (m) => {
+            const fix = m.classifyLaunchError(text)
+            if (!fix) return showLaunchError(err)
+            surfaceLaunchFailure()
+            if (await m.offerLaunchFix(prof, fix)) realLaunch(prof)
+          })
           .catch(() => showLaunchError(err))
         return
       }

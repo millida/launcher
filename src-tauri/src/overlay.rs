@@ -1,4 +1,4 @@
-// Overlay: a small window on top of the game with notifications and a hotkey.
+// Overlay: a small window on top of the game with friend notification cards.
 // It is a separate launcher window. Nothing is injected into Minecraft and we do not touch the game process. No network of its own.
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -10,10 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Windo
 pub const LABEL: &str = "overlay";
 
 const PREF_ENABLED: &str = "overlay-enabled";
-const PREF_HOTKEY: &str = "overlay-hotkey";
 const PREF_TOASTS: &str = "overlay-toasts";
 const PREF_CARD_MS: &str = "overlay-card-ms";
-pub const DEFAULT_HOTKEY: &str = "Alt+M";
 
 /// How long a passive card stays on screen. The frontend runs the clock; the
 /// core needs the same number for its watchdog, and both read it from here.
@@ -25,8 +23,6 @@ pub const MAX_CARD_MS: u64 = 30_000;
 /// has no listener, and an event emitted into that gap is lost for good - the
 /// overlay would then stay on screen full-size with nothing to show.
 static PENDING: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
-static BOUND_HOTKEY: Mutex<Option<String>> = Mutex::new(None);
-static INTERACTIVE: AtomicBool = AtomicBool::new(false);
 static NOTIFY_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Card rectangles in CSS pixels relative to the window, reported by the
@@ -50,21 +46,16 @@ const PASSIVE_GRACE_MS: u64 = 6_000;
 const HOLD_MAX_MS: u64 = 45_000;
 
 /// A hidden overlay is a whole second webview process. It is closed after a
-/// quiet spell and rebuilt by the next card; it only stays through a game when
-/// the chat hotkey is on, so that the hotkey opens without a cold start.
+/// quiet spell and rebuilt by the next card.
 const IDLE_CLOSE_MS: u64 = 120_000;
 static IDLE_SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn stays_warm(game_running: bool, hotkey_on: bool) -> bool {
-    game_running && hotkey_on
-}
 
 /// Whether the current webview has its listeners up. A window shown before that
 /// is a full-screen layer with no page in it yet, and it flashes black over the
 /// game; it is only revealed once the page says it is ready.
 static READY: AtomicBool = AtomicBool::new(false);
-/// The mode a not-yet-ready window is to be revealed in, once it is ready.
-static REVEAL: Mutex<Option<bool>> = Mutex::new(None);
+/// A window asked to show before its page was ready; it is revealed once the page is.
+static REVEAL: AtomicBool = AtomicBool::new(false);
 
 /// A hidden window keeps its last frame, and the next `show` puts that frame on
 /// screen before the webview repaints: the dimmed chat backdrop flashed over the
@@ -78,18 +69,9 @@ fn close_when_idle(app: &AppHandle) {
     let seq = IDLE_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(IDLE_CLOSE_MS)).await;
-            if IDLE_SEQ.load(Ordering::SeqCst) != seq || crate::exiting() {
-                return;
-            }
-            // With the main window unloaded for the game the overlay does not stay
-            // warm either: the goal is no WebView2 at all under a running game,
-            // and the hotkey then opens it cold in about a second.
-            let game = !crate::engine::running_games().is_empty() && !crate::background::unloaded();
-            if !stays_warm(game, enabled()) {
-                break;
-            }
+        tokio::time::sleep(std::time::Duration::from_millis(IDLE_CLOSE_MS)).await;
+        if IDLE_SEQ.load(Ordering::SeqCst) != seq || crate::exiting() {
+            return;
         }
         let Some(win) = handle.get_webview_window(LABEL) else { return };
         if win.is_visible().unwrap_or(true) || IDLE_SEQ.load(Ordering::SeqCst) != seq {
@@ -102,11 +84,6 @@ fn close_when_idle(app: &AppHandle) {
 
 pub fn set_hit_areas(rects: Vec<[f64; 4]>) {
     *HIT.lock().unwrap_or_else(|e| e.into_inner()) = rects;
-}
-
-/// Whether clicks fall through to whatever is under the overlay.
-fn passthrough(interactive: bool, hover: bool) -> bool {
-    !interactive && !hover
 }
 
 /// A window kept hidden for the rest of a game still holds a full page; out of
@@ -127,7 +104,7 @@ fn set_hover(app: &AppHandle, hover: bool) {
         return;
     }
     if let Some(win) = app.get_webview_window(LABEL) {
-        set_passthrough(&win, passthrough(INTERACTIVE.load(Ordering::SeqCst), hover));
+        set_passthrough(&win, !hover);
     }
     let _ = app.emit_to(LABEL, "overlay-hover", hover);
 }
@@ -173,7 +150,7 @@ fn arm_hit_watch(app: &AppHandle) {
             tokio::time::sleep(std::time::Duration::from_millis(HIT_POLL_MS)).await;
             // Каждый тик — три запроса в главный поток; после выхода они уходят в
             // разрушенный цикл событий.
-            if HIT_SEQ.load(Ordering::SeqCst) != seq || INTERACTIVE.load(Ordering::SeqCst) || crate::exiting() {
+            if HIT_SEQ.load(Ordering::SeqCst) != seq || crate::exiting() {
                 break;
             }
             let Some(win) = handle.get_webview_window(LABEL) else { break };
@@ -226,12 +203,6 @@ pub fn set_card_ms(ms: u64) -> Result<(), String> {
     crate::engine::set_ui_pref(PREF_CARD_MS.into(), clamp_card_ms(ms).to_string())
 }
 
-pub fn hotkey() -> String {
-    crate::engine::ui_pref(PREF_HOTKEY)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_HOTKEY.to_string())
-}
-
 fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     // Окно, создаваемое на выходе, роняет tao на Windows (subclass_result).
     if crate::exiting() {
@@ -273,50 +244,37 @@ fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     Ok(win)
 }
 
-/// `interactive` decides whether the window takes the pointer and the keyboard.
-/// Notifications arrive passive; the hotkey is what makes it a chat.
+/// Cards arrive passive: the window never takes the pointer or the keyboard from the game.
 /// The bool says whether the webview is listening: events sent before that are lost.
-pub fn show(app: &AppHandle, interactive: bool) -> Result<bool, String> {
+pub fn show(app: &AppHandle) -> Result<bool, String> {
     IDLE_SEQ.fetch_add(1, Ordering::SeqCst);
     HIDE_SEQ.fetch_add(1, Ordering::SeqCst);
     let win = build(app)?;
-    INTERACTIVE.store(interactive, Ordering::SeqCst);
-    if interactive {
-        stop_hit_watch(app);
-    }
     if !READY.load(Ordering::SeqCst) {
-        *REVEAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(interactive);
+        REVEAL.store(true, Ordering::SeqCst);
         return Ok(false);
     }
-    reveal(app, &win, interactive)?;
+    reveal(app, &win)?;
     Ok(true)
 }
 
-/// The webview learns its mode before the window appears, so the first frame on
+/// The webview learns its state before the window appears, so the first frame on
 /// screen is already the right one.
-fn reveal(app: &AppHandle, win: &tauri::WebviewWindow, interactive: bool) -> Result<(), String> {
-    let hover = !interactive && HOVER.load(Ordering::SeqCst);
-    set_passthrough(win, passthrough(interactive, hover));
-    let _ = app.emit_to(LABEL, "overlay-mode", interactive);
+fn reveal(app: &AppHandle, win: &tauri::WebviewWindow) -> Result<(), String> {
+    let hover = HOVER.load(Ordering::SeqCst);
+    set_passthrough(win, !hover);
+    let _ = app.emit_to(LABEL, "overlay-mode", false);
     // A webview kept across hide and show remembers the last hover it was told
     // about, and a stale `true` there freezes the clock of every card to come.
-    if !interactive {
-        let _ = app.emit_to(LABEL, "overlay-hover", hover);
-    }
+    let _ = app.emit_to(LABEL, "overlay-hover", hover);
     crate::webview_health::set_low_memory(win, false);
     #[cfg(windows)]
-    if !interactive {
-        show_without_focus(win);
-    }
+    show_without_focus(win);
     win.show().map_err(|e| e.to_string())?;
     #[cfg(target_os = "linux")]
-    set_passthrough(win, passthrough(interactive, hover));
+    set_passthrough(win, !hover);
     let _ = win.set_always_on_top(true);
-    if interactive {
-        let _ = win.set_focus();
-    } else {
-        arm_hit_watch(app);
-    }
+    arm_hit_watch(app);
     Ok(())
 }
 
@@ -339,25 +297,12 @@ fn show_without_focus(win: &tauri::WebviewWindow) {
 }
 
 pub fn hide(app: &AppHandle) {
-    hide_and_refocus(app, true);
-}
-
-/// `refocus`: the chat that held the keyboard over a running game hands the focus back to it,
-/// unless the caller is about to raise the launcher itself.
-fn hide_and_refocus(app: &AppHandle, refocus: bool) {
-    let was_interactive = INTERACTIVE.swap(false, Ordering::SeqCst);
     if crate::exiting() {
         return;
     }
-    // Only while the chat still holds the keyboard: a player who has already switched to
-    // another window is not thrown back into the game.
-    let holds_focus = || app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false));
-    if refocus && was_interactive && !crate::engine::running_games().is_empty() && holds_focus() {
-        crate::engine::focus_running_game();
-    }
     stop_hit_watch(app);
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    REVEAL.lock().unwrap_or_else(|e| e.into_inner()).take();
+    REVEAL.store(false, Ordering::SeqCst);
     let seq = HIDE_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let Some(win) = app.get_webview_window(LABEL) else { return };
     if !READY.load(Ordering::SeqCst) || !win.is_visible().unwrap_or(false) {
@@ -399,9 +344,11 @@ pub fn drain_pending(app: &AppHandle) {
     for payload in queued {
         let _ = app.emit_to(LABEL, "overlay-message", payload);
     }
-    let Some(interactive) = REVEAL.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    if !REVEAL.swap(false, Ordering::SeqCst) {
+        return;
+    }
     if let Some(win) = app.get_webview_window(LABEL) {
-        let _ = reveal(app, &win, interactive);
+        let _ = reveal(app, &win);
     }
 }
 
@@ -420,7 +367,7 @@ fn arm_watchdog(app: &AppHandle) {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             held += 500;
         }
-        if NOTIFY_SEQ.load(Ordering::SeqCst) != seq || INTERACTIVE.load(Ordering::SeqCst) {
+        if NOTIFY_SEQ.load(Ordering::SeqCst) != seq {
             return;
         }
         hide(&handle);
@@ -428,7 +375,7 @@ fn arm_watchdog(app: &AppHandle) {
 }
 
 pub async fn notify(app: &AppHandle, payload: serde_json::Value) -> Result<(), String> {
-    let listening = show(app, false)?;
+    let listening = show(app)?;
     arm_watchdog(app);
     if !listening {
         PENDING.lock().unwrap_or_else(|e| e.into_inner()).push(payload);
@@ -437,89 +384,14 @@ pub async fn notify(app: &AppHandle, payload: serde_json::Value) -> Result<(), S
     app.emit_to(LABEL, "overlay-message", payload).map_err(|e| e.to_string())
 }
 
-/// Rebinding drops the previous accelerator first: a changed hotkey that left
-/// the old one registered would fire the overlay from two keys forever.
-pub fn rebind_hotkey(app: &AppHandle) {
-    // Registers the global overlay hotkey. Other key presses are not tracked.
-    use tauri_plugin_global_shortcut::GlobalShortcutExt;
-    let gs = app.global_shortcut();
-    // Only our own combination: the clip hotkey shares the plugin.
-    let mut bound = BOUND_HOTKEY.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(old) = bound.take() {
-        let _ = gs.unregister(old.as_str());
-    }
-    if !enabled() {
-        return;
-    }
-    let combo = hotkey();
-    let handle = app.clone();
-    if gs
-        .on_shortcut(combo.as_str(), move |_, _, event| {
-            if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                toggle(&handle);
-            }
-        })
-        .is_ok()
-    {
-        *bound = Some(combo);
-        return;
-    }
-    // A combination another program already owns must not silently disable
-    // the feature: fall back to the default one.
-    if gs
-        .on_shortcut(DEFAULT_HOTKEY, move |app, _, event| {
-            if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                toggle(app);
-            }
-        })
-        .is_ok()
-    {
-        *bound = Some(DEFAULT_HOTKEY.to_string());
-    }
+/// A card click hands the conversation to the launcher: the chat over the game is gone,
+/// and the launcher window answers it.
+pub fn open_card(app: &AppHandle, payload: serde_json::Value) {
+    hide(app);
+    crate::tray::show_main(app);
+    // An unloaded launcher is rebuilt by show_main; the card waits for its page.
+    crate::background::emit_main(app, "overlay-open", payload);
 }
-
-/// A card click either opens the conversation in the overlay itself - a running
-/// game must not be thrown to the background just to answer - or brings the
-/// launcher up when there is no game to protect.
-pub fn open_card(app: &AppHandle, payload: serde_json::Value, to_launcher: bool) -> Result<(), String> {
-    let is_call = payload.get("open").and_then(|v| v.as_str()) == Some("call");
-    if to_launcher || is_call || crate::engine::running_games().is_empty() {
-        hide_and_refocus(app, false);
-        crate::tray::show_main(app);
-        // An unloaded launcher is rebuilt by show_main; the card waits for its page.
-        crate::background::emit_main(app, "overlay-open", payload);
-        return Ok(());
-    }
-    show(app, true)?;
-    app.emit_to(LABEL, "overlay-open", payload).map_err(|e| e.to_string())
-}
-
-/// The main window was unloaded: a hidden overlay starts its idle clock now
-/// instead of staying warm for the game.
-pub fn main_unloaded(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window(LABEL) {
-        if !win.is_visible().unwrap_or(true) {
-            close_when_idle(app);
-        }
-    }
-}
-
-/// Hotkey semantics: summon and focus, or dismiss if it already has the user.
-pub fn toggle(app: &AppHandle) {
-    if !enabled() || crate::exiting() {
-        return;
-    }
-    let interactive_now = app
-        .get_webview_window(LABEL)
-        .map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
-        .unwrap_or(false);
-    if interactive_now {
-        hide(app);
-    } else {
-        let _ = show(app, true);
-    }
-}
-
 
 /// Socket publications the main window passes to the overlay, so the overlay
 /// does not hold a second realtime connection for the same account.
@@ -565,43 +437,6 @@ pub fn relay_state(app: &AppHandle) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn passthrough_follows_hover_in_passive_mode() {
-        let cases = [
-            ((false, false), true, "passive card, pointer elsewhere: the game keeps its clicks"),
-            ((false, true), false, "pointer on a card: the close button must receive the click"),
-            ((true, false), false, "the chat panel owns the pointer"),
-            ((true, true), false, "interactive wins over a stale hover flag"),
-        ];
-        for ((interactive, hover), want, why) in cases {
-            assert_eq!(
-                passthrough(interactive, hover),
-                want,
-                "passthrough({interactive}, {hover}) must be {want}: {why}"
-            );
-        }
-    }
-
-    /// The hidden window is a second webview process held next to the game.
-    /// Only the chat hotkey justifies it: nothing else can summon the window
-    /// faster than the next card rebuilds it.
-    #[test]
-    fn hidden_window_outlives_the_quiet_spell_only_for_the_hotkey() {
-        let cases = [
-            ((true, true), true, "the hotkey must open the chat over the game without a cold start"),
-            ((true, false), false, "toasts alone: the window sat in memory until the game closed, with no way to open it"),
-            ((false, true), false, "between games the next card or hotkey press rebuilds it"),
-            ((false, false), false, "nothing is running and nothing can summon it"),
-        ];
-        for ((game_running, hotkey_on), want, why) in cases {
-            assert_eq!(
-                stays_warm(game_running, hotkey_on),
-                want,
-                "stays_warm({game_running}, {hotkey_on}) must be {want}: {why}"
-            );
-        }
-    }
 
     /// An answer to an older hide must not take the window down under a newer
     /// one: the frame it vouches for may already have been replaced by a card.

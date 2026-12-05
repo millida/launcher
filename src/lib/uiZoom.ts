@@ -110,9 +110,11 @@ function mark(zoom: number, box: { w: number; h: number }) {
     return
   }
   const z = lobbyZoom(box.w, box.h, zoom)
-  root.dataset.uiZoom = String(zoom)
-  root.style.setProperty('--lobby-z', z.panels.toFixed(3))
-  root.style.setProperty('--lobby-left-z', z.left.toFixed(3))
+  // На каждом кадре ресайза — только то, что поменялось: запись в корень пересчитывает стили всего окна.
+  const put = (name: string, value: string) => root.style.getPropertyValue(name) !== value && root.style.setProperty(name, value)
+  if (root.dataset.uiZoom !== String(zoom)) root.dataset.uiZoom = String(zoom)
+  put('--lobby-z', z.panels.toFixed(3))
+  put('--lobby-left-z', z.left.toFixed(3))
   watchContent()
 }
 

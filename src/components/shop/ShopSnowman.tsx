@@ -1,0 +1,87 @@
+import { useState, type ReactNode } from 'react'
+import { useFestive } from '../../lib/festiveStore'
+import { festiveNow, seasonEnd } from '../../lib/festive'
+import { useDaily } from '../../state/daily'
+import { eventLeft } from '../daily/track'
+import { useCountdown } from '../daily/useCountdown'
+import { useT } from '../../i18n'
+import '../../styles/pixel/ny-shop.css'
+
+const url = (name: string, size: '1x' | '2x') => '/ny-shop/' + name + '@' + size + '.webp'
+
+function Layer({ name, onError }: { name: string; onError?: () => void }) {
+  return <img className="shsn-l" src={url(name, '1x')} srcSet={url(name, '1x') + ' 1x, ' + url(name, '2x') + ' 2x'} alt="" draggable={false} onError={onError} />
+}
+
+function Part({ cls, children }: { cls: string; children: ReactNode }) {
+  return <div className={'shsn-l shsn-m ' + cls}>{children}</div>
+}
+
+/**
+ * Снеговик Millida в шапке магазина (новогодний сезон 01.12–20.01), собранный из слоёв: дышит, смотрит на часы в руке и на зрителя, трясёт часами, иногда машет, раз в 8 секунд подпрыгивает. Только transform, слои совмещены пиксель в пиксель;
+ * схема и тайминги — в README снеговика. Рядом облачко «До конца события» с обратным отсчётом.
+ * Нет картинок — блока нет, а не пустая рамка.
+ */
+export function ShopSnowman() {
+  const t = useT()
+  const season = useFestive((s) => s.season)
+  const status = useDaily((s) => s.status)
+  const [broken, setBroken] = useState(false)
+  const active = season !== null && !broken
+  const sent = status?.season?.endsAt ? Date.parse(status.season.endsAt) : NaN
+  const end = Number.isFinite(sent) ? sent : seasonEnd(festiveNow())
+  const left = useCountdown(end, active)
+
+  if (!active) return null
+  return (
+    <div className="shsn">
+      <div className="shsn-cloudwrap">
+        <div className="shsn-cloud">
+          <span>{t('До конца события')}</span>
+          <b>{eventLeft(left)}</b>
+        </div>
+        <i className="shsn-tail" aria-hidden="true" />
+      </div>
+      <div className="shsn-fig" aria-hidden="true">
+        <Layer name="shadow" onError={() => setBroken(true)} />
+        <Part cls="shsn-jump">
+          <Part cls="shsn-breath">
+            <Part cls="shsn-arm-r">
+              <Layer name="arm_r" />
+            </Part>
+            <Layer name="body" />
+            <Part cls="shsn-look">
+              <Layer name="head" />
+              <Part cls="shsn-eyes">
+                <Layer name="eyes" />
+              </Part>
+              <Part cls="shsn-hat">
+                <Layer name="hat" />
+                <Part cls="shsn-pomjump">
+                  <Part cls="shsn-pom">
+                    <Layer name="pompom" />
+                  </Part>
+                </Part>
+              </Part>
+            </Part>
+            <Layer name="scarf" />
+            <Part cls="shsn-tailjump">
+              <Part cls="shsn-tail-l">
+                <Layer name="scarf_tail" />
+              </Part>
+            </Part>
+            <Part cls="shsn-shake">
+              <Layer name="arm_l" />
+              <Layer name="clock" />
+              <Part cls="shsn-spin">
+                <Part cls="shsn-tick">
+                  <Layer name="hand" />
+                </Part>
+              </Part>
+            </Part>
+          </Part>
+        </Part>
+      </div>
+    </div>
+  )
+}

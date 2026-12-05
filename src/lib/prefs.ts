@@ -47,6 +47,9 @@ const DURABLE = [
   'm-app-icon',
   'm-lang',
   'm-first-run',
+  'm-newbie-hide',
+  'm-newbie-hello',
+  'm-newbie-server',
   'm-lag-off',
   'm-lag-pending',
   'm-live-log',
@@ -55,11 +58,17 @@ const DURABLE = [
   'm-gfx-preset',
   // Новогодняя тема (lib/festive): выключенная игроком не возвращается после выхода через трей.
   'm-festive',
+  'm-festive-snow',
   // Отказ от статистики: потерянная запись молча включает отправку снова.
   'm-telemetry-off',
   // Копия списка аккаунтов (без токенов): стёртое хранилище вебвью не «забывает» аккаунт
   // (state/accounts, restoreAccounts). Подставляется, только если своего списка нет.
   'm-accounts-backup',
+  // Фон лобби (state/wallpaper): выбор своего фона не откатывается выходом через трей и перезапуском после обновления.
+  'm-wp',
+  'm-wp-mode',
+  'm-wp-custom',
+  'm-wp-gallery',
 ] as const
 
 export type PrefKey = (typeof DURABLE)[number]

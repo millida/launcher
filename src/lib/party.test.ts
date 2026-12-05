@@ -5,12 +5,15 @@ import {
   launchAgreed,
   launchBlock,
   launchToRun,
+  nextLaunch,
   lfgTagsOk,
   normalizePartyCode,
   partyCodeOk,
   sameIdentity,
   slotPlan,
   slotSpot,
+  huddleSpot,
+  seatFor,
   mateToAsk,
   pickMate,
   MATE_TAGS,
@@ -92,6 +95,72 @@ describe('launchToRun', () => {
       expect(!!got, why).toBe(run)
     })
   }
+})
+
+describe('nextLaunch', () => {
+  const target = { kind: 'server' as const, ref: 'mc.example.net:25565', version: '', title: 'x', game: '' }
+  const party = (id: string, seq: number | null, at = 0): Party => ({
+    id,
+    leaderId: 'lead',
+    capacity: 3,
+    maxCapacity: 8,
+    target,
+    targetRev: 1,
+    members: [member('lead', 1, { role: 'leader' }), member('me', 2)],
+    launch: seq === null ? null : { seq, at, addr: null, target },
+    voice: [],
+    rev: 1,
+  })
+
+  test('зашёл в пати после её запуска — старый запуск это история, игра не стартует', () => {
+    const got = nextLaunch(party('p1', 4, 1000), { party: '', seq: 0 }, 2000)
+    expect(got.run).toBeNull()
+    expect(got.mark).toEqual({ party: 'p1', seq: 4 })
+  })
+
+  test('лидер запустил, пока я в пати — игра стартует один раз', () => {
+    const first = nextLaunch(party('p1', 5, 1000), { party: 'p1', seq: 4 }, 2000)
+    expect(first.run?.seq).toBe(5)
+    expect(nextLaunch(party('p1', 5, 1000), first.mark, 3000).run).toBeNull()
+  })
+
+  test('номера запусков прошлой пати не глушат первый запуск новой', () => {
+    const joined = nextLaunch(party('p2', null), { party: 'p1', seq: 7 }, 1000)
+    expect(joined.mark).toEqual({ party: 'p2', seq: 0 })
+    expect(nextLaunch(party('p2', 1, 1500), joined.mark, 2000).run?.seq).toBe(1)
+  })
+
+  test('без пати отметка не теряется: вернулся в ту же пати — старые запуски не повторяются', () => {
+    const mark = { party: 'p1', seq: 3 }
+    expect(nextLaunch(null, mark, 1000)).toEqual({ run: null, mark })
+    expect(nextLaunch(party('p1', 3, 900), mark, 1000).run).toBeNull()
+  })
+})
+
+describe('seatFor', () => {
+  const party = (members: number, capacity: number, leaderId = 'm0'): Party => ({
+    id: 'p', leaderId, capacity, maxCapacity: 8, target: null, targetRev: 0,
+    members: Array.from({ length: members }, (_, i) => member('m' + i, i, i === 0 ? { role: 'leader' } : {})),
+    launch: null, voice: [], rev: 1,
+  })
+  test('свободное место — зовём как есть', () => expect(seatFor(party(2, 3), 'm0')).toBe('free'))
+  test('без пати место есть: пати создастся', () => expect(seatFor(null, 'm0')).toBe('free'))
+  test('полная пати у лидера раздвигается, а не гасит «Позвать»', () => expect(seatFor(party(3, 3), 'm0')).toBe('grow'))
+  test('участник полную пати не раздвигает', () => expect(seatFor(party(3, 3), 'm1')).toBe('full'))
+  test('у предела службы мест нет и у лидера', () => expect(seatFor(party(8, 8), 'm0')).toBe('full'))
+})
+
+describe('huddleSpot', () => {
+  test('пати при открытой панели стоит слева: каждый следующий левее и глубже, но теснее полукруга', () => {
+    const spots = [0, 1, 2].map(huddleSpot)
+    for (const s of spots) expect(s.x).toBeLessThan(0)
+    for (let i = 1; i < spots.length; i += 1) {
+      expect(spots[i]!.x).toBeLessThan(spots[i - 1]!.x)
+      expect(spots[i]!.z).toBeLessThan(spots[i - 1]!.z)
+    }
+    expect(spots[0]).toEqual(slotSpot(0, 'left'))
+    expect(spots[1]!.x).toBeGreaterThan(slotSpot(2, 'left').x)
+  })
 })
 
 describe('launchBlock', () => {

@@ -75,3 +75,13 @@ test('удалён единственный свой фон — в лобби в
   expect(state.useWallpaper.getState().wpCur, 'раньше вставала картинка «У камина», которую никто не выбирал').toBe('pixels')
   expect(stored.get('m-wp')).toBe('pixels')
 })
+
+test('выбор фона с диска побеждает откат хранилища вебвью (выход через трей, перезапуск после обновления)', () => {
+  const own = { kind: 'image', path: '/w/wp_1.webp', name: 'Котеке' }
+  const fixed = { wpCur: 'pixels', wpMode: 'fixed' }
+  expect(state.restoredPick(fixed, 'custom', own), 'на диске свой фон, а вебвью откатилось на сцену — вернуть свой').toBe('custom')
+  expect(state.restoredPick(fixed, 'custom', null), 'файла своего фона нет — остаётся сцена').toBeNull()
+  expect(state.restoredPick({ wpCur: 'custom', wpMode: 'fixed' }, 'custom', own), 'совпадает — менять нечего').toBeNull()
+  expect(state.restoredPick(fixed, null, own), 'на диске ещё ничего — ничего не трогаем').toBeNull()
+  expect(state.restoredPick({ wpCur: 'bg2', wpMode: 'random' }, 'custom', own), 'случайный фон при запуске выбирает сам').toBeNull()
+})

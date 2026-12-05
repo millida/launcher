@@ -188,12 +188,47 @@ export function slotSpot(index: number, side: SlotSide): SlotSpot {
   }
 }
 
+const HUDDLE_STEP_X = 10
+const HUDDLE_STEP_Z = 14
+
+/**
+ * Пока справа открыта панель пати, вся пати стоит слева от меня тесной группой: каждый
+ * следующий — чуть левее и глубже, наполовину за предыдущим. Широкий шаг полукруга
+ * уводил вторую фигуру под плитки разделов у левого края.
+ */
+export function huddleSpot(rank: number): SlotSpot {
+  return {
+    x: -(SLOT_GAP_X + rank * HUDDLE_STEP_X),
+    z: -(SLOT_BACK_Z + rank * HUDDLE_STEP_Z),
+    yaw: SLOT_TURN,
+  }
+}
+
 /** A launch only starts the game on this machine while it is fresh: a restart must not replay an old one. */
 export const LAUNCH_FRESH_MS = 120_000
 
 export function launchToRun(launch: PartyLaunch | null, lastSeq: number, now: number): PartyLaunch | null {
   if (!launch || launch.seq <= lastSeq) return null
   return now - launch.at <= LAUNCH_FRESH_MS ? launch : null
+}
+
+/** Последний запуск, который эта машина уже видела: номера запусков у каждой пати свои. */
+export interface LaunchMark {
+  party: string
+  seq: number
+}
+
+/**
+ * Что значит новый снимок пати для запуска на этой машине. Пати, увиденная впервые
+ * (зашёл позже, перезапустил лаунчер), приносит свой прошлый запуск как историю:
+ * служба отдаёт его каждому новому участнику, и он не должен ни стартовать игру, ни
+ * ругаться «ты не отмечал Готов». Номера запусков другой пати старт не глушат.
+ */
+export function nextLaunch(party: Party | null, mark: LaunchMark, now: number): { run: PartyLaunch | null; mark: LaunchMark } {
+  if (!party) return { run: null, mark }
+  const seq = party.launch?.seq ?? 0
+  if (party.id !== mark.party) return { run: null, mark: { party: party.id, seq } }
+  return { run: launchToRun(party.launch, mark.seq, now), mark: { party: party.id, seq: Math.max(mark.seq, seq) } }
 }
 
 /**
@@ -276,6 +311,16 @@ export interface LfgCard {
 }
 
 export const partyFull = (p: Party): boolean => p.members.length >= p.capacity
+
+/**
+ * Место для ещё одного: свободное, или лидер раздвигает полную пати на одно место
+ * (до предела службы), или мест больше нет. Без этого полная пати молча гасила
+ * «Позвать» — размер пати в интерфейсе нигде не меняется.
+ */
+export function seatFor(p: Party | null, me: string): 'free' | 'grow' | 'full' {
+  if (!p || !partyFull(p)) return 'free'
+  return p.leaderId === me && p.capacity < (p.maxCapacity || 0) ? 'grow' : 'full'
+}
 
 export const MATE_TAGS: LfgTags = { mode: 'survival', version: '', pack: '', lang: 'ru', region: 'ru_west', voice: false, time: 'now' }
 

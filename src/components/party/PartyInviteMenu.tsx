@@ -5,7 +5,7 @@ import { Head } from '../Head'
 import { api } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
 import { PARTY_SHOWCASE, SHOWCASE_FRIENDS } from '../../lib/demo'
-import { partyCodeOk, prettyPartyCode } from '../../lib/party'
+import { partyCodeOk, prettyPartyCode, seatFor } from '../../lib/party'
 import { loadFriends, useFriends, type Friend } from '../../state/friends'
 import { inviteToParty, joinPartyByCode, partyInviteCode, usePartyStore } from '../../state/party'
 import { setScreen, showToast } from '../../state/ui'
@@ -89,6 +89,7 @@ export function PartyInviteList({ close }: { close: () => void }) {
   const t = useT()
   const real = useFriends((s) => s.friends)
   const party = usePartyStore((s) => s.party)
+  const me = usePartyStore((s) => s.me)
   const [q, setQ] = useState('')
   const [showOff, setShowOff] = useState(false)
   const [busy, setBusy] = useState('')
@@ -117,7 +118,8 @@ export function PartyInviteList({ close }: { close: () => void }) {
     [real],
   )
   const inside = new Set((party?.members || []).map((m) => m.userId))
-  const full = !!party && party.members.length >= party.capacity
+  // Полную пати лидер раздвигает на место при приглашении; кнопки гаснут, только когда мест нет совсем.
+  const full = seatFor(party, me) === 'full'
   const needle = q.trim().toLowerCase()
   const match = (f: Friend) => !needle || (f.nickname || '').toLowerCase().includes(needle)
   const rank = (f: Friend) => (f.place === 'game' || f.playing ? 0 : f.place === 'launcher' ? 1 : 2)
@@ -155,6 +157,7 @@ export function PartyInviteList({ close }: { close: () => void }) {
         ) : null}
 
         <div className="pim-list">
+          {full ? <div className="pim-cap pim-full">{t('Пати заполнена')}</div> : null}
           {online.length ? <div className="pim-cap">{t('В сети · {n}', { n: online.length })}</div> : null}
           {online.map((f) => (
             <Row key={f.userId} f={f} inside={inside.has(f.userId)} full={full} other={elsewhere[f.userId]} now={now} />

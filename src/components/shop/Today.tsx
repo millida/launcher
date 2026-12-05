@@ -14,6 +14,7 @@ import { DayClock, OffBadge, useRailEdges } from './SetsV2'
 import { PriceRiseTag } from './priceRise'
 import { SceneBack, ShopStage, usePlayerSkin } from './ShopStage'
 import '../../styles/pixel/shop-motion.css'
+import '../../styles/pixel/fair.css'
 import { intlTag, useT } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
 
@@ -102,19 +103,27 @@ export interface TodayActs {
  * Карточка витрины — та же, что у наборов: картинка 3:4, −N%, слово редкости,
  * имя, кнопка цены. Вещь дня — первая, в золотой рамке.
  */
-function Tile({ card, source, acts, timer, i = 0 }: { card: ShopCard; source: ShopSource; acts: TodayActs; timer?: boolean; i?: number }) {
+import { requestTry } from '../../lib/shopTry'
+
+function Tile({ card, source, acts, timer, i = 0, fair }: { card: ShopCard; source: ShopSource; acts: TodayActs; timer?: boolean; i?: number; fair?: boolean }) {
   const t = useT()
   const buy = () => acts.onBuy(card, source)
   return (
     <div
       role="listitem"
-      className={'sh-card sv-card td-card' + (source === 'featured' ? ' is-gold' : '')}
+      className={
+        'sh-card sv-card td-card' +
+        (source === 'featured' ? ' is-gold' : '') +
+        // Ярмарка (ТЗ нового года, раздел 10): карточка-подарок, золотая — со скидкой 50%.
+        (fair ? ' is-fair' + (card.discountPct >= 50 ? ' is-top' : '') : '')
+      }
       style={{ ...toneStyle(card.item), ['--i' as string]: i }}
       data-kind="item"
       data-id={card.item.code}
       data-src={source}
     >
-      <button className="sv-card-pick" aria-label={card.item.name} disabled={acts.busy === card.item.code} data-track={'shop_pick_' + source} onClick={buy}>
+      {fair ? <i className="td-bow" aria-hidden="true" /> : null}
+      <button className="sv-card-pick" aria-label={card.item.name} disabled={acts.busy === card.item.code} data-track={'shop_pick_' + source} onClick={() => (requestTry(card.item.code) ? undefined : buy())}>
         <ItemShot item={card.item} />
         <span className="sv-corner">{card.discountPct > 0 && !card.owned ? <OffBadge pct={card.discountPct} /> : null}</span>
         {timer && card.leavesAt && source !== 'forYou' ? (
@@ -157,7 +166,7 @@ function Tile({ card, source, acts, timer, i = 0 }: { card: ShopCard; source: Sh
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 /** Лента карточек как у наборов: один ряд, прокрутка вбок, стрелки по краям. */
-export function CardRail({ cards, acts, label, auto }: { cards: [ShopCard, ShopSource][]; acts: TodayActs; label: string; /** Сама листает по карточке раз в 4 с (пауза под мышью). */ auto?: boolean }) {
+export function CardRail({ cards, acts, label, auto, fair }: { cards: [ShopCard, ShopSource][]; acts: TodayActs; label: string; /** Сама листает по карточке раз в 4 с (пауза под мышью). */ auto?: boolean; /** Карточки новогодней ярмарки — подарки. */ fair?: boolean }) {
   const t = useT()
   const rail = useRef<HTMLDivElement>(null)
   const hold = useRef(false)
@@ -195,7 +204,7 @@ export function CardRail({ cards, acts, label, auto }: { cards: [ShopCard, ShopS
     >
       <div className="sv-rail" ref={rail} role="list" aria-label={label}>
         {cards.map(([c, src], i) => (
-          <Tile key={src + c.item.code} card={c} source={src} acts={acts} timer={auto} i={i} />
+          <Tile key={src + c.item.code} card={c} source={src} acts={acts} timer={auto} i={i} fair={fair} />
         ))}
       </div>
       {edge.l ? (
@@ -235,12 +244,23 @@ export function TodaySection({ day, acts, onEnd }: { day: ShopDay; acts: TodayAc
         {cards.length ? <CardRail cards={cards} acts={acts} label={t('Скидки дня')} auto /> : null}
       </section>
       {day.nightMarket && day.nightMarket.cards.length ? (
-        <section className="sv-sec" data-section="night_market">
+        <section className={'sv-sec' + (day.nightMarket.theme === 'fair' ? ' td-fair' : '')} data-section="night_market">
+          {day.nightMarket.theme === 'fair' ? (
+            <div className="td-fair-top" aria-hidden="true">
+              <span className="td-awning" />
+              <span className="td-garland" />
+            </div>
+          ) : null}
           <div className="sh-head">
-            <h2>{t('Ночной рынок')}</h2>
+            <h2>{day.nightMarket.theme === 'fair' ? t('Новогодняя ярмарка') : t('Ночной рынок')}</h2>
             <DayClock to={day.nightMarket.endsAt} onEnd={onEnd} />
           </div>
-          <CardRail cards={day.nightMarket.cards.map((c) => [c, 'night'])} acts={acts} label={t('Ночной рынок')} />
+          <CardRail
+            cards={day.nightMarket.cards.map((c) => [c, 'night'])}
+            acts={acts}
+            label={day.nightMarket.theme === 'fair' ? t('Новогодняя ярмарка') : t('Ночной рынок')}
+            fair={day.nightMarket.theme === 'fair'}
+          />
         </section>
       ) : null}
       {/* «Хочу» — только когда в нём что-то есть (владелец 06.10.2026). */}

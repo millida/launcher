@@ -86,7 +86,7 @@ export function LobbyAmbience({ on }: { on: boolean }) {
   const animate = on && bgAnim && perf !== 'low' && !reducedMotion() && !festive
   return (
     <>
-      {daytime ? <div className={'lobby-daylight ' + phase} aria-hidden="true" /> : null}
+      {daytime && !festive ? <div className={'lobby-daylight ' + phase} aria-hidden="true" /> : null}
       {season && animate ? <SeasonLayer season={season} on={animate} /> : null}
     </>
   )

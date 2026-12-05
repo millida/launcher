@@ -154,18 +154,28 @@ fn host_of(url: &str) -> Option<String> {
     url::Url::parse(url).ok()?.host_str().map(|h| h.to_ascii_lowercase())
 }
 
+/// Horizon's archives: GitHub releases of this one repository. The API relays
+/// exactly this path (millida-services edge-api `SCOPED_HOSTS`), nothing else on GitHub.
+const HORIZON_RELEASES: &str = "/horizon-rust/horizon/releases/download/";
+
 /// The path is taken from the parsed address, so `/adoptium/../other/` does
 /// not pass for Adoptium's.
-fn adoptium_release(url: &str) -> bool {
+fn github_path(url: &str, prefix: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| {
         u.scheme() == "https"
             && u.host_str().is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
-            && u.path().starts_with(JAVA_GITHUB_OWNER)
+            && u.path().starts_with(prefix)
     })
 }
 
+fn adoptium_release(url: &str) -> bool {
+    github_path(url, JAVA_GITHUB_OWNER)
+}
+
+/// GitHub is cut on the same networks as Adoptium's API, so Horizon's archive
+/// takes the Java road: same probe, same mirror.
 fn java_source(url: &str, host: &str) -> bool {
-    JAVA_HOSTS.contains(&host) || adoptium_release(url)
+    JAVA_HOSTS.contains(&host) || adoptium_release(url) || github_path(url, HORIZON_RELEASES)
 }
 
 fn source_of(url: &str) -> Option<Source> {
@@ -409,6 +419,23 @@ mod tests {
         );
         let one = vec!["https://garage.millida.net/x.json".to_string()];
         assert_eq!(with_return(one.clone()), one, "без зеркала повторять нечего");
+    }
+
+    #[test]
+    fn horizon_releases_are_mirrored_and_nothing_else_of_its_owner() {
+        let ok = "https://github.com/horizon-rust/horizon/releases/download/v0.2.93/horizon-windows-x64.zip";
+        assert_eq!(
+            proxy_url(ok).as_deref(),
+            Some("https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fgithub.com%2Fhorizon-rust%2Fhorizon%2Freleases%2Fdownload%2Fv0.2.93%2Fhorizon-windows-x64.zip")
+        );
+        for bad in [
+            "https://github.com/horizon-rust/other/releases/download/v1/x.zip",
+            "https://github.com/horizon-rust/horizon/archive/main.zip",
+            "https://github.com/horizon-rust/horizon/releases/download/../../../someone/x.zip",
+            "https://github.com/horizon-rust-evil/horizon/releases/download/v1/x.zip",
+        ] {
+            assert_eq!(proxy_url(bad), None, "{bad}");
+        }
     }
 
     /// Хост проверяется разбором адреса, а не поиском подстроки: иначе чужой

@@ -8,6 +8,7 @@ export type RealtimeTopic = (typeof REALTIME_TOPICS)[number]
 export const REALTIME_HOST = 'api.millida.net'
 export const REALTIME_SOCKET_URL = 'wss://' + REALTIME_HOST + '/v2/realtime/connection/websocket'
 export const REALTIME_CLIENT_NAME = 'launcher'
+export const PRESENCE_RPC = 'launcher:presence'
 export const REALTIME_OFF_RETRY_MS = 600_000
 export const REALTIME_ERROR_RETRY_MS = 60_000
 /** A purchase wait is short and rare; this only covers a server that does not announce the grant yet. */

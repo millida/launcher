@@ -20,6 +20,7 @@ mock.module('../lib/api', () => ({
   mirrorAsset: (u: string) => u,
   sharedFetch: (u: string, init?: RequestInit) => fetch(u, init),
 }))
+mock.module('../lib/horizon', () => ({ horizonFits: (version: string, loader: string) => version === '26.3' && loader === 'vanilla' }))
 mock.module('./profiles', () => ({ useProfiles: { getState: () => ({ profiles: [], selected: '' }) } }))
 
 const { useMods } = await import('./mods')

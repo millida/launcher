@@ -66,6 +66,17 @@ pub fn set_profile_gpu(profile: String, pref: String) -> String {
     pref.as_str().to_string()
 }
 
+/// The class archive of the game's JVM (Java 19+): switched by the player here, and switched on again
+/// clears the mark a launch left when the JVM refused the archive.
+#[tauri::command]
+pub fn set_profile_cds(profile: String, on: bool) -> bool {
+    let mut patch = serde_json::Map::new();
+    patch.insert("cds".into(), serde_json::json!(on));
+    patch.insert("cdsBroken".into(), serde_json::json!(false));
+    engine::merge_settings(&profile, patch);
+    on
+}
+
 #[tauri::command]
 pub fn gpu_switch_supported() -> bool { engine::gpu_switch_supported() }
 
@@ -745,6 +756,21 @@ pub fn horizon_state_for(version: String, loader: String) -> engine::HorizonStat
 #[tauri::command(async)]
 pub fn set_horizon(profile: String, on: bool) -> Result<engine::HorizonState, String> {
     engine::set_horizon(&profile, on)
+}
+
+#[tauri::command(async)]
+pub fn horizon_mods_state(profile: String) -> Result<serde_json::Value, String> {
+    engine::horizon_mods_state(&profile)
+}
+
+#[tauri::command]
+pub async fn horizon_mod_install(profile: String, id: String) -> Result<serde_json::Value, String> {
+    engine::horizon_mod_install(profile, id).await
+}
+
+#[tauri::command(async)]
+pub fn horizon_mod_remove(profile: String, id: String) -> Result<serde_json::Value, String> {
+    engine::horizon_mod_remove(&profile, &id)
 }
 
 #[tauri::command]

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { throttleTail } from '../../lib/throttleTail'
 import { whenIdle } from '../../lib/idle'
 import { mark3dLoaded } from '../../lib/lazy3d'
 import { saveLobbyStill, stageGeom, type StageGeom } from '../../lib/lobbyStill'
@@ -1093,9 +1094,14 @@ export function LobbyCharacter({
     if (!stage) return
     fit()
     if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => fit())
+    // Тянут рамку окна — WebGL и ник подгоняются раз в 100 мс, не каждый кадр (лаг при ресайзе).
+    const resizing = throttleTail(() => fit(), 100)
+    const ro = new ResizeObserver(resizing.call)
     ro.observe(stage)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      resizing.cancel()
+    }
   }, [ready, on])
 
   // Вне главной и в свёрнутом окне сцена стоит: видеокарта нужна игре.

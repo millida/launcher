@@ -27,6 +27,61 @@ const TRIES: u32 = 3;
  */
 const RESUME_MIN_BYTES: u64 = 64 * 1024 * 1024;
 
+/// A file whose size or hash is known is checked at the end anyway, so a cut is continued from much
+/// less: client.jar (~25 MB) from piston-data cut off every time on the same slow line, and each retry
+/// started over (stall and timeout reports from ~50 players, 27-30.11.2026).
+const RESUME_VERIFIED_MIN_BYTES: u64 = 2 * 1024 * 1024;
+
+/// After the last route fails, the whole list is walked again this many times, with a growing pause:
+/// Mojang, then our mirror, then Mojang again. A line that dropped for ten seconds does not fail the install.
+const EXTRA_ROUNDS: usize = 2;
+
+fn round_pause(round: usize) -> Duration {
+    if cfg!(test) {
+        return Duration::from_millis(20);
+    }
+    Duration::from_secs(3 * round as u64)
+}
+
+/// Only a dead line, a hang or a throttle is worth another round; an answer like 404 or a wrong hash will not change.
+fn worth_another_round(err: &str) -> bool {
+    err.contains(super::mirror::NO_LINK) || is_stall(err) || is_throttled(err) || err.contains("обрыв загрузки") || is_transient(err)
+}
+
+const MIRROR_PATH: &str = "/launcher/dl?url=";
+
+/// An error that names our mirror reads as a bare address (the report code was the address itself, ~105
+/// players). The address of the mirror is replaced by the file's own host and the sentence says what happened.
+pub(crate) fn plain_route_error(err: &str) -> String {
+    let Some(at) = err.find(MIRROR_PATH) else { return err.to_string() };
+    let start = err[..at].rfind("http").unwrap_or(0);
+    let end = err[at..].find(char::is_whitespace).map_or(err.len(), |i| at + i);
+    let raw = &err[at + MIRROR_PATH.len()..end];
+    let raw = raw.trim_end_matches([':', ',', ';', ')']);
+    let tail_at = at + MIRROR_PATH.len() + raw.len();
+    let target = percent_decode(raw);
+    let host = url::Url::parse(&target).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(target);
+    format!("{}{} (через зеркало Millida){}", &err[..start], host, &err[tail_at..])
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 3 <= b.len() {
+            if let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// How long a launch waits for fresh metadata it already holds a copy of. Past
 /// it the copy is used and a late answer still lands in the cache for the next
 /// launch: a dead or filtered connection used to hold the game back for minutes
@@ -196,22 +251,35 @@ pub(crate) async fn read_capped(mut resp: reqwest::Response, max: usize) -> Resu
 /// держало все запросы к API до read_timeout — минуту: HTTP/2 гонит их по одному
 /// сокету, и каталог «не отвечал», хотя сервер отвечает за 0,3 с (10.10.2026).
 /// PING раз в 15 с и TCP keepalive находят мёртвый сокет за секунды.
-fn build_client(native_roots: bool) -> Result<reqwest::Client, reqwest::Error> {
+fn base_builder(native_roots: bool) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(UA)
         .redirect(redirect_policy())
         // System lookup first; public DNS over HTTPS only if it fails (doh.rs).
         .dns_resolver(super::doh::resolver())
         .connect_timeout(Duration::from_secs(15))
+        .tcp_keepalive(Duration::from_secs(20))
+        .tls_built_in_webpki_certs(true)
+        .tls_built_in_native_certs(native_roots)
+}
+
+fn build_client(native_roots: bool) -> Result<reqwest::Client, reqwest::Error> {
+    base_builder(native_roots)
         .read_timeout(Duration::from_secs(60))
         .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_keepalive(Duration::from_secs(20))
         .http2_keep_alive_interval(Duration::from_secs(15))
         .http2_keep_alive_timeout(Duration::from_secs(6))
         .http2_keep_alive_while_idle(true)
-        .tls_built_in_webpki_certs(true)
-        .tls_built_in_native_certs(native_roots)
         .build()
+}
+
+/// A WebSocket is an HTTP/1.1 upgrade that lives for hours: no read timeout, no HTTP/2.
+pub(crate) fn upgrade_client() -> Result<reqwest::Client, String> {
+    base_builder(true)
+        .http1_only()
+        .build()
+        .or_else(|_| base_builder(false).http1_only().build())
+        .map_err(|e| net_err(&e))
 }
 
 #[cfg(windows)]
@@ -464,6 +532,23 @@ where
 /// address and never the reason, while net_err already carries the advice that
 /// resolves the failure ("antivirus is intercepting HTTPS", "check DNS").
 async fn read_json(url: &str, resp: reqwest::Response) -> Result<Value, Attempt> {
+    parse_json(url, &read_body(url, resp).await?)
+}
+
+async fn read_optional_json(url: &str, resp: reqwest::Response) -> Result<Option<Value>, Attempt> {
+    let body = read_body(url, resp).await?;
+    if body.trim_ascii().is_empty() {
+        return Ok(None);
+    }
+    parse_json(url, &body).map(|v| if v.is_null() { None } else { Some(v) })
+}
+
+fn parse_json(url: &str, body: &[u8]) -> Result<Value, Attempt> {
+    serde_json::from_slice(body)
+        .map_err(|e| Attempt::Retry(format!("неожиданный ответ: {} — {}", e, url)))
+}
+
+async fn read_body(url: &str, resp: reqwest::Response) -> Result<Vec<u8>, Attempt> {
     let status = resp.status();
     if !status.is_success() {
         let retry_after = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok());
@@ -472,11 +557,9 @@ async fn read_json(url: &str, resp: reqwest::Response) -> Result<Value, Attempt>
     if resp.content_length().is_some_and(|n| n > JSON_MAX_BYTES as u64) {
         return Err(Attempt::Fatal(format!("ответ больше 16 МБ — {}", url)));
     }
-    let body = read_capped(resp, JSON_MAX_BYTES)
+    read_capped(resp, JSON_MAX_BYTES)
         .await
-        .map_err(|e| Attempt::Retry(format!("ответ оборвался: {} — {}", e, url)))?;
-    serde_json::from_slice(&body)
-        .map_err(|e| Attempt::Retry(format!("неожиданный ответ: {} — {}", e, url)))
+        .map_err(|e| Attempt::Retry(format!("ответ оборвался: {} — {}", e, url)))
 }
 
 fn status_message(url: &str, status: reqwest::StatusCode) -> String {
@@ -561,6 +644,19 @@ pub(crate) fn shared_answer_url(url: &str) -> bool {
 
 // Plain GET with JSON, retries on failure. Addresses come from the calling modules, mirror.rs picks mirrors.
 pub(crate) async fn get_json(url: &str) -> Result<Value, String> {
+    get_parsed(url, |target, resp| async move { read_json(&target, resp).await }).await
+}
+
+pub(crate) async fn get_json_optional(url: &str) -> Result<Option<Value>, String> {
+    get_parsed(url, |target, resp| async move { read_optional_json(&target, resp).await }).await
+}
+
+async fn get_parsed<T, P, Fut>(url: &str, parse: P) -> Result<T, String>
+where
+    P: Fn(String, reqwest::Response) -> Fut,
+    Fut: std::future::Future<Output = Result<T, Attempt>>,
+{
+    let parse = &parse;
     let mut last = String::new();
     for target in super::mirror::routes(url).await {
         let attempt = retrying(&target, || {
@@ -571,7 +667,7 @@ pub(crate) async fn get_json(url: &str) -> Result<Value, String> {
                     req = req.header(reqwest::header::IF_MODIFIED_SINCE, SHARED_SINCE);
                 }
                 match req.send().await {
-                    Ok(r) => read_json(&target, r).await,
+                    Ok(r) => parse(target, r).await,
                     Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
                 }
             }
@@ -1022,6 +1118,17 @@ async fn fetch_via(
     if via.swap && routes.len() > 1 {
         routes.rotate_left(1);
     }
+    let verified = sum.is_some() || size.is_some();
+    for round in 0..=EXTRA_ROUNDS {
+        if round > 0 {
+            if !worth_another_round(&last) {
+                break;
+            }
+            tokio::time::sleep(round_pause(round)).await;
+            if cancelled(cancel) {
+                return Err(CANCELLED.into());
+            }
+        }
     for (ri, route) in routes.iter().enumerate() {
         let has_next = ri + 1 < routes.len();
         let mut attempt = 1;
@@ -1052,7 +1159,7 @@ async fn fetch_via(
                      * опаснее: файл дописался бы поверх чужого начала.
                      */
                     let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-                    resume_from = resume_after(&e, have);
+                    resume_from = resume_after(&e, have, verified);
                     if resume_from == 0 {
                         let _ = std::fs::remove_file(&part);
                     }
@@ -1083,7 +1190,8 @@ async fn fetch_via(
             attempt += 1;
         }
     }
-    Err(last)
+    }
+    Err(plain_route_error(&last))
 }
 
 /// Our mirror answers 429 when a parallel pack install outruns its per-address
@@ -1209,8 +1317,8 @@ async fn watch<F: std::future::Future>(fut: F, halt: &Halt, stop_on_pause: bool)
 /// скачанный кусок, и докачка поверх него даст файл, который не сойдётся уже
 /// никогда. Всё остальное — обрыв связи, ответ щита пятисоткой, закрытое
 /// соединение — портит только хвост, и его довозит следующая попытка.
-fn resume_after(err: &str, have: u64) -> u64 {
-    if have < RESUME_MIN_BYTES {
+fn resume_after(err: &str, have: u64, verified: bool) -> u64 {
+    if have < if verified { RESUME_VERIFIED_MIN_BYTES } else { RESUME_MIN_BYTES } {
         return 0;
     }
     if err.contains("контрольная сумма") || err.contains("размер") {
@@ -1915,7 +2023,40 @@ mod tests {
             ("https://x/y.zip → 502 Bad Gateway", 0, 0, "нечего продолжать"),
         ];
         for (err, have, want, why) in table {
-            assert_eq!(resume_after(err, have), want, "{}", why);
+            assert_eq!(resume_after(err, have, false), want, "{}", why);
+        }
+        let cut = "https://x/client.jar: обрыв загрузки (connection reset)";
+        let ten_mb = 10 * 1024 * 1024;
+        assert_eq!(resume_after(cut, ten_mb, true), ten_mb, "файл с известным размером или хешем докачивается и с десяти мегабайт");
+        assert_eq!(resume_after(cut, ten_mb, false), 0, "без сверки в конце мелочь качается заново");
+        assert_eq!(resume_after(cut, 1024, true), 0, "несколько килобайт проще получить заново");
+        assert_eq!(resume_after("https://x/client.jar: контрольная сумма не сошлась", ten_mb, true), 0, "битое не продолжаем");
+    }
+
+    /// Адрес нашего зеркала в тексте ошибки заменяется хостом самого файла: код отчёта был голым адресом.
+    #[test]
+    fn a_mirror_failure_names_the_file_host_not_the_mirror_address() {
+        let mirror = "https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fpiston-data.mojang.com%2Fv1%2Fobjects%2Fabc%2Fclient.jar";
+        let first = plain_route_error(&format!("{}: нет связи (operation timed out)", mirror));
+        assert!(first.starts_with("piston-data.mojang.com (через зеркало Millida): нет связи"), "got {first:?}");
+        assert!(!first.contains("api.millida.net") && !first.contains("%3A"), "got {first:?}");
+        let second = plain_route_error(&format!("{}: timed out — no data for 10 s", mirror));
+        assert!(second.contains("timed out — no data for") && !second.contains("launcher/dl"), "классификатор страницы читает «timed out»: {second:?}");
+        let direct = "https://piston-data.mojang.com/a/client.jar: нет связи (reset)";
+        assert_eq!(plain_route_error(direct), direct, "прямой адрес остаётся как есть");
+    }
+
+    #[test]
+    fn only_a_changeable_failure_earns_another_round() {
+        let table: [(&str, bool); 5] = [
+            ("https://x/c.jar: нет связи (operation timed out)", true),
+            ("https://x/c.jar: timed out — no data for 10 s", true),
+            ("https://x/c.jar: обрыв загрузки (reset)", true),
+            ("https://x/c.jar: контрольная сумма не сошлась", false),
+            ("https://x/c.jar: 404 Not Found", false),
+        ];
+        for (err, want) in table {
+            assert_eq!(worth_another_round(err), want, "{}", err);
         }
     }
 
@@ -2134,6 +2275,33 @@ PK"),
         });
         let v = get_json(&url).await.expect("вторая попытка должна вернуть тело целиком");
         assert_eq!(v[0]["ok"], true, "оборванный ответ не должен доходить до вызывающего кода");
+    }
+
+    #[tokio::test]
+    async fn an_empty_answer_is_an_absent_value_only_for_the_optional_read() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let table: [(&str, Option<Value>); 3] = [
+            ("", None),
+            ("null", None),
+            ("{\"username\":\"Nick\"}", Some(serde_json::json!({ "username": "Nick" }))),
+        ];
+        for (body, expected) in table {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/profile", listener.local_addr().unwrap());
+            tokio::spawn(async move {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf).await;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(head.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            });
+            assert_eq!(get_json_optional(&url).await.unwrap(), expected, "{:?}", body);
+        }
     }
 
     #[tokio::test]
@@ -2887,8 +3055,8 @@ mod launch_speed_tests {
             "the page's error classifier (errorKind.ts) reads this phrase as a timeout: {err}"
         );
         assert!(!dest.exists(), "nothing half-written is left under the final name");
-        assert!(started.elapsed() < Duration::from_secs(8), "three quarter-second tries, not three minutes");
-        assert_eq!(seen.load(Ordering::Relaxed), 3, "the same route is retried while it is the only one");
+        assert!(started.elapsed() < Duration::from_secs(8), "nine quarter-second tries, not minutes");
+        assert_eq!(seen.load(Ordering::Relaxed), TRIES as usize * (EXTRA_ROUNDS + 1), "the same route is retried in every round while it is the only one");
     }
 
     /// A byte every 40 ms, as long as anyone listens.

@@ -36,7 +36,15 @@ fn mod_file(name: &str) -> bool {
 /// Jars the launcher itself puts into every build at launch: their coming and
 /// going is not the player's edit, and a shared build does not carry them.
 pub(crate) fn launcher_placed(name: &str) -> bool {
-    is_millida_mod_file(&name.to_ascii_lowercase()) || is_skin_mod_file(name)
+    is_millida_mod_file(&name.to_ascii_lowercase()) || is_skin_mod_file(name) || is_browser_engine_file(name)
+}
+
+/// MCEF Modern, which the Millida mod downloads itself when the player installs
+/// the in-game browser: counting it as the player's edit would switch the
+/// build's auto-update off, and the mod fetches it again when it is gone.
+fn is_browser_engine_file(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    low.starts_with("mcef-modern-") && low.ends_with(".jar")
 }
 
 /// Enabled mod files of a build, `mods/` and one level below it (1.7.10 packs
@@ -214,7 +222,7 @@ mod tests {
     #[test]
     fn a_player_edit_of_the_mods_folder_is_seen() {
         type Edit = fn(&Path);
-        let cases: [(&str, Edit, bool, &str); 9] = [
+        let cases: [(&str, Edit, bool, &str); 10] = [
             ("untouched", |_| {}, false, "a build as shipped keeps following the catalogue"),
             ("added", |d| put(d, "mods/jei.jar"), true, "29.09: a mod the player added was wiped by the next update"),
             ("removed", |d| std::fs::remove_file(d.join("mods/angelica.jar")).unwrap(), true, "a removed mod would come back with the update"),
@@ -227,6 +235,7 @@ mod tests {
             ("nested", |d| put(d, "mods/1.7.10/extra.jar"), true, "1.7.10 packs keep mods one folder down"),
             ("own-mod", |d| put(d, "mods/millida-mod-forge-1.7.10-0.1.15.jar"), false, "our mod goes into every build at launch, it is not the player's edit"),
             ("skin-mod", |d| put(d, "mods/CustomSkinLoader.jar"), false, "the skin mod is placed by the launcher too"),
+            ("browser", |d| put(d, "mods/mcef-modern-0.3.3+mc1.21.11.jcef146.0.10.jar"), false, "the Millida mod installs its browser engine itself"),
             ("runtime", |d| put(d, "mods/.connector/cache.jar"), false, "a mod's own cache folder is not a mod"),
             ("config", |d| put(d, "mods/notes.txt"), false, "only mod files count"),
         ];

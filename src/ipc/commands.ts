@@ -130,6 +130,9 @@ export interface ProfileSettings {
   gpu?: GpuPref
   ramMb?: number
   autoTune?: boolean
+  /** Class archive of the game's JVM: on unless false; `cdsBroken` is the mark of a launch the JVM refused it on. */
+  cds?: boolean
+  cdsBroken?: boolean
   catalogPackSlug?: string
   catalogPackVersion?: string
   /** sha512 of the published archive the build was installed from; empty for builds installed before it was kept. */
@@ -1188,6 +1191,7 @@ export const applyMilliOptions = (
   shader: { loader: 'iris' | 'oculus'; file: string } | null,
 ) => invoke<MilliOptionsReport>('apply_milli_options', { profile, options, shader })
 
+export const setProfileCds = (profile: string, on: boolean) => invoke<boolean>('set_profile_cds', { profile, on })
 export const setProfileGpu = (profile: string, pref: GpuPref) =>
   invoke<GpuPref>('set_profile_gpu', { profile, pref })
 
@@ -1455,6 +1459,8 @@ export interface SkinDiagBuild {
 export interface SkinDiagServer {
   ok: boolean
   reason?: string
+  profile?: boolean
+  licensed?: boolean
   skin?: boolean
   cape?: boolean
   skinReadable?: boolean
@@ -1487,7 +1493,8 @@ export interface SkinDiag {
   owned: number | null
   builds: SkinDiagBuild[]
 }
-export const skinDiagnose = (nick: string, online: boolean) => invoke<SkinDiag>('skin_diagnose', { nick, online })
+export const skinDiagnose = (nick: string, online: boolean, kind: string) =>
+  invoke<SkinDiag>('skin_diagnose', { nick, online, kind })
 
 // Textures live on disk: localStorage hit the webview quota and lost them silently.
 export interface TextureEntry {
@@ -1541,9 +1548,11 @@ export const takeWindowResume = () => invoke<WindowResume>('take_window_resume')
 /** The core repeats the last presence beat while the game runs without a window. */
 export const rememberBeat = (path: '/friends/presence/heartbeat' | '/launcher/heartbeat', body: unknown) =>
   invoke<void>('remember_beat', { path, body })
+/** The launcher beat over the core's own socket; "http" means it has to go the old way. */
+export const realtimeBeat = (body: unknown) => invoke<'sent' | 'same' | 'http'>('realtime_beat', { body })
 export const setTrayLastBuild = (build: string) => invoke<void>('set_tray_last_build', { build })
 
-export interface OverlayState { enabled: boolean; toasts: boolean; hotkey: string; cardMs: number }
+export interface OverlayState { enabled: boolean; toasts: boolean; cardMs: number }
 
 export interface OverlayCard {
   uid: string
@@ -1557,7 +1566,6 @@ export interface OverlayCard {
 }
 export const overlayState = () => invoke<OverlayState>('overlay_state')
 export const overlaySetEnabled = (on: boolean) => invoke<void>('overlay_set_enabled', { on })
-export const overlaySetHotkey = (hotkey: string) => invoke<void>('overlay_set_hotkey', { hotkey })
 export const overlayNotify = (payload: OverlayCard) => invoke<void>('overlay_notify', { payload })
 export const overlaySetToasts = (on: boolean) => invoke<void>('overlay_set_toasts', { on })
 export const overlaySetCardMs = (ms: number) => invoke<void>('overlay_set_card_ms', { ms })
@@ -1566,8 +1574,7 @@ export const overlayHide = () => invoke<void>('overlay_hide')
 export const overlayReady = () => invoke<void>('overlay_ready')
 export const overlayCleared = (seq: number) => invoke<void>('overlay_cleared', { seq })
 export const overlayHitAreas = (rects: number[][]) => invoke<void>('overlay_hit_areas', { rects })
-export const overlayOpen = (payload: OverlayCard, toLauncher = false) =>
-  invoke<void>('overlay_open', { payload, toLauncher })
+export const overlayOpen = (payload: OverlayCard) => invoke<void>('overlay_open', { payload })
 export interface RealtimeRelayState {
   relay: boolean
   live: boolean
@@ -1925,6 +1932,9 @@ export const partyVoiceTransmit = (open: boolean) => invoke<void>('party_voice_t
 export const partyVoiceDeafen = (on: boolean) => invoke<void>('party_voice_deafen', { on })
 export const partyVoiceMembers = (members: string[]) => invoke<void>('party_voice_members', { members })
 export const partyVoiceBind = (partyId: string | null) => invoke<void>('party_voice_bind', { partyId })
+/** Громкость всего разговора (0–100) и каждого участника (0–200 %) по id аккаунта. */
+export const partyVoiceVolume = (master: number, peers: Record<string, number>) =>
+  invoke<void>('party_voice_volume', { master, peers })
 
 export type RewindQuality = '720p' | '1080p' | 'native'
 export interface RewindSettings {
@@ -2086,3 +2096,17 @@ export const ftbUpdate = (profile: string) => invoke<Profile>('ftb_update', { pr
 
 export type PackVisibility = 'link' | 'friends' | 'private'
 export const setPackVisibility = (code: string, visibility: PackVisibility) => invoke<PackVisibility>('set_pack_visibility', { code, visibility })
+
+/// Launch error «X нужен моду Y»: the removed mod comes back; true when nothing required is missing now.
+export const restoreRemovedDeps = (profile: string) => invoke<boolean>('restore_removed_deps', { profile })
+/// Launch error «X нужен моду Y»: switches off the enabled mods with these titles, file names or ids.
+export const disableModsNamed = (profile: string, names: string[]) => invoke<number>('disable_mods_named', { profile, names })
+/// Free bytes on the disk of the game folder; null when the system does not say.
+export const freeDiskSpace = () => invoke<number | null>('free_disk_space')
+/** Mods for Horizon (engine/game/horizon_mods.rs): files go to the build's own Horizon home; the core looks the mod up by id in src/data/horizon-mods.json. */
+export interface HorizonModsState {
+  installed: { id: string; version: string; enabled: boolean }[]
+}
+export const horizonModsState = (profile: string) => invoke<HorizonModsState>('horizon_mods_state', { profile })
+export const horizonModInstall = (profile: string, id: string) => invoke<HorizonModsState>('horizon_mod_install', { profile, id })
+export const horizonModRemove = (profile: string, id: string) => invoke<HorizonModsState>('horizon_mod_remove', { profile, id })

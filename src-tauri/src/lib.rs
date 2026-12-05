@@ -1,5 +1,5 @@
 // App assembly: wires up the Tauri plugins, registers the commands for the UI and opens the windows.
-// No network of its own. Plugins: auto-update, autostart, global hotkey for the overlay, clipboard, millida:// links. Which files the window may read is written at asset_dirs().
+// No network of its own. Plugins: auto-update, autostart, global hotkey for clips, clipboard, millida:// links. Which files the window may read is written at asset_dirs().
 use tauri::Manager;
 
 pub mod engine;
@@ -11,6 +11,7 @@ mod secrets;
 mod commands;
 pub mod tray;
 mod background;
+mod realtime_core;
 mod notify;
 mod overlay;
 mod mic;
@@ -287,7 +288,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        // Only one global hotkey is registered: the overlay hotkey (Alt+M by default), see overlay.rs.
+        // Only one global hotkey is registered: the clip hotkey, see engine/rewind.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         // Запуск вместе с системой (06.10.2026): лаунчер живёт в трее, и
         // напоминания о сундуке и серии есть кому показать.
@@ -321,16 +322,19 @@ pub fn run() {
             if commands::system::started_by_os() && !shown_after_update && tray::available() {
                 tray::hide_main(app.handle());
             }
+            // A second start while WebView2 was coming up asked for the window before Tauri listed it (background.rs).
+            background::first_window_ready(app.handle());
             // An update that was downloaded and checked earlier goes in now, before the window is shown (update_start.rs).
             update_start::run(app.handle(), shown_after_update);
             engine::arm_selfheal(app.handle());
+            engine::arm_mod_prefetch();
             engine::arm_dialogs(app.handle());
             background::mark_started();
+            realtime_core::start();
             if let Some(w) = app.get_webview_window("main") {
                 attach_main(app.handle(), &w);
             }
             uiwatch::watch(app.handle());
-            overlay::rebind_hotkey(app.handle());
             engine::world_backups_on_start(app.handle());
             // Автотест — только в отладочной сборке (аудит 24.09.2026, S-04).
             #[cfg(debug_assertions)]
@@ -353,7 +357,7 @@ pub fn run() {
                         }
                     };
                     let started = std::time::Instant::now();
-                    let run = engine::install_and_launch_in(h, version, "Grash".into(), false, 0, name, engine::Auth::default());
+                    let run = engine::install_and_launch_in(h, version, "Steve".into(), false, 0, name, engine::Auth::default());
                     match engine::begin_launch().run(run).await {
                         Ok(_) => eprintln!("[AUTOTEST] OK: game started in {} ms", started.elapsed().as_millis()),
                         Err(e) => eprintln!("[AUTOTEST] FAIL: {}", e),
@@ -452,6 +456,8 @@ pub fn run() {
             commands::system::breaking_stages,
             commands::content::list_mods,
             commands::content::toggle_mod,
+            commands::content::disable_mods_named,
+            commands::content::restore_removed_deps,
             commands::content::delete_mod,
             commands::profiles::delete_profile,
             commands::profiles::rename_profile,
@@ -488,6 +494,9 @@ pub fn run() {
             commands::profiles::horizon_state,
             commands::profiles::horizon_state_for,
             commands::profiles::set_horizon,
+            commands::profiles::horizon_mods_state,
+            commands::profiles::horizon_mod_install,
+            commands::profiles::horizon_mod_remove,
             commands::profiles::horizon_java_once,
             commands::profiles::linux_tools_state,
             commands::profiles::set_linux_tools,
@@ -501,6 +510,7 @@ pub fn run() {
             commands::profiles::set_pack_visibility,
             commands::profiles::load_profile_settings,
             commands::profiles::set_profile_gpu,
+            commands::profiles::set_profile_cds,
             commands::milli::milli_files_list,
             commands::milli::milli_files_read,
             commands::milli::milli_files_write,
@@ -653,6 +663,7 @@ pub fn run() {
             commands::launch::repair_profile,
             commands::system::cache_size,
             commands::system::clear_cache,
+            commands::system::free_disk_space,
             commands::system::disk_usage,
             commands::system::clean_old_logs,
             commands::system::is_flatpak,
@@ -671,12 +682,12 @@ pub fn run() {
             commands::system::unload_main_window,
             commands::system::take_window_resume,
             commands::system::remember_beat,
+            commands::system::realtime_beat,
             commands::system::set_tray_last_build,
             commands::system::ui_prefs,
             commands::system::set_ui_pref,
             commands::overlay::overlay_state,
             commands::overlay::overlay_set_enabled,
-            commands::overlay::overlay_set_hotkey,
             commands::overlay::overlay_notify,
             commands::overlay::overlay_set_toasts,
             commands::overlay::overlay_set_card_ms,
@@ -743,7 +754,8 @@ pub fn run() {
             commands::party_voice::party_voice_deafen,
             commands::party_voice::party_voice_members,
             commands::party_voice::party_voice_bind,
-            commands::party_voice::party_voice_audio
+            commands::party_voice::party_voice_audio,
+            commands::party_voice::party_voice_volume
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -1,4 +1,5 @@
 import { apiErrorText } from '../../lib/apiError'
+import { topUpConflictText } from '../../lib/eventErrors'
 import { completeFragments, type ItemRef } from '../../lib/rubies'
 import { purchaseFlow } from '../../lib/purchaseTrack'
 import { uiConfirm } from '../../state/confirm'
@@ -31,7 +32,7 @@ export async function topUpFragments(
     return res
   } catch (e) {
     result(false, 'error', e)
-    showToast(apiErrorText(e, t('Магазин не ответил, попробуй позже')), 'error')
+    showToast(topUpConflictText(e) ?? apiErrorText(e, t('Магазин не ответил, попробуй позже')), 'error')
     return null
   }
 }
