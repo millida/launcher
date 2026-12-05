@@ -251,22 +251,35 @@ pub(crate) async fn read_capped(mut resp: reqwest::Response, max: usize) -> Resu
 /// держало все запросы к API до read_timeout — минуту: HTTP/2 гонит их по одному
 /// сокету, и каталог «не отвечал», хотя сервер отвечает за 0,3 с (10.10.2026).
 /// PING раз в 15 с и TCP keepalive находят мёртвый сокет за секунды.
-fn build_client(native_roots: bool) -> Result<reqwest::Client, reqwest::Error> {
+fn base_builder(native_roots: bool) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(UA)
         .redirect(redirect_policy())
         // System lookup first; public DNS over HTTPS only if it fails (doh.rs).
         .dns_resolver(super::doh::resolver())
         .connect_timeout(Duration::from_secs(15))
+        .tcp_keepalive(Duration::from_secs(20))
+        .tls_built_in_webpki_certs(true)
+        .tls_built_in_native_certs(native_roots)
+}
+
+fn build_client(native_roots: bool) -> Result<reqwest::Client, reqwest::Error> {
+    base_builder(native_roots)
         .read_timeout(Duration::from_secs(60))
         .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_keepalive(Duration::from_secs(20))
         .http2_keep_alive_interval(Duration::from_secs(15))
         .http2_keep_alive_timeout(Duration::from_secs(6))
         .http2_keep_alive_while_idle(true)
-        .tls_built_in_webpki_certs(true)
-        .tls_built_in_native_certs(native_roots)
         .build()
+}
+
+/// A WebSocket is an HTTP/1.1 upgrade that lives for hours: no read timeout, no HTTP/2.
+pub(crate) fn upgrade_client() -> Result<reqwest::Client, String> {
+    base_builder(true)
+        .http1_only()
+        .build()
+        .or_else(|_| base_builder(false).http1_only().build())
+        .map_err(|e| net_err(&e))
 }
 
 #[cfg(windows)]

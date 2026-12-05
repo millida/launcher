@@ -11,6 +11,7 @@ mod secrets;
 mod commands;
 pub mod tray;
 mod background;
+mod realtime_core;
 mod notify;
 mod overlay;
 mod mic;
@@ -328,7 +329,10 @@ pub fn run() {
             engine::arm_selfheal(app.handle());
             engine::arm_mod_prefetch();
             engine::arm_dialogs(app.handle());
+            engine::start_api_route();
+            engine::start_captcha_solver(app.handle());
             background::mark_started();
+            realtime_core::start();
             if let Some(w) = app.get_webview_window("main") {
                 attach_main(app.handle(), &w);
             }
@@ -569,6 +573,7 @@ pub fn run() {
             commands::launch::add_server,
             commands::launch::remove_server,
             commands::launch::pin_server_dat,
+            commands::launch::unpin_server_dat,
             commands::launch::quick_play,
             commands::profiles::set_profile_icon,
             commands::profiles::pick_profile_cover,
@@ -680,6 +685,7 @@ pub fn run() {
             commands::system::unload_main_window,
             commands::system::take_window_resume,
             commands::system::remember_beat,
+            commands::system::realtime_beat,
             commands::system::set_tray_last_build,
             commands::system::ui_prefs,
             commands::system::set_ui_pref,
