@@ -44,7 +44,7 @@ import {
   applyCatalogCape,
   applyCosmetics,
   loadPlus,
-  subscribePlus,
+  startPlusCheckout,
   catalogKnowing,
   loadCosmeticCatalog,
   loadCosmeticOwned,
@@ -1373,8 +1373,11 @@ export function Skins({ on }: { on: boolean }) {
     // Исход — настоящая оплата (её ловит опрос) или ошибка.
     const result = purchaseFlow('plus', 'plus_wardrobe')
     try {
-      const started = await subscribePlus()
-      openPaymentUrl(started.paymentUrl)
+      const started = await startPlusCheckout()
+      if (!openPaymentUrl(started.url)) {
+        result(false, 'error')
+        return
+      }
       showToast(t('Оплата открыта в браузере. Набор откроется сразу после оплаты'))
       stopPlusWatch.current?.()
       stopPlusWatch.current = watchPlusPurchase(plus ?? null, (status) => {

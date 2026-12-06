@@ -12,13 +12,12 @@ import {
   type PendingChest,
 } from '../lib/rubies'
 import { api, hasMillidaAccount } from '../lib/api'
-import { affords, plusQuote, refreshMoney, shortfallFor, showMoneyError, showShortfall } from '../lib/useMoney'
-import { plusCheckout } from '../lib/money'
+import { refreshMoney } from '../lib/useMoney'
 import { isPaymentUrl } from '../lib/payHosts'
 import { openPaymentUrl } from '../lib/openPayment'
 import { MILLIDA_USER_KEY } from './accounts'
 import { apiErrorText } from '../lib/apiError'
-import { buyPlusMonth, loadPlus, subscribePlus, type PlusStatus, type PlusTermMonths, type PlusTier } from '../lib/gameProfile'
+import { loadPlus, startPlusCheckout, type PlusStatus, type PlusTermMonths, type PlusTier } from '../lib/gameProfile'
 import { showLogin } from '../lib/session'
 import { watchPlusPurchase } from './plusWatch'
 import { purchaseFlow } from '../lib/purchaseTrack'
@@ -68,7 +67,7 @@ interface DailyState {
   claim: (target?: ClaimTarget) => Promise<void>
   /** Вернуть сгоревший огонёк календаря за рубины. */
   restore: () => Promise<boolean>
-  startPlus: (tier?: PlusTier, gateway?: 'stripe', months?: PlusTermMonths) => Promise<void>
+  startPlus: (tier?: PlusTier, months?: PlusTermMonths) => Promise<void>
   setPlusCard: (open: boolean) => void
   /**
    * Неоткрытые сундуки службы (GET /rubies/chests): за часы игры, промокод,
@@ -284,7 +283,7 @@ export const useDaily = create<DailyState>((set, get) => ({
   },
 
   /** Тот же путь, что у кнопок PLUS в магазине и на «Персонаже». */
-  startPlus: async (tier = 'PLUS', gateway, months = 1) => {
+  startPlus: async (tier = 'PLUS', months = 1) => {
     if (!hasMillidaAccount()) {
       showLogin()
       return
@@ -292,47 +291,21 @@ export const useDaily = create<DailyState>((set, get) => ({
     // Свежая неоплаченная ссылка — та же: новая подписка на каждый клик
     // плодила «ожидает оплаты» (разбор 24.09.2026).
     const fresh = get().pay && savedPay()
-    if (!gateway && fresh && (fresh.tier ?? 'PLUS') === tier && (fresh.months ?? 1) === months && Date.now() - fresh.at < PAY_TTL) {
+    if (fresh && (fresh.tier ?? 'PLUS') === tier && (fresh.months ?? 1) === months && Date.now() - fresh.at < PAY_TTL) {
       openPaymentUrl(fresh.url)
       return
     }
-    if (!gateway && plusCheckout(plusQuote(tier), get().plus?.quote) === 'balance') {
-      set({ busy: 'plus' })
-      const paid = purchaseFlow('plus', 'plus')
-      if (affords(plusQuote(tier)) === false) {
-        await refreshMoney()
-        const short = shortfallFor(plusQuote(tier))
-        if (short) {
-          paid(false, 'insufficient')
-          showShortfall(short)
-          set({ busy: '' })
-          return
-        }
-      }
-      try {
-        await buyPlusMonth(tier, 'plus-' + tier + '-' + Date.now().toString(36))
-        paid(true)
-        void refreshMoney()
-        await get().load()
-      } catch (e) {
-        const short = showMoneyError(e)
-        paid(false, short ? 'insufficient' : 'error', e)
-        if (!short) showToast(apiErrorText(e, t('Не удалось оформить подписку')), 'error')
-      } finally {
-        set({ busy: '' })
-      }
-      return
-    }
     set({ busy: 'plus' })
-    // Воронка PLUS: исход — только настоящая оплата (её ловит опрос ниже) или ошибка.
     const result = purchaseFlow('plus', 'plus')
     try {
-      const term = gateway ? 1 : months
-      const started = await subscribePlus(tier, gateway, term)
-      const pay = { url: started.paymentUrl, at: Date.now(), tier, months: term }
+      const { url } = await startPlusCheckout(tier, months)
+      if (!openPaymentUrl(url)) {
+        result(false, 'error')
+        return
+      }
+      const pay = { url, at: Date.now(), tier, months }
       keepPay(pay)
       set({ pay })
-      openPaymentUrl(started.paymentUrl)
       stopWatch?.()
       stopWatch = watchPlusPurchase(get().plus ?? null, (status) => {
         result(true)

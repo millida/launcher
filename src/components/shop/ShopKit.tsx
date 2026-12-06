@@ -117,8 +117,8 @@ function keepSame<T>(was: T, next: T): T {
 import { ShardsSection } from './Shards'
 import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
 import { SHARDS_CHANGED } from '../feedbackStatus'
-import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
-import { openCheckout, payAmountKopecks, payPack, watchPay } from '../../lib/nyPay'
+import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubPerUsd, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
+import { openCheckout, payAmount, payPack, watchPay } from '../../lib/nyPay'
 import { formatMoney, isQuote, moneyShortfall, quoteText, scaleQuote, shortfallText, type MoneyShortfall } from '../../lib/money'
 import { PackPromoField, forgetPackPromo } from './PackPromo'
 import { fragmentWord } from './rarity'
@@ -678,7 +678,7 @@ export function useShop(on: boolean) {
         </>
       ),
       run: async () => {
-        await useDaily.getState().startPlus(tier, undefined, plusTermMonths(tier))
+        await useDaily.getState().startPlus(tier, plusTermMonths(tier))
         return null
       },
     })
@@ -725,7 +725,12 @@ export function useShop(on: boolean) {
     }
     // Не хватает денег: одна кнопка «Оплатить N ₽», а не «пополни на сайте, вернись и купи заново».
     // Службе без этой ручки (404) остаётся прежний путь через сайт.
-    const oneStep = !!missing && missing.missingKopecks !== null && accountCurrency() === 'RUB'
+    const payCurrency = accountCurrency()
+    const payAsk =
+      missing && missing.missingKopecks !== null && (payCurrency === 'RUB' || payCurrency === 'USD')
+        ? payAmount(missing.missingKopecks, payCurrency, rubPerUsd())
+        : null
+    const oneStep = !!payAsk
     const done = async (balanceAfter: number, from: number) => {
       result(true)
       if (promo) forgetPackPromo()
@@ -761,8 +766,8 @@ export function useShop(on: boolean) {
           <PackCount n={pack.rubies} />
         </span>
       ),
-      confirm: oneStep
-        ? t('Оплатить {sum}', { sum: formatMoney(payAmountKopecks(missing?.missingKopecks ?? 0), 'RUB') })
+      confirm: payAsk
+        ? t('Оплатить {sum}', { sum: formatMoney(payAsk.minor, payAsk.currency) })
         : missing?.topup
           ? t('Пополнить {sum}', { sum: formatMoney(missing.topup.amountMinor, missing.topup.currency) })
           : ((promo ? quoteText(quote) : rubyPackPrice(pack.code, pack.kopecks)) ?? ''),
@@ -786,7 +791,7 @@ export function useShop(on: boolean) {
         try {
           if (oneStep) {
             const start = await payPack(pack.code, promo?.code).catch((e) => {
-              if (/404|not found|нет такой/i.test(String((e as { message?: string })?.message ?? e))) return null
+              if (/404|not found|нет такой|одним шагом/i.test(String((e as { message?: string })?.message ?? e))) return null
               throw e
             })
             if (!start) {
