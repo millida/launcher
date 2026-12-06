@@ -240,6 +240,23 @@ export const cancelInstall = (key: string) => invoke<boolean>('cancel_install', 
 
 export const pauseInstall = (key: string, paused: boolean) => invoke<boolean>('pause_install', { key, paused })
 
+export interface BedrockState {
+  installed: boolean
+  supported: boolean
+}
+
+export type BedrockInstall = 'installed' | 'store'
+
+export type BedrockOwnership = 'owned' | 'not_owned' | 'signed_out' | 'unavailable'
+
+export const BEDROCK_INSTALL_JOB = 'bedrock'
+
+export const bedrockState = () => invoke<BedrockState>('bedrock_state', {})
+export const bedrockLaunch = () => invoke<void>('bedrock_launch', {})
+export const bedrockJoin = (host: string, port: number) => invoke<void>('bedrock_join', { host, port })
+export const bedrockInstall = () => invoke<BedrockInstall>('bedrock_install', {})
+export const bedrockOwnership = (accountId: string) => invoke<BedrockOwnership>('bedrock_ownership', { accountId })
+
 export const addLocalFile = (profile: string, kind: string, path: string) =>
   invoke<string>('add_local_file', { profile, kind, path })
 
@@ -1168,6 +1185,8 @@ export const removeServer = (profile: string, ip: string) =>
 
 export const pinServerDat = (profile: string, name: string, ip: string) =>
   invoke<void>('pin_server_dat', { profile, name, ip })
+export const unpinServerDat = (profile: string, ips: string[]) =>
+  invoke<void>('unpin_server_dat', { profile, ips })
 
 export const saveProfileSettings = (
   profile: string,
@@ -1405,6 +1424,8 @@ export const updateDeltaStage = () => invoke<DeltaStaged | null>('update_delta_s
 export const updateFallbackRun = (path: string, restart = true) =>
   invoke<FallbackInstall>('update_fallback_run', { path, restart })
 
+export const updateStableReturnStage = () => invoke<FallbackInstall | null>('update_stable_return_stage')
+
 export const showAfterUpdate = () => invoke<void>('show_after_update')
 
 
@@ -1548,6 +1569,8 @@ export const takeWindowResume = () => invoke<WindowResume>('take_window_resume')
 /** The core repeats the last presence beat while the game runs without a window. */
 export const rememberBeat = (path: '/friends/presence/heartbeat' | '/launcher/heartbeat', body: unknown) =>
   invoke<void>('remember_beat', { path, body })
+/** The launcher beat over the core's own socket; "http" means it has to go the old way. */
+export const realtimeBeat = (body: unknown) => invoke<'sent' | 'same' | 'http'>('realtime_beat', { body })
 export const setTrayLastBuild = (build: string) => invoke<void>('set_tray_last_build', { build })
 
 export interface OverlayState { enabled: boolean; toasts: boolean; cardMs: number }

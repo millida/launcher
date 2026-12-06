@@ -1,12 +1,13 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { Rays } from '../reward/RewardReveal'
 import { Ruby } from '../Ruby'
 import { RARITY_NAMES, type Achievement, type EconomyProgress, type FragmentCard, type ItemRef, type WeeklyParcel, type Workshop } from '../../lib/rubies'
-import { gridCols, Head, ItemArt, Shard, Timer, toneStyle } from './parts'
+import { bestCols, gridCols, Head, ItemArt, Shard, Timer, toneStyle } from './parts'
 import { FragBar, RarityFx, RarityPlate } from './rarityUi'
 import { shownReward } from './rewardShown'
 import type { WeeklyPath } from './weekly'
+import { openItemPreview } from './itemPreview'
 import { intlTag, t, useT } from '../../i18n'
 
 const num = (n: number) => n.toLocaleString(intlTag())
@@ -19,6 +20,143 @@ function achProgress(a: Achievement, t: ReturnType<typeof useT>): string {
   const unit = ACH_UNIT[a.code]
   const got = hrs(a.progress ?? 0)
   return unit === '{n} ч' ? got + '/' + t('{n} ч', { n: a.target ?? 0 }) : unit === '{n} мин' ? got + '/' + t('{n} мин', { n: a.target ?? 0 }) : got + '/' + a.target
+}
+
+/** Что сделать для задания недели или достижения события: строка подсказки у значка «i». */
+function taskHint(code: string, t: ReturnType<typeof useT>): string | undefined {
+  switch (code) {
+    case 'hours':
+      return t('Играй через лаунчер: час — звезда')
+    case 'friend':
+      return t('Сыграй на одном сервере с другом')
+    case 'server':
+      return t('Зайди на сервер, где ещё не играл')
+    case 'look':
+      return t('Надень 3 зимние вещи')
+    case 'logins':
+      return t('Заходи и забирай подарок дня')
+    case 'call':
+      return t('Позвони другу из лаунчера')
+    case 'ny_first_snow':
+      return t('Сыграй 1 декабря')
+    case 'ny_fashion':
+      return t('Надень 5 зимних вещей')
+    case 'ny_voice':
+      return t('Поговори с друзьями в голосе 30 минут')
+    case 'ny_company':
+      return t('Сыграй на одном сервере с 3 друзьями')
+    case 'ny_hosting':
+      return t('Сыграй с другом на своём сервере Millida Hosting')
+    case 'ny_frost':
+      return t('Наиграй 31 час в декабре')
+    case 'ny_chimes':
+      return t('Будь в игре в полночь 1 января')
+    case 'ny_collector':
+      return t('Собери 10 зимних вещей')
+    case 'ny_every_day':
+      return t('Забирай подарок дня 31 день')
+    default:
+      return undefined
+  }
+}
+
+/** Колонки сетки заданий: ряды полные — 4 строки по 4 или по 2, 6 и 9 — по 3. */
+const taskCols = (n: number): CSSProperties => ({
+  ['--tc' as string]: bestCols(n, 4, 2),
+  ['--tc-m' as string]: n % 2 === 0 ? 2 : bestCols(n, 3, 2),
+})
+
+/**
+ * Строка задания недели и достижения события: одна раскладка на оба блока,
+ * чтобы строки в сетке были одной высоты. Полоса есть всегда, у выполненного — полная.
+ */
+function TaskRow({
+  done,
+  icon,
+  title,
+  hint,
+  status,
+  pct,
+  count,
+  reward,
+}: {
+  done: boolean
+  icon: string
+  title: string
+  hint?: string
+  status?: string
+  pct: number
+  count: string
+  reward: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const shown = open && !!hint
+  const toggle = () => setOpen((v) => !v)
+  return (
+    <div
+      className={'sh-ach-row sh-task' + (done ? ' done' : '') + (hint ? ' has-hint' : '') + (shown ? ' open' : '')}
+      role={hint ? 'button' : undefined}
+      tabIndex={hint ? 0 : undefined}
+      aria-expanded={hint ? shown : undefined}
+      onClick={hint ? toggle : undefined}
+      onKeyDown={
+        hint
+          ? (e) => {
+              if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+              e.preventDefault()
+              toggle()
+            }
+          : undefined
+      }
+    >
+      <span className="sh-ach-mark">
+        <Icon id={done ? 'i-check' : icon} />
+      </span>
+      <span className="sh-task-body">
+        <span className="sh-task-top">
+          <b>{title}</b>
+          {hint ? <Icon id="i-info" className="icon sh-task-i" /> : null}
+          {count ? <span className="sh-ach-n">{count}</span> : null}
+        </span>
+        <span className="sh-task-line">
+          {shown ? (
+            <small className="sh-task-note">{hint}</small>
+          ) : status ? (
+            <small className="sh-task-note">{status}</small>
+          ) : (
+            <span className="sh-ach-bar">
+              <i style={{ width: (done ? 100 : Math.min(100, pct)) + '%' }} />
+            </span>
+          )}
+        </span>
+      </span>
+      <span className="sh-task-rw">{reward}</span>
+    </div>
+  )
+}
+
+/**
+ * Вещь награды: нажатие открывает то же окно, что у вещи витрины — модель на игроке, «Надеть» или
+ * «Примерить». Без превью (модель ещё рисуется) показывать нечего.
+ */
+function TryArt({ item, owned, className, children }: { item: ItemRef; owned?: boolean; className: string; children: ReactNode }) {
+  if (!item.preview) return <span className={className} style={toneStyle(item)} data-tip={item.name}>{children}</span>
+  return (
+    <button
+      type="button"
+      className={className + ' sh-try'}
+      style={toneStyle(item)}
+      data-tip={item.name}
+      aria-label={item.name}
+      data-track="reward_item_preview"
+      onClick={(e) => {
+        e.stopPropagation()
+        openItemPreview(item, { kind: 'reward_item', owned })
+      }}
+    >
+      {children}
+    </button>
+  )
 }
 
 /** Прокрутить ленту к блоку по id. */
@@ -318,7 +456,7 @@ export function WeeklyPathBlock({
           <span className="sh-wp-gold-list">
             {data.gold.choices.map((it) => (
               <button key={it.code} className="sh-pick" style={toneStyle(it)} disabled={busy === 'weekly-gold'} data-track="weekly_gold" data-id={it.code} onClick={() => onGold(it)}>
-                <ItemArt item={it} size="lg" />
+                <ItemArt item={it} size="md" />
                 <b className="sh-card-name">{it.name}</b>
               </button>
             ))}
@@ -333,9 +471,9 @@ export function WeeklyPathBlock({
       >
         <span className="sh-wp-stage">
           {!owned ? <Rays className="sh-wp-rays" /> : null}
-          <span className="sh-wp-float">
+          <TryArt item={data.prize} owned={owned} className="sh-wp-float">
             <ItemArt item={data.prize} size="lg" />
-          </span>
+          </TryArt>
         </span>
         <span className="sh-wp-info">
           <span className="sh-kicker">{t('Вещь недели')}</span>
@@ -395,19 +533,24 @@ export function WeeklyPathBlock({
         </span>
       </div>
 
-      <div className="sh-wp-track" role="img" aria-label={t('Звёзд: {n} из {need}', { n: data.stars, need: data.need })}>
+      <div
+        className="sh-wp-track"
+        role="img"
+        aria-label={t('Звёзд: {n} из {need}', { n: data.stars, need: data.need })}
+        style={{ ['--wp-n' as string]: data.need } as CSSProperties}
+      >
         {Array.from({ length: data.need }, (_, i) => {
           const n = i + 1
           const step = stepAt.get(n)
           const got = n <= data.stars
           const rw = shownReward(step?.reward)
           return (
-            <span key={n} className={'sh-wp-cell' + (got ? ' got' : '') + (step ? ' step' : '')}>
+            <span key={n} className={'sh-wp-cell' + (got ? ' got' : '') + (step ? ' step' : '') + (n === data.need ? ' last' : '')}>
               <span className="sh-wp-over">
                 {!rw ? null : rw.kind === 'ITEM' ? (
-                  <span className={'sh-wp-prizemini' + (step!.claimed ? ' done' : '')} style={toneStyle(rw.item)}>
+                  <TryArt item={rw.item} owned={step!.claimed} className={'sh-wp-prizemini' + (step!.claimed ? ' done' : '')}>
                     <ItemArt item={rw.item} size="sm" />
-                  </span>
+                  </TryArt>
                 ) : step!.claimed ? (
                   <span className="sh-wp-gift done" data-tip={t('Забрано')}>
                     <Shard size={16} />+{rw.amount}
@@ -423,35 +566,32 @@ export function WeeklyPathBlock({
                   </span>
                 )}
               </span>
-              <Icon id="i-star" />
+              <span className="sh-wp-seg" />
               <small>{n}</small>
             </span>
           )
         })}
       </div>
 
-      <div className="sh-wp-tasks">
+      <div className="sh-wp-tasks" style={taskCols(data.tasks.length)}>
         {data.tasks.map((task) => {
           const full = task.earned >= task.stars
           return (
-            <div key={task.code} className={'sh-ach-row' + (full ? ' done' : '')}>
-              <span className="sh-ach-mark">
-                <Icon id={full ? 'i-check' : 'i-star'} />
-              </span>
-              <span className="sh-ach-body">
-                <b>{task.title}</b>
-                {!full ? (
-                  <span className="sh-ach-bar">
-                    <i style={{ width: Math.min(100, (task.progress / task.target) * 100) + '%' }} />
-                  </span>
-                ) : null}
-              </span>
-              <span className="sh-ach-n">{full ? '' : hrs(task.progress) + '/' + task.target + (task.unit ? ' ' + task.unit : '')}</span>
-              <span className={'sh-wp-stars' + (full ? ' done' : '')} data-tip={task.earned > 0 && !full ? t('Уже {n}', { n: task.earned }) : undefined}>
-                +{task.stars}
-                <Icon id="i-star" />
-              </span>
-            </div>
+            <TaskRow
+              key={task.code}
+              done={full}
+              icon="i-star"
+              title={task.title}
+              hint={taskHint(task.code, t)}
+              pct={task.target ? (task.progress / task.target) * 100 : 0}
+              count={full ? '' : hrs(task.progress) + '/' + task.target + (task.unit ? ' ' + task.unit : '')}
+              reward={
+                <span className={'sh-wp-stars' + (full ? ' done' : '')} data-tip={task.earned > 0 && !full ? t('Уже {n}', { n: task.earned }) : undefined}>
+                  +{task.stars}
+                  <Icon id="i-star" />
+                </span>
+              }
+            />
           )
         })}
       </div>
@@ -545,37 +685,33 @@ export function EventAchievements({ list }: { list: Achievement[] }) {
           </span>
           {ends ? <Timer to={ends} label={t('До конца')} /> : null}
         </Head>
-        <div className="sh-wp-tasks">
+        <div className="sh-wp-tasks" style={taskCols(list.length)}>
           {list.map((a) => {
             const r = shownReward(a.reward)
             const pct = a.target ? Math.min(100, ((a.progress ?? 0) / a.target) * 100) : a.done ? 100 : 0
             const later = a.done && a.rewardAt && Date.parse(a.rewardAt) > Date.now()
             return (
-              <div key={a.code} className={'sh-ach-row' + (a.done ? ' done' : '')}>
-                <span className="sh-ach-mark">
-                  <Icon id={a.done ? 'i-check' : 'i-trophy'} />
-                </span>
-                <span className="sh-ach-body">
-                  <b>{a.title}</b>
-                  {later ? (
-                    <small className="sh-evach-later">{t('Награда придёт {date}', { date: mskDay(a.rewardAt!) })}</small>
-                  ) : !a.done && a.target ? (
-                    <span className="sh-ach-bar">
-                      <i style={{ width: pct + '%' }} />
+              <TaskRow
+                key={a.code}
+                done={a.done}
+                icon="i-trophy"
+                title={a.title}
+                hint={taskHint(a.code, t)}
+                status={later ? t('Награда придёт {date}', { date: mskDay(a.rewardAt!) }) : undefined}
+                pct={pct}
+                count={!a.done && a.target ? achProgress(a, t) : ''}
+                reward={
+                  r?.kind === 'ITEM' ? (
+                    <TryArt item={r.item} owned={a.done && !later} className="sh-evach-item">
+                      <ItemArt item={r.item} size="sm" />
+                    </TryArt>
+                  ) : r?.kind === 'SHARDS' ? (
+                    <span className="sh-wp-stars">
+                      <Shard size={16} />+{r.amount}
                     </span>
-                  ) : null}
-                </span>
-                <span className="sh-ach-n">{!a.done && a.target ? achProgress(a, t) : ''}</span>
-                {r?.kind === 'ITEM' ? (
-                  <span className="sh-evach-item" style={toneStyle(r.item)} data-tip={r.item.name}>
-                    <ItemArt item={r.item} size="sm" />
-                  </span>
-                ) : r?.kind === 'SHARDS' ? (
-                  <span className="sh-wp-stars">
-                    <Shard size={16} />+{r.amount}
-                  </span>
-                ) : null}
-              </div>
+                  ) : null
+                }
+              />
             )
           })}
         </div>

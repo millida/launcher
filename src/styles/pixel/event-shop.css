@@ -5,7 +5,9 @@
 .sh-wp-gold-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
 /* Достижения события (Earn.tsx, EventAchievements). */
 .sh-evach-item { display: grid; place-items: center; width: 44px; height: 44px; background: var(--m-inset); clip-path: var(--px-5); }
-.sh-evach-later { color: var(--m-fg-muted); font-size: 12px; font-weight: 700; }
+.sh-evach-item .sh-art.sm { width: 44px; height: 44px; }
+.sh-evach-item .sh-art.sm img { width: 38px; height: 38px; }
+.sh-evach-item .sh-art.sm > svg.icon { width: 20px; height: 20px; }
 /* Плитка «Подарить другу» в магазине (EventFeed). */
 .sh-elf { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px 18px; border: 0; cursor: pointer; font: inherit; color: var(--m-fg); text-align: start; background-color: #4a2a1a; }
 .sh-elf:hover { background-color: #5a3420; }

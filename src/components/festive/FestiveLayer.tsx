@@ -23,6 +23,8 @@ export { WinterNight } from './WinterNight'
 const SNOW_CELL = 2
 /** Гирлянда не спешит: 24 кадров хватает бегущей волне. */
 const GARLAND_FPS = 24
+/** Drift redraws at most this often. */
+const DRIFT_MS = 200
 
 const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
@@ -121,12 +123,13 @@ function Snow({ scene }: { scene: FestiveScene }) {
     const id = setInterval(look, 500)
     return () => clearInterval(id)
   }, [])
-  const state = useRef<{ s: Snowfall | null; drifts: HTMLCanvasElement | null; sparks: Spark[]; nextBurst: number; measured: number }>({
+  const state = useRef<{ s: Snowfall | null; drifts: HTMLCanvasElement | null; sparks: Spark[]; nextBurst: number; measured: number; driftAt: number }>({
     s: null,
     drifts: null,
     sparks: [],
     nextBurst: 0,
     measured: 0,
+    driftAt: -Infinity,
   })
 
   useFrames(
@@ -146,6 +149,7 @@ function Snow({ scene }: { scene: FestiveScene }) {
         st.drifts = document.createElement('canvas')
         st.drifts.width = w
         st.drifts.height = h
+        st.driftAt = -Infinity
       }
       const s = st.s
       // Кромки кнопок перемеряем в том же цикле кадров, раз в 300 мс: снег стоит — и замер стоит.
@@ -154,12 +158,21 @@ function Snow({ scene }: { scene: FestiveScene }) {
         setSurfaces(s, measureSurfaces())
       }
       stepSnowfall(s, dt, t)
-      if (s.dirty && st.drifts) {
+      const fireworks = scene === 'newyear'
+      const leftover = !fireworks && st.sparks.length > 0
+      if (leftover) st.sparks.length = 0
+      // The drift grows a fraction of a cell per landing, so a few redraws a second look the same. Redrawing this
+      // window-sized canvas every frame made the compositor redraw the whole window (the shop under it) every frame.
+      const driftDue = s.dirty && !!st.drifts && t - st.driftAt >= DRIFT_MS
+      if (driftDue && st.drifts) {
         drawDrifts(st.drifts.getContext('2d')!, s)
         s.dirty = false
+        st.driftAt = t
       }
-      g.clearRect(0, 0, w, h)
-      if (st.drifts) g.drawImage(st.drifts, 0, 0)
+      if (driftDue || fireworks || leftover) {
+        g.clearRect(0, 0, w, h)
+        if (st.drifts) g.drawImage(st.drifts, 0, 0)
+      }
       const fc = flakesRef.current
       const fg = fc?.getContext('2d')
       if (fc && fg) {
@@ -171,7 +184,7 @@ function Snow({ scene }: { scene: FestiveScene }) {
         drawFlakes(fg, s)
       }
       // Нет своего фона у экрана (магазин, гардероб) — хлопьев нет: поверх окна они закрывали бы содержимое.
-      if (scene === 'newyear') {
+      if (fireworks) {
         if (t > st.nextBurst) {
           burst(st.sparks, w, h, s.rnd)
           st.nextBurst = t + 900 + s.rnd() * 1500

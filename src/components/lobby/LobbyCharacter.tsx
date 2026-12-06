@@ -1230,8 +1230,6 @@ export function LobbyCharacter({
           stage={stageRef}
           seats={stageParty.seats}
           pads={stageParty.pads}
-          party={stageParty.party}
-          me={stageParty.me}
           awake={awake}
         />
       )}

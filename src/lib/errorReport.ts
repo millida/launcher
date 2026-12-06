@@ -259,6 +259,7 @@ export const EXPECTED_BY_COMMAND: Record<string, { why: string; when?: RegExp }>
   install_dep_items: { why: JOB_REPORTED },
   millida_mod_install: { why: JOB_REPORTED },
   migrate_profile: { why: JOB_REPORTED },
+  bedrock_install: { why: JOB_REPORTED },
   millida_packs: { why: API_ANSWER },
   pack_buy_url: { why: API_ANSWER },
   unshare_profile: { why: API_ANSWER },

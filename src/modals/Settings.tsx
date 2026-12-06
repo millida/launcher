@@ -52,7 +52,9 @@ import { GlobalPresetPicker } from '../components/GfxPresets'
 import { globalChoice, setGlobalChoice, type GfxChoice } from '../lib/gfxPresets'
 import { GRAPHICS_PRESETS_PUBLIC } from '../lib/graphicsRelease'
 import { MusicPlayer, RadioCredits } from '../components/radio'
-import { betaChannel, checkForUpdate, pendingUpdate } from '../lib/updater'
+import { betaChannel, checkForUpdate, pendingUpdate, prepareStableReturn, returnToStable } from '../lib/updater'
+import { isBetaVersion } from '../lib/betaVersion'
+import { shouldOfferReturn } from '../lib/betaReturn'
 import { useUpdate } from '../state/update'
 import { discordPresence } from '../lib/launch'
 import { radioOn, useMusic } from '../state/music'
@@ -301,6 +303,7 @@ export function Settings({ on }: { on: boolean }) {
   const [upd, setUpd] = useState(pendingUpdate)
   const [updBusy, setUpdBusy] = useState(false)
   const [beta, setBeta] = useState(betaChannel)
+  const [returning, setReturning] = useState(false)
   const updStaged = useUpdate((s) => s.staged)
   const [skins, setSkins] = useState<SkinSource>(skinSource)
   const [target, setTarget] = useState<SkinTarget>(skinTarget)
@@ -313,6 +316,29 @@ export function Settings({ on }: { on: boolean }) {
   useMoney()
   const acc = getAccount()
   const millidaAcc = getMillidaAccount()
+
+  const offerStableReturn = async () => {
+    setReturning(true)
+    try {
+      const staged = await prepareStableReturn()
+      setReturning(false)
+      if (!staged) return
+      const back = await uiConfirm(t('Вернуться на стабильную {version}?', { version: staged.version }), {
+        confirmLabel: t('Вернуться'),
+        cancelLabel: t('Остаться на бете'),
+        danger: false,
+      })
+      if (!back) return
+      setReturning(true)
+      await returnToStable(staged.path)
+    } catch (e) {
+      console.error('[settings] stable return', e)
+      trackFailure('settings', e, { step: 'stable_return' })
+      showToast(t('Не получилось — попробуй ещё раз'), 'error')
+    } finally {
+      setReturning(false)
+    }
+  }
 
   useEffect(() => {
     if (!on || !hasTauri()) return
@@ -1265,6 +1291,12 @@ export function Settings({ on }: { on: boolean }) {
                 : ver
                   ? t('Версия {version}', { version: ver })
                   : t('Версия приложения')}
+              {!upd && isBetaVersion(ver) ? (
+                <>
+                  {' '}
+                  <span className="pill warn">{t('Бета')}</span>
+                </>
+              ) : null}
             </small>
           </span>
           {upd ? (
@@ -1321,7 +1353,18 @@ export function Settings({ on }: { on: boolean }) {
 
       <Group>
         {/* Не верят, что лаунчер собран из открытого кода: ссылка на релиз именно этой версии на GitHub, там файлы, отпечатки и свидетельство сборки. */}
-        <Row title={t('Собран на GitHub')} hint={ver ? 'v' + ver : undefined} keys="github исходный код открытый безопасность вирус проверить сборка">
+        <Row
+          title={t('Собран на GitHub')}
+          hint={
+            isBetaVersion(ver) ? (
+              <>
+                {'v' + ver} <span className="pill warn">{t('Бета')}</span>
+              </>
+            ) : ver ? (
+              'v' + ver
+            ) : undefined
+          }
+          keys="github исходный код открытый безопасность вирус проверить сборка">
           <button
             className="btn md secondary"
             onClick={() => void openUrl('https://github.com/millida/launcher/releases' + (ver ? '/tag/v' + ver : '')).catch(() => {})}
@@ -1338,10 +1381,13 @@ export function Settings({ on }: { on: boolean }) {
           <Toggle
             label={t('Тестовые версии')}
             on={beta}
+            busy={returning}
             onChange={() => {
+              if (returning) return
               const next = !beta
               setBeta(next)
               writePref('m-beta', next ? '1' : '0')
+              if (shouldOfferReturn(ver, !next)) void offerStableReturn()
             }}
           />
         </Row>

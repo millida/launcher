@@ -37,11 +37,11 @@ const RETRY_MS = 1500
 const FEET: Partial<Record<string, number>> = { body: 0.86, full: 0.82 }
 
 /** Вещь на игроке (снимок 3D), иначе плоское превью. */
-export function ItemShot({ item, big, chip = true }: { item: ItemRef; big?: boolean; /** Слово редкости внизу слева. */ chip?: boolean }) {
+export function ItemShot({ item, big, chip = true, still }: { item: ItemRef; big?: boolean; still?: boolean; /** Слово редкости внизу слева. */ chip?: boolean }) {
   const skin = usePlayerSkin()
   const ref = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(false)
-  const flatSlot = FLAT.has(item.slot)
+  const flatSlot = still || FLAT.has(item.slot)
   const [shot, setShot] = useState<OutfitShot | null | undefined>(flatSlot ? null : undefined)
   // Эффект без надетых частиц (картинка частиц не успела прийти) снимается ещё раз, потом — превью.
   const [retry, setRetry] = useState(0)
@@ -85,7 +85,7 @@ export function ItemStage({ item }: { item: ItemRef }) {
   if (FLAT.has(item.slot)) return <ItemShot item={item} big />
   return (
     <>
-      <ShopStage on items={[item]} placeholder={<ItemShot item={item} big chip={false} />} />
+      <ShopStage on loader still={<ItemShot item={item} big chip={false} still />} items={[item]} placeholder={<ItemShot item={item} big chip={false} />} />
       <RarityChip rarity={item.rarity} />
     </>
   )

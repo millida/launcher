@@ -1,8 +1,8 @@
-// Usage statistics: collects events in a queue (localStorage, key m-telemetry-queue) and sends them in a batch every 2 minutes
+// Usage statistics: collects events in a queue (localStorage, key m-telemetry-queue) and sends them in a batch every 5 minutes
 // to api.millida.net/v2/launcher/telemetry. Also a "in lobby / in game" pulse to /launcher/heartbeat. What exactly is sent and how to turn it off:
 // TELEMETRY.md in the root. The switch is m-telemetry-off in localStorage. The install id (a random UUID) is stored here too.
 import { hasTauri } from '../ipc/tauri'
-import { appVersion, deviceSpecs, diskKind, millidaApi, rememberBeat, rememberInstallId, setGameTelemetry } from '../ipc/commands'
+import { appVersion, deviceSpecs, diskKind, millidaApi, realtimeBeat, rememberBeat, rememberInstallId, setGameTelemetry } from '../ipc/commands'
 import { LAUNCHER_API, apiHeaders } from './api'
 import { apiGate, createBackoff } from './net/backoff'
 import { detectGpu } from './gpu'
@@ -60,7 +60,7 @@ interface QueuedEvent {
   data?: Record<string, string | number | boolean>
   durationMs?: number
   ok?: boolean
-  /// Когда событие случилось (мс): очередь уходит пачкой раз в 2 минуты или
+  /// Когда событие случилось (мс): очередь уходит пачкой раз в 5 минут или
   /// на следующем запуске, и время приёма сервером — не время события.
   at?: number
   /// Версия, которая событие записала: очередь переживает обновление.
@@ -90,7 +90,7 @@ const ID_KEY = 'm-install-id'
 const OPT_OUT_KEY = 'm-telemetry-off'
 const QUEUE_KEY = 'm-telemetry-queue'
 const FORGET_KEY = 'm-telemetry-forget'
-const FLUSH_MS = 120_000
+const FLUSH_MS = 300_000
 const MAX_QUEUE = 200
 const TELEMETRY_PATH = '/launcher/telemetry'
 /** After a failed batch the next one waits at least a timer period, doubling up to this. */
@@ -430,11 +430,25 @@ export async function realtimeClientInfo(): Promise<{ installId: string | null; 
   return { installId: telemetryEnabled() ? dev.installId : null, version: dev.appVersion, os: dev.os }
 }
 
+/** The core's socket carries the state on a change and keeps the launcher online without beats; false: send it over HTTP. */
+async function socketBeat(body: LiveBeatPayload): Promise<boolean> {
+  let outcome: Awaited<ReturnType<typeof realtimeBeat>>
+  try {
+    outcome = await realtimeBeat(body)
+  } catch {
+    return false
+  }
+  if (outcome === 'http') return false
+  void Promise.resolve(rememberBeat('/launcher/heartbeat', body)).catch(noted('telemetry-beat'))
+  return true
+}
+
 export async function liveBeat(
   status: 'idle' | 'playing',
   meta?: { build?: string | null; mc?: string | null; server?: string | null },
   force = false,
 ): Promise<void> {
+  if (hasTauri() && telemetryEnabled() && (await socketBeat(await liveBeatBody(status, meta)))) return
   const payload = await liveBeatPayload(status, meta, force)
   if (!payload) return
   if (hasTauri()) {

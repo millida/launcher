@@ -563,6 +563,8 @@
 .sh-work-lead .sh-lead-body { flex: 1; }
 
 /* ---------- Недельный путь ---------- */
+.card.sh-wp { display: flex; flex-direction: column; gap: 16px; }
+.card.sh-wp > * { margin: 0; }
 .card.sh-wp.is-ready { background-color: color-mix(in srgb, var(--m-accent) 7%, var(--m-surface)); --px-ft: var(--m-accent); --px-ft-w: 5px; }
 .sh-wp .sh-grid { grid-auto-rows: auto; }
 .sh-wp-prize { grid-column: span 1; height: var(--sh-card-h); align-self: start; }
@@ -571,16 +573,12 @@
 .sh-wp-main .sh-head { margin-bottom: 0; }
 @container shop (max-width: 1080px) { .sh-wp-main { grid-column: span 3; } }
 @container shop (max-width: 520px) { .sh-wp-prize { grid-column: span 2; } .sh-wp-main { grid-column: span 2; } }
-.sh-wp-track { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
+.sh-wp-track { display: grid; grid-template-columns: repeat(var(--wp-n, 10), minmax(0, 1fr)); column-gap: 3px; }
 .sh-wp-cell { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
-.sh-wp-cell > svg.icon {
-  width: 100%; height: 34px; padding: 8px 0; box-sizing: border-box;
-  background: var(--m-inset); color: var(--m-fg-faint);
-}
-:root:root .sh-wp-cell > svg.icon { clip-path: var(--px-4); }
-.sh-wp-cell.got > svg.icon { background: var(--m-accent); color: var(--px-on-accent); fill: currentColor; }
+.sh-wp-seg { display: block; width: 100%; height: 10px; background: var(--m-inset); }
+.sh-wp-cell.got > .sh-wp-seg { background: var(--m-accent); }
 .sh-wp-gift {
-  display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 24px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 8px;
   border: 0; font: inherit; font-size: 12px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap;
   background: var(--m-surface-2); color: var(--m-fg-muted);
 }
@@ -589,7 +587,32 @@
 .sh-wp-gift.ready:hover { filter: brightness(1.08); }
 .sh-wp-gift.done { opacity: .6; }
 :root:root .sh-wp-gift { clip-path: var(--px-4); }
-.sh-wp-tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px; }
+.sh-wp-tasks { display: grid; grid-template-columns: repeat(var(--tc, 3), minmax(0, 1fr)); gap: 6px; }
+@container shop (max-width: 1100px) { .sh-wp-tasks { grid-template-columns: repeat(var(--tc-m, 2), minmax(0, 1fr)); } }
+@container shop (max-width: 600px) { .sh-wp-tasks { grid-template-columns: minmax(0, 1fr); } }
+.sh-task { align-items: center; gap: 12px; min-height: 72px; padding: 10px 12px; }
+.sh-task.has-hint { cursor: pointer; transition: background-color var(--m-t-fast) linear; }
+@media (hover: hover) and (pointer: fine) { .sh-task.has-hint:hover { background-color: var(--m-surface-3); } }
+.sh-task.open { background-color: var(--m-surface-3); }
+.sh-task.has-hint:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.sh-task-line { display: flex; align-items: center; min-height: 16px; }
+.sh-task-line > .sh-ach-bar { flex: 1; }
+.sh-task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sh-task-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sh-task-top > b { flex: 0 1 auto; min-width: 0; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-task-top > .sh-ach-n { flex: none; margin-left: auto; }
+.sh-task-top > svg.sh-task-i { flex: none; width: 14px; height: 14px; opacity: 0.7; transition: opacity var(--m-t-fast) linear; }
+@media (hover: hover) and (pointer: fine) { .sh-task.has-hint:hover .sh-task-i { opacity: 1; } }
+.sh-task.open .sh-task-i { opacity: 1; }
+.sh-task-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--m-fg-muted); }
+.sh-task.done .sh-task-top > b, .sh-task.done .sh-task-note { color: var(--m-fg-faint); }
+.sh-task.done .sh-ach-bar i { background: var(--m-fg-faint); }
+.sh-task-rw { display: flex; align-items: center; justify-content: flex-end; flex: none; min-width: 52px; }
+:where(button.sh-try) { border: 0; padding: 0; font: inherit; color: inherit; background-color: transparent; }
+.sh-try { cursor: pointer; transition: transform var(--m-t-fast) linear, filter var(--m-t-fast) linear; }
+@media (hover: hover) and (pointer: fine) { .sh-try:hover { filter: brightness(1.15); } }
+.sh-try:active { transform: scale(0.96); }
+.sh-try:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
 .sh-wp-tasks .sh-ach-pts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; min-width: 44px; }
 .sh-wp-tasks .sh-ach-pts > svg.icon { width: 12px; height: 12px; fill: currentColor; }
 .sh-wp-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -649,7 +672,6 @@
 .sh-lead.sh-card .sh-lead-mark.shard > svg { width: 60%; height: 60%; }
 .sh-plus2-title { display: inline-flex; align-items: center; gap: 8px; font-size: 26px; }
 .sh-plus2-title > svg.icon { width: 26px; height: 26px; color: var(--m-rarity-legendary); }
-.sh-wp-tasks { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
 .sh-ach-body b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sh-wp-prize .sh-kicker { margin-top: 4px; }
 
@@ -776,16 +798,17 @@
 .sh-wp-sum .sh-art.sm img { width: 24px; height: 24px; }
 
 /* Дорожка: над звездой — что она даёт. */
-.sh-wp-over { display: grid; place-items: end center; height: 34px; }
-.sh-wp-cell > small { font-size: 10px; font-weight: 800; color: var(--m-fg-faint); font-variant-numeric: tabular-nums; }
+.sh-wp-over { display: flex; align-items: flex-end; justify-content: center; height: 32px; }
+.sh-wp-cell > small { font-size: 11px; line-height: 12px; font-weight: 800; color: var(--m-fg-faint); font-variant-numeric: tabular-nums; }
+.sh-wp-cell.step > small { color: var(--m-fg); }
 .sh-wp-cell.got > small { color: var(--m-fg-muted); }
-.sh-wp-prizemini { display: grid; place-items: center; width: 34px; height: 34px; background: color-mix(in srgb, var(--sh-tone) 30%, var(--m-inset)); }
-.sh-wp-prizemini .sh-art.sm { width: 34px; height: 34px; background: transparent; }
-.sh-wp-prizemini .sh-art.sm img { width: 30px; height: 30px; }
+.sh-wp-prizemini { display: grid; place-items: center; width: 32px; height: 32px; background: color-mix(in srgb, var(--sh-tone) 30%, var(--m-inset)); }
+.sh-wp-prizemini .sh-art.sm { width: 32px; height: 32px; background: transparent; box-shadow: none; }
+.sh-wp-prizemini .sh-art.sm img { width: 28px; height: 28px; }
 .sh-wp-prizemini.done { opacity: 0.5; }
 :root:root .sh-wp-prizemini { clip-path: var(--px-4); }
-.sh-wp-cell.step:last-child > svg.icon { background: color-mix(in srgb, var(--m-rarity-legendary) 22%, var(--m-inset)); color: var(--m-rarity-legendary); }
-.sh-wp-cell.step.got:last-child > svg.icon { background: var(--m-rarity-legendary); color: #2a1c00; }
+.sh-wp-cell.last > .sh-wp-seg { background: color-mix(in srgb, var(--m-rarity-legendary) 30%, var(--m-inset)); }
+.sh-wp-cell.last.got > .sh-wp-seg { background: var(--m-rarity-legendary); }
 
 /* Сколько звёзд даёт задание. */
 .sh-wp-stars { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; min-width: 44px; font-size: 14px; font-weight: 900; color: var(--m-rarity-legendary); font-variant-numeric: tabular-nums; }
