@@ -162,7 +162,30 @@ export async function nyShopPatch(path: string, answer: unknown, live: Live): Pr
   }
   if (path === '/rubies/weekly' && Array.isArray(a.steps)) {
     const pool = await Promise.all([['SNOWMAN', 'Демо: шар'], ['ICE_CROWN', 'Демо: снежинка'], ['PENGUIN', 'Демо: пряник']].map(([id, n]) => liveRef(live, id, n)))
-    return { ...a, theme: 'workshop', collected: pool.map((p) => p.code), gold: { choices: pool } }
+    const prize = (a.steps as { reward: { kind: string } }[]).find((s) => s.reward.kind === 'ITEM')?.reward
+    const tasks = [
+      { code: 'hours', title: 'Тёплые посиделки', stars: 10, earned: 4, progress: 4.2, target: 10, unit: 'ч' },
+      { code: 'friend', title: 'Гости на праздник', stars: 2, earned: 2, progress: 1, target: 1, unit: 'раз' },
+      { code: 'server', title: 'Новые края', stars: 1, earned: 0, progress: 0, target: 1, unit: 'раз' },
+      { code: 'look', title: 'Праздничный образ', stars: 1, earned: 0, progress: 1, target: 3, unit: 'шт' },
+      { code: 'logins', title: 'Каждый день праздник', stars: 3, earned: 0, progress: 2, target: 5, unit: 'дн' },
+      { code: 'call', title: 'Поздравь друга', stars: 1, earned: 1, progress: 1, target: 1, unit: 'раз' },
+    ]
+    return {
+      ...a,
+      theme: 'workshop',
+      need: 18,
+      stars: 7,
+      boost: null,
+      tasks,
+      steps: [
+        { at: 7, reward: { kind: 'SHARDS', amount: 30 }, claimed: false },
+        { at: 14, reward: { kind: 'SHARDS', amount: 50 }, claimed: false },
+        ...(prize ? [{ at: 18, reward: prize, claimed: false }] : []),
+      ],
+      collected: pool.map((p) => p.code),
+      gold: new URLSearchParams(location.search).get('ny-gold') === '1' ? { choices: pool } : null,
+    }
   }
   if (path === '/rubies/play-chests') return { ...a, theme: 'newyear' }
   if (path === '/launcher/referrals/me')

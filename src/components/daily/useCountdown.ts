@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { startTransition, useEffect, useState } from 'react'
 import { festiveNow } from '../../lib/festive'
 import { liveInterval } from '../../lib/liveInterval'
 
@@ -16,7 +16,8 @@ export function useCountdown(target: number, on: boolean, onZero?: () => void): 
     let fired = false
     return liveInterval(() => {
       const t = festiveNow()
-      setNow(t)
+      // A transition: an urgent tick every second restarted the background render of the shop feed from scratch.
+      startTransition(() => setNow(t))
       if (!fired && t >= target) {
         fired = true
         onZero?.()

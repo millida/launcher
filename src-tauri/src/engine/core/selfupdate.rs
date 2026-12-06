@@ -55,6 +55,17 @@ fn beta_url(url: &str) -> Option<String> {
     }
 }
 
+const REVOKED_PATH: &str = "/v2/revoked.json";
+
+fn revoked_url(manifest: &str) -> Option<String> {
+    let mut url = url::Url::parse(manifest).ok()?;
+    if url.scheme() != "https" || !url.path().ends_with("/latest.json") {
+        return None;
+    }
+    url.set_path(REVOKED_PATH);
+    Some(url.to_string())
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct FallbackUpdate {
@@ -157,6 +168,10 @@ fn channel_order(configured: &[String], beta: bool) -> Vec<String> {
 }
 
 fn endpoints(app: &AppHandle) -> Vec<String> {
+    channel_order(&configured_endpoints(app), beta_channel())
+}
+
+fn configured_endpoints(app: &AppHandle) -> Vec<String> {
     let mut configured: Vec<String> = Vec::new();
     if let Some(cfg) = app.config().plugins.0.get("updater") {
         if let Some(list) = cfg["endpoints"].as_array() {
@@ -171,7 +186,7 @@ fn endpoints(app: &AppHandle) -> Vec<String> {
             }
         }
     }
-    channel_order(&configured, beta_channel())
+    configured
 }
 
 // The public signing key comes from tauri.conf.json. The private part belongs to Millida and is not in this repository.
@@ -200,6 +215,29 @@ pub(crate) fn is_newer(remote: &str, current: &str) -> bool {
     }
 }
 
+fn bare_version(v: &str) -> &str {
+    v.trim().trim_start_matches('v')
+}
+
+fn semver_of(v: &str) -> Option<semver::Version> {
+    semver::Version::parse(bare_version(v)).ok()
+}
+
+pub(crate) fn is_beta_version(version: &str) -> bool {
+    semver_of(version).is_some_and(|v| v.patch > 0)
+}
+
+pub(crate) fn stable_return_acceptable(stable: &str, current: &str, revoked: &[String]) -> bool {
+    let (Some(target), Some(running)) = (semver_of(stable), semver_of(current)) else {
+        return false;
+    };
+    target.patch == 0
+        && running.patch > 0
+        && (target.major, target.minor) == (running.major, running.minor)
+        && target < running
+        && !revoked.iter().any(|v| bare_version(v) == bare_version(stable))
+}
+
 /// %20 is the only accepted percent-escape: anything else could smuggle a path
 /// separator past the file-name check.
 fn file_from_url(url: &str) -> Result<String, String> {
@@ -224,12 +262,20 @@ pub async fn fallback_latest(app: &AppHandle) -> Result<Option<FallbackUpdate>, 
 async fn fetch_manifest(app: &AppHandle, require_newer: bool) -> Result<Option<FallbackUpdate>, String> {
     let keys = platform_keys()?;
     let current = app.package_info().version.to_string();
+    let found = channel_manifest(endpoints(app), &keys).await?;
+    if !update_acceptable(&found.version, &current, require_newer) {
+        return Ok(None);
+    }
+    Ok(Some(found))
+}
+
+async fn channel_manifest(urls: Vec<String>, keys: &[String]) -> Result<FallbackUpdate, String> {
     let mut last = "нет ни одного источника обновления".to_string();
     // Beta sits in front of its own stable sibling, and only that pair is
     // compared: the scan still stops at the first stable manifest that works, so
     // a manifest signed by another key never competes with this one.
     let mut best: Option<FallbackUpdate> = None;
-    for url in endpoints(app) {
+    for url in urls {
         let beta = url.split('?').next().unwrap_or(&url).ends_with("/beta.json");
         let doc = match get_json(&url).await {
             Ok(v) => v,
@@ -273,13 +319,61 @@ async fn fetch_manifest(app: &AppHandle, require_newer: bool) -> Result<Option<F
             break;
         }
     }
-    let Some(found) = best else {
-        return Err(last);
+    best.ok_or(last)
+}
+
+fn parse_revoked(doc: &serde_json::Value) -> Result<Vec<String>, String> {
+    let broken = || "список отозванных версий не разобран".to_string();
+    doc["versions"]
+        .as_array()
+        .ok_or_else(broken)?
+        .iter()
+        .map(|v| v.as_str().map(|s| bare_version(s).to_string()).ok_or_else(broken))
+        .collect()
+}
+
+async fn revoked_versions(manifest: &str) -> Result<Vec<String>, String> {
+    let url = revoked_url(manifest).ok_or_else(|| "нет ни одного источника обновления".to_string())?;
+    parse_revoked(&get_json(&url).await?)
+}
+
+const SIGNED_RELEASE_MAX_AGE_SECS: u64 = 60 * 24 * 60 * 60;
+
+fn signed_comment(signature_b64: &str) -> Result<String, String> {
+    Signature::decode(decode_text(signature_b64)?.trim())
+        .map(|sig| sig.trusted_comment().to_string())
+        .map_err(|e| format!("подпись обновления не разобрана: {}", e))
+}
+
+fn signed_field<'a>(comment: &'a str, key: &str) -> Option<&'a str> {
+    comment.split('\t').find_map(|part| part.strip_prefix(key))
+}
+
+fn version_in_file_name(name: &str) -> Option<&str> {
+    name.match_indices('_').find_map(|(at, _)| {
+        let rest = name.get(at + 1..)?;
+        let run = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
+        let candidate = rest.get(..run)?.trim_end_matches('.');
+        let next = rest.get(candidate.len()..)?.chars().next()?;
+        (matches!(next, '_' | '.') && semver_of(candidate).is_some()).then_some(candidate)
+    })
+}
+
+fn signed_release_fits(comment: &str, version: &str, now: u64) -> bool {
+    let Some(signed_at) = signed_field(comment, "timestamp:").and_then(|t| t.trim().parse::<u64>().ok()) else {
+        return false;
     };
-    if !update_acceptable(&found.version, &current, require_newer) {
-        return Ok(None);
+    if now.saturating_sub(signed_at) > SIGNED_RELEASE_MAX_AGE_SECS {
+        return false;
     }
-    Ok(Some(found))
+    match signed_field(comment, "file:").and_then(version_in_file_name) {
+        Some(named) => bare_version(named) == bare_version(version),
+        None => true,
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(u64::MAX, |d| d.as_secs())
 }
 
 /// Rollback protection. The manifest is signed, but a signed OLD release is
@@ -676,6 +770,28 @@ pub async fn fallback_stage_latest(app: &AppHandle, skip_delta: bool) -> Result<
     let Some(upd) = fallback_check(app).await? else { return Ok(None) };
     let file = if skip_delta { fallback_stage(app, &upd).await? } else { fallback_stage_prefer_delta(app, &upd).await? };
     Ok(Some(FallbackInstall { version: upd.version, path: file.to_string_lossy().to_string(), started: false }))
+}
+
+pub async fn stable_return_stage(app: &AppHandle) -> Result<Option<FallbackInstall>, String> {
+    refuse_inside_flatpak()?;
+    let current = app.package_info().version.to_string();
+    if !is_beta_version(&current) {
+        return Ok(None);
+    }
+    let keys = platform_keys()?;
+    let stable = channel_manifest(channel_order(&configured_endpoints(app), false), &keys).await?;
+    if !stable_return_acceptable(&stable.version, &current, &[]) {
+        return Ok(None);
+    }
+    let revoked = revoked_versions(&stable.source).await?;
+    if !stable_return_acceptable(&stable.version, &current, &revoked) {
+        return Ok(None);
+    }
+    if !signed_release_fits(&signed_comment(&stable.signature)?, &stable.version, unix_now()) {
+        return Err("подпись обновления не сошлась".to_string());
+    }
+    let file = fallback_stage(app, &stable).await?;
+    Ok(Some(FallbackInstall { version: stable.version, path: file.to_string_lossy().to_string(), started: false }))
 }
 
 /// Same switches the updater plugin passes. Without `/UPDATE` the NSIS wizard
@@ -1184,6 +1300,123 @@ mod tests {
         assert!(!is_newer("1.0.11", "1.0.49"));
         assert!(!is_newer("1.0.49", "1.0.49"));
         assert!(is_newer("v1.0.50", "1.0.49"));
+    }
+
+    #[test]
+    fn beta_is_a_nonzero_patch() {
+        assert!(is_beta_version("2.7.9"));
+        assert!(is_beta_version("v2.7.1"));
+        assert!(!is_beta_version("2.8.0"));
+        assert!(!is_beta_version(""));
+        assert!(!is_beta_version("garbage"));
+    }
+
+    #[test]
+    fn return_is_allowed_only_down_the_same_line_to_a_live_stable() {
+        let none: &[String] = &[];
+        assert!(stable_return_acceptable("2.7.0", "2.7.9", none));
+        assert!(!stable_return_acceptable("2.6.0", "2.7.9", none));
+        assert!(!stable_return_acceptable("2.8.0", "2.7.9", none));
+        assert!(!stable_return_acceptable("2.7.3", "2.7.9", none));
+        assert!(!stable_return_acceptable("2.7.0", "2.7.0", none));
+        assert!(!stable_return_acceptable("2.7.0", "2.7.9", &["2.7.0".to_string()]));
+        assert!(!stable_return_acceptable("1.7.0", "2.7.9", none));
+    }
+
+    #[test]
+    fn revoked_list_comes_from_the_host_of_the_stable_manifest() {
+        let cases: [(&str, Option<&str>, &str); 8] = [
+            (
+                "https://launcher-storage.millida.net/v2/latest.json?v=2.7.9",
+                Some("https://launcher-storage.millida.net/v2/revoked.json?v=2.7.9"),
+                "the stable manifest itself",
+            ),
+            (
+                "https://launcher-storage.millida.net/v2/gh/latest.json?v=2.7.9",
+                Some("https://launcher-storage.millida.net/v2/revoked.json?v=2.7.9"),
+                "the GitHub-linked manifest has no list beside it, the host keeps one list",
+            ),
+            (
+                "https://launcher-storage.millida.net/latest.json",
+                Some("https://launcher-storage.millida.net/v2/revoked.json"),
+                "the old root manifest",
+            ),
+            (
+                "https://github.com/millida/launcher/releases/latest/download/latest.json",
+                Some("https://github.com/v2/revoked.json"),
+                "a release manifest points at a list that does not exist, so the return stops",
+            ),
+            ("https://launcher-storage.millida.net/v2/beta.json", None, "never from a beta manifest"),
+            ("http://launcher-storage.millida.net/v2/latest.json", None, "never over plain http"),
+            ("https://evil.example/latest.json.txt", None, "not a manifest"),
+            ("latest.json", None, "not an address"),
+        ];
+        for (input, want, why) in cases {
+            assert_eq!(revoked_url(input).as_deref(), want, "{input:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn the_return_trusts_only_the_version_and_date_its_signature_carries() {
+        let signed: u64 = 1_796_474_128;
+        let day: u64 = 24 * 60 * 60;
+        let cases: [(&str, &str, u64, bool, &str); 13] = [
+            ("timestamp:1796474128\tfile:Millida-Launcher_2.19.0_x64-setup.exe", "2.19.0", signed + 60, true, "the Windows installer names the manifest version"),
+            ("timestamp:1796474125\tfile:Millida-Launcher_2.19.0_aarch64.AppImage", "2.19.0", signed, true, "the AppImage names it the same way"),
+            ("timestamp:1796474128\tfile:Millida-Launcher_2.19.0.exe", "2.19.0", signed, true, "a version followed by the extension"),
+            ("timestamp:1796474124\tfile:Millida-Launcher.app.tar.gz", "2.19.0", signed, true, "the macOS bundle carries no version, the signed date decides"),
+            ("timestamp:1796474131\tfile:Millida-Launcher-2.19.0-1.x86_64.rpm", "2.19.0", signed, true, "rpm names the version with dashes, the signed date decides"),
+            ("timestamp:1796474128\tfile:Millida-Launcher_2.18.0_x64-setup.exe", "2.19.0", signed, false, "an older signed build relabelled by a forged manifest"),
+            ("timestamp:1796474128\tfile:Millida-Launcher_2.18.0.exe", "2.19.0", signed, false, "the same with the version before the extension"),
+            ("timestamp:1796474124\tfile:Millida-Launcher.app.tar.gz", "2.19.0", 1_796_474_124 + 60 * day, true, "sixty days is still fresh"),
+            ("timestamp:1796474124\tfile:Millida-Launcher.app.tar.gz", "2.19.0", 1_796_474_124 + 60 * day + 1, false, "an older signature is a stale release served again"),
+            ("file:Millida-Launcher_2.19.0_x64-setup.exe", "2.19.0", signed, false, "no signed date"),
+            ("timestamp:soon\tfile:Millida-Launcher_2.19.0_x64-setup.exe", "2.19.0", signed, false, "a date that is not a number"),
+            ("", "2.19.0", signed, false, "an empty comment"),
+            ("garbage", "2.19.0", signed, false, "garbage"),
+        ];
+        for (comment, version, now, want, why) in cases {
+            assert_eq!(signed_release_fits(comment, version, now), want, "{comment:?} for {version} at {now}: {why}");
+        }
+        assert!(!signed_release_fits("timestamp:1796474124", "2.19.0", u64::MAX), "a clock that cannot be read refuses the return");
+    }
+
+    #[test]
+    fn the_signed_comment_is_read_from_a_real_release_signature() {
+        let windows = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSM3VZWHFYdzAxS1JmeW02QTVjbEtlNTA3eW9wSGFJZkYwU0xlL2pyU0Vlc2V5SmpKVEF3NVBydnMxcUhRQXB4OWc2SEZhcUFvdkJDZUZNN3BnenFZeStiL0c2c3VDR0E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDc0MTI4CWZpbGU6TWlsbGlkYS1MYXVuY2hlcl8yLjE5LjBfeDY0LXNldHVwLmV4ZQpCd00rc0pleTZCUzZRWWpRYSsvajJ2M3FRbTBuWldRSnRrcWFiZENUdXQ2UCt5MEY2bGRiOGxtVExwSmRZOExLckVhQ0ZrSGZQVGJTZ3kzUEFEaVdBUT09Cg==";
+        assert_eq!(
+            signed_comment(windows).unwrap(),
+            "timestamp:1796474128\tfile:Millida-Launcher_2.19.0_x64-setup.exe",
+            "the 2.19.0 Windows signature from v2/latest.json"
+        );
+        assert!(signed_comment("not base64").is_err());
+        assert!(signed_comment("").is_err());
+    }
+
+    #[test]
+    fn revoked_list_is_read_whole_or_refused() {
+        use serde_json::json;
+        let real = json!({"versions": ["2.0.299", "2.12.0"], "sources": ["e52cf668", "491297ff"]});
+        assert_eq!(parse_revoked(&real).unwrap(), ["2.0.299", "2.12.0"]);
+        assert_eq!(parse_revoked(&json!({"versions": [" v2.7.0"]})).unwrap(), ["2.7.0"]);
+        assert!(parse_revoked(&json!({"versions": []})).unwrap().is_empty());
+        for garbage in [json!("garbage"), json!(null), json!({}), json!({"versions": "2.7.0"}), json!({"versions": ["2.7.0", 270]})] {
+            assert!(
+                parse_revoked(&garbage).is_err(),
+                "{garbage}: a broken list must stop the return, read as empty it would let a withdrawn stable back in"
+            );
+        }
+    }
+
+    #[test]
+    fn the_windows_installer_may_put_a_stable_over_a_newer_beta() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.conf.json"))).expect("tauri.conf.json must stay valid JSON");
+        assert_eq!(
+            conf["bundle"]["windows"]["allowDowngrades"],
+            serde_json::Value::Bool(true),
+            "with allowDowngrades off NSIS refuses an older version in /P and /UPDATE mode, so a tester could never return to the stable"
+        );
     }
 
     #[test]

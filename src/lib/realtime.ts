@@ -128,6 +128,13 @@ export function isPresenceTracked(): boolean {
   return socketPresence(live, presenceMode)
 }
 
+/** A state change over the live socket; rejects whenever it is not up or the server refuses, so the caller falls back to HTTP. */
+export async function realtimeRpc(method: string, data: unknown): Promise<unknown> {
+  const c = client
+  if (!c || !live) throw new Error('realtime is not live')
+  return (await c.rpc(method, data)).data
+}
+
 /** Fires when the HTTP beat timer has to start or may stop while the socket stays as it is. */
 export function onPresenceModeChange(handler: LiveHandler): () => void {
   presenceHandlers.add(handler)

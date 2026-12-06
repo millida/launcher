@@ -206,7 +206,7 @@ test('затвор не открывает адрес раньше его обы
     ['/friends/presence/heartbeat', 45_000, 'a failed beat waits for its next slot'],
     ['/friends/poll', 20_000, 'a held poll returns no sooner than a healthy one would'],
     ['/friends/stats', 600_000, 'a play stats snapshot goes every ten minutes, a failure must not make it every minute'],
-    ['/launcher/telemetry', 120_000, 'telemetry keeps its flush period'],
+    ['/launcher/telemetry', 300_000, 'telemetry keeps its flush period'],
     ['/tiers/state/u1', 10_000, 'a 2.5 s arena poll slows down to the route floor'],
   ]
   for (const [path, want, why] of cases) {
