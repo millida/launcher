@@ -31,11 +31,20 @@ const LobbyCharacter = lazy(() => import('../lobby/LobbyCharacter').then((m) => 
 /** Скин игрока: из гардероба, иначе по нику. Смена скина или аккаунта (LOOK_EVENT) читает его заново:
  *  раньше первый ответ держался до перезапуска лаунчера. */
 let skinAsked: Promise<{ url: string; slim: boolean } | null> | null = null
-if (typeof window !== 'undefined') window.addEventListener(LOOK_EVENT, () => (skinAsked = null))
+/** The last answer, so a tile mounted later starts with it: without it every tile of the feed redrew once more. */
+let skinKnown: { signed: boolean; skin: { url: string; slim: boolean } } | null = null
+if (typeof window !== 'undefined')
+  window.addEventListener(LOOK_EVENT, () => {
+    skinAsked = null
+    skinKnown = null
+  })
 export function usePlayerSkin(): { url: string; slim: boolean } | null {
   const signed = useHasMillida()
   const lookTick = useLookTick()
-  const [skin, setSkin] = useState<{ url: string; slim: boolean } | null>(null)
+  const [skin, setSkin] = useState<{ url: string; slim: boolean } | null>(() => {
+    const known = skinKnown
+    return known && known.signed === signed ? known.skin : null
+  })
   useEffect(() => {
     let alive = true
     if (!skinAsked)
@@ -46,9 +55,13 @@ export function usePlayerSkin(): { url: string; slim: boolean } | null {
           skinAsked = null
           return null
         })
-    void skinAsked.then((r) => {
+    const asked = skinAsked
+    void asked.then((r) => {
       if (!alive) return
-      setSkin(r ?? { url: nickSkinUrl((getAccount() || { nick: '' }).nick || 'MHF_Steve'), slim: false })
+      const next = r ?? { url: nickSkinUrl((getAccount() || { nick: '' }).nick || 'MHF_Steve'), slim: false }
+      // A failed read or a look changed meanwhile clears skinAsked: such an answer is not remembered.
+      if (skinAsked === asked) skinKnown = { signed, skin: next }
+      setSkin((was) => (was && was.url === next.url && was.slim === next.slim ? was : next))
     })
     return () => {
       alive = false

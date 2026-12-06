@@ -130,6 +130,11 @@ pub fn pin_server_dat(profile: String, name: String, ip: String) -> Result<(), S
     engine::pin_server_dat(&profile, &name, &ip)
 }
 
+#[tauri::command(async)]
+pub fn unpin_server_dat(profile: String, ips: Vec<String>) -> Result<(), String> {
+    engine::unpin_server_dat(&profile, &ips)
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn quick_play(

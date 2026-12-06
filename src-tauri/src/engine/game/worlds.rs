@@ -93,6 +93,20 @@ pub fn pin_server_dat(profile: &str, name: &str, ip: &str) -> Result<(), String>
     write_bytes_atomic(&path, &write_servers(&list))
 }
 
+/// Removes servers.dat entries the launcher itself pinned (paid auto-add that
+/// expired). Matches by address only and leaves an unreadable file untouched.
+pub fn unpin_server_dat(profile: &str, ips: &[String]) -> Result<(), String> {
+    if ips.is_empty() { return Ok(()); }
+    let path = profile_dir(profile).join("servers.dat");
+    let raw = match std::fs::read(&path) { Ok(b) => b, Err(_) => return Ok(()) };
+    let mut list = read_servers(&raw);
+    if list.is_empty() { return Ok(()); }
+    let before = list.len();
+    list.retain(|s| !ips.iter().any(|ip| ip == &s.ip));
+    if list.len() == before { return Ok(()); }
+    write_bytes_atomic(&path, &write_servers(&list))
+}
+
 /// Quick Play (MC 1.20+): launch straight into a world or server.
 pub async fn quick_play(
     app: AppHandle,

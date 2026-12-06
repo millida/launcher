@@ -5,6 +5,8 @@ use serde_json::Value;
 use std::time::Duration;
 
 pub const MILLIDA_API: &str = "https://api.millida.net/v2";
+/// The same routes as `/v2` behind the WebCaptcha ticket of the current minute.
+pub const MILLIDA_API_V3: &str = "https://api.millida.net/v3";
 
 /// The API `message` field is either a string or a list of validator messages.
 pub fn api_error_message(text: &str) -> Option<String> {
@@ -56,7 +58,7 @@ fn api_url_at(root: &str, path: &str) -> Result<url::Url, String> {
     let same_origin = resolved.scheme() == base.scheme()
         && resolved.host() == base.host()
         && resolved.port_or_known_default() == base.port_or_known_default();
-    if !same_origin || !resolved.path().starts_with("/v2/") {
+    if !same_origin || !resolved.path().starts_with(base.path()) {
         return Err("bad path".into());
     }
     Ok(resolved)
@@ -499,18 +501,71 @@ pub async fn millida_api_in(
 }
 
 async fn exchange(call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
-    exchange_at(MILLIDA_API, call, token).await
+    let ticket = if goes_to_v3(api_v3(), call.method, call.path) { captcha_ticket_ready() } else { None };
+    exchange_routed(MILLIDA_API, ticket.as_deref().map(|t| (MILLIDA_API_V3, t)), call, token).await
 }
 
-async fn exchange_at(base: &str, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
-    let done = match tokio::time::timeout(call.budget, exchange_unbounded(base, call, token)).await {
-        Ok(done) => done,
-        Err(_) => Err(ApiFailure::unanswered(no_answer_within(call.budget))),
-    };
-    note_api(match &done {
+/// Shared catalog answers stay on `/v2` without a ticket: the shield caches them only for requests that
+/// carry nothing personal. The route check itself always asks `/v2`, so a broken `/v3` cannot hide the way back.
+fn goes_to_v3(routed: bool, method: &str, path: &str) -> bool {
+    routed && !shared_answer(method, path) && path.split('?').next() != Some(API_ROUTE_PATH)
+}
+
+/// `/v3` gets less of the budget for a read, so the `/v2` repeat still fits in the caller's wait.
+const V3_READ_BUDGET: Duration = Duration::from_secs(8);
+
+fn v3_budget(call: &Call<'_>) -> Duration {
+    if long_poll(call.path) || !repeatable(call.method, call.path) { call.budget } else { call.budget.min(V3_READ_BUDGET) }
+}
+
+/// Whether a failed `/v3` call is repeated on `/v2`. A refusal of the gate or the edge's own limits never
+/// reached the service, so any call goes again. No answer or a server error may have done the work, so only a
+/// call that is safe to ask twice goes again; a write keeps its answer, exactly as `/v2` would give it.
+fn v3_falls_back(failure: &ApiFailure, repeatable: bool) -> bool {
+    let code = failure.code.as_deref();
+    let refused_before_work = (failure.status == Some(403) && code == Some(CAPTCHA_REFUSED_CODE))
+        || code == Some(CAPTCHA_UNCONFIGURED_CODE)
+        || failure.status == Some(429);
+    refused_before_work || (repeatable && failure.status.is_none_or(|s| s >= 500))
+}
+
+/// One call: to `/v3` with the ticket when one is given, and to `/v2` when there is none or `/v3` failed in a
+/// way `v3_falls_back` allows. The player never sees the `/v3` failure itself.
+async fn exchange_routed(v2: &str, v3: Option<(&str, &str)>, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
+    if let Some((base, ticket)) = v3 {
+        let budget = v3_budget(call);
+        let tried = match tokio::time::timeout(budget, exchange_unbounded(base, call, token.clone(), Some(ticket))).await {
+            Ok(done) => done,
+            Err(_) => Err(ApiFailure::unanswered(no_answer_within(budget))),
+        };
+        match tried {
+            Err(failure) if v3_falls_back(&failure, repeatable(call.method, call.path)) => {
+                if failure.code.as_deref() == Some(CAPTCHA_REFUSED_CODE) {
+                    captcha_ticket_refused(ticket);
+                }
+            }
+            done => {
+                note_outcome(&done);
+                return done;
+            }
+        }
+    }
+    exchange_at(v2, call, token).await
+}
+
+fn note_outcome(done: &Result<Value, ApiFailure>) {
+    note_api(match done {
         Ok(_) => ApiOutcome::Answered,
         Err(failure) => outcome_of(failure.status),
     });
+}
+
+async fn exchange_at(base: &str, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
+    let done = match tokio::time::timeout(call.budget, exchange_unbounded(base, call, token, None)).await {
+        Ok(done) => done,
+        Err(_) => Err(ApiFailure::unanswered(no_answer_within(call.budget))),
+    };
+    note_outcome(&done);
     done
 }
 
@@ -520,7 +575,7 @@ pub(crate) async fn anonymous_exchange_at(base: &str, path: &str, budget: Durati
     exchange_at(base, &Call { budget, ..Call::new(path, "GET", None) }, None).await
 }
 
-async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
+async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>, ticket: Option<&str>) -> Result<Value, ApiFailure> {
     let Call { path, method, body, market, lang, tz, .. } = *call;
     let resolved = api_url_at(base, path).map_err(ApiFailure::unanswered)?;
     let url = resolved.as_str();
@@ -558,6 +613,9 @@ async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>) 
         }
         if let Some(z) = tz {
             req = req.header(TZ_HEADER, z);
+        }
+        if let Some(t) = ticket {
+            req = req.header(CAPTCHA_HEADER, t);
         }
         if let Some(b) = body {
             req = req.json(b);
@@ -1632,6 +1690,130 @@ mod tests {
         for (input, want, why) in cases {
             assert_eq!(tz_header(input), want, "{:?}: {}", input, why);
         }
+    }
+
+    #[test]
+    fn the_v3_root_keeps_requests_inside_v3() {
+        let inside = super::api_url_at(super::MILLIDA_API_V3, "/launcher/telemetry").expect("a v3 route must resolve");
+        assert_eq!(inside.as_str(), "https://api.millida.net/v3/launcher/telemetry", "the ticketed route must go to /v3");
+        assert!(super::api_url_at(super::MILLIDA_API_V3, "/../v2/auth/refresh").is_err(), "a dot segment must not walk out of /v3");
+        let v2 = super::api_url_at(MILLIDA_API, "/launcher/telemetry").expect("a v2 route must resolve");
+        assert!(v2.path().starts_with("/v2/"), "the plain root must stay on /v2: old routes depend on it");
+    }
+
+    #[test]
+    fn only_a_routed_launcher_sends_its_own_calls_to_v3() {
+        // (server said v3, method, path, goes to /v3, why this case is pinned)
+        let cases: [(bool, &str, &str, bool, &str); 6] = [
+            (false, "GET", "/friends", false, "the flag is off: every call stays on /v2, exactly as before"),
+            (false, "POST", "/launcher/heartbeat", false, "the flag is off: writes stay on /v2 too"),
+            (true, "GET", "/friends", true, "the flag is on: a personal read goes to /v3"),
+            (true, "POST", "/launcher/heartbeat", true, "the flag is on: a write goes to /v3"),
+            (true, "GET", "/launcher/api-route?channel=beta", false, "the route check itself always asks /v2"),
+            (true, "GET", "/launcher/mr/v2/search?query=sodium", false, "a shared catalog answer stays on /v2 for the shield's cache"),
+        ];
+        for (routed, method, path, want, why) in cases {
+            assert_eq!(super::goes_to_v3(routed, method, path), want, "{method} {path}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_v3_failure_goes_to_v2_only_when_that_is_safe() {
+        let failure = |status: Option<u16>, code: Option<&str>| super::ApiFailure {
+            status,
+            code: code.map(str::to_string),
+            message: None,
+            text: String::new(),
+        };
+        // (failure, repeatable, falls back, why this case is pinned)
+        let cases: [(super::ApiFailure, bool, bool, &str); 10] = [
+            (failure(Some(403), Some("CAPTCHA_REQUIRED")), false, true, "no solved captcha: the gate refused before the service, a write goes to /v2 too"),
+            (failure(Some(503), Some("CAPTCHA_UNCONFIGURED")), false, true, "the gate has no keys: nothing reached the service"),
+            (failure(Some(429), None), false, true, "a limit of /v3 refused before the service"),
+            (failure(None, None), true, true, "no answer for a read: /v2 is asked"),
+            (failure(Some(502), None), true, true, "a server error for a read: /v2 is asked"),
+            (failure(None, None), false, false, "no answer for a write: it may have happened, so it is not sent twice"),
+            (failure(Some(500), None), false, false, "a server error for a write: it may have happened, so it is not sent twice"),
+            (failure(Some(403), Some("FORBIDDEN")), true, false, "a refusal of the service itself is its answer, /v2 would say the same"),
+            (failure(Some(404), None), true, false, "a not found is an answer"),
+            (failure(Some(401), None), true, false, "a 401 goes to the session renewal, not to /v2"),
+        ];
+        for (f, repeatable, want, why) in cases {
+            assert_eq!(super::v3_falls_back(&f, repeatable), want, "{:?}: {}", f.status, why);
+        }
+    }
+
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
+
+    /// A local API: every request is recorded as (path, captcha header); `/v3/...` answers with `v3`,
+    /// anything else with 200 `{"from":"v2"}`.
+    async fn serve_routes(v3: (u16, &'static str)) -> (String, Seen) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let seen: Seen = Default::default();
+        let log = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 8192];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let path = head.split_whitespace().nth(1).unwrap_or_default().to_string();
+                    let ticket = head
+                        .lines()
+                        .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("x-captcha-token")).map(|(_, v)| v.trim().to_string()));
+                    let (status, body) = if path.starts_with("/v3/") { v3 } else { (200, r#"{"from":"v2"}"#) };
+                    log.lock().unwrap().push((path, ticket));
+                    let reply = format!(
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        (root, seen)
+    }
+
+    #[tokio::test]
+    async fn the_flag_picks_v3_with_its_ticket_and_a_refusal_falls_back_to_v2() {
+        const REFUSED: &str = r#"{"statusCode":403,"code":"CAPTCHA_REQUIRED","reason":"missing","message":"x"}"#;
+        const BROKEN: &str = r#"{"statusCode":503,"message":"x"}"#;
+        // (v3 answer, flag on, method, path, answer from, requests seen, why this case is pinned)
+        type Case = ((u16, &'static str), bool, &'static str, &'static str, &'static str, &'static [(&'static str, Option<&'static str>)], &'static str);
+        let cases: [Case; 5] = [
+            ((200, r#"{"from":"v3"}"#), false, "GET", "/friends", "v2", &[("/v2/friends", None)], "flag off: only /v2, no ticket leaves the launcher"),
+            ((200, r#"{"from":"v3"}"#), true, "GET", "/friends", "v3", &[("/v3/friends", Some("tk.1"))], "flag on: /v3 with the ticket in its header"),
+            ((403, REFUSED), true, "GET", "/friends", "v2", &[("/v3/friends", Some("tk.1")), ("/v2/friends", None)], "/v3 wants a captcha: the same call goes to /v2"),
+            ((403, REFUSED), true, "POST", "/launcher/heartbeat", "v2", &[("/v3/launcher/heartbeat", Some("tk.1")), ("/v2/launcher/heartbeat", None)], "the gate refused before the service, so a write goes to /v2 as well"),
+            ((503, BROKEN), true, "GET", "/friends", "v2", &[("/v3/friends", Some("tk.1")), ("/v2/friends", None)], "/v3 is down: a read goes to /v2"),
+        ];
+        for (v3, routed, method, path, from, want, why) in cases {
+            let (root, seen) = serve_routes(v3).await;
+            let v2_base = format!("{root}/v2");
+            let v3_base = format!("{root}/v3");
+            let call = super::Call::new(path, method, None);
+            let target = routed.then_some((v3_base.as_str(), "tk.1"));
+            let got = super::exchange_routed(&v2_base, target, &call, None).await.expect(why);
+            assert_eq!(got["from"], from, "{why}");
+            let seen: Vec<(String, Option<String>)> = seen.lock().unwrap().clone();
+            let want: Vec<(String, Option<String>)> = want.iter().map(|(p, t)| (p.to_string(), t.map(str::to_string))).collect();
+            assert_eq!(seen, want, "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_write_that_v3_broke_is_not_sent_twice() {
+        let (root, seen) = serve_routes((500, r#"{"statusCode":500,"message":"x"}"#)).await;
+        let call = super::Call::new("/launcher/heartbeat", "POST", None);
+        let v3_base = format!("{root}/v3");
+        let got = super::exchange_routed(&format!("{root}/v2"), Some((v3_base.as_str(), "tk.1")), &call, None).await;
+        assert_eq!(got.expect_err("the write failed on /v3").status, Some(500), "the player gets the answer /v2 would have given to a broken write");
+        assert_eq!(seen.lock().unwrap().len(), 1, "a write that may have happened is never repeated on /v2");
     }
 
     #[test]
