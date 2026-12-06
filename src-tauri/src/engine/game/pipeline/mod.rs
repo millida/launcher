@@ -131,6 +131,8 @@ struct ModsOut {
     own_mod_jar: String,
     /// Why our mod is not in the build, for the launch's statistics.
     no_mod: &'static str,
+    /// What each step of this node took, for the launch's statistics.
+    laps: Vec<(&'static str, u64)>,
 }
 
 struct ModsAsk {
@@ -166,6 +168,7 @@ async fn mods_step(
     let w = who.get().await?;
     let s = skin.get().await?;
     work_begins();
+    let mut laps = ModLaps::start();
     let auth = &s.auth;
     // CustomSkinLoader is a client mod, so it can only be installed on modded
     // profiles; vanilla has no way to load custom skins without Yggdrasil.
@@ -197,7 +200,7 @@ async fn mods_step(
     match own_mod_action(pack_slug.is_some(), pack_mod, pack_mod_before, millida_mod_wanted(&profile)) {
         OwnMod::Place if modded => {
             let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
-            match ensure_millida_mod_with(&app, &profile, &w.nick, licensed, kill).await {
+            match ensure_millida_mod_with(&app, &profile, &w.nick, licensed, kill, &mut laps).await {
                 Ok(ModPlaced::Jar(jar)) => {
                     out.own_mod = true;
                     // Какой именно файл поехал в сборку: если он её и уронит, под
@@ -251,6 +254,7 @@ async fn mods_step(
             warn(&app, why);
         }
     }
+    laps.lap("skinMod");
     if touch_mods && modded {
         let gone = take_back_broken_boost_mods(&profile);
         if !gone.is_empty() {
@@ -278,6 +282,8 @@ async fn mods_step(
             );
         }
     }
+    laps.lap("rest");
+    out.laps = laps.list;
     Ok(Arc::new(out))
 }
 
@@ -677,6 +683,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         stop = until_cancelled() => return Err(stop),
     };
     let done = g.done();
+    let own_ms = |name: &str| done.iter().find(|d| d.name == name).map(|d| d.ended_ms.saturating_sub(d.began_ms));
     perf.graph(GraphFacts {
         plan_ms,
         prep_ms: g.elapsed().as_millis() as u64,
@@ -684,9 +691,12 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         nodes: done.len() as u32,
         warm,
         deps,
-        auth_ms: done.iter().find(|d| d.name == "auth").map(|d| d.ended_ms.saturating_sub(d.began_ms)),
+        auth_ms: own_ms("auth"),
         no_mod: mods.no_mod,
         mod_token: "",
+        mods_ms: own_ms("mods"),
+        deps_ms: own_ms("deps"),
+        mods_laps: mods.laps.clone(),
     });
     drop(g);
 

@@ -107,6 +107,8 @@
 :root:root .sv-stage .lobby-char.shop-stage { z-index: 1; }
 :root:root .lobby-char.shop-stage { position: absolute; inset: 0; left: 0; top: 0; bottom: 0; width: 100%; z-index: 1; }
 .sv-stage.is-flat .lobby-char { visibility: hidden; }
+.sv-stage.is-loading .lobby-char { visibility: hidden; }
+.sv-stage-load { position: absolute; top: 14px; right: 14px; z-index: 2; width: 18px; height: 18px; border-color: var(--m-fg); border-top-color: transparent; }
 .sv-stand-foot { position: relative; z-index: 3; display: flex; align-items: center; gap: 14px; padding: 14px 16px 16px; background: var(--m-surface-2); }
 .sv-stand-id { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
 .sv-stand-name { font-size: 22px; font-weight: 900; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { useFestive } from '../../lib/festiveStore'
 import { festiveNow, seasonEnd } from '../../lib/festive'
 import { useDaily } from '../../state/daily'
 import { eventLeft } from '../daily/track'
 import { useCountdown } from '../daily/useCountdown'
+import { useOffscreenPause } from './useOffscreen'
 import { useT } from '../../i18n'
 import '../../styles/pixel/ny-shop.css'
 
@@ -17,71 +18,87 @@ function Part({ cls, children }: { cls: string; children: ReactNode }) {
   return <div className={'shsn-l shsn-m ' + cls}>{children}</div>
 }
 
+/** The countdown ticks every second: only the cloud redraws, not the layered figure. */
+function Cloud({ end }: { end: number }) {
+  const t = useT()
+  const left = useCountdown(end, true)
+  return (
+    <div className="shsn-cloudwrap">
+      <div className="shsn-cloud">
+        <span>{t('До конца события')}</span>
+        <b>{eventLeft(left)}</b>
+      </div>
+      <i className="shsn-tail" aria-hidden="true" />
+    </div>
+  )
+}
+
+/** Layered figure; its endless transform loops stop while it is scrolled out of sight. */
+function Figure({ onBroken }: { onBroken: () => void }) {
+  const ref = useOffscreenPause<HTMLDivElement>()
+  return (
+    <div ref={ref} className="shsn-fig" aria-hidden="true">
+      <Layer name="shadow" onError={onBroken} />
+      <Part cls="shsn-jump">
+        <Part cls="shsn-breath">
+          <Part cls="shsn-arm-r">
+            <Layer name="arm_r" />
+          </Part>
+          <Layer name="body" />
+          <Part cls="shsn-look">
+            <Layer name="head" />
+            <Part cls="shsn-eyes">
+              <Layer name="eyes" />
+            </Part>
+            <Part cls="shsn-hat">
+              <Layer name="hat" />
+              <Part cls="shsn-pomjump">
+                <Part cls="shsn-pom">
+                  <Layer name="pompom" />
+                </Part>
+              </Part>
+            </Part>
+          </Part>
+          <Layer name="scarf" />
+          <Part cls="shsn-tailjump">
+            <Part cls="shsn-tail-l">
+              <Layer name="scarf_tail" />
+            </Part>
+          </Part>
+          <Part cls="shsn-shake">
+            <Layer name="arm_l" />
+            <Layer name="clock" />
+            <Part cls="shsn-spin">
+              <Part cls="shsn-tick">
+                <Layer name="hand" />
+              </Part>
+            </Part>
+          </Part>
+        </Part>
+      </Part>
+    </div>
+  )
+}
+
 /**
  * Снеговик Millida в шапке магазина (новогодний сезон 01.12–20.01), собранный из слоёв: дышит, смотрит на часы в руке и на зрителя, трясёт часами, иногда машет, раз в 8 секунд подпрыгивает. Только transform, слои совмещены пиксель в пиксель;
  * схема и тайминги — в README снеговика. Рядом облачко «До конца события» с обратным отсчётом.
  * Нет картинок — блока нет, а не пустая рамка.
  */
-export function ShopSnowman() {
-  const t = useT()
+// Memoized: the shop screen redraws on every service answer, the figure has nothing to redraw.
+export const ShopSnowman = memo(function ShopSnowman() {
   const season = useFestive((s) => s.season)
   const status = useDaily((s) => s.status)
   const [broken, setBroken] = useState(false)
   const active = season !== null && !broken
   const sent = status?.season?.endsAt ? Date.parse(status.season.endsAt) : NaN
   const end = Number.isFinite(sent) ? sent : seasonEnd(festiveNow())
-  const left = useCountdown(end, active)
 
   if (!active) return null
   return (
     <div className="shsn">
-      <div className="shsn-cloudwrap">
-        <div className="shsn-cloud">
-          <span>{t('До конца события')}</span>
-          <b>{eventLeft(left)}</b>
-        </div>
-        <i className="shsn-tail" aria-hidden="true" />
-      </div>
-      <div className="shsn-fig" aria-hidden="true">
-        <Layer name="shadow" onError={() => setBroken(true)} />
-        <Part cls="shsn-jump">
-          <Part cls="shsn-breath">
-            <Part cls="shsn-arm-r">
-              <Layer name="arm_r" />
-            </Part>
-            <Layer name="body" />
-            <Part cls="shsn-look">
-              <Layer name="head" />
-              <Part cls="shsn-eyes">
-                <Layer name="eyes" />
-              </Part>
-              <Part cls="shsn-hat">
-                <Layer name="hat" />
-                <Part cls="shsn-pomjump">
-                  <Part cls="shsn-pom">
-                    <Layer name="pompom" />
-                  </Part>
-                </Part>
-              </Part>
-            </Part>
-            <Layer name="scarf" />
-            <Part cls="shsn-tailjump">
-              <Part cls="shsn-tail-l">
-                <Layer name="scarf_tail" />
-              </Part>
-            </Part>
-            <Part cls="shsn-shake">
-              <Layer name="arm_l" />
-              <Layer name="clock" />
-              <Part cls="shsn-spin">
-                <Part cls="shsn-tick">
-                  <Layer name="hand" />
-                </Part>
-              </Part>
-            </Part>
-          </Part>
-        </Part>
-      </div>
+      <Cloud end={end} />
+      <Figure onBroken={() => setBroken(true)} />
     </div>
   )
-}
+})

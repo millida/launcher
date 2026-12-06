@@ -13,6 +13,7 @@ import type { ItemRef } from '../../lib/rubies'
 import { PxThumb } from './Sets'
 import { toneStyle } from './parts'
 import { rarityRank } from './rarity'
+import { useT } from '../../i18n'
 
 /**
  * Набор «на тебе» (магазин v3, 06.10.2026).
@@ -31,11 +32,20 @@ const LobbyCharacter = lazy(() => import('../lobby/LobbyCharacter').then((m) => 
 /** Скин игрока: из гардероба, иначе по нику. Смена скина или аккаунта (LOOK_EVENT) читает его заново:
  *  раньше первый ответ держался до перезапуска лаунчера. */
 let skinAsked: Promise<{ url: string; slim: boolean } | null> | null = null
-if (typeof window !== 'undefined') window.addEventListener(LOOK_EVENT, () => (skinAsked = null))
+/** The last answer, so a tile mounted later starts with it: without it every tile of the feed redrew once more. */
+let skinKnown: { signed: boolean; skin: { url: string; slim: boolean } } | null = null
+if (typeof window !== 'undefined')
+  window.addEventListener(LOOK_EVENT, () => {
+    skinAsked = null
+    skinKnown = null
+  })
 export function usePlayerSkin(): { url: string; slim: boolean } | null {
   const signed = useHasMillida()
   const lookTick = useLookTick()
-  const [skin, setSkin] = useState<{ url: string; slim: boolean } | null>(null)
+  const [skin, setSkin] = useState<{ url: string; slim: boolean } | null>(() => {
+    const known = skinKnown
+    return known && known.signed === signed ? known.skin : null
+  })
   useEffect(() => {
     let alive = true
     if (!skinAsked)
@@ -46,9 +56,13 @@ export function usePlayerSkin(): { url: string; slim: boolean } | null {
           skinAsked = null
           return null
         })
-    void skinAsked.then((r) => {
+    const asked = skinAsked
+    void asked.then((r) => {
       if (!alive) return
-      setSkin(r ?? { url: nickSkinUrl((getAccount() || { nick: '' }).nick || 'MHF_Steve'), slim: false })
+      const next = r ?? { url: nickSkinUrl((getAccount() || { nick: '' }).nick || 'MHF_Steve'), slim: false }
+      // A failed read or a look changed meanwhile clears skinAsked: such an answer is not remembered.
+      if (skinAsked === asked) skinKnown = { signed, skin: next }
+      setSkin((was) => (was && was.url === next.url && was.slim === next.slim ? was : next))
     })
     return () => {
       alive = false
@@ -76,6 +90,7 @@ export function ItemsFallback({ items }: { items: ItemRef[] }) {
 
 /** Где у фигуры ноги (доля высоты кадра): кадр живой сцены и снимка — в lobbyShopFrame / outfitSnapshot. */
 export const STAGE_FEET = 0.86
+const LOADER_GIVE_UP_MS = 8000
 export const SHOT_FEET = 0.82
 
 const SPARKS: [number, number, number][] = [
@@ -100,7 +115,21 @@ export function SceneBack({ feet }: { feet: number }) {
 }
 
 /** Живая сцена набора. Засыпает, пока её не видно. */
-export function ShopStage({ on, items, className = '', placeholder }: { on: boolean; items: ItemRef[]; className?: string; placeholder?: ReactNode }) {
+export function ShopStage({
+  on,
+  items,
+  className = '',
+  placeholder,
+  loader,
+}: {
+  on: boolean
+  items: ItemRef[]
+  className?: string
+  placeholder?: ReactNode
+  /** Окно вещи: пока модель грузится — пустая сцена и значок загрузки в углу, без плоского снимка. */
+  loader?: boolean
+}) {
+  const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   const [vis, setVis] = useState(true)
   const [dressed, setDressed] = useState<{ key: string; n: number } | null>(null)
@@ -122,19 +151,28 @@ export function ShopStage({ on, items, className = '', placeholder }: { on: bool
   useEffect(() => {
     setSettled(false)
     if (!ready) return
-    const t = window.setTimeout(() => setSettled(true), 280)
-    return () => window.clearTimeout(t)
+    const timer = window.setTimeout(() => setSettled(true), 280)
+    return () => window.clearTimeout(timer)
   }, [ready, key])
   const flat = !!items.length && (failed || !allowed || !settled)
+  // Without a WebGL context the figure never dresses: after a while the flat preview comes back instead of an endless spinner.
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    setSlow(false)
+    if (!loader) return
+    const timer = window.setTimeout(() => setSlow(true), LOADER_GIVE_UP_MS)
+    return () => window.clearTimeout(timer)
+  }, [loader, key])
+  const loading = !!loader && flat && allowed && !failed && !slow
   return (
-    <div ref={ref} className={'sv-stage ' + className + (failed || !allowed ? ' is-flat' : '')}>
+    <div ref={ref} className={'sv-stage ' + className + (failed || !allowed ? ' is-flat' : '') + (loading ? ' is-loading' : '')}>
       <SceneBack feet={STAGE_FEET} />
       {want3d ? (
         <Suspense fallback={null}>
           <LobbyCharacter on={on && vis} shop dress={dress} onDressed={(n) => setDressed({ key, n })} />
         </Suspense>
       ) : null}
-      {flat ? (placeholder ?? <ItemsFallback items={items} />) : null}
+      {loading ? <span className="spin sv-stage-load" role="status" aria-label={t('Загрузка')} /> : flat ? (placeholder ?? <ItemsFallback items={items} />) : null}
     </div>
   )
 }

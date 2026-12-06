@@ -42,7 +42,7 @@ import { registerUnloadHold } from '../lib/unloadHold'
 import { useFriends } from './friends'
 import { api } from '../lib/api'
 import { nickInRooms, useRooms, type VoiceMember } from './rooms'
-import { usePartyStore } from './party'
+import { partyWithOthers, usePartyStore } from './party'
 import { apiErrorText } from '../lib/apiError'
 import { trackFailure } from '../lib/telemetry'
 import { t, tx } from '../i18n'
@@ -185,6 +185,8 @@ let relayUnlisten: Array<() => void> = []
 /// The party whose voice the game took over; it comes back here when the game closes.
 let handedOff = ''
 const SPEAKING_LEVEL = 0.02
+/** The party's voice, through the relay or the fallback mesh: one path tells it from a call or a group. */
+const PARTY_VOICE_PATH = '/party'
 
 const st = () => useCall.getState()
 
@@ -699,7 +701,7 @@ export async function joinPartyVoice(partyId: string, startMuted = false) {
   if (reason === null) return
   trackFailure('call', new Error(reason), { step: 'party_relay' })
   showToast(t('Голос через сервер Millida недоступен: {reason}. Включаю запасной режим', { reason: tx(reason) }), 'error')
-  return joinVoice(partyId, t('Пати'), '/party')
+  return joinVoice(partyId, t('Пати'), PARTY_VOICE_PATH)
 }
 
 function relayFlags(flags: PeerFlags) {
@@ -753,7 +755,7 @@ async function joinRelayVoice(partyId: string, startMuted = false): Promise<stri
     callId: partyId,
     roomId: partyId,
     roomTitle: t('Пати'),
-    voicePath: '/party',
+    voicePath: PARTY_VOICE_PATH,
     // С незнакомцами из поиска голос подключается сам, но микрофон открывает человек.
     muted: cur.ptt || startMuted,
   })
@@ -1137,6 +1139,25 @@ export function fmtCallTime(ms: number): string {
   const h = Math.floor(m / 60)
   const mm = h ? String(m % 60).padStart(2, '0') : String(m)
   return (h ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0')
+}
+
+/**
+ * The talk is the voice of the party I am in together with others: its mic and sound switches
+ * sit in the lobby's party panel, so the floating call panel would only repeat them. A screen or
+ * camera shown in the fallback mesh has nowhere else to be watched and keeps the panel up.
+ */
+export function usePartyVoiceDocked(): boolean {
+  const room = useCall((s) =>
+    s.status !== 'idle' &&
+    s.mode === 'room' &&
+    s.voicePath === PARTY_VOICE_PATH &&
+    !s.sharing &&
+    !s.camOn &&
+    !s.parts.some((p) => p.screen || p.cam)
+      ? s.roomId
+      : '',
+  )
+  return usePartyStore((s) => room !== '' && s.party?.id === room && partyWithOthers(s.party))
 }
 
 /** Экран, который сейчас показывают: в группе он может быть не один. */

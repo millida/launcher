@@ -46,6 +46,7 @@ mock.module('../ipc/commands', () => ({
     return staged
   },
   updateStaged: async () => staged,
+  updateStableReturnStage: async () => null,
   // Патча в этих сценариях нет: обычный путь.
   updateDeltaStage: async () => {
     calls.deltaAsked++
@@ -75,7 +76,7 @@ mock.module('@tauri-apps/plugin-process', () => ({
   exit: async () => void calls.exit++,
   relaunch: async () => {},
 }))
-mock.module('./prefs', () => ({ readPref: (_k: string, d: string) => d, writePref: () => {}, hydratePrefs: async () => {} }))
+mock.module('./prefs', () => ({ readPref: (_k: string, d: string) => d, writePref: () => {}, hydratePrefs: async () => {}, flushPrefs: async () => {} }))
 mock.module('../state/ui', () => ({ showToast: (text: string, kind?: string) => void toasts.push([text, kind]) }))
 mock.module('./api', () => ({ openExt: () => {} }))
 mock.module('./crash', () => ({ reportError: async (_w: string, e: unknown) => void reported.push(e) }))

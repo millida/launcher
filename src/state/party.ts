@@ -87,9 +87,42 @@ const st = () => usePartyStore.getState()
 /** Only the newest answer may land: a slow reply to an old request must not roll the party back. */
 let loadSeq = 0
 
+const isPlain = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
+
+/**
+ * The previous value wherever the reply carries the same data, down to each member and chat line.
+ * Polls and realtime pokes mostly bring nothing new: a fresh object every time re-rendered the
+ * whole lobby and rebuilt the party's 3D seats on each of them.
+ */
+function keepEqual<T>(prev: T, next: T): T {
+  if (Object.is(prev, next)) return prev
+  if (Array.isArray(prev) && Array.isArray(next)) {
+    let same = prev.length === next.length
+    const out = next.map((v: unknown, i) => {
+      const kept = keepEqual(prev[i], v)
+      if (kept !== prev[i]) same = false
+      return kept
+    })
+    return (same ? prev : out) as T
+  }
+  if (isPlain(prev) && isPlain(next)) {
+    const keys = Object.keys(next)
+    let same = keys.length === Object.keys(prev).length
+    const out: Record<string, unknown> = {}
+    for (const k of keys) {
+      const kept = keepEqual(prev[k], next[k])
+      out[k] = kept
+      if (kept !== prev[k] || !(k in prev)) same = false
+    }
+    return (same ? prev : out) as T
+  }
+  return next
+}
+
 function applyParty(party: Party | null) {
   if (party) warmHeads(party.members.map((m) => m.nickname))
-  st().set({ party })
+  st().set({ party: keepEqual(st().party, party) })
 }
 
 export async function loadParty(): Promise<void> {
@@ -97,10 +130,11 @@ export async function loadParty(): Promise<void> {
   const seq = ++loadSeq
   const r = await api<PartyLoad>('/party')
   if (seq !== loadSeq || staleParty(st().party, r.party || null)) return
-  st().set({
+  const cur = st()
+  cur.set({
     me: r.me || '',
-    invites: Array.isArray(r.invites) ? r.invites : [],
-    safety: r.safety || { ageBracket: null, newAccount: false },
+    invites: keepEqual(cur.invites, Array.isArray(r.invites) ? r.invites : []),
+    safety: keepEqual(cur.safety, r.safety || { ageBracket: null, newAccount: false }),
     loaded: true,
   })
   applyParty(r.party || null)

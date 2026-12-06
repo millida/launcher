@@ -85,7 +85,7 @@ export function ItemStage({ item }: { item: ItemRef }) {
   if (FLAT.has(item.slot)) return <ItemShot item={item} big />
   return (
     <>
-      <ShopStage on items={[item]} placeholder={<ItemShot item={item} big chip={false} />} />
+      <ShopStage on loader items={[item]} placeholder={<ItemShot item={item} big chip={false} />} />
       <RarityChip rarity={item.rarity} />
     </>
   )

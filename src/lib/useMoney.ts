@@ -49,9 +49,11 @@ export async function loadMoney(): Promise<void> {
 export async function refreshMoney(): Promise<MoneyView | null> {
   const seq = useMoneyStore.getState().seq
   const view = await fetchView()
-  if (useMoneyStore.getState().seq !== seq) return useMoneyStore.getState().view
-  if (view) useMoneyStore.setState({ view })
-  return view ?? useMoneyStore.getState().view
+  const was = useMoneyStore.getState().view
+  if (useMoneyStore.getState().seq !== seq) return was
+  // An unchanged answer keeps the old object: every subscribed screen would redraw for nothing.
+  if (view && JSON.stringify(view) !== JSON.stringify(was)) useMoneyStore.setState({ view })
+  return useMoneyStore.getState().view ?? view
 }
 
 useI18n.subscribe((s, was) => {
@@ -67,11 +69,14 @@ function ensureMoney(): void {
   if (!s.prices && !s.loading && Date.now() - s.failedAt > RETRY_AFTER_MS) void loadMoney()
 }
 
+/// Redraws on the price list and the account money only: `loading` flips on every price load, and a
+/// whole-store subscription redrew the entire shop synchronously inside the fetch callback.
 export function useMoney(): MoneyState {
   useLocale()
-  const state = useMoneyStore()
-  useEffect(ensureMoney, [state.prices, state.loading])
-  return state
+  const account = useMoneyStore((s) => s.view)
+  const list = useMoneyStore((s) => s.prices)
+  useEffect(ensureMoney, [list])
+  return { ...useMoneyStore.getState(), view: account, prices: list }
 }
 
 const view = () => useMoneyStore.getState().view

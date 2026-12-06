@@ -305,6 +305,15 @@ pub fn take_window_resume() -> crate::background::WindowResume { crate::backgrou
 #[tauri::command]
 pub fn remember_beat(path: String, body: serde_json::Value) -> Result<(), String> { crate::background::remember_beat(path, body) }
 
+/// A launcher beat over the core's socket: "sent" or "same" when the server has it, "http" to send it the old way.
+#[tauri::command]
+pub async fn realtime_beat(body: serde_json::Value) -> Result<&'static str, String> {
+    if !body.is_object() || body.to_string().len() > crate::background::MAX_BEAT_BYTES {
+        return Err("bad beat".into());
+    }
+    Ok(crate::realtime_core::beat(crate::realtime_core::BEAT_METHOD, &body).await.as_str())
+}
+
 #[tauri::command]
 pub async fn set_tray_last_build(build: String) -> Result<(), String> {
     super::blocking(move || crate::tray::set_last_build(&build)).await?
@@ -372,6 +381,11 @@ pub fn update_fallback_run(
     restart: Option<bool>,
 ) -> Result<engine::FallbackInstall, String> {
     engine::fallback_run(&app, &path, restart.unwrap_or(true))
+}
+
+#[tauri::command]
+pub async fn update_stable_return_stage(app: tauri::AppHandle) -> Result<Option<engine::FallbackInstall>, String> {
+    engine::stable_return_stage(&app).await
 }
 
 /// Called right before the player's own "Update": the relaunched build then
