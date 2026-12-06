@@ -12,10 +12,12 @@ import {
   updateFallbackCheck,
   updateFallbackRun,
   updateFallbackStage,
+  updateStableReturnStage,
   updateStaged,
+  type FallbackInstall,
   type FallbackUpdate,
 } from '../ipc/commands'
-import { readPref } from './prefs'
+import { flushPrefs, readPref } from './prefs'
 import { showToast } from '../state/ui'
 import { useUpdate } from '../state/update'
 import { openExt } from './api'
@@ -754,17 +756,39 @@ export async function applyFallback(): Promise<void> {
       return
     }
     st.set({ busy: false })
-    showToast(
-      /\.(deb|rpm)$/i.test(res.path)
-        ? t('Обновление скачано — подтверди установку в открывшемся установщике пакетов')
-        : t('Обновление скачано — замени приложение файлом из открытой папки'),
-    )
+    showToast(manualInstallHint(res.path))
   } catch (e) {
     st.set({ busy: false, failed: true })
     if (noticeIfTranslocated(e)) return
     updateFailed('updater-fallback', e)
     showToast(t('Обновиться не вышло: {error}', { error: tx(e) }), 'error')
   }
+}
+
+function manualInstallHint(path: string): string {
+  return /\.(deb|rpm)$/i.test(path)
+    ? t('Обновление скачано — подтверди установку в открывшемся установщике пакетов')
+    : t('Обновление скачано — замени приложение файлом из открытой папки')
+}
+
+export async function prepareStableReturn(): Promise<FallbackInstall | null> {
+  if (!updatesAllowed()) return null
+  if (await updatesManagedOutside()) {
+    showToast(t('Обнови лаунчер в магазине приложений или командой: {command}', { command: FLATPAK_UPDATE_COMMAND }))
+    return null
+  }
+  return updateStableReturnStage()
+}
+
+export async function returnToStable(path: string): Promise<void> {
+  await flushPrefs()
+  await showAfterUpdate().catch((e) => void reportError('updater-show-after-update', e))
+  const res = await updateFallbackRun(path, true)
+  if (res.started) {
+    await quit()
+    return
+  }
+  showToast(manualInstallHint(res.path))
 }
 
 export async function applyUpdate(): Promise<void> {

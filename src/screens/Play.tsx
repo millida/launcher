@@ -123,17 +123,19 @@ export function Play({ on }: { on: boolean }) {
   const gameStopping = useGame((s) => s.stopping)
   // Ход подготовки к запуску — прямо на кнопке: скачиваем → запускаем → в игре.
   const prelaunch = useUi((s) => s.prelaunch)
-  const party = usePartyStore((s) => s.party)
-  const partyMe = usePartyStore((s) => s.me)
-  const inParty = partyWithOthers(party)
-  const partyMember = inParty && !isLeader(party, partyMe)
-  const partyReady = partyMember && !!party?.members.find((m) => m.userId === partyMe)?.ready
+  // Only the facts the lobby shows: a chat line, a voice change or a poll must not re-render the whole screen.
+  const inParty = usePartyStore((s) => partyWithOthers(s.party))
+  const partyMember = usePartyStore((s) => partyWithOthers(s.party) && !isLeader(s.party, s.me))
+  const meReady = usePartyStore((s) => !!s.party?.members.find((m) => m.userId === s.me)?.ready)
+  const partyReady = partyMember && meReady
+  const roomOpen = usePartyStore((s) => !!s.party?.room?.open)
+  const partyTarget = usePartyStore((s) => (s.party?.target ? s.party.target.title : null))
   const searching = useMateSearch((s) => s.searching)
   // Лобби в режиме пати (владелец 12.10.2026): идёт поиск или пати собрана —
   // баннер, плитки и сундук уходят, на их месте состав, голос и чат.
-  const social = inParty || searching || !!party?.room?.open
+  const social = inParty || searching || roomOpen
   // Пати договорилась о другом, чем стоит у меня: плашка показывает общий выбор.
-  const partyGoes = (inParty || party?.room?.open) && party?.target ? party.target.title : null
+  const partyGoes = (inParty || roomOpen) && partyTarget !== null ? partyTarget : null
   const hoursOf = (name: string) => playStats.builds.find((b) => b.key === name) || null
 
   useEffect(() => {
@@ -422,7 +424,7 @@ export function Play({ on }: { on: boolean }) {
                     <>
                       {partyMember ? (partyReady ? t('Не готов') : t('Готов')) : t('Играть')}
                       {/* В пати кнопка говорит, что запустит (владелец 12.10.2026). */}
-                      <span className="play-what">{party?.target ? party.target.title : mode ? modeTitle : t('Куда идём?')}</span>
+                      <span className="play-what">{partyTarget !== null ? partyTarget : mode ? modeTitle : t('Куда идём?')}</span>
                     </>
                   ) : (
                     <>

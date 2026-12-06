@@ -49,6 +49,7 @@ const LIVE_BEAT_EVERY: Duration = Duration::from_secs(90);
 /// The longest wait between beats while the server keeps failing.
 const BEAT_FAIL_CAP: Duration = Duration::from_secs(600);
 const LIVE_BEAT_PATH: &str = "/launcher/heartbeat";
+const PRESENCE_BEAT_PATH: &str = "/friends/presence/heartbeat";
 const SAMPLE_EVERY: Duration = Duration::from_secs(30 * 60);
 /// WebView2 processes take a moment to exit after the window is gone.
 const SAMPLE_AFTER_UNLOAD: Duration = Duration::from_secs(20);
@@ -64,7 +65,7 @@ const REPLAY_CHUNK: usize = 30;
 const REPLAY_PAUSE: Duration = Duration::from_millis(20);
 const MAX_LINKS: usize = 8;
 const MAX_SCREEN: usize = 64;
-const MAX_BEAT_BYTES: usize = 4096;
+pub const MAX_BEAT_BYTES: usize = 4096;
 const BEAT_PATHS: &[&str] = &["/friends/presence/heartbeat", "/launcher/heartbeat"];
 
 static UNLOADED: AtomicBool = AtomicBool::new(false);
@@ -750,6 +751,9 @@ fn spread() -> f64 {
 async fn send_beat() -> Result<(), String> {
     let Some((path, body)) = lock(&BEAT).clone() else { return Ok(()) };
     let body = beat_body(body);
+    if path == PRESENCE_BEAT_PATH && crate::realtime_core::beat(crate::realtime_core::PRESENCE_METHOD, &body).await != crate::realtime_core::Outcome::Http {
+        return Ok(());
+    }
     crate::engine::millida_api_auth_in(path, "POST".into(), Some(body), None, None, None).await.map(drop)
 }
 
@@ -772,6 +776,9 @@ async fn send_live_beat(playing: bool) -> Result<(), String> {
     }
     let Some(body) = lock(&LIVE_BEAT).clone() else { return Ok(()) };
     let body = live_beat_body(body, playing);
+    if crate::realtime_core::beat(crate::realtime_core::BEAT_METHOD, &body).await != crate::realtime_core::Outcome::Http {
+        return Ok(());
+    }
     crate::engine::millida_api_auth_in(LIVE_BEAT_PATH.into(), "POST".into(), Some(body), None, None, None).await.map(drop)
 }
 

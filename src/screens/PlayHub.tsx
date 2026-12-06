@@ -1,5 +1,5 @@
 import { useTopBar } from '../state/topbar'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { modeBackground, modeLook } from '../components/playhub/modeArt'
 import { modeScene } from '../components/iso/modeScenes'
@@ -67,6 +67,7 @@ import { LoadFail } from '../components/loadfail/LoadFail'
 import { TIERS_SECTION_PUBLIC } from '../lib/tiersSection'
 import { ARCANIA2_SLUG, ARCANIA_SLUG, isArcania2, useArcania2Live, withoutArcaniaLegacy } from '../lib/arcaniaRelease'
 import { enterArcania } from '../components/arcania/transition'
+import { BEDROCK_PLATFORM, useEdition } from '../state/edition'
 
 /**
  * «Во что играем», версия 6 (владелец 30.09.2026, 15:06 — те же блоки и
@@ -321,6 +322,8 @@ function AllServers({ current, onPick }: { current: LobbyMode | null; onPick: (s
 
 const isArcania = (p: HubPack) => /arcania/i.test(p.slug || p.title)
 
+const BedrockPanel = lazy(() => import('../components/playhub/BedrockPanel').then((m) => ({ default: m.BedrockPanel })))
+
 export function PlayHub({ on }: { on?: boolean }) {
   const t = useT()
   const arc2 = useArcania2Live()
@@ -351,6 +354,8 @@ export function PlayHub({ on }: { on?: boolean }) {
   const all = useHubTab((s) => s.all)
   const setAll = useHubTab((s) => s.setAll)
   const section = useHubTab((s) => s.section)
+  const edition = useEdition((s) => s.edition)
+  const setEdition = useEdition((s) => s.set)
   // Ушли с экрана — следующий заход снова сверху. Layout-эффект: его
   // очистка идёт раньше, чем `Mods` при переходе `setScreen('mods')` успеет
   // выставить вкладку, — обычный useEffect затирал бы её.
@@ -544,14 +549,17 @@ export function PlayHub({ on }: { on?: boolean }) {
       useLobby.setState({ hubTarget: null })
     }
   }, [hubTarget, allPacks])
+  useEffect(() => {
+    if (section && edition === 'bedrock') setEdition('java')
+  }, [section, edition])
   // Вход снаружи к разделу (openHubTab('modes'), openHubTab('builds')) — прокрутка к нему.
   useEffect(() => {
-    if (!section || all || openCat || pageId) return
+    if (!section || all || openCat || pageId || edition === 'bedrock') return
     // «Мой сервер» и «Arcania Labs» теперь карточки «Для тебя».
     const id = section === 'server' || section === 'try' ? 'foryou' : section
     requestAnimationFrame(() => document.getElementById('hub-sec-' + id)?.scrollIntoView({ block: 'start' }))
     useHubTab.setState({ section: null })
-  }, [section, all, openCat, pageId])
+  }, [section, all, openCat, pageId, edition])
 
   const playPvp = async (version: string) => {
     if (!hasTauri()) {
@@ -772,8 +780,29 @@ export function PlayHub({ on }: { on?: boolean }) {
       </>,
     )
 
+  const editionSwitch = BEDROCK_PLATFORM ? (
+    <div className="segs" role="group" aria-label={t('Издание Minecraft')}>
+      {(['java', 'bedrock'] as const).map((e) => (
+        <button key={e} className={'seg' + (edition === e ? ' on' : '')} aria-pressed={edition === e} data-sound="nav" data-track={'edition_' + e} onClick={() => setEdition(e)}>
+          {e === 'java' ? 'Java' : 'Bedrock'}
+        </button>
+      ))}
+    </div>
+  ) : null
+
+  if (edition === 'bedrock')
+    return wrap(
+      <div className="hub-pane">
+        {editionSwitch}
+        <Suspense fallback={<HeroSkel />}>
+          <BedrockPanel on={!!on} />
+        </Suspense>
+      </div>,
+    )
+
   return wrap(
     <div className="hub-pane">
+      {editionSwitch}
       {/* Первый экран (владелец 30.09.2026), как на millida.net/katalog: поле,
           крупная «Найти». Текст поля — запрос каталога. */}
       {/* 1. Свои сборки обычными карточками с обложкой; нет сборок — полка

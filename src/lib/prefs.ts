@@ -69,6 +69,8 @@ const DURABLE = [
   'm-wp-mode',
   'm-wp-custom',
   'm-wp-gallery',
+  'm-edition',
+  'm-bedrock-hint',
 ] as const
 
 export type PrefKey = (typeof DURABLE)[number]

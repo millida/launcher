@@ -148,7 +148,10 @@ function Offer({ party, me, offer, now }: { party: Party; me: string; offer: Par
 
 function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me: string; leader: boolean }) {
   const t = useT()
-  const parts = useCall((s) => s.parts)
+  // This row's own flags only: a voice level of anyone in the talk must not re-render every row.
+  const peerHere = useCall((s) => s.parts.some((p) => p.userId === m.userId))
+  const peerSpeaking = useCall((s) => !!s.parts.find((p) => p.userId === m.userId)?.speaking)
+  const peerMuted = useCall((s) => !!s.parts.find((p) => p.userId === m.userId)?.muted)
   const callRoom = useCall((s) => s.roomId)
   const iSpeak = useCall((s) => s.speaking)
   const iMuted = useCall((s) => s.muted)
@@ -157,10 +160,10 @@ function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me:
   const [tune, setTune] = useState(false)
   const inVoice = callRoom === party.id
   const mine = m.userId === me
-  const part = inVoice && !mine ? parts.find((p) => p.userId === m.userId) : undefined
-  const heard = mine ? inVoice : !!part || party.voice.some((v) => v.userId === m.userId)
-  const speaking = mine ? inVoice && iSpeak : !!part && part.speaking
-  const muted = mine ? iMuted : part ? part.muted : !!party.voice.find((v) => v.userId === m.userId)?.muted
+  const part = inVoice && !mine && peerHere
+  const heard = mine ? inVoice : part || party.voice.some((v) => v.userId === m.userId)
+  const speaking = mine ? inVoice && iSpeak : part && peerSpeaking
+  const muted = mine ? iMuted : part ? peerMuted : !!party.voice.find((v) => v.userId === m.userId)?.muted
   const ready = m.role === 'leader' || (m.ready && !!party.target && sameIdentity(m.have, party.target))
   const nick = m.nickname || t('Игрок')
   // Громкость человека — через голос Millida: запасной режим её не знает.

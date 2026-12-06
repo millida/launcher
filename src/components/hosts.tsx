@@ -7,7 +7,7 @@ import { useDepPlan } from '../state/depPlan'
 import { useCrash } from '../state/crash'
 import { useBisect } from '../state/bisect'
 import { useServerDetail } from '../state/serverDetail'
-import { useCall } from '../state/call'
+import { useCall, usePartyVoiceDocked } from '../state/call'
 import { useLiveLog } from './liveLogStore'
 import { useMcNews } from './mcNewsStore'
 import { useWallpaperLibrary } from './wallpaperLibStore'
@@ -49,7 +49,14 @@ export const LiveLog = lazyHost(() => import('./LiveLog').then((m) => ({ default
 export const McNewsModal = lazyHost(() => import('./McNews').then((m) => ({ default: m.McNewsModal })), () => useMcNews((s) => s.open))
 export const WallpaperLibrary = lazyHost(() => import('./WallpaperLibrary').then((m) => ({ default: m.WallpaperLibrary })), () => useWallpaperLibrary((s) => s.open))
 export const ImageLightbox = lazyHost(() => import('./ImageLightbox').then((m) => ({ default: m.ImageLightbox })), () => useLightbox((s) => !!s.src))
-export const CallPanel = lazyHost(() => import('./CallPanel').then((m) => ({ default: m.CallPanel })), () => useCall((s) => s.status !== 'idle'))
+export const CallPanel = lazyHost(
+  () => import('./CallPanel').then((m) => ({ default: m.CallPanel })),
+  () => {
+    const live = useCall((s) => s.status !== 'idle')
+    const docked = usePartyVoiceDocked()
+    return live && !docked
+  },
+)
 export const RoomModals = lazyHost(() => import('./RoomManage').then((m) => ({ default: m.RoomModals })), () => useRooms((s) => !!s.manageId || s.createOpen))
 
 /** Помощник Милли / кнопка поддержки: появляется после простоя, не с первым кадром. */
