@@ -1,0 +1,67 @@
+.gm-top { position: relative; }
+.gm-hero {
+  position: relative;
+  height: 340px;
+  background: var(--m-inset);
+  overflow: hidden;
+  --px-n: 10px; clip-path: var(--px-10);
+}
+.gm-hero > img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; display: block; }
+
+.gm-poster {
+  position: absolute;
+  left: 24px;
+  top: 190px;
+  z-index: 2;
+  width: 180px;
+  height: 270px;
+  object-fit: cover;
+  background: var(--m-inset);
+  --px-n: 10px; clip-path: var(--px-10);
+}
+#s-playhub .gm-panel {
+  display: flex;
+  min-height: 150px;
+  margin-top: 10px;
+  padding: 20px 24px 22px 232px;
+  --px-n: 10px; clip-path: var(--px-10);
+}
+.gm-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gm-main h1 { font-size: 32px; font-weight: 800; letter-spacing: -.01em; line-height: 1.1; }
+.gm-tag { font-size: 15px; color: var(--m-fg-muted); }
+.gm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.gm-play { min-width: 180px; justify-content: center; }
+.gm-state { display: inline-flex; flex-basis: 100%; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: var(--m-fg); }
+.gm-note { display: flex; align-items: flex-start; gap: 8px; max-width: 560px; margin-top: 6px; font-size: 13px; line-height: 1.4; color: var(--m-fg-subtle); }
+.gm-note > svg { flex: none; }
+
+.gm-progress { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.gm-bar { width: 280px; height: 14px; background: var(--m-inset); clip-path: var(--px-4); }
+.gm-bar > span { display: block; height: 100%; background: var(--m-accent); transition: width 240ms linear; }
+.gm-bar-wait { animation: gm-wait 1.2s var(--m-ease-smooth) infinite; }
+@keyframes gm-wait { from { margin-left: 0; } to { margin-left: 92%; } }
+
+.gm-bd-logo > img { object-fit: contain; padding: 18%; }
+.gm-bd-play {
+  position: absolute; right: 10px; bottom: 10px;
+  display: grid; place-items: center; width: 34px; height: 34px;
+  color: var(--px-on-accent); background: var(--m-accent);
+  clip-path: var(--px-5);
+  opacity: 0; transition: opacity 120ms var(--m-ease-smooth);
+}
+.ph-card:focus-visible .gm-bd-play { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .ph-card:hover .gm-bd-play { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-bar-wait { animation: none; }
+}
+
+@media (max-width: 720px) {
+  .gm-hero { height: 200px; }
+  .gm-poster { left: 16px; top: 110px; width: 110px; height: 165px; }
+  #s-playhub .gm-panel { padding: 94px 16px 18px; }
+  .gm-main h1 { font-size: 26px; }
+  .gm-bar { width: 100%; }
+}

@@ -82,6 +82,7 @@ pub mod cloud_backups;
 pub mod party_voice;
 pub mod rewind;
 pub mod uninstall_report;
+pub mod bedrock;
 
 pub use core::*;
 pub use game::*;
@@ -93,3 +94,4 @@ pub use media::*;
 pub use cloud::*;
 pub use cloud_backups::*;
 pub use uninstall_report::*;
+pub use bedrock::*;

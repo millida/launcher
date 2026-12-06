@@ -14,6 +14,7 @@ import { CHEST_DROPS, PLUS_PASS } from '../daily/chestDrops'
 import { Shard, Timer } from './parts'
 import { ItemShot } from './Today'
 import { requestTry } from '../../lib/shopTry'
+import { openItemPreview } from './itemPreview'
 import { FragmentIcon } from './rarityUi'
 import { useOffscreenPause } from './useOffscreen'
 import '../../styles/pixel/plus-bundle.css'
@@ -263,7 +264,7 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
       {item ? (
         <span className="mo-arts">
           {art}
-          <button className="sv-card-pick mo-item" aria-label={item.name} disabled={busy} data-track="try_month_item" data-kind="item" data-id={item.code} onClick={() => (requestTry(item.code) ? undefined : onBuy())}>
+          <button className="sv-card-pick mo-item" aria-label={item.name} disabled={busy} data-track="try_month_item" data-kind="item" data-id={item.code} onClick={() => (requestTry(item.code) ? undefined : openItemPreview(item, { kind: 'month_item' }))}>
             <ItemShot item={item} />
           </button>
         </span>
