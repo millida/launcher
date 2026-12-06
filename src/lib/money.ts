@@ -1,5 +1,6 @@
 import { getLocale, getMarket, intlTag, t, type Locale } from '../i18n'
 import type { Market } from '../i18n/locales'
+import { siteUrl } from './siteUrl'
 
 export type MoneyCurrency = 'RUB' | 'USD' | 'INR'
 
@@ -246,15 +247,11 @@ export function shortfallText(s: MoneyShortfall): string {
   return t('Не хватает средств на балансе Millida — пополни и повтори')
 }
 
-const SITE_PREFIX: Partial<Record<Locale, string>> = { ru: '', en: '/en', 'pt-BR': '/pt-br', es: '/es', de: '/de', tr: '/tr', pl: '/pl' }
-
-/// The site keeps Russian at the root (`/ru/...` is a 404 there); a language the site lacks opens in English.
 export function topupUrl(ask: TopupAsk | null, locale: Locale = getLocale()): string {
-  const prefix = SITE_PREFIX[locale] ?? '/en'
   const q = new URLSearchParams({ tab: 'wallet' })
   if (ask && ask.amountMinor > 0) {
     q.set('topup', ask.currency)
     q.set('amount', String(Math.round(ask.amountMinor)))
   }
-  return 'https://millida.net' + prefix + '/profile?' + q.toString()
+  return siteUrl('/profile?' + q.toString(), locale)
 }

@@ -1424,7 +1424,7 @@ const ROUTES: [RegExp, Handler][] = [
   }],
   [/^\/launcher\/referrals\/lookup$/, () => ({ found: true, nickname: 'Daniil' })],
   [/^\/launcher\/referrals\/onboarding$/, ok],
-  [/^\/launcher\/plus\/subscribe$/, () => ({ subscriptionId: 'demo', paymentUrl: 'https://millida.net/profile#plus' })],
+  [/^\/launcher\/plus\/checkout$/, () => ({ checkoutPath: '/checkout/subscription/demo.preview', checkoutUrl: 'https://millida.net/checkout/subscription/demo.preview' })],
 
   [/^\/launcher\/top$/, (p) => boardTop(p)],
   // Лайк на доске топа: в демо не уходит на прод (там 401/429 по IP владельца).

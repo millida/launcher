@@ -1,6 +1,7 @@
 import { api } from './api'
 import { liveInterval } from './liveInterval'
 import { openPaymentUrl } from './openPayment'
+import { usdCentsCoveringKopecks } from './money'
 
 /**
  * Оплата одним шагом (разбор денег 29.11.2026, docs/NEW-YEAR-2026-API.md, раздел 12).
@@ -30,6 +31,16 @@ export function isPayStart(v: unknown): v is PayStart {
 
 /** Сколько человек заплатит на странице оплаты: недостающее, но не меньше минимального пополнения. */
 export const payAmountKopecks = (missingKopecks: number): number => Math.max(missingKopecks, MIN_TOPUP_KOPECKS)
+
+const MIN_USD_CENTS = 500
+const MAX_USD_CENTS = 100_000
+
+/// The same sum the service asks on the checkout: a dollar price list tops up in dollars.
+export function payAmount(missingKopecks: number, currency: 'RUB' | 'USD', rubPerUsd: number | null): { currency: 'RUB' | 'USD'; minor: number } | null {
+  if (currency === 'RUB') return { currency, minor: payAmountKopecks(missingKopecks) }
+  if (!rubPerUsd || rubPerUsd <= 0) return null
+  return { currency, minor: Math.min(Math.max(MIN_USD_CENTS, usdCentsCoveringKopecks(missingKopecks, rubPerUsd)), MAX_USD_CENTS) }
+}
 
 export async function payPack(pack: string, promo?: string): Promise<PayStart> {
   const res = await api<unknown>('/launcher/pay/pack', { method: 'POST', body: JSON.stringify(promo ? { pack, promo } : { pack }) })

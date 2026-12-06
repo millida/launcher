@@ -132,7 +132,7 @@ export function MilliPlusSheet() {
     setDia(diamond)
     resetPlusTerm()
   }
-  const buy = () => void useDaily.getState().startPlus(tier, undefined, plusTermMonths(tier))
+  const buy = () => void useDaily.getState().startPlus(tier, plusTermMonths(tier))
   return (
     <div className={'mps lp' + (dia ? ' is-diamond' : '')} role="dialog" aria-label={t('Милли с PLUS')} data-src={src}>
       <button type="button" className="mps-x" aria-label={t('Закрыть')} onClick={closeSheet}>
