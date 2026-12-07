@@ -115,14 +115,14 @@ export function FriendRow({
       </span>
       <span className="fr-body">
         <span className="fr-nick">
-          {nick}
+          <bdi>{nick}</bdi>
           <StreakFire n={streak} />
-          {f.gameNick ? <span className="fr-gamenick">{' · ' + f.gameNick}</span> : null}
+          {f.gameNick ? <span className="fr-gamenick"> · <bdi>{f.gameNick}</bdi></span> : null}
         </span>
         <span className={'fr-status' + (f.online ? ' on' : '') + (f.place === 'web' ? ' web' : '')}>
           {f.online ? <span className="dot"></span> : null}
           {statusText(f)}
-          {f.playing && f.build ? <span className="fr-build">{f.build}</span> : null}
+          {f.playing && f.build ? <span className="fr-build"><bdi>{f.build}</bdi></span> : null}
         </span>
       </span>
       {hours ? (

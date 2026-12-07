@@ -26,8 +26,6 @@ import {
   loadModrinthPacks,
   loadOwnOnline,
   loadPackServer,
-  playVersions,
-  versionCover,
 } from '../components/playhub/data'
 import type { FeedSort, HubPack, LiveMode, ModeStats, ServerModeDef } from '../components/playhub/data'
 import { HeroSkel } from '../components/playhub/HubTop'
@@ -36,6 +34,7 @@ import { diskGet, diskSet } from '../lib/diskCache'
 import { backfillPackIcons } from '../lib/packIcons'
 import { setPackPrefetcher } from '../components/catalog/packPrefetch'
 import { MyBuildCard, useMyBuilds } from '../components/playhub/MyBuilds'
+import { VersionsView } from '../components/versions/VersionsView'
 import { ServerFeed } from '../components/playhub/ServerFeed'
 import { ServerTile, ServerTileSkel } from '../components/playhub/ServerTile'
 import { ModeTile } from '../components/playhub/ModeTile'
@@ -43,6 +42,7 @@ import { useHubTab } from '../components/playhub/hubTab'
 import type { HubSection } from '../components/playhub/hubTab'
 import { ALL_CATEGORIES, ANY_LOADER, ANY_VERSION, useMods } from '../state/mods'
 import { ForYou } from '../components/playhub/ForYou'
+import { HostBanner } from '../components/playhub/HostBanner'
 import { HubServers } from '../components/playhub/HubServers'
 import { PlayTogether } from '../components/playhub/PlayTogether'
 import { CatalogPane } from './Mods'
@@ -98,19 +98,6 @@ function CardSkel({ n }: { n: number }) {
     </>
   )
 }
-
-const img = (src: string | null | undefined) =>
-  src ? (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      draggable={false}
-      onError={(e) => {
-        e.currentTarget.style.visibility = 'hidden'
-      }}
-    />
-  ) : null
 
 function Players({ n, approx }: { n: number; approx?: boolean }) {
   return (
@@ -803,6 +790,8 @@ export function PlayHub({ on }: { on?: boolean }) {
   return wrap(
     <div className="hub-pane">
       {editionSwitch}
+      {/* Опыт host_banner, группа b: баннер хостинга первым на экране, плитка в «Рекомендациях» уходит. */}
+      <HostBanner />
       {/* Первый экран (владелец 30.09.2026), как на millida.net/katalog: поле,
           крупная «Найти». Текст поля — запрос каталога. */}
       {/* 1. Свои сборки обычными карточками с обложкой; нет сборок — полка
@@ -837,31 +826,7 @@ export function PlayHub({ on }: { on?: boolean }) {
         : head(
             'builds',
             'Minecraft',
-            <div className="hub-grid one" data-section="versions" data-src="hub_card">
-              {playVersions().map((v, i) => (
-                <button
-                  key={v}
-                  className={'ph-card' + (sameMode(current, { kind: 'version', version: v }) ? ' on' : '')}
-                  data-sound="nav"
-                  data-kind="version"
-                  data-id={v}
-                  data-pos={i}
-                  onClick={() => {
-                    pick({ kind: 'version', version: v })
-                    setScreen('play')
-                  }}
-                >
-                  <span className="ph-card-art">
-                    {img(versionCover(v, i))}
-                    <span className="ph-ver">{v}</span>
-                  </span>
-                  <span className="ph-card-body">
-                    <b>{'Minecraft ' + v}</b>
-                    <span className="ph-card-meta">Fabric + Boost FPS</span>
-                  </span>
-                </button>
-              ))}
-            </div>,
+            <VersionsView />,
           )}
       <HubFind onSearch={(q) => openSection('modpack', q)} />
       {/* 3. Рекомендуем: хостинг, эксклюзивы, OneBlock, дальше лента в четыре ряда. */}

@@ -833,7 +833,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
         <CatalogNotice
           note={
             q || activeFilters(s)
-              ? { icon: 'i-search', title: t('Ничего не нашлось'), action: { label: t('Показать весь раздел'), onClick: () => s.reset() } }
+              ? { icon: 'i-search', title: t('Покажем весь раздел?'), action: { label: t('Показать всё'), onClick: () => s.reset() } }
               : { icon: 'i-inbox', title: t('Здесь пока пусто') }
           }
         />
@@ -986,7 +986,7 @@ function SkinsPane() {
           ))}
         </div>
       ) : !items.length ? (
-        <CatalogNotice note={{ icon: 'i-search', title: t('Ничего не нашлось'), action: tag || q ? { label: t('Все скины'), onClick: () => (useSkinTag.getState().set(null), setQ('')) } : undefined }} />
+        <CatalogNotice note={{ icon: 'i-search', title: tag || q ? t('Покажем все скины?') : t('Ничего не нашлось'), action: tag || q ? { label: t('Все скины'), onClick: () => (useSkinTag.getState().set(null), setQ('')) } : undefined }} />
       ) : (
         <>
           <div className="mr-skingrid">

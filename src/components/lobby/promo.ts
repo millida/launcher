@@ -7,7 +7,7 @@ import { RECS_UID_KEY, dayIndex, hashStr } from '../../lib/recsMix'
  */
 export type PromoSlide = 'collection' | 'abonent' | 'discord' | 'telegram' | 'anarchy' | 'arcania' | 'prisonrpg' | 'smp' | 'invite'
 
-export const PROMO_ORDER: PromoSlide[] = ['arcania', 'discord', 'telegram', 'smp', 'invite']
+export const PROMO_ORDER: PromoSlide[] = ['arcania', 'invite', 'discord', 'telegram', 'smp']
 /** Слайд держится 7 секунд (владелец 11.10.2026: «минута — слишком долго»); наведение держит. */
 export const PROMO_ROTATE_MS = 7_000
 

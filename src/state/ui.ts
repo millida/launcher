@@ -31,6 +31,7 @@ export type ModalId =
   | 'pjModal'
   | 'setModal'
   | 'accModal'
+  | 'amModal'
   | 'shotOverlay'
   | 'mpOverlay'
   | 'mgModal'
@@ -128,6 +129,7 @@ export const useUi = create<UiState>((set, get) => ({
     pjModal: emptyModal(),
     setModal: emptyModal(),
     accModal: emptyModal(),
+    amModal: emptyModal(),
     shotOverlay: emptyModal(),
     mpOverlay: emptyModal(),
     mgModal: emptyModal(),

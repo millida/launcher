@@ -31,9 +31,10 @@ import { enterArcania } from '../components/arcania/transition'
 import { installFromCatalog } from './catalogInstall'
 import { openGameFromLink } from './gameInvite'
 import { t } from '../i18n'
-import { normalizePartyCode, partyCodeOk, prettyPartyCode } from './party'
+import { normalizePartyCode, partyCodeOk } from './party'
 import { joinPartyByCode } from '../state/party'
 import { noted } from './noted'
+import { openHosting } from '../state/hostingEntry'
 
 function handle(raw: string) {
   let url: URL
@@ -76,7 +77,7 @@ function handle(raw: string) {
     return
   }
   if (action === 'hosting') {
-    setScreen('hosting')
+    openHosting('deeplink')
     return
   }
   if (action === 'play') {
@@ -193,12 +194,21 @@ function handle(raw: string) {
     const code = normalizePartyCode(rest || q.get('code') || '')
     if (!partyCodeOk(code)) return
     // Any web page can fire a millida:// link, and a party shares voice, so joining asks first.
-    void uiConfirm(t('Вступить в пати {code}?', { code: prettyPartyCode(code) }), {
+    // Ребёнку не нужен код: одна строка, одна кнопка, после входа — «{ник} с тобой» (владелец 06.12.2026).
+    void uiConfirm(t('Друг зовёт в компанию'), {
       title: 'Millida',
-      confirmLabel: t('Вступить'),
+      confirmLabel: t('Войти'),
       danger: false,
     }).then((ok) => {
-      if (ok) void joinPartyByCode(code).catch(() => {})
+      if (!ok) return
+      void joinPartyByCode(code)
+        .then((p) => {
+          if (!p) return
+          setScreen('play')
+          const lead = p.members.find((m) => m.userId === p.leaderId)
+          showToast(t('{nick} с тобой', { nick: lead?.nickname || t('Друг') }))
+        })
+        .catch(() => {})
     })
     return
   }

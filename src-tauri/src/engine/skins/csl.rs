@@ -196,6 +196,27 @@ fn absent_action(switch_on: bool, disabled_copy: bool, installed_before: bool) -
     }
 }
 
+/// The pinned CustomSkinLoader 15.0.1 patches SkinManager by bytecode protocol, and the
+/// game reworked it in 26.3: «Patch 'customskinloader:skin-manager-patch…' matched protocol
+/// 777 but did not modify any bytecode», a crash on every start (TheVazik, 07.12.2026).
+/// Such a game gets no CustomSkinLoader from the launcher; the Millida mod shows the skin.
+pub fn csl_fits_game(game_version: &str) -> bool {
+    let mut parts = game_version.split(['.', '-']);
+    let major = parts.next().and_then(|p| p.parse::<u32>().ok());
+    let minor = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+    match major {
+        Some(1) | None => true,
+        Some(26) => minor < 3,
+        Some(_) => false,
+    }
+}
+
+/// A launcher copy left in a build of such a game from before: it would crash the start.
+pub fn drop_unfit_csl(profile: &str) -> bool {
+    let jar = profile_dir(profile).join("mods").join(CSL_JAR);
+    jar.exists() && std::fs::remove_file(&jar).is_ok()
+}
+
 /// Modded profiles only: vanilla has nowhere to load a mod from.
 /// `licensed` means the launch runs on a Mojang account: only then may Mojang
 /// answer for this nickname — for a Millida or offline account the same name
@@ -494,6 +515,13 @@ pub fn in_game_skin_blocker(loader: &str, online: bool, want_skin: bool) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pinned_csl_is_not_put_into_games_it_cannot_patch() {
+        for (v, fits) in [("1.21.11", true), ("1.20.1", true), ("26.1.1", true), ("26.2", true), ("26.3", false), ("26.3.1", false), ("27.1", false), ("b1.7.3", true)] {
+            assert_eq!(csl_fits_game(v), fits, "{v}");
+        }
+    }
 
     /// A pack's own CustomSkinLoader switched off or deleted by the player is a
     /// «no» like the launcher's copy, whatever the file is called.

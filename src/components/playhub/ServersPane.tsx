@@ -13,6 +13,7 @@ import { blockArt } from './data'
 import { trackFailure } from '../../lib/telemetry'
 import { t, useT } from '../../i18n'
 import { LoadFail } from '../loadfail/LoadFail'
+import { openHosting } from '../../state/hostingEntry'
 
 /**
  * Вкладка «Мои серверы» хаба: свои серверы хостинга Millida (статус, «Зайти»,
@@ -80,7 +81,7 @@ function OwnCard({ s, onJoin, onStart }: { s: HostServer; onJoin: () => void; on
         <button className="btn md secondary" data-sound="open" data-track="invite_friends" onClick={() => setScreen('friends')}>
           <Icon id="i-users" /> {t('Позвать друзей')}
         </button>
-        <button className="btn md secondary" data-sound="open" data-track="server_manage" onClick={() => setScreen('hosting')}>
+        <button className="btn md secondary" data-sound="open" data-track="server_manage" onClick={() => openHosting('server_manage')}>
           <Icon id="i-server-cog" /> {t('Управлять')}
         </button>
       </span>
@@ -134,7 +135,7 @@ export function ServersPane({ on, onPlay, part }: { on: boolean; onPlay: (m: Lob
 
   // Создание: без аккаунта Millida — в «Хостинг», там вход; с аккаунтом —
   // сразу выбор тарифа на бесплатном.
-  const create = () => (hasMillidaAccount() ? setPicker(true) : setScreen('hosting'))
+  const create = () => (hasMillidaAccount() ? setPicker(true) : openHosting('servers_create'))
 
   const ownPart = !own ? null : (
     <>
@@ -178,7 +179,7 @@ export function ServersPane({ on, onPlay, part }: { on: boolean; onPlay: (m: Lob
           mode="create"
           focus="free"
           freeServer={null}
-          onOpenServer={() => setScreen('hosting')}
+          onOpenServer={() => openHosting('servers_open')}
           onClose={() => setPicker(false)}
           onDone={() => setTimeout(() => void load(), 1500)}
         />

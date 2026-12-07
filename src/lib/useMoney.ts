@@ -6,6 +6,7 @@ import { showToast } from '../state/ui'
 import {
   balanceOf,
   canAfford,
+  formatCompactMoney,
   formatMoney,
   goodsQuote,
   isMoneyView,
@@ -84,6 +85,8 @@ const prices = () => useMoneyStore.getState().prices
 
 export const accountCurrency = (): MoneyCurrency | null => view()?.displayCurrency ?? prices()?.displayCurrency ?? null
 
+export const rubPerUsd = (): number | null => view()?.rubPerUsd ?? prices()?.rubPerUsd ?? null
+
 export const plusQuote = (tier: 'PLUS' | 'DIAMOND'): Quote | null => prices()?.plus.find((p) => p.tier === tier)?.quote ?? null
 
 export const rubyQuote = (code: string): Quote | null =>
@@ -119,6 +122,12 @@ export const moneyText = (minor: number, currency: MoneyCurrency | null | undefi
 export function balanceText(): string | null {
   const b = balanceOf(view())
   return b ? formatMoney(b.minor, b.currency) : null
+}
+
+/// Same balance, short: for the header wallet, where a long sum must not push the buttons.
+export function balanceCompactText(): string | null {
+  const b = balanceOf(view())
+  return b ? formatCompactMoney(b.minor, b.currency) : null
 }
 
 export const affords = (q: Quote | null | undefined): boolean | null => canAfford(q, view())

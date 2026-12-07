@@ -12,6 +12,8 @@ import type { Rarity } from '../../lib/rubies'
 import '../../styles/pixel/pass.css'
 import { intlTag, useT } from '../../i18n'
 import { plusPrice, useMoney } from '../../lib/useMoney'
+import { Ruby } from '../Ruby'
+import type { DailyPass } from '../../lib/rubies'
 import { liteOn as liteNow } from '../../lib/liteMode'
 
 /**
@@ -312,11 +314,16 @@ export function SeasonPass({
   compact,
   newyear = false,
   extra,
+  pass,
+  onBuyPass,
   onClaim,
   onClaimAll,
   onPlus,
   onClose,
   below,
+  tier = null,
+  paidUntil = null,
+  onRenew,
 }: {
   cols: PassCol[]
   own: boolean
@@ -334,11 +341,20 @@ export function SeasonPass({
   newyear?: boolean
   /** Забрать есть что-то ещё (неделя, задания), когда клетки пусты. */
   extra?: { busy: boolean; onClaim: () => void } | null
+  /** Пропуск сезона из ответа службы: нет поля - кнопки нет. */
+  pass?: DailyPass | null
+  onBuyPass?: () => void
   onClaim: (day: number, row: Row) => void
   onClaimAll: () => void
   onPlus: () => void
   onClose?: () => void
   below?: ReactNode
+  /** Купленный уровень: плашка «Ты в PLUS / Diamond» в шапке. */
+  tier?: 'PLUS' | 'DIAMOND' | null
+  /** Конец оплаченного срока (ISO). */
+  paidUntil?: string | null
+  /** Продление: тот же путь, что у кнопок PLUS в магазине. */
+  onRenew?: () => void
 }) {
   const t = useT()
   useMoney()
@@ -385,8 +401,17 @@ export function SeasonPass({
     onClaimAll()
   }
 
+  const paidEnd = paidUntil ? new Date(paidUntil) : null
+  const paidMs = paidEnd && Number.isFinite(paidEnd.getTime()) ? paidEnd.getTime() - Date.now() : null
+  const tierDays = paidMs === null ? null : Math.max(0, Math.ceil(paidMs / 86_400_000))
+  const badge = !newyear && own && tier ? tier : null
+  const ending = !!badge && tierDays !== null && tierDays <= 3
+  const tierName = tier === 'DIAMOND' ? 'Diamond' : 'PLUS'
+  const renewPrice = tier ? plusPrice(tier) : null
+  const paidText = paidEnd && paidMs !== null ? paidEnd.toLocaleDateString(intlTag(), { day: 'numeric', month: 'long' }) : ''
+
   return (
-    <div className={'bp' + (compact ? ' compact' : '') + (own ? ' own' : '') + (newyear ? ' newyear' : '')}>
+    <div className={'bp' + (compact ? ' compact' : '') + (own ? ' own' : '') + (badge ? ' tier-' + badge.toLowerCase() : '') + (newyear ? ' newyear' : '')}>
       <div className="bp-stage" onPointerMove={parallax} onPointerLeave={parallaxOff}>
         {/* Героя сезона нет (замечания по магазину 13.11.2026): его колонна отдана ленте наград. */}
         <SeasonScene newyear={newyear} />
@@ -395,7 +420,7 @@ export function SeasonPass({
         <div className="bp-hero-main">
           <span className="bp-kicker">
             {t('Сезон')}
-            {endText ? <i>{t('до {date}', { date: endText })}</i> : null}
+            {endText && !badge ? <i>{t('до {date}', { date: endText })}</i> : null}
             {streak > 0 ? (
               <i className="bp-streak">
                 <Icon id="i-flame" />
@@ -403,6 +428,17 @@ export function SeasonPass({
               </i>
             ) : null}
           </span>
+          {badge ? (
+            <div className={'bp-tier ' + (badge === 'DIAMOND' ? 'diamond' : 'plus') + (ending ? ' ending' : '')}>
+              <b className="bp-tier-name">
+                <Icon id="i-crown" />
+                {t('Ты в {tier}', { tier: tierName })}
+              </b>
+              {paidText ? (
+                <small className="bp-tier-until">{ending && tierDays !== null ? t('Кончается через {n} дн.', { n: tierDays }) : t('до {date}', { date: paidText })}</small>
+              ) : null}
+            </div>
+          ) : null}
           <h2 className="bp-title">{newyear ? t('Новогодний календарь') : t('Пропуск сезона')}</h2>
           {newyear ? (
             <p className="bp-left">
@@ -446,6 +482,21 @@ export function SeasonPass({
               {timerText(left)}
             </b>
           )}
+          {!own && pass && !pass.owned && onBuyPass ? (
+            <button className="bp-plus bp-pass" disabled={busy} data-track="season_pass_buy" onClick={onBuyPass}>
+              <Ruby size={24} />
+              <span>
+                {t('Открыть')} · {pass.price.toLocaleString(intlTag())}
+              </span>
+            </button>
+          ) : null}
+          {ending && onRenew ? (
+            <button className={'bp-plus bp-renew ' + (badge === 'DIAMOND' ? 'diamond' : '')} data-track="plus_renew" onClick={onRenew}>
+              <Icon id="i-crown" />
+              <span>{renewPrice ? t('Продлить · {price}', { price: renewPrice }) : t('Продлить')}</span>
+            </button>
+          ) : null}
+          {own && !badge && pass?.includedInPlus && pass.via !== 'pass' ? <b className="bp-incl">{t('Входит в PLUS')}</b> : null}
           {!own ? (
             <button className="bp-plus" data-track="plus_subscribe" onClick={onPlus}>
               <Icon id="i-crown" />

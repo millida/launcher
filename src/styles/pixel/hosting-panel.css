@@ -25,7 +25,17 @@
   transition: background-color var(--m-t-fast);
 }
 .hp-balance > svg { width: 17px; height: 17px; color: var(--m-accent); }
-.hp-balance b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.hp-balance b { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: clip; max-width: 11ch; }
+/* Точка-индикатор: видна только когда сумма спрятана (узкая шапка), сумма тогда в подсказке. */
+.hp-balance { position: relative; max-width: 190px; }
+.hp-balance-dot { display: none; position: absolute; top: 5px; left: 22px; width: 6px; height: 6px; background: var(--m-accent); box-shadow: 0 0 0 2px var(--m-surface-2); }
+@media (max-width: 960px) {
+  .hp-balance { padding-left: 10px; }
+  .hp-balance b { display: none; }
+  .hp-balance-dot { display: block; }
+}
+/* Остальные кнопки шапки никогда не сжимаются и не заезжают под кошелёк. */
+.tb-actions > * { flex: none; }
 .hp-balance-add {
   display: grid;
   place-items: center;

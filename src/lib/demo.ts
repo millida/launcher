@@ -87,6 +87,9 @@ const demoQuote = (rubKopecks: number): Quote => {
 
 function demoMoney(): MoneyView {
   const usd = demoForeign()
+  // ?preview=user&bal=154000 — any ruble balance, to check how long sums sit in the header.
+  const bal = Number(new URLSearchParams(location.search).get('bal'))
+  const DEMO_BALANCE_KOPECKS = bal > 0 ? Math.round(bal * 100) : DEMO_BALANCE_KOPECKS_DEFAULT
   return {
     region: usd ? 'INTL' : 'RU',
     displayCurrency: usd ? 'USD' : 'RUB',
@@ -146,7 +149,8 @@ export const DEMO_NICK = 'SlavaMine'
 export const DEMO_UUID = '8f3c1a0e2b7d4e6a9c05d31f7a2b8e44'
 export const DEMO_UUID_DASHED = '8f3c1a0e-2b7d-4e6a-9c05-d31f7a2b8e44'
 /** Копейки: 1 489 ₽ на счету. */
-export const DEMO_BALANCE_KOPECKS = 148_900
+export const DEMO_BALANCE_KOPECKS_DEFAULT = 148_900
+export const DEMO_BALANCE_KOPECKS = DEMO_BALANCE_KOPECKS_DEFAULT
 
 /**
  * Скин демо-игрока: чистый стандартный (MHF_Steve через ручку голов). Раньше
@@ -641,7 +645,20 @@ async function rulesOf() {
  */
 let ladderItems: Promise<LiveItems> | null = null
 
+let demoPassOwned = false
+
+/** `&pass=1` — пропуск сезона продаётся (1 990), `&pass=b` — цена группы b (2 490), `&pass=plus` — куплен PLUS,
+ * `&pass=diamond` — куплен Diamond, `&pass=ending` — PLUS кончается через 2 дня (см. demoTier). */
 async function daily() {
+  const base = await dailyBase()
+  const mode = new URLSearchParams(location.search).get('pass')
+  if (!mode) return base
+  const price = mode === 'b' ? 2490 : 1990
+  const tiered = mode === 'plus' || mode === 'diamond' || mode === 'ending'
+  return { ...base, ...(demoPassOwned || tiered ? { plus: true } : {}), pass: { owned: demoPassOwned || tiered, price, arm: (mode === 'b' ? 'b' : 'a') as 'a' | 'b', includedInPlus: true, via: (tiered ? 'plus' : demoPassOwned ? 'pass' : null) as 'plus' | 'pass' | null } }
+}
+
+async function dailyBase() {
   const q = new URLSearchParams(location.search)
   // `&nyfire=zero|day1|fire5|burned|restored|late|lost|final|diamond` — календарь v3 с огоньком (demoLadder.ts), `&plus=plus|diamond` — с подпиской.
   if (ladderScenario()) {
@@ -937,22 +954,35 @@ function demoPartyNew() {
   return demoParty
 }
 /* Комнаты ботов в списке «Найти пати»: у каждой своя цель; пока я не в ней — она «открыта». */
-const DEMO_VANILLA = { kind: 'version', ref: '1.21.11', version: '1.21.11', title: 'Minecraft 1.21.11', game: '1.21.11' }
+// Адрес как в ownServer.ANARCHY: импорт оттуда замыкает круг демо ↔ состояние.
+const DEMO_ANARCHY = { kind: 'server', ref: 'mcru.me', version: '', title: 'Анархия MCRU', game: '1.21.11' }
 const demoRooms = () =>
   DEMO_BOTS.filter((b) => !demoParty || !demoParty.members.some((m: any) => m.userId === b.id)).map((b, i) => ({
     id: 'room-' + b.id,
     host: { userId: b.id, nickname: b.nick, avatarUrl: null },
-    target: i === 0 && b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_VANILLA,
+    target: i === 0 && b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_ANARCHY,
     size: 1,
     capacity: 3,
     since: Date.now() - (i + 1) * 47_000,
     members: [{ userId: b.id, nickname: b.nick, avatarUrl: null }],
   }))
+/** Комнаты ботов на цель из ключа `вид|ссылка|версия`: строка «Ищут компанию» в лобби. */
+function demoHere(key: string) {
+  const [kind, ref] = key.split('|')
+  const rooms = demoRooms().filter((r) => r.target.kind === kind && r.target.ref === ref)
+  const first = rooms[0]
+  return {
+    rooms: rooms.length,
+    people: rooms.reduce((n, r) => n + r.size, 0),
+    ...(first ? { roomId: first.id } : {}),
+    members: rooms.flatMap((r) => r.members).slice(0, 4),
+  }
+}
 /** Вхожу в комнату бота: он лидер, цель уже выбрана, остаётся отметиться готовым. */
 function demoJoinRoom(id: string) {
   const b = DEMO_BOTS.find((x) => 'room-' + x.id === id)
   if (!b) return false
-  const target = b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_VANILLA
+  const target = b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_ANARCHY
   demoParty = {
     id: 'demo-party', leaderId: b.id, capacity: 3, maxCapacity: 8, targetRev: 2, rev: 1, launch: null, target,
     members: [
@@ -963,7 +993,7 @@ function demoJoinRoom(id: string) {
     chat: [], proposal: null, room: { open: true, since: Date.now() - 60_000 },
   }
   demoSys(DEMO_NICK + ' зашёл')
-  demoLater(1400, () => demoSay(demoLine(b.id, b.nick, 'привет! жми «Готов» — и заходим')))
+  demoLater(1400, () => demoSay(demoLine(b.id, b.nick, 'привет, погнали!')))
   return true
 }
 function demoBotJoins(b: DemoBot) {
@@ -1043,7 +1073,36 @@ if (import.meta.env.DEV && typeof location !== 'undefined' && /[?&]party=invite(
   }, 2000)
 }
 
+/**
+ * Вещь в одно нажатие в `?preview=user`: служба отвечает «страница оплаты», через 6 с
+ * после открытия — «оплачено, вещь выдана». Только dev.
+ */
+const PAY_PATHS = /^\/launcher\/pay\/(item|pack|demo-[^/]+)$|^\/core\/wallet\/topups\/demo-[^/]+\/payment-init$/
+const PAY_PREVIEW = (): boolean => {
+  try {
+    return !!import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('preview') && !('__TAURI_INTERNALS__' in window)
+  } catch {
+    return false
+  }
+}
+const demoPays = new Map<string, number>()
+const demoPayStart = (kind: string, kopecks: number) => {
+  const topupId = 'demo-' + kind + '-' + Date.now().toString(36)
+  demoPays.set(topupId, Date.now())
+  return { status: 'topup', kind, topupId, checkoutUrl: 'https://millida.net/checkout/topup/' + topupId, amountKopecks: kopecks, missingKopecks: kopecks }
+}
+const demoPayState = (p: string) => {
+  const topupId = p.split('/').pop() || ''
+  const done = Date.now() - (demoPays.get(topupId) ?? Date.now()) > 6_000
+  return { topupId, paid: done, done, failed: false }
+}
+
 const ROUTES: [RegExp, Handler][] = [
+  [/^\/launcher\/pay\/item$/, (_p, _m, body) => ({ ...demoPayStart('ruby-pack-item', 14_900), price: 0, pack: (body && body.pack) || 'pinch' })],
+  [/^\/launcher\/pay\/demo-[^/]+$/, (p) => demoPayState(p)],
+  [/^\/launcher\/pay\/pack$/, (_p, _m, body) => ({ ...demoPayStart('ruby-pack', 151_100), pack: (body && body.pack) || 'pinch' })],
+  [/^\/core\/wallet\/topups\/demo-[^/]+\/payment-init$/, (p) =>
+    new URLSearchParams(location.search).has('pay-browser') ? { method: 'sbp' } : { method: 'sbp', sbpQrUrl: 'https://qr.nspk.ru/AS10003P3RH0LJ2A9ENVPIJ' + p.split('/')[4]!.slice(-6).toUpperCase() + '?type=02&bank=100000000008&sum=151100&cur=RUB&crc=C08B' }],
   [/^\/party$/, (_p, method) => {
     if (method === 'POST' && !demoParty) demoPartyNew()
     const invites = demoInvites.filter((i) => i.expiresAt > Date.now())
@@ -1061,7 +1120,29 @@ const ROUTES: [RegExp, Handler][] = [
     demoInvites = []
     return { ok: true }
   }],
-  [/^\/party\/rooms$/, () => ({ rooms: demoRooms() })],
+  [/^\/party\/rooms$/, () => ({ rooms: demoRooms(), seeking: demoSeeking() })],
+  [/^\/party\/seeking$/, (p) => {
+    const key = new URLSearchParams(p.split('?')[1] || '').get('target')
+    return key === null ? demoSeeking() : { ...demoSeeking(), here: demoHere(key) }
+  }],
+  // Ссылка-приглашение в пати: другу — одна ссылка.
+  [/^\/party\/code$/, () => ({ code: 'AB23CD45', url: 'https://millida.net/party/AB23CD45', expiresAt: Date.now() + 3_600_000 })],
+  [/^\/party\/quick$/, (_p, _m, body) => {
+    const target = body?.target
+    if (!target) return Promise.reject(new Error('Нет цели'))
+    // Бот с такой целью в комнате — садимся к нему; иначе открываем свою и через 5 с к нам заходит Grom228.
+    const room = demoRooms().find((r) => r.target.kind === target.kind && r.target.ref === target.ref)
+    if (room && demoJoinRoom(room.id)) return { ...demoPartyReply(), joined: true }
+    if (!demoParty) demoPartyNew()
+    demoParty.target = target
+    demoParty.targetRev++
+    demoParty.room = { open: true, since: Date.now() }
+    demoLater(5000, () => {
+      const b = DEMO_BOTS.find((x) => x.nick === 'Grom228') || botFree()
+      if (b && demoParty.room?.open && !demoFull()) demoBotJoins(b)
+    })
+    return { ...demoPartyReply(), joined: false }
+  }],
   [/^\/party\/rooms\/[^/]+\/join$/, (p) => {
     const id = decodeURIComponent(bare(p).split('/')[3] || '')
     if (!demoJoinRoom(id)) return Promise.reject(new Error('Комнаты больше нет'))
@@ -1288,13 +1369,20 @@ const ROUTES: [RegExp, Handler][] = [
     return {
       active: !!tier,
       tier,
-      paidUntil: tier ? inDays(19) : null,
+      paidUntil: tier ? inDays(new URLSearchParams(location.search).get('pass') === 'ending' ? 2 : 19) : null,
       canceled: false,
       priceKopecks: (plus && plus.priceKopecks) || 0,
       items: (plus && plus.items) || 0,
       checkout: demoForeign() ? 'dollar-wallet' : 'gateway',
       checkoutOptions: [demoForeign() ? 'dollar-wallet' : 'gateway'],
       quote: demoQuote(29900),
+      // Сроки 1 и 3 месяца, как отдаёт служба: окно PLUS показывает переключатель срока.
+      terms: [
+        { tier: 'PLUS', months: 1, priceKopecks: 29900, discountPct: 0, available: true, availableFrom: null },
+        { tier: 'PLUS', months: 3, priceKopecks: 79900, discountPct: 11, available: true, availableFrom: null },
+        { tier: 'DIAMOND', months: 1, priceKopecks: 53900, discountPct: 0, available: true, availableFrom: null },
+        { tier: 'DIAMOND', months: 3, priceKopecks: 143900, discountPct: 11, available: true, availableFrom: null },
+      ],
       ...(await economy.plus()),
     }
   }],
@@ -1311,6 +1399,13 @@ const ROUTES: [RegExp, Handler][] = [
     )],
   [/^\/rubies\/daily\/claim-all$/, async () =>
     dailyCredit(ladderScenario() ? ladderClaim(await daily(), RUBY_BALANCE.balance, 'all') : demoClaim(await daily(), RUBY_BALANCE.balance, 'all'))],
+  [/^\/rubies\/pass\/buy$/, () => {
+    const price = new URLSearchParams(location.search).get('pass') === 'b' ? 2490 : 1990
+    if (RUBY_BALANCE.balance < price) return Promise.reject(Object.assign(new Error('Не хватает рубинов'), { status: 402 }))
+    RUBY_BALANCE.balance -= price
+    demoPassOwned = true
+    return { owned: true, price, arm: price === 2490 ? 'b' : 'a', balance: RUBY_BALANCE.balance }
+  }],
   [/^\/rubies\/daily\/restore$/, async () => ladderRestore(await daily(), RUBY_BALANCE)],
   [/^\/rubies\/sets$/, () => setsDemo.sets()],
   [/^\/rubies\/sets\/buy$/, (_p, _m, body) => setsDemo.buy(body || {})],
@@ -1424,7 +1519,7 @@ const ROUTES: [RegExp, Handler][] = [
   }],
   [/^\/launcher\/referrals\/lookup$/, () => ({ found: true, nickname: 'Daniil' })],
   [/^\/launcher\/referrals\/onboarding$/, ok],
-  [/^\/launcher\/plus\/subscribe$/, () => ({ subscriptionId: 'demo', paymentUrl: 'https://millida.net/profile#plus' })],
+  [/^\/launcher\/plus\/checkout$/, () => ({ checkoutPath: '/checkout/subscription/demo.preview', checkoutUrl: 'https://millida.net/checkout/subscription/demo.preview' })],
 
   [/^\/launcher\/top$/, (p) => boardTop(p)],
   // Лайк на доске топа: в демо не уходит на прод (там 401/429 по IP владельца).
@@ -1538,6 +1633,8 @@ const ROUTES: [RegExp, Handler][] = [
     }
   }],
   [/^\/hosting\/networks\/me$/, () => []],
+  // Плитка «Играть с друзьями» у новичка создаёт бесплатный сервер сразу.
+  [/^\/hosting\/servers$/, () => ({ id: 'demo-srv' })],
   [/^\/hosting\/servers\/me$/, () => (localStorage.getItem('m-demo-noserver') === '1' ? [] : [SERVER])],
   // Смена тарифа: цены сроков берутся из живых гостевых котировок прода, зачёт остатка в демо нулевой.
   [/^\/hosting\/servers\/[^/]+\/plan\/quotes$/, async () => {
@@ -1666,11 +1763,18 @@ const ROUTES: [RegExp, Handler][] = [
  * Демо-ответ для пути или `undefined`, если его нет: тогда запрос идёт на прод
  * живым — публичные данные в демо остаются настоящими.
  */
+/** Счётчик «Ищут» для витрины: открытые комнаты демо и люди в них. */
+function demoSeeking(): { rooms: number; people: number } {
+  const rooms = demoRooms()
+  return { rooms: rooms.length, people: rooms.reduce((n, r) => n + (r.size || 0), 0) }
+}
+
 export function demoAnswer(pathname: string, opts?: RequestInit): Promise<unknown> | undefined {
   if (
     !DEMO_USER &&
     !(ECONOMY_SHOWCASE && ECONOMY_PATHS.test(bare(pathname))) &&
-    !(PARTY_SHOWCASE && PARTY_PATHS.test(bare(pathname)))
+    !(PARTY_SHOWCASE && PARTY_PATHS.test(bare(pathname))) &&
+    !(PAY_PREVIEW() && PAY_PATHS.test(bare(pathname)))
   )
     return undefined
   const path = bare(pathname)
