@@ -43,6 +43,7 @@ import { useHubTab } from '../components/playhub/hubTab'
 import type { HubSection } from '../components/playhub/hubTab'
 import { ALL_CATEGORIES, ANY_LOADER, ANY_VERSION, useMods } from '../state/mods'
 import { ForYou } from '../components/playhub/ForYou'
+import { HostBanner } from '../components/playhub/HostBanner'
 import { HubServers } from '../components/playhub/HubServers'
 import { PlayTogether } from '../components/playhub/PlayTogether'
 import { CatalogPane } from './Mods'
@@ -803,6 +804,8 @@ export function PlayHub({ on }: { on?: boolean }) {
   return wrap(
     <div className="hub-pane">
       {editionSwitch}
+      {/* Опыт host_banner, группа b: баннер хостинга первым на экране, плитка в «Рекомендациях» уходит. */}
+      <HostBanner />
       {/* Первый экран (владелец 30.09.2026), как на millida.net/katalog: поле,
           крупная «Найти». Текст поля — запрос каталога. */}
       {/* 1. Свои сборки обычными карточками с обложкой; нет сборок — полка

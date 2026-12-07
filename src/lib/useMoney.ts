@@ -84,6 +84,8 @@ const prices = () => useMoneyStore.getState().prices
 
 export const accountCurrency = (): MoneyCurrency | null => view()?.displayCurrency ?? prices()?.displayCurrency ?? null
 
+export const rubPerUsd = (): number | null => view()?.rubPerUsd ?? prices()?.rubPerUsd ?? null
+
 export const plusQuote = (tier: 'PLUS' | 'DIAMOND'): Quote | null => prices()?.plus.find((p) => p.tier === tier)?.quote ?? null
 
 export const rubyQuote = (code: string): Quote | null =>

@@ -12,6 +12,8 @@ import type { Rarity } from '../../lib/rubies'
 import '../../styles/pixel/pass.css'
 import { intlTag, useT } from '../../i18n'
 import { plusPrice, useMoney } from '../../lib/useMoney'
+import { Ruby } from '../Ruby'
+import type { DailyPass } from '../../lib/rubies'
 import { liteOn as liteNow } from '../../lib/liteMode'
 
 /**
@@ -312,6 +314,8 @@ export function SeasonPass({
   compact,
   newyear = false,
   extra,
+  pass,
+  onBuyPass,
   onClaim,
   onClaimAll,
   onPlus,
@@ -334,6 +338,9 @@ export function SeasonPass({
   newyear?: boolean
   /** Забрать есть что-то ещё (неделя, задания), когда клетки пусты. */
   extra?: { busy: boolean; onClaim: () => void } | null
+  /** Пропуск сезона из ответа службы: нет поля - кнопки нет. */
+  pass?: DailyPass | null
+  onBuyPass?: () => void
   onClaim: (day: number, row: Row) => void
   onClaimAll: () => void
   onPlus: () => void
@@ -446,6 +453,15 @@ export function SeasonPass({
               {timerText(left)}
             </b>
           )}
+          {!own && pass && !pass.owned && onBuyPass ? (
+            <button className="bp-plus bp-pass" disabled={busy} data-track="season_pass_buy" onClick={onBuyPass}>
+              <Ruby size={24} />
+              <span>
+                {t('Открыть')} · {pass.price.toLocaleString(intlTag())}
+              </span>
+            </button>
+          ) : null}
+          {own && pass?.includedInPlus && pass.via !== 'pass' ? <b className="bp-incl">{t('Входит в PLUS')}</b> : null}
           {!own ? (
             <button className="bp-plus" data-track="plus_subscribe" onClick={onPlus}>
               <Icon id="i-crown" />

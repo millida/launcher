@@ -14,7 +14,6 @@ import { setScreen } from '../../state/ui'
 import { loadCatalogPacks } from '../playhub/data'
 import { PRISON_SLUG } from '../playhub/featured'
 import { PxIcon } from '../PxIcon'
-import { PlusMark } from '../premium/PlusMark'
 import { modeIcon } from '../playhub/modeIcon'
 import { hasMillidaAccount, openExt } from '../../lib/api'
 import { loadDiscordReward, loadTelegramReward } from '../../lib/rubies'
@@ -22,7 +21,7 @@ import { TIER_SERVER } from '../../state/tiers'
 import { openPvpArena } from '../playhub/hubTab'
 import { ARCANIA_SLUG, DISCORD_INVITE, PROMO_ROTATE_MS, TELEGRAM_CHAT, promoAt, promoSeed, telegramChat, promoSlides, promoStart } from './promo'
 import { PRISON_BANNER, PRISON_CO, type PrisonFace } from '../playhub/PrisonTile'
-import { loadInvites } from '../../lib/referrals'
+import { daysText, friendsText, loadInvites } from '../../lib/referrals'
 import { pickFriendsTab } from '../friends/friendsView'
 import { t, useLocale, useMarket, useMarketOffers, useT, type Market } from '../../i18n'
 import '../../styles/pixel/playhub.css'
@@ -61,7 +60,7 @@ export function Recommend({ on }: { on: boolean }) {
   const rewards = useChatRewards(on && shown)
   const invite = useInviteOffer(on && shown)
   const coll = useCollectionPromo(on && shown)
-  const slides = packs ? promoSlides({ arcania: !!packs.arcania, invite: !!invite, collection: !!coll }).filter((s) => TIERS_SECTION_PUBLIC || s !== 'smp') : null
+  const slides = packs ? promoSlides({ arcania: !!packs.arcania, invite: true, collection: !!coll }).filter((s) => TIERS_SECTION_PUBLIC || s !== 'smp') : null
   const seed = promoSeed()
   const start = slides ? (slides[0] === 'collection' || slides[0] === 'arcania' ? 0 : promoStart(slides.length, seed.day, seed.salt)) : 0
   const slide = slides ? promoAt(slides, start, step) : null
@@ -118,7 +117,7 @@ export function Recommend({ on }: { on: boolean }) {
   else if (slide === 'abonent' && packs?.abonent) body = <PackPromo slug={ABONENT_SLUG} pack={{ ...packs.abonent, title: t('Абонент') + ' ' + t('вышел') }} hover={hover} dots={null} />
   else if (slide === 'discord' || slide === 'telegram') body = <ChatPromo kind={slide} reward={rewards[slide]} />
   else if (slide === 'smp') body = <SmpPromo hover={hover} dots={null} />
-  else if (slide === 'invite' && invite) body = <InvitePromo plusDays={invite.plusDays} />
+  else if (slide === 'invite') body = <InvitePromo offer={invite} />
   else if (slide === 'anarchy') body = <AnarchyPromo on={on} hover={hover} dots={null} />
 
   return (
@@ -192,15 +191,22 @@ function useChatRewards(on: boolean): { telegram: number; discord: number } {
   return r
 }
 
-/// The slide quotes the referral terms the server answers with, so it stays hidden until they arrive.
-function useInviteOffer(on: boolean): { plusDays: number } | null {
-  const [offer, setOffer] = useState<{ plusDays: number } | null>(null)
+/// The slide quotes the referral ladder the server answers with.
+type InviteStep = { friends: number; days: number }
+type InviteOffer = { steps: InviteStep[] }
+function useInviteOffer(on: boolean): InviteOffer | null {
+  const [offer, setOffer] = useState<InviteOffer | null>(null)
   useEffect(() => {
     if (!on || !hasMillidaAccount()) return
     let alive = true
     void loadInvites()
       .then((r) => {
-        if (alive && r.perFriendPlusDays > 0) setOffer({ plusDays: r.perFriendPlusDays })
+        // Одна лестница из правил службы (1 друг — 3 дня · 5 друзей — 14 дней), без «за каждого» (штаб 06.12.2026).
+        const paid = [...(r.tiers || [])].filter((x) => x.plusDays > 0).sort((a, b) => a.friends - b.friends)
+        const first = paid[0]
+        const big = paid.find((x) => first && x.friends > first.friends)
+        const steps = [first, big].filter((x): x is NonNullable<typeof x> => !!x).map((x) => ({ friends: x.friends, days: x.plusDays }))
+        if (alive && steps.length) setOffer({ steps })
       })
       .catch(() => {})
     return () => {
@@ -212,6 +218,7 @@ function useInviteOffer(on: boolean): { plusDays: number } | null {
 
 type CollectionFace = { id: string; title: string; to: string; art: string; fallback: string }
 
+const INVITE_HERO = '/lobby/invite-hero@2x.webp'
 const SHOP_ART = 'https://millida.net/launcher-app/shop/art-solo/'
 
 const RARITY_RANK = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
@@ -425,7 +432,9 @@ function ChatPromo({ kind, reward }: { kind: 'discord' | 'telegram'; reward: num
   )
 }
 
-function InvitePromo({ plusDays }: { plusDays: number }) {
+/** «Позови друзей — получи PLUS» (владелец 06.12.2026): всегда в карусели, ведёт в реферальную программу. */
+function InvitePromo({ offer }: { offer: InviteOffer | null }) {
+  const t = useT()
   const open = () => {
     setScreen('friends')
     pickFriendsTab('invite')
@@ -440,21 +449,28 @@ function InvitePromo({ plusDays }: { plusDays: number }) {
       data-kind="promo"
       data-id="invite"
       data-pos={0}
-      aria-label={t('Бесплатный PLUS за друга')}
+      aria-label={t('Позови друзей — получи PLUS')}
       onClick={open}
     >
-      <span className="lch-logo" aria-hidden="true">
-        <PlusMark height={30} shine />
+      <img className="lan-hero inv-hero" src={INVITE_HERO} alt="" draggable={false} />
+      <span className="lan-co inv-steps">
+        {offer
+          ? offer.steps.map((x, i) => (
+              <span key={x.friends}>
+                {i ? ' · ' : ''}
+                {friendsText(x.friends)} — <b>{daysText(x.days)}</b>
+              </span>
+            ))
+          : 'Millida PLUS'}
       </span>
-      <span className="lan-co">{t('+{days} дн. PLUS за каждого друга', { days: plusDays })}</span>
       <span className="lan-title">
-        {t('Бесплатный PLUS')}
+        {t('Позови друзей')}
         <br />
-        <em>{t('за друга')}</em>
+        <em>{t('получи PLUS')}</em>
       </span>
       <span className="lan-foot">
         <span className="lan-go">
-          <Icon id="i-users" /> {t('Пригласить')}
+          <Icon id="i-users" /> {t('Позвать')}
         </span>
       </span>
     </button>

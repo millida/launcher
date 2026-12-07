@@ -88,6 +88,7 @@ import { ItemShot, ItemStage, TodaySection, TrendSection, type TodayActs } from 
 import { CollectionsSection } from './Collections'
 import { EffectsSection } from './Effects'
 import { BuyLabel, BuySheetHost, openSheet, useBuySheet } from './BuySheet'
+import { PayQrHost } from './PayQr'
 import { PlusTermPrice, PlusTermSegs, plusTermMonths, resetPlusTerm } from './PlusTerms'
 import { openGiftPicker, openProductGift, type GiftTarget } from './giftPick'
 import { GiftPickerHost } from './giftPickerHost'
@@ -117,8 +118,8 @@ function keepSame<T>(was: T, next: T): T {
 import { ShardsSection } from './Shards'
 import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
 import { SHARDS_CHANGED } from '../feedbackStatus'
-import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
-import { openCheckout, payAmountKopecks, payPack, watchPay } from '../../lib/nyPay'
+import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubPerUsd, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
+import { packFor, payAmount, payItem, payPack, startPay, watchPay } from '../../lib/nyPay'
 import { formatMoney, isQuote, moneyShortfall, quoteText, scaleQuote, shortfallText, type MoneyShortfall } from '../../lib/money'
 import { PackPromoField, forgetPackPromo } from './PackPromo'
 import { fragmentWord } from './rarity'
@@ -434,8 +435,12 @@ export function useShop(on: boolean) {
       return
     }
     const result = purchaseFlow('item', card.item.code, card.price, 'rubies')
-    // Не хватает рубинов — окно вещи всё равно открываем (крупно на игроке, цена): «Купить» в нём ведёт к пополнению.
-    const view = (item: ItemRef, price: number, from: ShopSource) => ({
+    // Не хватает рубинов — «Купить · 149 ₽»: одна оплата, служба докупает пакет и сразу покупает вещь (06.12.2026).
+    // Пакет на кнопке — тот же, что возьмёт служба; не рубли или старая служба — прежнее окно пакетов.
+    const view = (item: ItemRef, price: number, from: ShopSource) => {
+      const pack = price > balanceRef.current && accountCurrency() === 'RUB' ? packFor(day?.packs ?? [], price - balanceRef.current) : null
+      const packSum = pack ? rubyPackPrice(pack.code, pack.kopecks) : null
+      return {
       name: item.name,
       art: (
         <>
@@ -443,13 +448,47 @@ export function useShop(on: boolean) {
           <PriceRiseTag rise={item.priceRise} corner />
         </>
       ),
-      confirm: <BuyLabel price={price} />,
+      confirm: pack && packSum ? t('Купить · {sum}', { sum: packSum }) : <BuyLabel price={price} />,
       gift: () => doGift(item, from),
       run: async () => {
         if (price > balanceRef.current) {
-          result(false, 'insufficient')
-          openPackNeed({ target: price, from: 'item', title: item.name })
-          return null
+          let start: Awaited<ReturnType<typeof payItem>> = null
+          try {
+            start = pack ? await payItem(item.code, from, pack.code) : null
+          } catch (e) {
+            result(false, 'error', e)
+            showToast(apiErrorText(e, err()), 'error')
+            throw e
+          }
+          if (!start) {
+            result(false, 'insufficient')
+            openPackNeed({ target: price, from: 'item', title: item.name })
+            return null
+          }
+          if (start.status === 'topup') {
+            const how = await startPay(start)
+            if (!how) return null
+            result(false, 'checkout')
+            track('pay_item_open', { item: item.code, pack: pack?.code ?? '', kopecks: start.amountKopecks })
+            watchPay(
+              start.topupId,
+              () => {
+                track('pay_item_done', { item: item.code })
+                void refreshMoney()
+                void reloadShop()
+                showToast(t('Вещь твоя: {item}', { item: item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems([item]) })
+              },
+              () => showToast(t('Оплата не прошла'), 'error'),
+            )
+            if (how === 'browser') showToast(t('Оплати в браузере — вещь придёт сама'), 'ok')
+            return null
+          }
+          result(true)
+          void refreshMoney()
+          if (start.balance !== undefined) setDay((d) => (d ? { ...d, balance: start.balance ?? d.balance } : d))
+          void reloadShop()
+          after?.()
+          return { onWear: () => wearItems([item]) }
         }
         setBusy(item.code)
         try {
@@ -468,7 +507,8 @@ export function useShop(on: boolean) {
           setBusy('')
         }
       },
-    })
+    }
+    }
     // Расцветка карточки — по коду; если в каталоге её нет под этим кодом, карточкой считается первая.
     const cardAt = Math.max(0, ways.findIndex((w) => w.id === card.item.code))
     // Расцветка без цены службы (не продаётся, уже куплена, служба не ответила) в окно не попадает.
@@ -678,7 +718,7 @@ export function useShop(on: boolean) {
         </>
       ),
       run: async () => {
-        await useDaily.getState().startPlus(tier, undefined, plusTermMonths(tier))
+        await useDaily.getState().startPlus(tier, plusTermMonths(tier))
         return null
       },
     })
@@ -725,7 +765,12 @@ export function useShop(on: boolean) {
     }
     // Не хватает денег: одна кнопка «Оплатить N ₽», а не «пополни на сайте, вернись и купи заново».
     // Службе без этой ручки (404) остаётся прежний путь через сайт.
-    const oneStep = !!missing && missing.missingKopecks !== null && accountCurrency() === 'RUB'
+    const payCurrency = accountCurrency()
+    const payAsk =
+      missing && missing.missingKopecks !== null && (payCurrency === 'RUB' || payCurrency === 'USD')
+        ? payAmount(missing.missingKopecks, payCurrency, rubPerUsd())
+        : null
+    const oneStep = !!payAsk
     const done = async (balanceAfter: number, from: number) => {
       result(true)
       if (promo) forgetPackPromo()
@@ -761,8 +806,8 @@ export function useShop(on: boolean) {
           <PackCount n={pack.rubies} />
         </span>
       ),
-      confirm: oneStep
-        ? t('Оплатить {sum}', { sum: formatMoney(payAmountKopecks(missing?.missingKopecks ?? 0), 'RUB') })
+      confirm: payAsk
+        ? t('Оплатить {sum}', { sum: formatMoney(payAsk.minor, payAsk.currency) })
         : missing?.topup
           ? t('Пополнить {sum}', { sum: formatMoney(missing.topup.amountMinor, missing.topup.currency) })
           : ((promo ? quoteText(quote) : rubyPackPrice(pack.code, pack.kopecks)) ?? ''),
@@ -786,7 +831,7 @@ export function useShop(on: boolean) {
         try {
           if (oneStep) {
             const start = await payPack(pack.code, promo?.code).catch((e) => {
-              if (/404|not found|нет такой/i.test(String((e as { message?: string })?.message ?? e))) return null
+              if (/404|not found|нет такой|одним шагом/i.test(String((e as { message?: string })?.message ?? e))) return null
               throw e
             })
             if (!start) {
@@ -795,7 +840,8 @@ export function useShop(on: boolean) {
               return null
             }
             if (start.status === 'topup') {
-              if (!openCheckout(start)) return null
+              const how = await startPay(start)
+              if (!how) return null
               result(false, 'checkout')
               track('pay_step_open', { pack: pack.code, kopecks: start.amountKopecks })
               if (picked?.item) pendingBuy.current = picked.item
@@ -824,7 +870,7 @@ export function useShop(on: boolean) {
                 },
                 () => showToast(t('Оплата не прошла'), 'error'),
               )
-              showToast(t('Оплати в браузере, рубины придут сами'), 'ok')
+              if (how === 'browser') showToast(t('Оплати в браузере, рубины придут сами'), 'ok')
               return null
             }
             return await done(start.balance ?? (await reloadShop())?.balance ?? from, from)
@@ -1188,6 +1234,7 @@ export function ShopOverlays({ s }: { s: Shop }) {
   return (
     <>
       <BuySheetHost />
+      <PayQrHost />
       <GiftPickerHost />
       {day ? <PackPicker day={day} busy={busy} onBuy={doNeedBuy} /> : null}
       {opening ? (

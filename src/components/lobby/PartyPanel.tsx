@@ -16,16 +16,17 @@ import {
   answerPartyProposal,
   isLeader,
   closeRoom,
+  copyPartyLink,
   kickFromParty,
-  openRoom,
   partyWithOthers,
   proposeToParty,
   sendPartyChat,
   usePartyStore,
 } from '../../state/party'
-import { cancelGo, usePartyFlow } from '../../state/partyFlow'
+import { cancelGo, quickPhrases, usePartyFlow } from '../../state/partyFlow'
 import { TIER_SERVER } from '../../state/tiers'
 import { setScreen, showToast } from '../../state/ui'
+import { openHosting } from '../../state/hostingEntry'
 import '../../styles/pixel/party-panel.css'
 import { t, useMarketOffers, useT } from '../../i18n'
 import { TIERS_SECTION_PUBLIC } from '../../lib/tiersSection'
@@ -33,7 +34,6 @@ import { liveInterval } from '../../lib/liveInterval'
 
 const CHAT_MAX = 300
 /** Быстрые фразы: договориться в один клик, без набора текста (как командный чат в Brawl Stars). */
-const quickPhrases = () => [t('Го PvP'), t('Го выживание'), t('Я готов'), t('Минуту'), t('Не могу')]
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -211,7 +211,7 @@ function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me:
                 aria-label={t('Исключить {nick}', { nick })}
                 data-track="party_kick"
                 onClick={() =>
-                  void uiConfirm(t('Исключить {nick} из пати?', { nick }), { confirmLabel: t('Исключить'), danger: true }).then((ok) => {
+                  void uiConfirm(t('Убрать {nick} из компании?', { nick }), { confirmLabel: t('Исключить'), danger: true }).then((ok) => {
                     if (ok) void kickFromParty(m.userId)
                   })
                 }
@@ -242,7 +242,7 @@ function MyVoice({ party }: { party: Party }) {
   const deafened = useCall((s) => s.deafened)
   const strangers = usePartyFlow((s) => s.strangers)
   const age = usePartyStore((s) => s.safety.ageBracket)
-  if (strangers && age === 'u13') return null
+  if (strangers && age !== 'adult') return null
   const inVoice = room === party.id && status !== 'idle'
   if (!inVoice) {
     return (
@@ -291,8 +291,10 @@ function Chat({ party, me }: { party: Party; me: string }) {
   const [busy, setBusy] = useState(false)
   const strangers = usePartyFlow((s) => s.strangers)
   const age = usePartyStore((s) => s.safety.ageBracket)
-  // До 13 лет со случайными напарниками — только готовые фразы.
-  const phrasesOnly = strangers && age === 'u13'
+  // Со чужими (не друзьями) — только готовые фразы, и чужой свободный текст не показываем:
+  // возраст не спрашиваем, поэтому так для всех, кто не отметился взрослым.
+  const phrasesOnly = strangers && age !== 'adult'
+  const phrases = new Set(quickPhrases())
   const box = useRef<HTMLDivElement>(null)
   const lines = party.chat || []
   const last = lines.length ? lines[lines.length - 1].id : ''
@@ -321,7 +323,7 @@ function Chat({ party, me }: { party: Party; me: string }) {
   return (
     <>
       <div className="pty-chat" ref={box} role="log" aria-label={t('Чат пати')}>
-        {lines.map((l) =>
+        {lines.filter((l) => !phrasesOnly || l.system || l.userId === me || phrases.has(l.text)).map((l) =>
           l.system ? (
             <span key={l.id} className="pty-line sys">
               {l.text}
@@ -401,10 +403,18 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
           <i />
         </span>
         <b className="pty-search-title">{party.target?.title || t('Комната')}</b>
-        <span className="pty-search-time">{t('Ждём игроков · {time}', { time: clock(now - (party.room?.since || now)) })}</span>
+        <span className="pty-search-time">{t('Ждём ещё одного · {time}', { time: clock(now - (party.room?.since || now)) })}</span>
+        <button className="btn sm secondary pty-link" data-sound="open" data-track="party_link_copy" onClick={() => void copyPartyLink()}>
+          <Icon id="i-link" />
+          {t('Ссылка')}
+        </button>
+        <button className="btn sm secondary pty-host" data-sound="open" data-track="party_wait_host" onClick={() => openHosting('party_wait_host')}>
+          <Icon id="i-plus" />
+          {t('Свой сервер')}
+        </button>
         <button className="btn sm secondary pty-cancel" data-sound="close" data-track="party_room_close" onClick={() => void closeRoom()}>
           <Icon id="i-x" />
-          {t('Закрыть комнату')}
+          {t('Отмена')}
         </button>
       </aside>
     )
@@ -412,13 +422,13 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
 
   if (!party || !together) {
     return (
-      <aside className="pty pty-search" aria-label={t('Поиск пати')}>
+      <aside className="pty pty-search" aria-label={t('Ищем компанию')}>
         <span className="party-dots pty-dots" aria-hidden="true">
           <i />
           <i />
           <i />
         </span>
-        <b className="pty-search-title">{t('Ищем пати')}</b>
+        <b className="pty-search-title">{t('Ищем компанию')}</b>
         <span className="pty-search-time">{clock(now - since)}</span>
         <button className="btn sm secondary pty-cancel" data-sound="close" data-track="party_search_cancel" onClick={() => void stopMateSearch()}>
           <Icon id="i-x" />
@@ -449,21 +459,16 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
   }
 
   return (
-    <aside className="pty" aria-label={t('Пати')}>
+    <aside className="pty" aria-label={t('party|Компания')}>
       <div className="pty-head">
-        <b>{t('Пати')}</b>
+        <b>{t('party|Компания')}</b>
         <span className="pty-count">
           {party.members.length}/{party.capacity}
         </span>
-        {leader && party.room && party.target && !full ? (
-          <button
-            className={'pty-door' + (party.room.open ? ' on' : '')}
-            aria-pressed={party.room.open}
-            data-track={party.room.open ? 'party_room_lock' : 'party_room_unlock'}
-            onClick={() => void (party.room!.open ? closeRoom() : openRoom(party.target!, true))}
-          >
-            <Icon id={party.room.open ? 'i-users' : 'i-lock'} />
-            {party.room.open ? t('Открытая') : t('Закрытая')}
+        {leader && !full ? (
+          <button className="pty-door pty-link" data-sound="open" data-track="party_link_copy" onClick={() => void copyPartyLink()}>
+            <Icon id="i-link" />
+            {t('Ссылка')}
           </button>
         ) : null}
         {searching && !full ? (
@@ -478,12 +483,15 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
         ) : null}
       </div>
 
-      {/* Что будет дальше — тремя шагами: зашёл, отметился, общий старт. */}
+      {/* Что будет дальше — тремя шагами: зашёл, отметился, общий старт. В комнате готовность
+          ставится сама, шаги только путают (владелец 06.12.2026). */}
+      {party.room ? null : (
       <ol className="pty-steps" aria-label={t('Что дальше')}>
         <li className="done">{t('Зашёл')}</li>
         <li className={stepReady ? 'done' : 'now'}>{leader ? t('Все готовы') : t('Жми «Готов»')}</li>
         <li className={launchAt ? 'now' : ''}>{t('Старт')}</li>
       </ol>
+      )}
 
       <div className="pty-mates">
         {party.members.map((m) => (
@@ -507,7 +515,8 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
 
       {chatOn ? <Chat party={party} me={me} /> : null}
 
-      {chatOn && !offer && (leader || !party.room?.open) ? (
+      {/* В комнате цель уже выбрана — «Куда идём» только мешает. */}
+      {chatOn && !offer && !(party.room && party.target) ? (
         <div className="pty-where" role="group" aria-label={t('Куда идём')}>
           <span className="pty-where-cap">
             {t('Куда идём?')}

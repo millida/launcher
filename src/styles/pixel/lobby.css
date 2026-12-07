@@ -880,3 +880,9 @@ body:has(#s-play.on) #toast { bottom: auto; top: 72px; }
 .lco-clock svg { width: 12px; height: 12px; }
 /* В карусели левая стрелка заходит на 18 px внутрь — текст начинается правее неё. */
 .lrec-wrap .lobby-rec.lobby-an.lobby-chat.is-coll { padding-left: 26px; }
+/* «Позови друзей»: тот же каркас слайда, справа машущий друг (кадр из duo). */
+.lobby-an .lan-hero.inv-hero { right: -14px; top: 34px; height: 150px; }
+.lobby-chat.is-invite .lan-title { font-size: 20px; }
+/* Лестница рефералки вместо верхней строки: дни золотом, картинка чистая. */
+.lobby-an .lan-co.inv-steps { right: 12px; white-space: nowrap; color: rgba(255, 255, 255, 0.85); }
+.inv-steps b { color: var(--m-rarity-legendary); font-weight: 900; }

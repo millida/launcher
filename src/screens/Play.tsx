@@ -20,6 +20,7 @@ import { PixelField } from '../components/lobby/PixelField'
 import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
 import { festiveActive, useFestive } from '../lib/festiveStore'
 import { HubTile } from '../components/lobby/HubTile'
+import { AfterGameCard } from '../components/lobby/AfterGameCard'
 import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
 import { LOADER_NAME, fmtN, fmtPlaytime } from '../lib/format'
@@ -284,6 +285,7 @@ export function Play({ on }: { on: boolean }) {
       <PartyBar on={on} />
       {social ? null : <NewbieCard />}
       <EmoteBubble />
+      <AfterGameCard />
       {/* Баннер справа виден всем, и новичкам тоже: реклама на самом видном месте (владелец 11.10.2026). */}
       {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : <Recommend on={on} />}
       {/* Левый край — как в Brawl Stars: крупный сундук и под ним разделы.
@@ -303,7 +305,7 @@ export function Play({ on }: { on: boolean }) {
       {/* Кнопки пати стоят над «Играть» всегда: «Найти пати» на том же месте становится «Отменой». */}
       <div className="lobby-who">
         <SkinCta />
-        <LobbyChips on={on} />
+        <LobbyChips on={on} mode={mode} />
       </div>
 
       <div className={'lobby-side' + (dayZero ? ' day0' : '')}>
@@ -422,7 +424,8 @@ export function Play({ on }: { on: boolean }) {
                     </>
                   ) : inParty ? (
                     <>
-                      {partyMember ? (partyReady ? t('Не готов') : t('Готов')) : t('Играть')}
+                      {/* Готовность в комнате ставится сама: кнопка говорит, чего ждём, а не «Не готов». */}
+                      {partyMember ? (partyReady ? <span className="play-sm">{t('Ждём лидера')}</span> : t('Готов')) : t('Играть')}
                       {/* В пати кнопка говорит, что запустит (владелец 12.10.2026). */}
                       <span className="play-what">{partyTarget !== null ? partyTarget : mode ? modeTitle : t('Куда идём?')}</span>
                     </>

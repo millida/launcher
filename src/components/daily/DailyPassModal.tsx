@@ -295,6 +295,8 @@ export function PassBody({
             newyear={isNewYear(status)}
             price={price}
             extra={extra}
+            pass={status.pass}
+            onBuyPass={() => void useDaily.getState().buyPass()}
             onClaim={claim}
             onClaimAll={() => void useDaily.getState().claim(legacy ? ready[0] : 'all')}
             onPlus={plus}
@@ -370,6 +372,8 @@ export function PassBody({
           streak={status.streak}
           newyear={isNewYear(status)}
           price={price}
+          pass={status.pass}
+          onBuyPass={() => void useDaily.getState().buyPass()}
           onClaim={claim}
           onClaimAll={() => void useDaily.getState().claim(legacy ? undefined : 'all')}
           onPlus={plus}

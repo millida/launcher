@@ -353,6 +353,17 @@ export function Friends({ on }: { on: boolean }) {
             {t('Войти')}
           </button>
         </div>
+      ) : null}
+      {gated ? (
+        // Свой сервер — то, ради чего офлайн-ник зашёл в «Друзья»: бесплатно, после входа (живой тест 06.12.2026).
+        <button className="card fr-gate-host" data-sound="open" data-track="friends_gate_host" onClick={() => showLogin('hosting')}>
+          <img className="fr-gate-host-art" src="/lobby/duo@2x.webp" alt="" draggable={false} />
+          <span className="fr-gate-host-copy">
+            <b>{t('Свой сервер бесплатно')}</b>
+            <span>{t('Позови друзей — запуск за минуту')}</span>
+          </span>
+          <span className="btn md primary">{t('Создать')}</span>
+        </button>
       ) : (
         <>
           <div className="fr-tabbar">

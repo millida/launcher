@@ -12,8 +12,9 @@ import { refreshGameNick } from '../state/gameNick'
 import { openExt } from '../lib/api'
 import { PixelField } from '../components/lobby/PixelField'
 import { useOfflineEntry, type OfflinePick } from '../lib/offlineEntry'
-import { showToast } from '../state/ui'
+import { showToast, useUi } from '../state/ui'
 import '../styles/pixel/login.css'
+import { useLoginWhy } from '../state/loginWhy'
 
 const SAFETY_URL = 'https://millida.net/launcher/bezopasnost'
 
@@ -117,6 +118,7 @@ export function Login({ on }: { on: boolean }) {
   const login = useLogin()
   const artRef = useRef<HTMLImageElement>(null)
   const step = useFirstRun((s) => s.open)
+  const why = useLoginWhy((s) => s.why)
 
   const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -142,7 +144,7 @@ export function Login({ on }: { on: boolean }) {
           <h1>{t('Вход в Millida')}</h1>
           {/* Одна строка вместо абзаца: остальное показывает сам поток входа —
               код, «Открыть страницу», «Копировать ссылку» (аудит 22.09.2026). */}
-          <p className="sub">{t('Нет аккаунта — создастся при входе')}</p>
+          <p className="sub">{why === 'hosting' ? t('Бесплатный сервер — после входа') : why === 'party' ? t('Играть с людьми — после входа') : t('Нет аккаунта — создастся при входе')}</p>
 
           <button
             className="btn lg primary lg2-main"
@@ -150,9 +152,22 @@ export function Login({ on }: { on: boolean }) {
             disabled={login.webBusy}
             onClick={() => void startWebLogin()}
           >
-            <Icon id="i-shield" />
-            {login.webLabel}
+            <Icon id={why && !login.webBusy ? 'i-send' : 'i-shield'} />
+            {why && !login.webBusy ? t('Войти через Telegram') : login.webLabel}
           </button>
+          {why && !login.webBusy ? (
+            // Пришёл из лаунчера за сервером, а не выкинут сессией: можно вернуться, ничего не теряя.
+            <button
+              className="btn md secondary"
+              data-track="login_hosting_back"
+              onClick={() => {
+                useLoginWhy.setState({ why: null })
+                useUi.getState().setLogged(true)
+              }}
+            >
+              {t('Назад')}
+            </button>
+          ) : null}
           {login.webBusy ? (
             <div className="login-code-box">
               <button

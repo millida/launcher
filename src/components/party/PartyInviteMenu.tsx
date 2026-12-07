@@ -66,7 +66,7 @@ function Row({ f, inside, full, other, now }: { f: Friend; inside: boolean; full
       </span>
       {inside ? (
         <span className="pim-in">
-          <Icon id="i-check" />{t('В пати')}
+          <Icon id="i-check" />{t('С тобой')}
         </span>
       ) : waiting ? (
         <span className="pim-wait">{t('Ждём {time}', { time: clock(until - now) })}</span>
@@ -93,7 +93,9 @@ export function PartyInviteList({ close }: { close: () => void }) {
   const [q, setQ] = useState('')
   const [showOff, setShowOff] = useState(false)
   const [busy, setBusy] = useState('')
-  const [code, setCode] = useState<{ code: string; expiresAt: number } | null>(null)
+  const [code, setCode] = useState<{ code: string; expiresAt: number; url?: string } | null>(null)
+  // Кто был в пати в момент копирования ссылки: новый человек после — «{ник} с тобой».
+  const [sentTo, setSentTo] = useState<string[] | null>(null)
   const [entry, setEntry] = useState('')
   const [elsewhere, setElsewhere] = useState<Record<string, FriendParty>>({})
   const [now, setNow] = useState(Date.now)
@@ -131,14 +133,21 @@ export function PartyInviteList({ close }: { close: () => void }) {
     const r = await partyInviteCode()
     setBusy('')
     if (!r) return
-    setCode({ code: r.code, expiresAt: r.expiresAt })
-    if (await copyText(prettyPartyCode(r.code))) showToast(t('Код скопирован — отправь другу'))
+    setCode({ code: r.code, expiresAt: r.expiresAt, url: r.url })
+    // Другу — одна ссылка: открыл и уже в пати (владелец 06.12.2026).
+    if (await copyText(r.url || prettyPartyCode(r.code))) {
+      setSentTo((usePartyStore.getState().party?.members || []).map((m) => m.userId))
+      showToast(t('Ссылка скопирована — отправь другу'))
+    }
   }
   const copy = async () => {
     if (!code) return
-    if (await copyText(prettyPartyCode(code.code))) showToast(t('Код скопирован'))
-    else showToast(t('Не удалось скопировать'), 'error')
+    if (await copyText(code.url || prettyPartyCode(code.code))) {
+      setSentTo((usePartyStore.getState().party?.members || []).map((m) => m.userId))
+      showToast(t('Ссылка скопирована — отправь другу'))
+    } else showToast(t('Не удалось скопировать'), 'error')
   }
+  const arrived = sentTo ? (party?.members || []).find((m) => m.userId !== me && !sentTo.includes(m.userId)) : undefined
   const join = async () => {
     if (!partyCodeOk(entry)) return showToast(t('Код из 8 знаков, например AB23-CD45'), 'error')
     setBusy('join')
@@ -156,8 +165,29 @@ export function PartyInviteList({ close }: { close: () => void }) {
           </div>
         ) : null}
 
+        {/* Другу — одна ссылка, первой строкой (владелец 06.12.2026). */}
+        {/* Друг пришёл — следующий шаг один: в лобби к «Играть». */}
+        {arrived ? (
+          <button className="btn md primary pim-link" data-track="party_link_play" onClick={close}>
+            <Icon id="i-play" />
+            {t('Играть')}
+          </button>
+        ) : (
+          <button className={'btn md pim-link' + (sentTo ? ' is-done' : ' primary')} data-track={code ? 'party_code_copy' : 'party_code_make'} disabled={busy === 'code' || full} onClick={() => void (code ? copy() : makeCode())}>
+            <Icon id={sentTo ? 'i-check' : 'i-link'} />
+            {sentTo ? t('Ссылка скопирована — отправь другу') : t('Копировать ссылку')}
+          </button>
+        )}
+        {/* После копирования виден итог: ждём → друг с тобой. */}
+        {sentTo ? (
+          <div className={'pim-sent' + (arrived ? ' is-in' : '')} aria-live="polite">
+            {arrived ? <Icon id="i-check" /> : <span className="pim-dots" aria-hidden />}
+            {arrived ? t('{nick} с тобой', { nick: arrived.nickname || t('Друг') }) : t('Друг заходит…')}
+          </div>
+        ) : null}
+
         <div className="pim-list">
-          {full ? <div className="pim-cap pim-full">{t('Пати заполнена')}</div> : null}
+          {full ? <div className="pim-cap pim-full">{t('Компания заполнена')}</div> : null}
           {online.length ? <div className="pim-cap">{t('В сети · {n}', { n: online.length })}</div> : null}
           {online.map((f) => (
             <Row key={f.userId} f={f} inside={inside.has(f.userId)} full={full} other={elsewhere[f.userId]} now={now} />
@@ -194,25 +224,12 @@ export function PartyInviteList({ close }: { close: () => void }) {
         </div>
 
         <div className="pim-foot">
-          {code ? (
-            <button className="btn sm secondary pim-code" data-track="party_code_copy" onClick={() => void copy()}>
-              <b>{prettyPartyCode(code.code)}</b>
-              <Icon id="i-copy" />
-            </button>
-          ) : (
-            <button className="btn sm secondary pim-code" data-track="party_code_make" disabled={busy === 'code' || full} onClick={() => void makeCode()}>
-              <Icon id="i-link" />
-              {t('Код пати')}
-            </button>
-          )}
           <div className="input sm pim-join">
-            <input placeholder={t('Ввести код')} maxLength={64} value={entry} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void join()} />
+            <input placeholder={t('Код от друга')} maxLength={64} value={entry} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void join()} />
           </div>
-          {entry.trim() ? (
-            <button className="btn sm primary" disabled={busy === 'join'} onClick={() => void join()}>
-              {t('Войти')}
-            </button>
-          ) : null}
+          <button className="btn sm secondary" disabled={busy === 'join' || !entry.trim()} onClick={() => void join()}>
+            {t('Войти')}
+          </button>
         </div>
     </div>
   )

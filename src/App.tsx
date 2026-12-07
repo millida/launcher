@@ -39,6 +39,7 @@ const NewBuildModal = lazy(() => import('./modals/NewBuild').then((m) => ({ defa
 const OnboardingModal = lazy(() => import('./modals/Onboarding').then((m) => ({ default: m.OnboardingModal })))
 import { gameStepPending, hasGameAccount, useFirstRun } from './state/firstRun'
 import { UpdateBanner } from './components/UpdateBanner'
+import { RenewBanner } from './components/RenewBanner'
 import { PartyHost } from './components/party/PartyHost'
 import { ChatNotify } from './components/ChatNotify'
 import {
@@ -797,6 +798,14 @@ export function App() {
     void import('./lib/lagHelp').then((m) => m.startLagHelp())
     void import('./lib/worldAutoBackupToast').then((m) => m.watchWorldAutoBackups())
     startLiveLog()
+    let hostWatchDropped = false
+    let offHostWatch = () => {
+      hostWatchDropped = true
+    }
+    void import('./state/hostingEntry').then((m) => {
+      if (hostWatchDropped) return
+      offHostWatch = m.watchHostingCreate()
+    })
     const stopJoinClaims = watchJoinClaims()
     void listenGameWindow(gameWindowShown)
     void listenGameStuck((profile) => void import('./lib/gameStuck').then((m) => m.gameStuck(profile)))
@@ -818,6 +827,9 @@ export function App() {
         showToast(t('Игра «{name}» закрыта', { name: profile }))
         return
       }
+      // Одиночный мир (сервер в журнале не появился) — раз в день зовём друга на свой сервер.
+      const exitServer = gameSession()?.server
+      if (calm) void import('./state/afterGame').then((m) => m.afterGameExit(exitServer))
       gameStartedAt = 0
       storeGameStart(0)
       setGameSession(null)
@@ -890,6 +902,7 @@ export function App() {
       offLive()
       if (unlisten) unlisten()
       stopJoinClaims()
+      offHostWatch()
       if (unServer) unServer()
       if (unCrash) unCrash()
       if (unPackAccess) unPackAccess()
@@ -1165,6 +1178,7 @@ export function App() {
       <div className="window" id="win">
         <Titlebar />
         <UpdateBanner />
+        {logged && <RenewBanner />}
 
         <Login on={!logged} />
 

@@ -77,6 +77,8 @@ function busyWait(e: unknown): number {
   return sec > 0 ? Math.min(120, Math.max(1, Math.ceil(sec))) : 0
 }
 
+export const apiErrorStatus = (e: unknown): number => statusOf(String((e as { message?: string } | null)?.message ?? e ?? ''))
+
 export function isTransientApiError(e: unknown): boolean {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '').trim()
   if (OFFLINE.test(raw) || TIMEOUT.test(raw)) return true
