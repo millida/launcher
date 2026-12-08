@@ -469,7 +469,7 @@ export function Hosting({ on }: { on: boolean }) {
         {view === 'gate' ? (
           // Сервер живёт в аккаунте Millida: обе дороги ведут на вход, после него
           // человек вернётся сюда и выберет тариф по-настоящему.
-          <HostRoads paidId="hostLoginCta" freeId="hostLoginFree" onPaid={() => showLogin()} onFree={() => showLogin()} />
+          <HostRoads paidId="hostLoginCta" freeId="hostLoginFree" onPaid={() => showLogin('hosting')} onFree={() => showLogin('hosting')} />
         ) : null}
         {view === 'error' ? (
           <div data-err={err}>

@@ -11,7 +11,7 @@ import { tx, useT } from '../i18n'
  * Карточка мода Millida в выбранной сборке: лаунчер сам подбирает вариант под
  * версию и загрузчик, игроку остаётся одна кнопка.
  */
-export function MillidaModCard({ profile }: { profile: string }) {
+export function MillidaModCard({ profile, onInstalled }: { profile: string; onInstalled?: () => void }) {
   const t = useT()
   const [state, setState] = useState<MillidaModState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -43,6 +43,7 @@ export function MillidaModCard({ profile }: { profile: string }) {
     setError('')
     try {
       setState(await run(profile))
+      onInstalled?.()
     } catch (e) {
       setError(tx(e))
       void refresh()

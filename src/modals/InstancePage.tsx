@@ -44,6 +44,7 @@ import { uiConfirm } from '../state/confirm'
 import { isOwnModFile, keepAfterOwnModConfirm, skinModOff } from '../lib/millidaModGuard'
 import { copyText } from '../lib/clipboard'
 import { hasTauri } from '../ipc/tauri'
+import { MillidaModCard } from '../components/MillidaModCard'
 import { horizonFits } from '../lib/horizon'
 import { listenDragDrop, listenDragState } from '../ipc/events'
 import { followGameLog } from '../lib/gameLogFeed'
@@ -1759,6 +1760,7 @@ export function InstancePage() {
                   </button>
                 </div>
               ) : null}
+              {kind === 'mod' && profile && hasTauri() ? <MillidaModCard profile={profile} onInstalled={() => loadMods('mod')} /> : null}
               {kind === 'mod' && fabricOnForge.length && !hasConnector ? (
                 <div className="bx-note">
                   <Icon id="i-blocks" />

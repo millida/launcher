@@ -11,3 +11,8 @@ test('виртуальная сетка: только ряды в окне и з
   // Сетка ниже окна: рисуется только запас сверху.
   expect(rowWindow({ count: 700, cols: 6, rowH: 240, top: -900, height: 800, overscan: 2 }).end).toBe(2)
 })
+
+test('прокрутка за концом списка не создаёт лишний отступ после пересчёта рядов', () => {
+  expect(rowWindow({ count: 10, cols: 5, rowH: 200, top: 2400, height: 800, overscan: 2 }))
+    .toEqual({ start: 2, end: 2, rows: 2 })
+})
