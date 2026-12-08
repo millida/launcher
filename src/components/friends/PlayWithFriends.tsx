@@ -7,7 +7,8 @@ import { useFriends } from '../../state/friends'
 import type { Friend } from '../../state/friends'
 import { useFriendHours, loadFriendHours } from '../../state/friendHours'
 import { inviteServer, loadMyServers, serverTitle, usePlayInvite } from '../../state/playInvite'
-import { setScreen, showToast } from '../../state/ui'
+import { showToast } from '../../state/ui'
+import { openHosting } from '../../state/hostingEntry'
 import { loadInvites } from '../../lib/referrals'
 import { useT } from '../../i18n'
 import '../../styles/pixel/play-friends.css'
@@ -61,7 +62,7 @@ export function PlayWithFriends({ onFind }: { onFind: () => void }) {
   const go = async () => {
     if (busy) return
     if (!targets.length) {
-      setScreen('hosting')
+      openHosting('friends_hosting')
       return
     }
     setBusy(true)

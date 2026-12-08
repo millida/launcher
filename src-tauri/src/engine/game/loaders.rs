@@ -39,22 +39,32 @@ async fn fabric_like(loader: &str, vid: &str, cache_dir: &std::path::Path) -> Re
         LIST_TTL,
     )
     .await?;
-    let arr = list.as_array().cloned().unwrap_or_default();
-    let mut out: Vec<LoaderBuild> = arr
-        .iter()
+    Ok(fabric_like_builds(loader, &list))
+}
+
+pub(crate) fn fabric_like_builds(loader: &str, list: &serde_json::Value) -> Vec<LoaderBuild> {
+    let mut out: Vec<LoaderBuild> = list.as_array().into_iter().flatten()
         .filter_map(|l| {
+            let version = l["loader"]["version"].as_str()?;
+            let stable = l["loader"]["stable"].as_bool().unwrap_or_else(|| {
+                loader == "quilt" && semver::Version::parse(version).is_ok_and(|v| v.pre.is_empty())
+            });
             Some(LoaderBuild {
-                version: l["loader"]["version"].as_str()?.to_string(),
-                stable: l["loader"]["stable"] == true,
+                version: version.into(),
+                stable,
                 recommended: false,
             })
         })
         .collect();
+    if loader == "quilt" {
+        // Quilt's v3 meta endpoint omits "stable" and does not order the builds.
+        out.sort_by_cached_key(|build| std::cmp::Reverse(semver::Version::parse(&build.version).ok()));
+    }
     // Same pick as the installer: first stable, otherwise the newest build.
     if let Some(i) = out.iter().position(|b| b.stable).or(if out.is_empty() { None } else { Some(0) }) {
         out[i].recommended = true;
     }
-    Ok(out)
+    out
 }
 
 /// Forge lists builds as "<mc>-<build>", older ones with a trailing "-<mc>"
@@ -187,6 +197,20 @@ pub async fn list_loader_versions(loader: &str, mc_version: &str) -> Result<Vec<
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn quilt_recommends_the_newest_stable_build_in_an_unordered_list() {
+        let list = json!([
+            {"loader": {"version": "0.20.0-beta.9"}},
+            {"loader": {"version": "0.31.0-beta.6"}},
+            {"loader": {"version": "0.30.1"}},
+            {"loader": {"version": "0.30.2"}}
+        ]);
+        let builds = fabric_like_builds("quilt", &list);
+        assert_eq!(builds[0].version, "0.31.0-beta.6");
+        assert_eq!(builds.iter().find(|build| build.recommended).unwrap().version, "0.30.2");
+        assert_eq!(fabric_like_builds("fabric", &list)[0].version, "0.20.0-beta.9");
+    }
 
     /// вход -> вердикт: формат записей Forge менялся, и суффикс "-<mc>" у 1.7.10
     /// раньше попадал в номер сборки, из-за чего инсталлер качался по битому URL.

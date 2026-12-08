@@ -249,6 +249,13 @@ pub(crate) fn merge(vjson: &Value, plan: &VersionPlan, loader: Option<LoaderPart
     let mut main_class = plan.main_class.clone();
     let mut v = vjson.clone();
     if let Some(part) = loader {
+        // Legacy Minecraft carries the monolithic ASM jar. Fabric's Knot supplies modular ASM
+        // under different Maven artifact names and rejects duplicate classes at startup.
+        if part.main_class.starts_with("net.fabricmc.loader.")
+            && part.libs.iter().any(|lib| lib.rel.starts_with("org/ow2/asm/asm/"))
+        {
+            cp.retain(|(key, _)| key != "org/ow2/asm/asm-all");
+        }
         main_class = part.main_class;
         for j in &part.libs {
             cp_put(&mut cp, &j.rel, j.path.clone());
@@ -567,6 +574,33 @@ mod tests {
             "downloads": {"client": {"url": "https://piston-data.mojang.com/c.jar", "sha1": "ab", "size": 10}},
             "libraries": libs,
         })
+    }
+
+    #[test]
+    fn fabric_replaces_monolithic_asm_without_changing_vanilla_or_forge() {
+        let platform = Platform { os: "windows", arch: "x86_64", bits: "64" };
+        let root = Path::new("/G");
+        let vanilla = version(json!([]));
+        let legacy = json!({"downloads": {"artifact": {
+            "path": "org/ow2/asm/asm-all/4.1/asm-all-4.1.jar",
+            "url": "https://libraries.minecraft.net/org/ow2/asm/asm-all/4.1/asm-all-4.1.jar"
+        }}});
+        let plan = version_plan(&vanilla, &[legacy], "1.5.2", root, &platform).unwrap();
+        let profile = json!({"mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient", "libraries": [
+            {"name": "org.ow2.asm:asm:9.10.1"},
+            {"name": "org.ow2.asm:asm-tree:9.10.1"}
+        ]});
+        let (main_class, libs) = fabric_plan(&profile, "legacyfabric", "1.5.2", root).unwrap();
+        let fabric = merge(&vanilla, &plan, Some(LoaderPart { json: &profile, main_class, libs }), None, None);
+        assert_eq!(fabric.classpath.len(), 3);
+        assert!(fabric.classpath[0].ends_with("asm-9.10.1.jar"));
+        assert!(fabric.classpath[1].ends_with("asm-tree-9.10.1.jar"));
+        assert_eq!(fabric.classpath.last(), Some(&plan.client.path));
+
+        let plain = merge(&vanilla, &plan, None, None, None);
+        let forge = LoaderPart { json: &profile, main_class: "net.minecraft.launchwrapper.Launch".into(), libs: vec![] };
+        assert_eq!(merge(&vanilla, &plan, Some(forge), None, None).classpath, plain.classpath);
+        assert!(plain.classpath[0].ends_with("asm-all-4.1.jar"));
     }
 
     #[test]

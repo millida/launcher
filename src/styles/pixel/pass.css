@@ -95,6 +95,29 @@
 .bp-plus > span { font-size: 16px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
 .bp-plus > small { font-size: 12px; font-weight: 800; opacity: 0.75; }
 .bp-plus:hover { background: #ffd65a; }
+/* Пропуск за рубины: та же золотая кнопка, рубин вместо короны, одна строка. */
+.bp-pass { grid-template-rows: auto; }
+.bp-pass > .ruby, .bp-pass > svg { grid-row: auto; }
+.bp-pass:disabled { opacity: 0.6; cursor: default; }
+.bp-tier {
+  --bp-tier: #ffc933; --bp-tier-ink: #3a2400;
+  justify-self: start; display: grid; gap: 2px; padding: 8px 16px 11px; clip-path: var(--px-5);
+  background: var(--bp-tier); color: var(--bp-tier-ink);
+  --px-n: 5px; --px-ft: #ffe79a; --px-ft-w: 3px; --px-fb: #c98a00; --px-fb-w: 4px;
+}
+.bp-tier.diamond { --bp-tier: var(--m-diamond); --bp-tier-ink: #052a45; --px-ft: #b6e3ff; --px-fb: #1f78b8; }
+.bp-tier-name { display: flex; align-items: center; gap: 8px; font-size: 26px; line-height: 1.05; font-weight: 900; letter-spacing: -0.01em; }
+.bp-tier-name > svg.icon { width: 26px; height: 26px; }
+.bp-tier-until { font-size: 13px; font-weight: 800; opacity: 0.8; }
+.bp-tier.ending .bp-tier-until { opacity: 1; }
+.bp-plus.bp-renew { grid-template-rows: auto; }
+.bp-plus.bp-renew > svg.icon { grid-row: auto; }
+.bp-plus.bp-renew.diamond { background: var(--m-diamond); color: #052a45; --px-ft: #b6e3ff; --px-fb: #1f78b8; }
+.bp-plus.bp-renew.diamond:hover { background: #7ccbff; }
+/* Купленное: строка наград открыта и ярче, чем у того, кто не купил. */
+.bp.own .bp-slot.plus:not(.claimed) { filter: drop-shadow(0 0 12px rgba(255, 190, 60, 0.6)); }
+.bp.tier-diamond .bp-slot.plus:not(.claimed) { filter: drop-shadow(0 0 12px rgba(var(--m-diamond-rgb), 0.6)); }
+.bp-incl { align-self: center; font-size: 14px; font-weight: 900; color: var(--bp-gold); white-space: nowrap; }
 .bp-plus:active { transform: translateY(2px); }
 .bp-x { position: absolute; z-index: 3; top: 10px; right: 10px; }
 

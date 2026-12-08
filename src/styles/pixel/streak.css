@@ -183,7 +183,7 @@
 .sp-tag > svg.icon { flex: none; width: 13px; height: 13px; }
 .sp-tag.got { color: var(--m-accent); }
 .sp-tag.lost { color: var(--m-fg-faint); }
-.sp-tag.need { color: #ffd9b0; }
+.sp-tag.need { color: #ffd9b0; white-space: normal; line-height: 1.15; }
 .sp-tag.plus { background: #ffc933; color: #3a2400; }
 .sp-take {
   padding: 6px 14px 8px; background: var(--m-accent); color: var(--px-on-accent); font-size: 15px; font-weight: 900; line-height: 1;
