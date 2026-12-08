@@ -92,6 +92,7 @@
 }
 .ht-sub {
   font: 750 12.5px/1.15 var(--m-font); color: rgba(255, 255, 255, 0.9); white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 
 /* ---------- Магазин: плита цвета рубина, персонаж в скине ---------- */

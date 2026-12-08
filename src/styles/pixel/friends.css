@@ -36,6 +36,8 @@
 .fr-tabs .seg {
   height: 38px;
 }
+/* Объёмные значки вкладок — клетка 2 (26 px), как на сайте. */
+.fr-tabs .seg svg.icon { width: 26px; height: 26px; margin: -4px 0; }
 .fr-tabbar-tool {
   display: flex;
   align-items: center;
@@ -111,7 +113,7 @@
 .fr-ava-n {
   position: absolute;
   top: -5px;
-  right: -7px;
+  inset-inline-end: -7px;
   display: grid;
   place-items: center;
   min-width: 18px;
@@ -241,12 +243,12 @@
 .fr-rank {
   flex: none;
   width: 20px;
-  margin-right: -4px;
+  margin-inline-end: -4px;
   font-size: 13px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--m-fg-faint);
-  text-align: right;
+  text-align: end;
 }
 #frList .fr-row:nth-child(1) .fr-rank,
 #frList .fr-row:nth-child(2) .fr-rank,

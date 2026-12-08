@@ -210,6 +210,11 @@ export function BuySheetHost() {
         onPointerEnter={() => (hold.current = true)}
         onPointerLeave={() => (hold.current = false)}
       >
+        {isDone ? null : (
+          <button className="bs-x" aria-label={t('Закрыть')} disabled={phase === 'busy'} data-track={'sheet_cancel_' + spec.kind} onClick={close}>
+            <Icon id="i-x" />
+          </button>
+        )}
         {spec.choices && !isDone ? (
           <div className="bs-choices">
             {spec.choices.map((c) => (
@@ -281,9 +286,6 @@ export function BuySheetHost() {
                 </button>
               )}
               {giftInRow ? giftButton('bs-gift', !!spec.choices) : null}
-              <button className="btn lg secondary" disabled={phase === 'busy'} data-track={'sheet_cancel_' + spec.kind} onClick={close}>
-                {t('Отмена')}
-              </button>
             </>
           )}
         </div>

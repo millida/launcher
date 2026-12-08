@@ -10,7 +10,8 @@ test('Arcania opens the carousel and is the only pack in it', () => {
 
 test('the invite slide shows only once the referral terms came from the server', () => {
   expect(promoSlides({ arcania: true, invite: false }), 'without live terms the slide would promise days nobody confirmed').not.toContain('invite')
-  expect(promoSlides({ arcania: false, invite: true }).slice(-1)[0], 'the friend offer closes the carousel').toBe('invite')
+  expect(promoSlides({ arcania: false, invite: true })[0], 'the friend offer goes right after Arcania (owner 06.12.2026)').toBe('invite')
+  expect(promoSlides({ arcania: true, invite: true }).slice(0, 2)).toEqual(['arcania', 'invite'])
 })
 
 test('outside the Russian market Telegram leads to the English channel', () => {

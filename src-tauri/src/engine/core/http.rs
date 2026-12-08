@@ -988,7 +988,7 @@ fn file_matches(path: &Path, sum: Option<Sum<'_>>, size: Option<u64>) -> bool {
     hash_matches(path, &sum)
 }
 
-fn hash_matches(path: &Path, sum: &Sum<'_>) -> bool {
+pub(crate) fn hash_matches(path: &Path, sum: &Sum<'_>) -> bool {
     let Ok(mut file) = std::fs::File::open(path) else { return false };
     let mut h = Hasher::for_sum(sum);
     let mut buf = vec![0u8; 128 * 1024];
@@ -1476,6 +1476,11 @@ pub(crate) async fn download_new(
 /// (installers, modpack archives).
 pub(crate) async fn download_fresh(url: &str, dest: &Path) -> Result<(), String> {
     fetch(url, dest, None, None).await
+}
+
+/// Replaces a file only after the new copy has passed verification.
+pub(crate) async fn replace_download_checked(url: &str, dest: &Path, sum: Sum<'_>, size: Option<u64>) -> Result<(), String> {
+    fetch(url, dest, Some(sum), size).await
 }
 
 /// Same, for archives an install job downloads: the job's cancel flag stops the
