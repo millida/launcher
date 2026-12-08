@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import '../../styles/pixel/milli-mascot.css'
+import { Ogonek } from '../ogonek/Ogonek'
+import { ogonekCell, ogonekFromMilli, type OgonekState } from '../ogonek/ogonekArt'
 import '../../styles/pixel/milli-emotions.css'
 import {
   MILLI_ARMS,
@@ -1037,7 +1039,59 @@ export function milliCue(kind: MilliCue, within?: Element | null): void {
     if (!i.fx || !i.visible || (within && !within.contains(i.root))) continue
     i.play(kind)
   }
+  for (const l of ogkCues) l(kind, within ?? undefined)
 }
+
+const ogkCues = new Set<(kind: MilliCue, within?: Element) => void>()
+
+/**
+ * Огонёк вместо Милли (владелец 06.12.2026): те же пропсы, `milliCue` и `milliEmote`
+ * доходят до него, позы переводит `ogonekFromMilli`. Коробка `size×size` как была.
+ */
+export const Milli = memo(function Milli({ mode = 'idle', size = 60, className = '', cue, onPoke }: MilliProps) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [play, setPlay] = useState<OgonekState | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const token = useRef(0)
+  const show = useCallback((s: OgonekState, ms: number, tk = 0) => {
+    clearTimeout(timer.current)
+    token.current = tk
+    setPlay(s)
+    if (Number.isFinite(ms)) timer.current = setTimeout(() => setPlay(null), ms)
+  }, [])
+  useEffect(() => {
+    const inside = (w?: Element) => !w || (!!ref.current && w.contains(ref.current))
+    const off = milliEmoteSubscribe(
+      (n, ms, within, tk) => inside(within) && show(ogonekFromMilli(n), ms, tk),
+      (tk) => {
+        if (token.current === tk) setPlay(null)
+      },
+    )
+    const onCue = (k: MilliCue, within?: Element) => inside(within) && show(ogonekFromMilli(k), MILLI_CUE_MS[k])
+    ogkCues.add(onCue)
+    return () => {
+      off()
+      ogkCues.delete(onCue)
+      clearTimeout(timer.current)
+    }
+  }, [show])
+  useEffect(() => {
+    if (cue) show(ogonekFromMilli(cue), MILLI_CUE_MS[cue])
+  }, [cue, show])
+  return (
+    <span ref={ref} className={'ogk-milli' + (className ? ' ' + className : '')} style={{ width: size, height: size }}>
+      <Ogonek
+        state={play ?? ogonekFromMilli(mode)}
+        size={size}
+        cell={size >= 36 ? Math.max(1, ogonekCell(size)) : undefined}
+        onClick={() => {
+          show('joy', 900)
+          onPoke?.('poke1')
+        }}
+      />
+    </span>
+  )
+})
 
 /**
  * Потянуться и посмотреть на элемент (null — отпустить). Проще — атрибут
@@ -1058,7 +1112,8 @@ function resolveMode(m: string): MilliMode {
 }
 const playMs = (k: Play) => (k in MILLI_CUE_MS ? MILLI_CUE_MS[k as MilliCue] : MILLI_EMOTE[k as MilliEmoteState].ms)
 
-export const Milli = memo(function Milli({ mode = 'idle', size = 60, className = '', track, poke = true, shadow = false, cue, onPoke, crown = null }: MilliProps) {
+/** Прежний персонаж-куб. С 06.12.2026 вместо него рисуется Огонёк (`Milli` ниже). */
+export const MilliCube = memo(function MilliCube({ mode = 'idle', size = 60, className = '', track, poke = true, shadow = false, cue, onPoke, crown = null }: MilliProps) {
   const rootRef = useRef<HTMLSpanElement>(null)
   const [playing, setPlaying] = useState<Play | null>(null)
   const [sleeping, setSleeping] = useState(false)

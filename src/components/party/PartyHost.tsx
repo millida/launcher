@@ -7,12 +7,19 @@ import { useHasMillida } from '../../state/auth'
 import { setScreen, showToast, useUi } from '../../state/ui'
 import { PTT_KEY_CODE } from '../lobby/PartyBar'
 // Окна пати открываются не в каждом сеансе: код каждого — отдельный чанк, а не часть стартового бандла.
+const RoomsMenu = lazy(() => import('../rooms/RoomsMenu').then((m) => ({ default: m.RoomsMenu })))
 const PartyRoomsMenu = lazy(() => import('./PartyRoomsMenu').then((m) => ({ default: m.PartyRoomsMenu })))
+const RoomInvites = lazy(() => import('../rooms/RoomInvites').then((m) => ({ default: m.RoomInvites })))
 const LfgModal = lazy(() => import('./LfgModal').then((m) => ({ default: m.LfgModal })))
 const PackConfirmModal = lazy(() => import('./PackConfirmModal').then((m) => ({ default: m.PackConfirmModal })))
 const ReportModal = lazy(() => import('./ReportModal').then((m) => ({ default: m.ReportModal })))
 import '../../styles/pixel/party.css'
 import { useT } from '../../i18n'
+import { newcomers } from '../../lib/party'
+import { playSound } from '../../lib/sound'
+import { notifyAudible } from '../../state/notifyPrefs'
+import { showAwayCard } from '../../lib/desktopToast'
+import { useGame } from '../../state/game'
 
 const typing = (t: EventTarget | null) => {
   const el = t as HTMLElement | null
@@ -53,12 +60,32 @@ export function PartyHost() {
     if (prev && prev !== lastPartyId.current && call.roomId === prev) void leaveRoomVoice()
   }, [party])
 
+  // В мою комнату кто-то зашёл: звук и, если окно не в фокусе, уведомление поверх игры или рабочего стола.
+  const lastMembers = useRef<{ id: string; ids: string[] } | null>(null)
+  useEffect(() => {
+    const me = usePartyStore.getState().me
+    const prev = lastMembers.current
+    const ids = party ? party.members.map((m) => m.userId) : []
+    lastMembers.current = party ? { id: party.id, ids } : null
+    if (!party || party.leaderId !== me || !prev || prev.id !== party.id) return
+    const fresh = newcomers(prev.ids, ids, me)
+    const who = party.members.find((m) => m.userId === fresh[0])
+    if (!who) return
+    if (notifyAudible('room')) playSound('notify')
+    // Видимый итог приглашения прямо в лаунчере: «Друг с тобой» (владелец 06.12.2026).
+    showToast(t('{nick} с тобой', { nick: who.nickname || t('Друг') }))
+    showAwayCard(
+      { uid: 'party-join:' + who.userId, nick: who.nickname || t('Игрок'), text: t('зашёл в твою комнату'), ts: Date.now(), kind: 'online', open: 'friends' },
+      useGame.getState().list.length > 0,
+    )
+  }, [party, t])
+
   useEffect(() => {
     for (const inv of invites) {
       if (seen.current.has(inv.id)) continue
       seen.current.add(inv.id)
       if (useUi.getState().screen === 'play') continue
-      showToast(t('{nick} зовёт в пати', { nick: inv.from.nickname || t('Друг') }), 'ok', undefined, {
+      showToast(t('{nick} зовёт в компанию', { nick: inv.from.nickname || t('Друг') }), 'ok', undefined, {
         label: t('Войти'),
         run: () =>
           void acceptPartyInvite(inv.id).then((p) => {
@@ -90,7 +117,9 @@ export function PartyHost() {
   const set = usePartyStore.getState().set
   return (
     <Suspense fallback={null}>
-      {inviteOpen || roomsOpen ? <PartyRoomsMenu key={inviteOpen ? 'f' : 'j'} start={inviteOpen ? 'friends' : 'join'} close={() => set({ inviteOpen: false, roomsOpen: false })} /> : null}
+      {millida ? <RoomInvites /> : null}
+      {inviteOpen ? <PartyRoomsMenu key="f" start="friends" close={() => set({ inviteOpen: false, roomsOpen: false })} /> : null}
+      {roomsOpen && !inviteOpen ? <RoomsMenu close={() => set({ roomsOpen: false })} /> : null}
       {lfgOpen ? <LfgModal close={() => set({ lfgOpen: false })} /> : null}
       {packAsk ? (
         <PackConfirmModal

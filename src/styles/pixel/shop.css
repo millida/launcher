@@ -244,7 +244,7 @@
 .sh-quest:not(.got) .sh-art { opacity: 1; }
 
 /* ---------- Гость ---------- */
-.sh-guest { display: flex; align-items: center; gap: 14px; }
+.sh-guest { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; min-height: min(420px, 60vh); }
 .sh-guest b { flex: 1; font-size: 16px; font-weight: 850; }
 
 :root:root .sh-chest { --px-n: 10px; clip-path: var(--px-10); }

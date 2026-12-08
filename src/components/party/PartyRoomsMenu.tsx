@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { Head } from '../Head'
+import { deviceFingerprint } from '../../lib/deviceFingerprint'
 import { api } from '../../lib/api'
 import { hostingSendBuild } from '../../ipc/commands'
 import { hasTauri } from '../../ipc/tauri'
 import { apiErrorText } from '../../lib/apiError'
-import { AGE_BRACKETS, type PartyRoom, type PartyTargetKind } from '../../lib/party'
+import { type PartyRoom, type PartyTargetKind } from '../../lib/party'
 import { planServer, targetForMode } from '../../lib/partyPlay'
 import { loadMyServers, serverTitle, type MyServer } from '../../state/playInvite'
-import { setScreen } from '../../state/ui'
+import { openHosting } from '../../state/hostingEntry'
 import { useLobby, type LobbyMode } from '../../state/lobbyMode'
 import { useProfiles } from '../../state/profiles'
 import { anarchyMode } from '../../lib/ownServer'
@@ -17,7 +18,6 @@ import { BuildIcon } from '../playhub/BuildIcon'
 import { fmtN } from '../../lib/format'
 import { joinRoom, loadRooms, openRoom, usePartyStore } from '../../state/party'
 import { PartyInviteList } from './PartyInviteMenu'
-import { AgeGate } from './LfgModal'
 import { showToast } from '../../state/ui'
 import '../../styles/pixel/party-invite.css'
 import { t, useMarketOffers, useT } from '../../i18n'
@@ -116,13 +116,13 @@ function usePlaces(): Place[] {
 export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; close: () => void }) {
   const t = useT()
   const mode = useLobby((s) => s.picked)
-  const age = usePartyStore((s) => s.safety.ageBracket)
-  const askAge = usePartyStore((s) => s.loaded && !s.safety.ageBracket)
   const [rooms, setRooms] = useState<PartyRoom[] | null>(null)
   const [failed, setFailed] = useState('')
+  const seeking = usePartyStore((s) => s.seeking)
   const [busy, setBusy] = useState('')
-  const [open, setOpen] = useState(true)
-  const [tab, setTab] = useState<'join' | 'own' | 'friends' | 'age'>(start)
+  // Комната всегда открытая: «только друзья» — это ссылка (владелец 06.12.2026: без лишних полей).
+  const open = true
+  const [tab, setTab] = useState<'join' | 'own' | 'friends'>(start)
   const [cat, setCat] = useState<Place['cat']>('ours')
   const [q, setQ] = useState('')
   // Сборке и чистой версии нужен сервер, иначе каждый окажется в своём мире.
@@ -151,7 +151,7 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
         setRooms(l)
         setFailed('')
       })
-      .catch((e) => alive.current && setFailed(apiErrorText(e, t('Комнаты не загрузились'))))
+      .catch((e) => alive.current && setFailed(apiErrorText(e, t('Компании не загрузились'))))
 
   useEffect(() => {
     alive.current = true
@@ -174,10 +174,6 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  useEffect(() => {
-    if (age && failed) void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [age])
   useEffect(() => {
     if (pick) setCat(pick.cat)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -203,7 +199,7 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
   const hostNow = async (version: string, name: string, build?: string): Promise<{ addr: string; name: string } | null> => {
     setBusy('host')
     try {
-      const srv = await api<MyServer>('/hosting/servers', { method: 'POST', body: JSON.stringify({ playKind: 'vanilla', name: name.slice(0, 32) }) })
+      const srv = await api<MyServer>('/hosting/servers', { method: 'POST', body: JSON.stringify({ playKind: 'vanilla', name: name.slice(0, 32), fingerprint: await deviceFingerprint() }) })
       if (!srv?.id) throw new Error(t('Сервер не создался'))
       const base = '/hosting/servers/' + encodeURIComponent(srv.id)
       await api(base + '/settings', { method: 'PATCH', body: JSON.stringify({ onlineMode: false }) }).catch(() => {})
@@ -253,40 +249,34 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
       }
     } catch (e) {
       console.error('[party] room', e)
-      showToast(t('Не удалось собрать комнату'), 'error')
+      showToast(t('Не удалось собрать компанию'), 'error')
     } finally {
       setBusy('')
     }
   }
 
+  const listed = rooms
   const needle = q.trim().toLowerCase()
   const shown = places.filter((p) => (needle ? p.title.toLowerCase().includes(needle) : p.cat === cat))
 
   return (
     <div className="prm-back" onPointerDown={close}>
-      <div className="prm-win" role="dialog" aria-modal="true" aria-label={t('Найти пати')} data-private data-section="party_rooms" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="prm-win" role="dialog" aria-modal="true" aria-label={t('party|Компания')} data-private data-section="party_rooms" onPointerDown={(e) => e.stopPropagation()}>
         <aside className="prm-side">
-          <b className="prm-title">{t('Пати')}</b>
+          <b className="prm-title">{t('party|Компания')}</b>
           <button className={'prm-nav' + (tab === 'join' ? ' on' : '')} aria-pressed={tab === 'join'} onClick={() => setTab('join')}>
             <Icon id="i-search" />
-            {t('Комнаты')}
+            {t('Найти компанию')}
             {rooms ? <span className="prm-n">{rooms.length}</span> : null}
           </button>
           <button className={'prm-nav' + (tab === 'own' ? ' on' : '')} aria-pressed={tab === 'own'} onClick={() => setTab('own')}>
             <Icon id="i-plus" />
-            {t('Своя комната')}
+            {t('Своя компания')}
           </button>
           <button className={'prm-nav' + (tab === 'friends' ? ' on' : '')} aria-pressed={tab === 'friends'} onClick={() => setTab('friends')}>
             <Icon id="i-users" />
             {t('Позвать друга')}
           </button>
-          {age ? (
-            <button className={'prm-nav' + (tab === 'age' ? ' on' : '')} aria-pressed={tab === 'age'} data-track="party_age_open" onClick={() => setTab('age')}>
-              <Icon id="i-user" />
-              {t('Возраст')}
-              <span className="prm-n">{AGE_BRACKETS.find((b) => b.id === age)?.label}</span>
-            </button>
-          ) : null}
         </aside>
 
         <section className="prm-main">
@@ -298,20 +288,14 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
               <h2 className="prm-h">{t('Позвать друга')}</h2>
               <PartyInviteList close={close} />
             </>
-          ) : tab === 'age' ? (
-            <>
-              <h2 className="prm-h">{t('Возраст')}</h2>
-              <div className="prm-rooms">
-                <AgeGate />
-              </div>
-            </>
           ) : tab === 'join' ? (
             <>
-              <h2 className="prm-h">{t('Открытые комнаты')}</h2>
+              <h2 className="prm-h">{t('Найти компанию')}</h2>
+              <div className="prm-bar" data-track="party_seek_bar">
+                <b className="prm-seek">{t('Ищут: {n}', { n: seeking })}</b>
+              </div>
               <div className="prm-rooms">
-                {askAge ? (
-                  <AgeGate />
-                ) : failed ? (
+                {failed ? (
                   <div className="pim-empty">
                     <b>{failed}</b>
                     <button className="btn sm primary" onClick={() => void load()}>
@@ -320,8 +304,8 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
                   </div>
                 ) : !rooms ? (
                   [0, 1, 2].map((i) => <div className="prm-row skel" key={i} aria-hidden="true" />)
-                ) : rooms.length ? (
-                  rooms.map((r) => <RoomRow key={r.id} r={r} busy={busy === r.id} onJoin={() => void join(r)} />)
+                ) : listed && listed.length ? (
+                  listed.map((r) => <RoomRow key={r.id} r={r} busy={busy === r.id} onJoin={() => void join(r)} />)
                 ) : (
                   <div className="pim-empty">
                     <Icon id="i-users" />
@@ -397,7 +381,7 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
                       data-track="party_room_host"
                       onClick={() => {
                         close()
-                        setScreen('hosting')
+                        openHosting('party_room_host')
                       }}
                     >
                       <Icon id="i-plus" />
@@ -407,21 +391,9 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
                 </div>
               ) : null}
               <div className="prm-foot">
-                <div className="prm-who">
-                  <button className={'prm-opt' + (open ? ' on' : '')} aria-pressed={open} onClick={() => setOpen(true)}>
-                    <Icon id="i-users" />
-                    <b>{t('Все')}</b>
-                    <span>{t('видна в списке')}</span>
-                  </button>
-                  <button className={'prm-opt' + (open ? '' : ' on')} aria-pressed={!open} onClick={() => setOpen(false)}>
-                    <Icon id="i-lock" />
-                    <b>{t('Только друзья')}</b>
-                    <span>{t('по приглашению')}</span>
-                  </button>
-                </div>
                 <button className="btn lg primary prm-go" data-track="party_room_create" data-kind={pick?.cat} disabled={!pick || !!busy || (needServer && !where)} onClick={() => void create()}>
                   <span>
-                    {t('Открыть комнату')}
+                    {t('Собрать компанию')}
                     <em>{!pick ? t('выбери, куда идём') : needServer && !where ? t('выбери сервер') : pick.title}</em>
                   </span>
                 </button>

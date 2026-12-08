@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { deviceFingerprint } from '../lib/deviceFingerprint'
 import { api } from '../lib/api'
 import { track } from '../lib/telemetry'
 import { getMillidaAccount } from '../state/accounts'
@@ -223,6 +224,7 @@ export function HostPlanPicker({
       if (mode === 'create') {
         const body: Record<string, unknown> = { playKind }
         if (!isFree) body.planCode = p.code
+        else body.fingerprint = await deviceFingerprint()
         if (name.trim()) body.name = name.trim()
         const srv = await api('/hosting/servers', { method: 'POST', body: JSON.stringify(body) })
         if (isFree && srv && srv.id) {

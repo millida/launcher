@@ -77,7 +77,8 @@ export const RADIO: Track[] = [
 // Файлы лежат в media/music: внутри сборки или (MEDIA_REMOTE=1) на CDN, откуда их качает ядро при первом
 // обращении (media/manifest.json, src/lib/media.ts); сборка без медиа (чистый checkout) должна собираться —
 // флаг ставит vite.config.ts.
-const BUNDLED: Track[] = __HAS_BUNDLED_MUSIC__ ? RADIO : []
+// typeof: тесты без vite (bun test) не знают этой константы — тогда считаем, что медиа в сборке нет.
+const BUNDLED: Track[] = typeof __HAS_BUNDLED_MUSIC__ !== 'undefined' && __HAS_BUNDLED_MUSIC__ ? RADIO : []
 
 /**
  * Свои треки игрока из папки music. Музыку Minecraft (C418, Lena Raine) радио
