@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export function rowWindow(o: { count: number; cols: number; rowH: number; top: number; height: number; overscan: number }) {
   const rows = Math.ceil(o.count / Math.max(1, o.cols))
   const h = Math.max(1, o.rowH)
-  const first = Math.max(0, Math.floor(o.top / h) - o.overscan)
+  const first = Math.min(rows, Math.max(0, Math.floor(o.top / h) - o.overscan))
   const last = Math.min(rows, Math.ceil((o.top + o.height) / h) + o.overscan)
   return { start: first, end: Math.max(first, last), rows }
 }
@@ -32,11 +32,13 @@ export function useVirtualRows(count: number, { minCol, gap, overscan = 2, guess
       const w = box.clientWidth
       const n = Math.max(1, Math.floor((w + gap) / (minCol + gap)))
       setCols(n)
-      const tile = box.firstElementChild as HTMLElement | null
-      if (tile && tile.offsetHeight) setRowH(tile.offsetHeight + gap)
+      const tileHeight = box.firstElementChild?.getBoundingClientRect().height
+      if (tileHeight) setRowH(tileHeight + gap)
       const sr = scroller ? scroller.getBoundingClientRect() : { top: 0, height: window.innerHeight }
       const br = box.getBoundingClientRect()
-      setView({ top: sr.top - br.top, height: sr.height })
+      const top = sr.top + (scroller?.clientTop ?? 0) - br.top
+      const height = scroller?.clientHeight ?? sr.height
+      setView((previous) => previous.top === top && previous.height === height ? previous : { top, height })
     }
     const ask = () => {
       if (!raf.current) raf.current = requestAnimationFrame(measure)
@@ -44,6 +46,7 @@ export function useVirtualRows(count: number, { minCol, gap, overscan = 2, guess
     measure()
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(ask) : null
     ro?.observe(box)
+    if (scroller) ro?.observe(scroller)
     const target: HTMLElement | Window = scroller ?? window
     target.addEventListener('scroll', ask, { passive: true })
     window.addEventListener('resize', ask)
@@ -52,6 +55,7 @@ export function useVirtualRows(count: number, { minCol, gap, overscan = 2, guess
       target.removeEventListener('scroll', ask)
       window.removeEventListener('resize', ask)
       if (raf.current) cancelAnimationFrame(raf.current)
+      raf.current = 0
     }
   }, [box, minCol, gap])
 

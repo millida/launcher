@@ -220,7 +220,9 @@ export function InviteTab({ on }: { on: boolean }) {
           </button>
         </div>
         <p className="faint-note inv-rule">
-          {t('+{days} PLUS за друга · {hours} ч за {n} дня', { days: daysText(data.perFriendPlusDays), hours, n: data.rules.playDays })}
+          {/* «+1 день PLUS за друга · 2 ч за 2 дня» над ступенью «3 дня PLUS» не говорило, кто играет и что
+              с чем связано (Максим Руденко, 07.12.2026). */}
+          {t('Друг засчитывается, когда наиграет {hours} ч за {n} дня. За каждого такого друга тебе +{days} PLUS, а ступени ниже открываются по числу засчитанных друзей.', { days: daysText(data.perFriendPlusDays), hours, n: data.rules.playDays })}
         </p>
       </div>
 

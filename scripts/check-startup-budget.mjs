@@ -77,6 +77,11 @@ import { gzipSync } from 'node:zlib'
 // ленивая премиум-тема, меню аккаунта и фоновые вотчеры (серия, промо-серверы) двигают главный экран на 0,3-0,5 с позже
 // из-за догрузки цепочкой после первого рендера, их вернули в старт. Звонки — в своей группе codeSplitting (vite.config.ts).
 //
+// 08.12.2026: release/1207 (Ogonek instead of Milli). The startup Welcome splash imported RewardMilli statically and
+// pulled Ogonek with its 157 KB frame set and ogonek.css into the startup set (JS 1003 KB, CSS 418 KB). RewardMilli is
+// now a lazyHost chunk: JS 839 KB, CSS 411.8 KB. CSS 411.5 → 411.9 KB for the rest of the release in startup
+// stylesheets: the step-frame list for the Ogonek bubbles in 12-pixel.css, logical (RTL) sides in rail/friends,
+// 3D menu icon sizes and the gift wrap on the splash.
 // Запуск: после `vite build` из корня репозитория: `bun scripts/check-startup-budget.mjs`.
 
 const LIMITS = {
@@ -85,7 +90,7 @@ const LIMITS = {
   /** Whole startup JS (index + modulepreload), bytes. */
   startJs: 857_000,
   /** Весь стартовый CSS, байт. */
-  startCss: 411_500,
+  startCss: 411_900,
   /** Startup JS in gzip, bytes. Measured with the Bun that CI installs (setup-bun latest): its gzip
    *  comes out about 1.4 KB above Bun 1.2 for the same files. */
   startJsGzip: 328_400,

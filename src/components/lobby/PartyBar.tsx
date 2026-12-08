@@ -37,7 +37,7 @@ export function PartyBar({ on }: { on: boolean }) {
       <Head nick={invite.from.nickname} src={invite.from.avatarUrl} size={32} />
       <span className="party-invite-text">
         <b>{invite.from.nickname || t('Друг')}</b>
-        <span>{t('зовёт в пати')}</span>
+        <span>{t('зовёт в компанию')}</span>
       </span>
       <button className="party-invite-go" disabled={busy} onClick={() => void answer(true)}>
         <Icon id="i-check" />
