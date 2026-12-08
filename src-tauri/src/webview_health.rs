@@ -261,17 +261,58 @@ fn drop_unused_profiles(keep: Option<&str>) {
     }
 }
 
+/// 0x80070002 (file not found) with the Runtime installed: the loader follows a registry entry to files that are
+/// not there, while msedgewebview2.exe sits in its version folder (Glicio, 2.19.0, 158.0.4370.61). The retry then
+/// names that folder itself, the newest one that has the browser, so the registry is not asked.
+#[cfg(target_os = "windows")]
+const BROWSER_FOLDER_VAR: &str = "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER";
+
+#[cfg(any(target_os = "windows", test))]
+fn runtime_not_found(reason: &str) -> bool {
+    reason.to_ascii_lowercase().contains("0x80070002")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn newest_runtime_in(application: &std::path::Path) -> Option<std::path::PathBuf> {
+    let version = |name: &str| -> Option<Vec<u32>> {
+        let parts: Option<Vec<u32>> = name.split('.').map(|p| p.parse().ok()).collect();
+        parts.filter(|p| p.len() == 4)
+    };
+    std::fs::read_dir(application)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let v = version(&e.file_name().to_string_lossy())?;
+            e.path().join("msedgewebview2.exe").is_file().then(|| (v, e.path()))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, p)| p)
+}
+
+#[cfg(target_os = "windows")]
+fn installed_runtime_folder() -> Option<std::path::PathBuf> {
+    ["ProgramFiles(x86)", "ProgramFiles"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .find_map(|root| newest_runtime_in(&std::path::Path::new(&root).join("Microsoft").join("EdgeWebView").join("Application")))
+}
+
 /// Starts the next step of the ladder in a new process. `false`: the steps are spent or the start failed.
 #[cfg(target_os = "windows")]
 fn start_next_try(reason: &str) -> bool {
     let done = tries_done();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let (Some(next), Some(local)) = (next_open_try(done, reason, stamp), local_dir()) else { return false };
-    let vars: Vec<(&str, std::ffi::OsString)> = vec![
+    let mut vars: Vec<(&str, std::ffi::OsString)> = vec![
         (OPEN_TRY_VAR, next.number.to_string().into()),
         (FOLDER_VAR, local.join(&next.folder).into_os_string()),
         (ARGS_VAR, browser_args(next.no_gpu).into()),
     ];
+    if runtime_not_found(reason) && std::env::var_os(BROWSER_FOLDER_VAR).is_none() {
+        if let Some(folder) = installed_runtime_folder() {
+            vars.push((BROWSER_FOLDER_VAR, folder.into_os_string()));
+        }
+    }
     match crate::engine::relaunch_now(&vars) {
         Ok(()) => true,
         Err(e) => {
@@ -567,6 +608,23 @@ mod tests {
             "после {MAX_RELOADS} перезагрузок подряд страница падает снова и снова — \
              дальше цикл только держит машину под той же нехваткой памяти",
         );
+    }
+
+    #[test]
+    fn a_runtime_the_registry_cannot_find_is_named_by_its_folder() {
+        assert!(runtime_not_found("failed to create webview: WebView2 error: WindowsError(0x80070002)"));
+        assert!(!runtime_not_found("WindowsError(0x8007139F)"));
+        let app = std::env::temp_dir().join(format!("millida-webview-runtime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&app);
+        for (dir, exe) in [("120.0.2210.91", true), ("158.0.4370.61", true), ("159.0.1.1", false), ("SetupMetrics", false)] {
+            std::fs::create_dir_all(app.join(dir)).unwrap();
+            if exe {
+                std::fs::write(app.join(dir).join("msedgewebview2.exe"), b"").unwrap();
+            }
+        }
+        assert_eq!(newest_runtime_in(&app), Some(app.join("158.0.4370.61")), "the newest folder that has the browser");
+        assert_eq!(newest_runtime_in(&app.join("none")), None);
+        let _ = std::fs::remove_dir_all(&app);
     }
 
     #[test]

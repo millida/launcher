@@ -44,7 +44,7 @@ import {
   applyCatalogCape,
   applyCosmetics,
   loadPlus,
-  subscribePlus,
+  startPlusCheckout,
   catalogKnowing,
   loadCosmeticCatalog,
   loadCosmeticOwned,
@@ -406,6 +406,11 @@ const COSMETIC_SECTIONS = (): SectionDef[] => [
     ],
   },
 ]
+
+/** Баннер, рамка и значок: картинки профиля без 3D-модели. В гардероб и на фигуру не попадают. */
+const PROFILE_ONLY_SLOTS = new Set(['BANNER', 'FRAME', 'BADGE'])
+const withoutProfileSlots = <T extends { slot: string }>(items: T[]): T[] =>
+  items.filter((i) => !PROFILE_ONLY_SLOTS.has(i.slot))
 
 const KNOWN_SLOTS = new Set(['CAPE', ...COSMETIC_SECTIONS().flatMap((s) => s.chips.flatMap((c) => c.slots))])
 
@@ -1025,7 +1030,7 @@ export function Skins({ on }: { on: boolean }) {
     try {
       const catalog = await withRetry(loadCosmeticCatalog)
       catalogIn.current = true
-      setCosmetics(catalog.items || [])
+      setCosmetics(withoutProfileSlots(catalog.items || []))
     } catch {
       catalogIn.current = true
       setCosmetics([])
@@ -1049,12 +1054,12 @@ export function Skins({ on }: { on: boolean }) {
     if (ownedIds.length) {
       void catalogKnowing(ownedIds)
         .then((known) => {
-          if (known.items?.length) setCosmetics(known.items)
+          if (known.items?.length) setCosmetics(withoutProfileSlots(known.items))
         })
         .catch(() => {})
     }
     if (served.status === 'fulfilled') {
-      const list = served.value
+      const list = served.value.filter((w) => !PROFILE_ONLY_SLOTS.has(w.slot))
       // Тот же состав, что уже на фигуре (образ с прошлого раза), — не переодеваем: вещи не мигают.
       setWorn((now) => (sameWorn(now, list) ? now : list))
       if (!list.length) setDressReady(true)
@@ -1373,8 +1378,11 @@ export function Skins({ on }: { on: boolean }) {
     // Исход — настоящая оплата (её ловит опрос) или ошибка.
     const result = purchaseFlow('plus', 'plus_wardrobe')
     try {
-      const started = await subscribePlus()
-      openPaymentUrl(started.paymentUrl)
+      const started = await startPlusCheckout()
+      if (!openPaymentUrl(started.url)) {
+        result(false, 'error')
+        return
+      }
       showToast(t('Оплата открыта в браузере. Набор откроется сразу после оплаты'))
       stopPlusWatch.current?.()
       stopPlusWatch.current = watchPlusPurchase(plus ?? null, (status) => {

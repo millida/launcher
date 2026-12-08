@@ -6,7 +6,7 @@ import { SECTION_VISUAL } from '../catalog/sections'
 import { api, hasMillidaAccount } from '../../lib/api'
 import { fmtN } from '../../lib/format'
 import { priceLabel } from '../../lib/premium'
-import { setScreen } from '../../state/ui'
+import { openHosting } from '../../state/hostingEntry'
 import { noteMyServers } from '../../state/playInvite'
 import type { LobbyMode } from '../../state/lobbyMode'
 import type { HostServer } from '../../screens/Hosting'
@@ -329,7 +329,7 @@ export function ForYou({
       data-id={nServers ? 'my_servers' : 'create_server'}
       data-pos={0}
       data-src="foryou"
-      onClick={() => setScreen('hosting')}
+      onClick={() => openHosting('foryou_hosting')}
     >
       <img className="fy-host-art" src="/lobby/duo@2x.webp" alt="" draggable={false} />
       <span className="fy-host-body">
@@ -654,7 +654,7 @@ export function ForYou({
           mode="create"
           focus="free"
           freeServer={null}
-          onOpenServer={() => setScreen('hosting')}
+          onOpenServer={() => openHosting('foryou_picker')}
           onClose={() => setPicker(false)}
           onDone={() => setTimeout(() => void load(), 1500)}
         />

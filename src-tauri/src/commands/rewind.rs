@@ -38,5 +38,5 @@ pub async fn rewind_open_folder() -> Result<(), String> {
 #[tauri::command]
 pub async fn rewind_reveal_clip(name: String) -> Result<(), String> {
     let path = super::blocking(move || rewind::clip_path(&name)).await??;
-    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| format!("Не удалось открыть папку: {}", e))
+    crate::engine::reveal_in_folder(&path)
 }

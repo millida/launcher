@@ -1,0 +1,217 @@
+/* Комнаты v4: бронь, чат со звонком, мастер «Создать комнату», друзья в строке. Углы — срез, рамок нет: только заливка. */
+.rooms-mates { display: inline-flex; flex: none; }
+.rooms-mates img { width: 20px; height: 20px; margin-inline-end: -4px; image-rendering: pixelated; }
+.rooms-mates:not(:empty) { margin-inline-end: 4px; }
+:root .rooms-chatbtn { flex: none; opacity: 0.7; }
+.rooms-tr:hover .rooms-chatbtn, .rooms-chatbtn:focus-visible { opacity: 1; }
+.rooms-hold { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 6px; font: 800 12px/1 var(--m-font); font-style: normal; color: var(--m-warning); }
+.rooms-hold svg { width: 12px; height: 12px; }
+.rooms-tr .rooms-online { white-space: nowrap; }
+.rooms-strip.hold { gap: 12px; }
+.rooms-strip.hold .rooms-progress { flex: 1; min-width: 60px; }
+:root .rooms-strip.hold .btn { margin-inline-start: 0; }
+
+.rc-win { width: min(560px, 100%); height: min(620px, 100%); }
+.rc-head { display: flex; align-items: center; gap: 8px; }
+.rc-head .pim-x { margin-inline-start: auto; }
+.rc-call.idle { display: flex; }
+:root .rc-call .btn { height: 40px; padding: 0 14px; gap: 8px; font-size: 15px; }
+.rc-call { display: flex; flex-direction: column; gap: 8px; padding: 10px; background-color: rgba(0, 0, 0, 0.28); clip-path: var(--px-5); }
+.rc-call.idle { padding: 0; background: none; clip-path: none; }
+.rc-seats { display: flex; flex-wrap: wrap; gap: 8px; }
+.rc-seat { display: grid; justify-items: center; gap: 4px; width: 78px; padding: 8px 4px 6px; background-color: var(--m-surface-2); clip-path: var(--px-5); transition: background-color var(--m-t-fast); }
+.rc-seat img { width: 44px; height: 44px; image-rendering: pixelated; }
+.rc-seat b { max-width: 100%; font: 800 12px/1 var(--m-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-seat.speaking { background-color: rgba(89, 217, 107, 0.28); }
+.rc-seat.speaking b { color: var(--m-accent); }
+.rc-mic { width: 14px; height: 14px; color: var(--m-fg-muted); }
+.rc-mic.off { color: var(--m-danger); }
+.rc-list { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: thin; }
+.rc-msg { display: flex; gap: 8px; align-items: flex-start; }
+.rc-msg img { width: 24px; height: 24px; flex: none; image-rendering: pixelated; }
+.rc-msg span { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.rc-msg b { font: 900 13px/1.2 var(--m-font); color: var(--m-fg-muted); }
+.rc-msg.mine b { color: var(--m-accent); }
+.rc-msg i { flex-basis: 100%; font: 700 15px/1.25 var(--m-font); font-style: normal; overflow-wrap: anywhere; }
+.rc-game { width: 12px; height: 12px; color: var(--m-fg-subtle); }
+.rc-empty { margin: auto; color: var(--m-fg-muted); font: 800 14px/1 var(--m-font); }
+.rc-form { display: flex; gap: 6px; }
+.rc-form input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 0; outline: 0; color: var(--m-fg); font: 700 15px/1 var(--m-font); background-color: rgba(0, 0, 0, 0.35); clip-path: var(--px-5); }
+:root .rc-form .btn { width: 44px; height: 40px; padding: 0; }
+
+/* v5: шапка из трёх равных кнопок, выпадашки фильтров, окно кода. */
+.rooms-bar { justify-content: center; position: relative; }
+:root .rooms-big { width: 210px; height: 48px; padding: 0 14px; justify-content: center; }
+:root .rooms-bar .rooms-refresh { position: absolute; inset-inline-end: 0; top: 0; width: 48px; height: 48px; }
+.rooms-filters { gap: 8px; flex-wrap: nowrap; position: relative; z-index: 3; }
+.rsel { position: relative; flex: none; }
+.rsel-btn svg { width: 12px; height: 12px; flex: none; color: var(--m-fg-muted); }
+.rsel-cur { display: inline-flex; align-items: center; gap: 8px; min-width: 70px; white-space: nowrap; }
+.rsel-cur svg { width: 14px; height: 14px; color: inherit; }
+.rsel-pop { position: absolute; top: calc(100% + 4px); inset-inline-start: 0; z-index: 10; display: flex; flex-direction: column; gap: 2px; min-width: 100%; max-height: 300px; padding: 6px; overflow-y: auto; scrollbar-width: thin; background-color: var(--m-raised); --px-n: 10px; clip-path: var(--px-10); }
+.rsel-opt { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 0; cursor: pointer; text-align: start; white-space: nowrap; color: var(--m-fg); font: 800 14px/1 var(--m-font); background-color: transparent; --px-n: 4px; clip-path: var(--px-4); }
+.rsel-opt svg { width: 14px; height: 14px; }
+.rsel-opt.on { background-color: rgba(89, 217, 107, 0.22); }
+@media (hover: hover) and (pointer: fine) { .rsel-opt:hover { background-color: rgba(255, 255, 255, 0.1); } }
+.rooms-filters .rooms-search { flex: 1 1 140px; }
+.rooms-codebox { width: min(340px, 100%); align-items: stretch; }
+.rooms-codebox input { height: 52px; padding: 0 14px; border: 0; outline: 0; text-align: center; color: var(--m-fg); font: 900 24px/1 var(--m-font); letter-spacing: 0.16em; background-color: rgba(0, 0, 0, 0.4); --px-n: 5px; clip-path: var(--px-5); }
+.rooms-codebox input::placeholder { color: var(--m-fg-subtle); letter-spacing: 0.16em; }
+@media (max-width: 1000px) { :root .rooms-big { width: 150px; font-size: 14px; } .rooms-filters { flex-wrap: wrap; } }
+
+/* v5: чат как в Minecraft, звонок как в Discord. */
+.rc-win { background-color: rgba(8, 10, 9, 0.9); }
+.rc-played { font: 800 13px/1 var(--m-font); color: var(--m-accent); white-space: nowrap; }
+.rc-list { padding: 8px 10px; gap: 1px; background-color: rgba(0, 0, 0, 0.5); clip-path: var(--px-5); }
+.rc-line { font: 700 15px/1.35 var(--m-font); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); overflow-wrap: anywhere; }
+.rc-line b { font-weight: 800; }
+.rc-line .rc-game { display: inline; vertical-align: -1px; margin-inline-start: 6px; }
+.rc-call { padding: 0; background: none; clip-path: none; gap: 8px; }
+.rc-parts { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; scrollbar-width: thin; }
+.rc-part { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 12px 0 6px; border: 0; cursor: pointer; text-align: start; color: var(--m-fg); background-color: var(--m-surface-2); --px-n: 5px; --px-ol: transparent; --px-ol-w: 2px; clip-path: var(--px-5); }
+.rc-part img { width: 32px; height: 32px; flex: none; image-rendering: pixelated; }
+.rc-part b { flex: 1; min-width: 0; font: 800 15px/1 var(--m-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-part.speaking { --px-ol: var(--m-accent); background-color: rgba(89, 217, 107, 0.16); }
+.rc-mic { width: 16px; height: 16px; flex: none; color: var(--m-fg-muted); }
+.rc-mic.off { color: var(--m-danger); }
+.rc-tune { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px; padding: 8px 10px; background-color: rgba(0, 0, 0, 0.35); clip-path: var(--px-5); }
+.rc-tune input { flex: 1; min-width: 0; accent-color: var(--m-accent); }
+.rc-tune b { width: 44px; font: 800 13px/1 var(--m-font); text-align: end; font-variant-numeric: tabular-nums; }
+:root .rc-tune .btn { height: 32px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.rc-dock { display: flex; gap: 6px; padding: 6px; background-color: rgba(0, 0, 0, 0.45); clip-path: var(--px-5); }
+.rc-dbtn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border: 0; cursor: pointer; color: var(--m-fg); font: 800 14px/1 var(--m-font); background-color: var(--m-surface-2); clip-path: var(--px-5); --px-n: 5px; transition: background-color var(--m-t-fast); }
+.rc-dbtn svg { width: 16px; height: 16px; }
+.rc-dbtn.off { color: var(--m-danger); background-color: rgba(255, 90, 90, 0.16); }
+.rc-dbtn.leave { color: #fff; background-color: var(--m-danger); }
+.rinv { top: auto; bottom: 150px; }
+
+
+/* v6: мастер в стиле экранов «Серверы» и создания мира — .btn.md, .seg, .card, .input. */
+.rmw { display: flex; flex-direction: column; gap: 16px; min-height: 0; flex: 1 1 0; width: min(920px, 100%); margin: 0 auto; overflow-y: auto; scrollbar-width: thin; }
+.rmw-steps { display: flex; gap: 6px; }
+.rmw-steps i { width: 36px; height: 8px; background-color: rgba(255, 255, 255, 0.14); }
+.rmw-steps i.done { background-color: rgba(89, 217, 107, 0.5); }
+.rmw-steps i.now { background-color: var(--m-accent); }
+.rmw-h { font: 900 26px/1.15 var(--m-font); }
+.rmw-pitch { margin: -8px 0 0; font: 800 16px/1.2 var(--m-font); color: var(--m-accent); }
+:root .rmw-big { min-width: 84px; height: 56px; justify-content: center; font-size: 22px; }
+.rmw-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.rmw-choice, .rmw-srv, .rmw-plan { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px; border: 0; cursor: pointer; text-align: start; color: var(--m-fg); font: 800 15px/1.2 var(--m-font); transition: background-color var(--m-t-fast); }
+.rmw-choice img { width: 100%; height: 84px; object-fit: cover; }
+.rmw-choice img.px { width: 48px; height: 48px; object-fit: contain; align-self: center; margin: 18px 0; image-rendering: pixelated; }
+.rmw-choice.rooms-skel { height: 140px; }
+.rmw-choice.on, .rmw-srv.on, .rmw-plan.on { background-color: rgba(89, 217, 107, 0.22); }
+.rmw-servers { display: flex; flex-direction: column; gap: 8px; }
+.rmw-srv { flex-direction: row; align-items: center; height: 56px; }
+.rmw-srv svg { width: 22px; height: 22px; }
+.rmw-plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.rmw-plan { gap: 8px; min-height: 142px; }
+.rmw-plan.rooms-skel { height: 142px; }
+.rmw-plan-head { display: flex; align-items: center; gap: 10px; }
+.rmw-plan-head img { width: 36px; height: 36px; image-rendering: pixelated; object-fit: contain; }
+.rmw-plan-head b { font: 900 18px/1.1 var(--m-font); }
+.rmw-plan-fact { font: 700 13px/1.2 var(--m-font); color: var(--m-fg-muted); }
+.rmw-plan-price { margin-top: auto; font: 800 20px/1.1 var(--m-font); font-variant-numeric: tabular-nums; }
+.rmw-flag { position: absolute; top: 8px; inset-inline-end: 8px; padding: 4px 8px 5px; font: 800 11px/1 var(--m-font); color: #06200e; background-color: var(--m-accent); --px-n: 4px; clip-path: var(--px-4); }
+.rmw-seek { display: inline-flex; align-items: center; gap: 8px; margin: 0; font: 800 15px/1 var(--m-font); color: var(--m-accent); font-variant-numeric: tabular-nums; }
+.rmw-seek i { width: 8px; height: 8px; background-color: var(--m-accent); animation: rmw-blink 1.4s steps(2) infinite; }
+@keyframes rmw-blink { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .rmw-seek i { animation: none; } }
+.rmw .rooms-field .input { height: 44px; }
+.rmw-nav { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; }
+.rmw-next { margin-inline-start: auto; }
+.rmw-mine { margin-inline-start: 8px; }
+.rmw-done { align-items: center; justify-content: center; text-align: center; }
+.rmw-done-ico { width: 64px; height: 64px; color: var(--m-accent); }
+.rmw-acts { display: flex; gap: 8px; }
+@media (max-width: 1000px) { .rmw-choices, .rmw-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* v7: выбор мира как список миров одиночной игры Minecraft — иконка 64px, три строки, выделение белой рамкой. */
+.rmw.fill { overflow: hidden; }
+.rmw-find { display: flex; align-items: center; gap: 8px; }
+.rmw-find .rt-find { flex: 1; max-width: none; }
+.rmw-worlds { flex: 1 1 0; min-height: 200px; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; padding: 6px; background-color: rgba(0, 0, 0, 0.55); }
+.rmw-world { flex: none; display: flex; align-items: center; gap: 12px; padding: 4px; border: 2px solid transparent; background: none; cursor: pointer; text-align: start; color: var(--m-fg); }
+.rmw-world > img { width: 64px; height: 64px; flex: none; object-fit: cover; background-color: rgba(255, 255, 255, 0.06); }
+.rmw-world > img.px { object-fit: contain; padding: 12px; image-rendering: pixelated; }
+.rmw-world-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rmw-world-text b { font: 800 17px/1.15 var(--m-font); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rmw-world-text i { display: flex; align-items: center; gap: 6px; font: 700 14px/1.2 var(--m-font); font-style: normal; color: #a0a0a0; overflow: hidden; white-space: nowrap; }
+.rmw-world-text i svg { width: 12px; height: 12px; }
+.rmw-world.on { border-color: #fff; background-color: rgba(255, 255, 255, 0.07); }
+.rmw-world.rooms-skel { height: 76px; background-color: rgba(255, 255, 255, 0.05); }
+@media (hover: hover) and (pointer: fine) { .rmw-world:hover:not(.on) { background-color: rgba(255, 255, 255, 0.07); } }
+
+/* v7: слоты крупными кнопками с головами, тарифы продают. */
+.rmw-slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.rmw-slot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 190px; padding: 12px; border: 0; cursor: pointer; color: var(--m-fg); transition: background-color var(--m-t-fast); }
+.rmw-slot b { font: 900 44px/1 var(--m-font); font-variant-numeric: tabular-nums; }
+.rmw-heads { display: flex; justify-content: center; min-height: 28px; }
+.rmw-heads img { width: 28px; height: 28px; margin-inline-end: -6px; image-rendering: pixelated; }
+.rmw-slot.on { background-color: rgba(89, 217, 107, 0.22); }
+@media (hover: hover) and (pointer: fine) { .rmw-slot:hover { background-color: rgba(255, 255, 255, 0.1); } }
+.rmw-plans { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rmw-plan { cursor: default; gap: 8px; min-height: 0; padding: 12px 12px 12px; }
+.rmw-plan.on { background-color: rgba(89, 217, 107, 0.16); }
+.rmw-flags { display: flex; gap: 4px; min-height: 18px; }
+.rmw-flags em { padding: 4px 7px 5px; font: 800 11px/1 var(--m-font); font-style: normal; color: #1d1600; background-color: var(--m-warning); --px-n: 4px; clip-path: var(--px-4); }
+.rmw-flags em.fit { color: #06200e; background-color: var(--m-accent); }
+.rmw-plan-vs { font: 700 12px/1.25 var(--m-font); color: var(--m-fg-muted); min-height: 30px; }
+.rmw-perks { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.rmw-perks li { display: flex; align-items: flex-start; gap: 6px; font: 700 12.5px/1.25 var(--m-font); color: var(--m-fg); }
+.rmw-perks svg { width: 12px; height: 12px; flex: none; margin-top: 2px; color: var(--m-accent); }
+.rmw-plan .rmw-plan-price { margin-top: auto; padding-top: 4px; font: 900 24px/1.1 var(--m-font); }
+:root .rmw-plan .btn { width: 100%; height: 38px; justify-content: center; font-size: 15px; }
+.rmw-period { align-self: flex-start; }
+.rmw-save { min-height: 14px; margin-top: -4px; font: 800 12px/1.1 var(--m-font); color: var(--m-accent); }
+:root .rmw-plan .btn { font-size: 13.5px; padding: 0 6px; white-space: nowrap; }
+.rmw-plan-price s { display: block; margin-bottom: 2px; font: 700 13px/1 var(--m-font); color: var(--m-fg-subtle); text-decoration: line-through; }
+.rmw-cut { margin-inline-start: 6px; font: 800 11px/1 var(--m-font); font-style: normal; color: #06200e; background-color: var(--m-accent); padding: 3px 5px 4px; clip-path: var(--px-4); --px-n: 4px; }
+
+/* v8: отдельный шаг «Срок» — две плитки и «К оплате», как на сайте. */
+.rmw-terms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 560px; }
+.rmw-term { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; border: 0; cursor: pointer; text-align: start; color: var(--m-fg); transition: background-color var(--m-t-fast); }
+.rmw-term > b { font: 900 20px/1.1 var(--m-font); }
+.rmw-term.on { background-color: rgba(89, 217, 107, 0.22); }
+.rmw-term-sub { display: flex; align-items: baseline; gap: 8px; font: 800 26px/1.1 var(--m-font); font-variant-numeric: tabular-nums; }
+.rmw-term-sub s, .rmw-total s { font: 700 15px/1 var(--m-font); color: var(--m-fg-subtle); }
+.rmw-term-note { font: 700 13px/1.2 var(--m-font); color: var(--m-fg-muted); }
+.rmw-gain { margin: 0; font: 800 15px/1.2 var(--m-font); color: var(--m-accent); }
+.rmw-total { display: flex; align-items: baseline; justify-content: space-between; max-width: 560px; padding-top: 12px; font: 800 16px/1 var(--m-font); color: var(--m-fg-muted); }
+.rmw-total b { display: flex; align-items: baseline; gap: 10px; font: 900 32px/1 var(--m-font); color: var(--m-fg); font-variant-numeric: tabular-nums; }
+:root .rmw-pay { align-self: flex-start; width: 560px; max-width: 100%; height: 56px; font-size: 18px; justify-content: center; }
+
+/* v9: строка комнаты — строка ванильного списка серверов Minecraft: иконка 64, название, MOTD, игроки и связь справа, белая рамка. */
+.rooms-tbody.rt-list { gap: 0; padding: 6px; background-color: rgba(0, 0, 0, 0.55); }
+.vrow { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 4px; border: 2px solid transparent; cursor: pointer; color: var(--m-fg); }
+.vrow:focus-visible { outline: 0; border-color: #fff; }
+.vrow.sel { border-color: #fff; background-color: rgba(255, 255, 255, 0.06); }
+@media (hover: hover) and (pointer: fine) { .vrow:hover:not(.sel) { border-color: rgba(255, 255, 255, 0.6); } }
+.vrow-icon { width: 64px; height: 64px; flex: none; object-fit: cover; image-rendering: pixelated; }
+.vrow-icon.ph { display: grid; place-items: center; background-color: rgba(255, 255, 255, 0.05); color: var(--m-fg-subtle); }
+.vrow-icon.ph svg { width: 28px; height: 28px; }
+.vrow-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vrow-main b { display: flex; align-items: center; gap: 6px; font: 800 17px/1.2 var(--m-font); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vrow-main > i { display: flex; align-items: center; gap: 8px; min-height: 18px; font: 700 14px/1.2 var(--m-font); font-style: normal; color: #a0a0a0; overflow: hidden; white-space: nowrap; }
+.vrow-main > i img { width: 16px; height: 16px; image-rendering: pixelated; }
+.vrow-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.vrow-online { display: inline-flex; align-items: center; gap: 8px; font: 800 15px/1.2 var(--m-font); color: #a0a0a0; font-variant-numeric: tabular-nums; }
+.vrow-online.full { color: var(--m-danger); }
+.vbar { display: flex; gap: 8px; flex-wrap: wrap; }
+:root .vbar .btn { height: 40px; padding: 0 18px; gap: 8px; white-space: nowrap; }
+
+/* v9: чат комнаты — внутриигровой чат Minecraft: строки слева внизу на чёрной полупрозрачной подложке, снизу строка ввода как после T. */
+.rooms-sheet.rc-win { position: relative; width: min(640px, 100%); height: min(560px, 100%); gap: 6px; padding: 8px; background-color: rgba(8, 8, 8, 0.9); --px-n: 0px; clip-path: none; }
+.rc-head { display: flex; align-items: center; gap: 12px; min-height: 28px; padding-inline-end: 4px; }
+.rc-head .rooms-sheet-h { font: 800 16px/1 var(--m-font); color: #fff; }
+.rc-head .pim-x { width: 28px; height: 28px; }
+.rc-win .rc-played { font: 700 13px/1 var(--m-font); color: #a0a0a0; }
+.rc-win .rc-call.idle { position: absolute; top: 8px; inset-inline-end: 44px; }
+:root .rc-win .rc-call.idle .btn { height: 28px; padding: 0 12px; gap: 6px; font-size: 13px; }
+.rc-win .rc-list { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; background: none; clip-path: none; }
+.rc-win .rc-line { flex: none; align-self: stretch; padding: 1px 4px; font: 700 15px/1.3 var(--m-font); color: #fff; background-color: rgba(0, 0, 0, 0.5); text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.7); overflow-wrap: anywhere; }
+.rc-win .rc-line:first-child { margin-top: auto; }
+.rc-win .rc-line.sys { color: #ffff55; }
+.rc-win .rc-line b { font-weight: 800; }
+.rc-win .rc-form { display: block; background-color: rgba(0, 0, 0, 0.5); }
+.rc-win .rc-form input { width: 100%; height: 28px; padding: 0 6px; background: none; clip-path: none; font: 700 15px/1 var(--m-font); color: #fff; caret-color: #fff; }

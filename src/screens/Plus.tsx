@@ -146,7 +146,6 @@ export function Plus({ on }: { on: boolean }) {
   maxRubies.current = season.plus.rubies
   const busy = useDaily((s) => s.busy)
   const pay = useDaily((s) => s.pay)
-  const stripeOffered = useDaily((s) => !!s.plus?.checkoutOptions?.includes('stripe'))
   useAccounts()
   const acc = getAccount()
   const gameName = useGameNick((s) => s.name)
@@ -622,16 +621,6 @@ export function Plus({ on }: { on: boolean }) {
                   {waiting ? t('Открыть оплату') : t('Оформить')}
                 </button>
               )}
-              {!active && stripeOffered ? (
-                <button
-                  className="btn sm ghost"
-                  disabled={busy === 'plus'}
-                  data-track={'plus_subscribe_stripe_' + tier.toLowerCase()}
-                  onClick={() => void useDaily.getState().startPlus(tier, 'stripe')}
-                >
-                  {t('Зарубежной картой')}
-                </button>
-              ) : null}
               <button className="btn lg" data-track={'plus_gift_' + tier.toLowerCase()} onClick={() => gift(tier)}>
                 <Icon id="i-gift" />
                 {t('Подарить')}
