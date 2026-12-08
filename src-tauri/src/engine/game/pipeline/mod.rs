@@ -236,7 +236,9 @@ async fn mods_step(
     }
     if touch_mods && modded && !out.own_mod {
         let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
-        if want_skin {
+        if want_skin && !csl_fits_game(&game_version) {
+            drop_unfit_csl(&profile);
+        } else if want_skin {
             match ensure_custom_skin_loader(&profile, &loader, root.as_deref(), &w.nick, licensed).await {
                 Err(e) => warn(&app, &format!("Мод скинов не поставлен: {}", e)),
                 Ok(off) if !off.is_empty() => warn(
@@ -587,6 +589,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         return launch_horizon(app, ask, perf).await;
     }
     share_common_before_launch(&profile);
+    fit_lang_to_version(&profile, &game_version);
     let game_dir = profile_dir(&profile);
     // the descriptor is a file in the profile folder: it is honoured only for
     // a build the core itself installed from the catalogue

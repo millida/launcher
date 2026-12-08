@@ -8,6 +8,7 @@ import { useGameNick } from '../state/gameNick'
 import { unreadTotal, useFriends } from '../state/friends'
 import { radioOn, useMusic } from '../state/music'
 import { BugPx } from './BugPx'
+import { GearPx } from './GearPx'
 import { FEEDBACK_SHARDS, feedbackRewardReady } from './feedbackStatus'
 
 // Окно отзыва открывают редко: его код — отдельный чанк.
@@ -275,7 +276,7 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
               onMouseEnter={() => preloadScreen('settings')}
               onClick={() => onNav('settings')}
             >
-              <Icon id="i-settings" />
+              <GearPx size={26} />
             </button>
             <QuickSound />
           </span>

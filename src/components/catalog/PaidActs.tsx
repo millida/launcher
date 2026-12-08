@@ -11,7 +11,7 @@ import { useProfiles } from '../../state/profiles'
 import { buyLabel, isPaid, priceTag } from './paid'
 import type { Pricing } from './paid'
 import { closeBuy, confirmBuy, loadAccess, startPaid, usePaid } from './paidStore'
-import { MILLIDA_KINDS, installMillidaItem, millidaKey, millidaPid } from './millidaInstall'
+import { MILLIDA_KINDS, installMillidaItem, millidaKey, millidaPid, playRememberedWorld, rememberedWorld } from './millidaInstall'
 import type { SiteCard, SiteSection } from './site'
 import { displayName } from './site'
 import { useT } from '../../i18n'
@@ -87,21 +87,32 @@ export function NativeBar({ card, sec, extra }: { card: SiteCard; sec: SiteSecti
   const running = !!task && task.state === 'run'
   const done = installed || doneKey
   const content = sec.kind !== 'world'
-  const label = running ? (task!.pct > 0 ? task!.label + ' ' + Math.round(task!.pct) + '%' : task!.label) : done ? t('Установлено') : content ? t('В сборку') : t('Установить')
+  const map = sec.kind === 'world'
+  const world = map ? rememberedWorld(target, card.slug) : null
+  const label = running
+    ? task!.pct > 0 ? task!.label + ' ' + Math.round(task!.pct) + '%' : task!.label
+    : map ? t('Играть') : done ? t('Установлено') : content ? t('В сборку') : t('Установить')
   return (
     <div className="mr-actions">
       {extra}
       <button
-        className={'btn sm ' + (done ? 'secondary done' : 'primary')}
-        data-track={done ? 'installed' : 'install_millida'}
+        className={'btn sm ' + (done && !map ? 'secondary done' : 'primary')}
+        data-track={map ? 'map_play' : done ? 'installed' : 'install_millida'}
         disabled={running}
         onClick={(e) => {
           e.stopPropagation()
-          if (done) return
-          void installMillidaItem({ slug: card.slug, title: displayName(card.title), kind: sec.kind, paid: isPaid(card.pricing, card.priceKopecks) })
+          if (done && !map) return
+          const install = () => void installMillidaItem({ slug: card.slug, title: displayName(card.title), kind: sec.kind, paid: isPaid(card.pricing, card.priceKopecks), play: map })
+          if (map && world) {
+            void playRememberedWorld(target, card.slug, world).then((played) => {
+              if (!played) install()
+            })
+            return
+          }
+          install()
         }}
       >
-        {content && !done && !running ? <Icon id="i-plus" /> : null}
+        {map && !running ? <Icon id="i-play" /> : content && !done && !running ? <Icon id="i-plus" /> : null}
         {label}
       </button>
     </div>

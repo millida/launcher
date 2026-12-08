@@ -192,7 +192,10 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
     if (!r.ok) {
       const body = await r.json().catch(() => null)
       const wait = r.headers.get('Retry-After')
-      throw new Error((shortfallMarker(body) ?? 'http ' + r.status) + (wait && (r.status === 429 || r.status === 503) && /^\d{1,6}$/.test(wait) ? '; Retry-After: ' + wait : ''))
+      const err = new Error((shortfallMarker(body) ?? 'http ' + r.status) + (wait && (r.status === 429 || r.status === 503) && /^\d{1,6}$/.test(wait) ? '; Retry-After: ' + wait : ''))
+      // Код службы (`{code,message}`) — экранам, которые различают ответы по нему, а не по статусу.
+      const code = body && typeof (body as { code?: unknown }).code === 'string' ? (body as { code: string }).code : ''
+      throw code ? Object.assign(err, { code }) : err
     }
     return r.json()
   }

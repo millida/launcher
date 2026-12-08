@@ -577,6 +577,15 @@ async fn pick_modrinth(ctx: &Ctx, project_id: &str, version_id: &str) -> Result<
             .ok()
             .filter(|v| fits_build(v, &ctx.game_version, &ctx.loaders, &ctx.bridge))
     };
+    // A pin to a bridged file (a Fabric mod under Sinytra Connector asks for Moonlight's Fabric
+    // build) is kept only when the project has nothing for the build's own loader: pick_version
+    // asks the own loader first, then the bridge (SpikedbouseR, 07.12.2026).
+    let pinned = match pinned {
+        Some(v) if !ctx.bridge.is_empty() && !version_fits(&v, &ctx.game_version, &ctx.loaders) => {
+            best_version_bridged(project_id, &ctx.game_version, &ctx.loaders, &ctx.bridge).await.ok().or(Some(v))
+        }
+        other => other,
+    };
     let version = match pinned {
         Some(v) => v,
         None => best_version_bridged(project_id, &ctx.game_version, &ctx.loaders, &ctx.bridge).await?,
