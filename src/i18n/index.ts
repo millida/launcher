@@ -92,6 +92,9 @@ function systemTags(): string[] {
 }
 
 function initialLocale(): Locale {
+  // Dev only: `?lang=ru` opens the preview in a language regardless of the browser's.
+  const asked = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('lang') || '' : ''
+  if (isAvailableLocale(asked)) return asked
   const stored = readPref(STORE_KEY, '')
   return isAvailableLocale(stored) ? stored : availableLocale(localeFromSystem(systemTags()))
 }

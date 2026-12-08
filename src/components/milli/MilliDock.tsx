@@ -12,6 +12,7 @@ import { MilliProgress, MilliSendGlobe, milliThinkStep, type MilliSendGlobeHandl
 import { BenchChanges } from './bench/BenchChanges'
 import { useBench } from '../../state/milliBench'
 import { MilliAva, MilliHead, MilliSafe, MilliScene } from './MilliStage'
+import { MilliBubble, MilliSays } from '../ogonek/MilliSays'
 import { PxArt, type PxName } from './px'
 import { SUPPORT_URL, openExt } from '../../lib/api'
 import { LOADER_LABEL, MILLI_TEXT_MAX, isMilliSizeAsk, milliLeft, milliLook, milliOutError, milliPlanNumbers, milliPreviewOn, milliPreviewTier, milliResetText, setMilliPreviewTier } from '../../lib/milli'
@@ -428,11 +429,12 @@ function Gate() {
   const t = useT()
   return (
     <div className="ml-state">
-      <Milli size={136} mode="wave" />
-      <button type="button" className="btn lg primary" data-track="milli_login" onClick={() => openAccountAdd('millida')}>
-        <PxIcon name="login" size={12} />
-        {t('Войти')}
-      </button>
+      <MilliSays state="wave" text={t('Войди — и соберём сборку')}>
+        <button type="button" className="btn md primary" data-track="milli_login" onClick={() => openAccountAdd('millida')}>
+          <PxIcon name="login" size={12} />
+          {t('Войти')}
+        </button>
+      </MilliSays>
     </div>
   )
 }
@@ -447,7 +449,7 @@ function ErrorCard({ e }: { e: MilliError }) {
       <div className="ml-limit" role="alert">
         <Milli size={56} mode="think" />
         <span className="ml-limit-text">
-          <b>{e.text}</b>
+          <b>{status?.plus || e.scope === 'month' ? e.text : t('На сегодня всё. Ещё с PLUS?')}</b>
           {when ? <span>{t('Снова {when}', { when })}</span> : null}
         </span>
         {!status?.plus ? (
@@ -590,7 +592,7 @@ function Menu({ onClose }: { onClose: () => void }) {
   )
 }
 
-const helloFallback = () => t('Привет! Какую сборку соберём?')
+const helloFallback = () => t('Какую сборку соберём?')
 
 /**
  * Пустой чат: сцена, приветствие и примеры; Милли тянется к примеру под мышью.
@@ -645,26 +647,27 @@ function Hello({ mood }: { mood: MilliMode }) {
         </button>
       ) : null}
       <div className="ml-say" style={g === undefined ? { visibility: 'hidden' } : undefined}>
-        <p className="ml-bubble">{g?.text ?? helloFallback()}</p>
+        <MilliBubble text={g?.text ?? helloFallback()}>
+          {chips.length > 0 ? (
+            <div className="ml-chips" role="group" aria-label={t('С чего начать')}>
+              {chips.map((c, i) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  className="btn sm secondary ml-chip"
+                  data-track="milli_chip"
+                  data-src="greeting"
+                  data-pos={i}
+                  disabled={pending}
+                  onClick={() => void pickMilliGreeting(c)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </MilliBubble>
       </div>
-      {chips.length > 0 && (
-        <div className="ml-chips" role="group" aria-label={t('С чего начать')} style={{ justifyContent: 'center', marginTop: 10 }}>
-          {chips.map((c, i) => (
-            <button
-              key={c.label}
-              type="button"
-              className="seg ml-chip"
-              data-track="milli_chip"
-              data-src="greeting"
-              data-pos={i}
-              disabled={pending}
-              onClick={() => void pickMilliGreeting(c)}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-      )}
       <Hotbar />
     </div>
   )

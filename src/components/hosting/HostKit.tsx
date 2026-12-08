@@ -1,6 +1,7 @@
 import type React from 'react'
+import { fmtN } from '../../lib/format'
 import { Icon } from '../Icon'
-import { balanceText, openTopup, useMoney } from '../../lib/useMoney'
+import { balanceCompactText, balanceRubies, balanceText, openTopup, useMoney } from '../../lib/useMoney'
 import { track } from '../../lib/telemetry'
 import { useAccounts } from '../../state/accounts'
 import { t, useT } from '../../i18n'
@@ -77,14 +78,23 @@ export function BalancePill() {
   return (
     <button
       className="hp-balance"
-      data-tip={t('Пополнить кошелёк Millida')}
+      data-tip={balanceText() ? balanceText() + ' · ' + t('Пополнить кошелёк Millida') : t('Пополнить кошелёк Millida')}
+      aria-label={balanceText() ?? t('Пополнить кошелёк Millida')}
       onClick={() => {
         track('store_open', { where: 'wallet_topup' })
         openTopup()
       }}
     >
       <Icon id="i-wallet" />
-      <b>{balanceText() ?? '—'}</b>
+      {balanceRubies() !== null ? (
+        <span className="hp-balance-txt">
+          <small>≈ {balanceCompactText() ?? '—'}</small>
+          <b>{t('{n} рубинов', { n: fmtN(balanceRubies() ?? 0) })}</b>
+        </span>
+      ) : (
+        <b>{balanceCompactText() ?? '—'}</b>
+      )}
+      <span className="hp-balance-dot" aria-hidden />
       <span className="hp-balance-add">
         <Icon id="i-plus" />
       </span>

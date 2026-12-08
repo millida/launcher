@@ -23,6 +23,15 @@ export function listenLaunchWarning(handler: (msg: string) => void): Promise<Unl
   return on<string>('launch-warning', handler)
 }
 
+export interface OwnModOffNotice {
+  profile: string
+  message: string
+}
+
+export function listenOwnModOff(handler: (n: OwnModOffNotice) => void): Promise<UnlistenFn | null> {
+  return on<OwnModOffNotice>('launch-own-mod-off', handler)
+}
+
 /// The build has several mods with their own loading screen (or one the core could not name), and
 /// only one may be set in its fml.toml: the player has to choose. `mods` are jar file names.
 export interface EarlyWindowNotice {

@@ -63,6 +63,17 @@ export interface DailyStatus {
   chests?: PendingChest[] | null
   /** Новогодний календарь v3 (01.12.2026): огонёк — дни декабря подряд, награды на вехах огонька. */
   ladder?: DailyLadder | null
+  /** Пропуск сезона (служба с SEASON_PASS=1): строка PLUS открыта подписчику и купившему пропуск. Нет поля - пропуска нет. */
+  pass?: DailyPass | null
+}
+
+export interface DailyPass {
+  owned: boolean
+  /** Цена в рубинах (A/B: 1 990 или 2 490). */
+  price: number
+  arm: 'a' | 'b'
+  includedInPlus: boolean
+  via?: 'plus' | 'pass' | null
 }
 
 export interface LadderStep {
@@ -428,6 +439,8 @@ export const claimDaily = (cell?: { day: number; row: 'free' | 'plus' }) =>
 /** Забрать все открытые клетки сезона разом. */
 export const claimAllDaily = () => api<DailyClaim>('/rubies/daily/claim-all', { method: 'POST' })
 /** Вернуть сгоревший огонёк календаря за рубины (1 раз за сезон). */
+/** Купить пропуск сезона за рубины; нехватка - тот же отказ, что в магазине. */
+export const buyPass = () => api<{ owned: boolean; price: number; arm: 'a' | 'b'; balance: number }>('/rubies/pass/buy', { method: 'POST' })
 export const restoreFire = () => api<DailyStatus & { balance: number }>('/rubies/daily/restore', { method: 'POST' })
 export const loadChests = () => api<{ pending: PendingChest[]; opened: OpenedChest[] }>('/rubies/chests')
 export const loadShop = (slot?: string) =>

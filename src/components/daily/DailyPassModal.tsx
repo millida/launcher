@@ -178,6 +178,7 @@ export function PassBody({
   const target = useDaily((s) => s.target)
   const plusJoy = useDaily((s) => s.plusJoy)
   const plusActive = usePlus((s) => s.active)
+  const plusTier = usePlus((s) => s.tier)
   const plusInfo = useDaily((s) => s.plus)
   /** Сундуки службы (часы игры, промокод): их показывают «Мои сундуки» и у старой службы. */
   const pending = useDaily((s) => s.pending.length > 0)
@@ -295,6 +296,11 @@ export function PassBody({
             newyear={isNewYear(status)}
             price={price}
             extra={extra}
+            pass={status.pass}
+            tier={plusTier === 'PLUS' || plusTier === 'DIAMOND' ? plusTier : null}
+            paidUntil={plusInfo?.paidUntil ?? null}
+            onRenew={() => void useDaily.getState().startPlus(plusTier === 'DIAMOND' ? 'DIAMOND' : 'PLUS')}
+            onBuyPass={() => void useDaily.getState().buyPass()}
             onClaim={claim}
             onClaimAll={() => void useDaily.getState().claim(legacy ? ready[0] : 'all')}
             onPlus={plus}
@@ -370,6 +376,11 @@ export function PassBody({
           streak={status.streak}
           newyear={isNewYear(status)}
           price={price}
+          pass={status.pass}
+          tier={plusTier === 'PLUS' || plusTier === 'DIAMOND' ? plusTier : null}
+          paidUntil={plusInfo?.paidUntil ?? null}
+          onRenew={() => void useDaily.getState().startPlus(plusTier === 'DIAMOND' ? 'DIAMOND' : 'PLUS')}
+          onBuyPass={() => void useDaily.getState().buyPass()}
           onClaim={claim}
           onClaimAll={() => void useDaily.getState().claim(legacy ? undefined : 'all')}
           onPlus={plus}

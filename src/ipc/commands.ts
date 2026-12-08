@@ -1222,6 +1222,7 @@ export interface SkinModState {
   conflict: string | null
   offReason: string | null
   quarantine: string | null
+  millidaOn?: boolean
 }
 
 export const skinModState = (profile: string) => invoke<SkinModState>('skin_mod_state', { profile })
