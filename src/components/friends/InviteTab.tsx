@@ -220,7 +220,11 @@ export function InviteTab({ on }: { on: boolean }) {
           </button>
         </div>
         <p className="faint-note inv-rule">
-          {t('+{days} PLUS за друга · {hours} ч за {n} дня', { days: daysText(data.perFriendPlusDays), hours, n: data.rules.playDays })}
+          {/* «+1 день PLUS за друга · 2 ч за 2 дня» над ступенью «3 дня PLUS» не говорило, кто играет и что
+              с чем связано (Максим Руденко, 07.12.2026). */}
+          {data.rules.playDays <= 1
+            ? t('Друг наиграл {hours} ч — тебе +{days} PLUS.', { days: daysText(data.perFriendPlusDays), hours })
+            : t('Друг засчитывается, когда наиграет {hours} ч за {n} дня. За каждого такого друга тебе +{days} PLUS, а ступени ниже открываются по числу засчитанных друзей.', { days: daysText(data.perFriendPlusDays), hours, n: data.rules.playDays })}
         </p>
       </div>
 
@@ -234,11 +238,13 @@ export function InviteTab({ on }: { on: boolean }) {
       ) : null}
       {data.pending > 0 ? (
         <p className="faint-note inv-rule">
-          {t('Ещё не засчитаны: {friends}. Друг засчитывается, когда наиграет {hours} ч за {n} дня.', {
-            friends: friendsText(data.pending),
-            hours,
-            n: data.rules.playDays,
-          })}
+          {data.rules.playDays <= 1
+            ? t('Не засчитаны: {friends}. Дождись {hours} ч игры — и PLUS твой.', { friends: friendsText(data.pending), hours })
+            : t('Ещё не засчитаны: {friends}. Друг засчитывается, когда наиграет {hours} ч за {n} дня.', {
+                friends: friendsText(data.pending),
+                hours,
+                n: data.rules.playDays,
+              })}
         </p>
       ) : null}
 

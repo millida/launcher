@@ -12,6 +12,7 @@ import { addServer, pinServerDat } from '../ipc/commands'
 import { rememberServerName } from '../state/playStats'
 import { useHasMillida } from '../state/auth'
 import { noteHostingServers } from '../state/navHint'
+import { takePlanPick } from '../state/hostingEntry'
 import { joinStarted, joinWithAuth, showLaunchError } from '../lib/launch'
 import { buildForServer } from '../lib/joinServer'
 import { serverVersions } from '../lib/mcVersion'
@@ -181,6 +182,7 @@ export function Hosting({ on }: { on: boolean }) {
     noteHostingServers(arr.length)
     setList(arr)
     setView(arr.length ? 'list' : 'empty')
+    if (takePlanPick() && !arr.length) setPicker({ mode: 'create', focus: 'paid' })
     // «Позвать играть» из друзей ждёт сервер: как только у него есть адрес,
     // приглашение уходит само (state/playInvite).
     noteMyServers(arr)
@@ -469,7 +471,7 @@ export function Hosting({ on }: { on: boolean }) {
         {view === 'gate' ? (
           // Сервер живёт в аккаунте Millida: обе дороги ведут на вход, после него
           // человек вернётся сюда и выберет тариф по-настоящему.
-          <HostRoads paidId="hostLoginCta" freeId="hostLoginFree" onPaid={() => showLogin()} onFree={() => showLogin()} />
+          <HostRoads paidId="hostLoginCta" freeId="hostLoginFree" onPaid={() => showLogin('hosting')} onFree={() => showLogin('hosting')} />
         ) : null}
         {view === 'error' ? (
           <div data-err={err}>

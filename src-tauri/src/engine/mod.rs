@@ -52,6 +52,12 @@ fn warn(app: &AppHandle, msg: &str) {
     let _ = app.emit("launch-warning", msg.to_string());
 }
 
+/// The launch goes without our mod because it crashed this build: the toast carries the build so it
+/// can lead the player to the mods tab, where the mod is turned back on.
+fn warn_own_mod_off(app: &AppHandle, profile: &str, msg: &str) {
+    let _ = app.emit("launch-own-mod-off", serde_json::json!({ "profile": profile, "message": msg }));
+}
+
 /// The launch continues, but the build has several loading screens and the player has to keep one:
 /// a window that explains it, not a toast that is gone before the game hangs.
 fn warn_early_window(app: &AppHandle, notice: &game::EarlyWindowNotice) {

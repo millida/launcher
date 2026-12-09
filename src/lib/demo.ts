@@ -87,6 +87,9 @@ const demoQuote = (rubKopecks: number): Quote => {
 
 function demoMoney(): MoneyView {
   const usd = demoForeign()
+  // ?preview=user&bal=154000 — any ruble balance, to check how long sums sit in the header.
+  const bal = Number(new URLSearchParams(location.search).get('bal'))
+  const DEMO_BALANCE_KOPECKS = bal > 0 ? Math.round(bal * 100) : DEMO_BALANCE_KOPECKS_DEFAULT
   return {
     region: usd ? 'INTL' : 'RU',
     displayCurrency: usd ? 'USD' : 'RUB',
@@ -146,7 +149,8 @@ export const DEMO_NICK = 'SlavaMine'
 export const DEMO_UUID = '8f3c1a0e2b7d4e6a9c05d31f7a2b8e44'
 export const DEMO_UUID_DASHED = '8f3c1a0e-2b7d-4e6a-9c05-d31f7a2b8e44'
 /** Копейки: 1 489 ₽ на счету. */
-export const DEMO_BALANCE_KOPECKS = 148_900
+export const DEMO_BALANCE_KOPECKS_DEFAULT = 148_900
+export const DEMO_BALANCE_KOPECKS = DEMO_BALANCE_KOPECKS_DEFAULT
 
 /**
  * Скин демо-игрока: чистый стандартный (MHF_Steve через ручку голов). Раньше
@@ -197,9 +201,9 @@ const inDays = /*@__NO_SIDE_EFFECTS__*/ (days: number) => new Date(Date.now() + 
 // ── Друзья, заявки, группы, переписка ───────────────────────────────────────
 
 const FRIENDS = [
-  { userId: 'u-kirpich', nickname: 'Kirpich', online: true, place: 'game', playing: true, serverIp: 'mc.hypixel.ru', serverName: 'Выживание Кирпича', build: 'Fabric 1.21', unread: 2, lastMessageAt: ago(7 * 60_000) },
-  { userId: 'u-nastya', nickname: 'Nastya_Lis', online: true, place: 'launcher', text: 'В лаунчере', lastSeen: ago(2 * 60_000) },
-  { userId: 'u-grom', nickname: 'Grom228', online: true, place: 'game', playing: true, serverIp: 'play.millida.net', serverName: 'Наш выживач', build: 'Ванилла 1.21.4' },
+  { userId: 'u-kirpich', nickname: 'Kirpich', online: true, place: 'game', playing: true, serverIp: 'mc.hypixel.ru', serverName: 'Выживание Кирпича', room: { id: 'room-3', name: 'SkyFarm' }, build: 'Fabric 1.21', unread: 2, lastMessageAt: ago(7 * 60_000) },
+  { userId: 'u-nastya', nickname: 'Nastya_Lis', online: true, place: 'game', playing: true, room: { id: 'room-10', name: 'Cobblemon RU' }, serverIp: 'cobble.millida.host', serverName: 'Cobblemon RU', build: 'Fabric 1.21.1', text: 'В лаунчере', lastSeen: ago(2 * 60_000) },
+  { userId: 'u-grom', nickname: 'Grom228', online: true, place: 'game', playing: true, serverIp: 'play.millida.net', serverName: 'Наш выживач', room: { id: 'room-3', name: 'SkyFarm' }, build: 'Ванилла 1.21.4' },
   { userId: 'u-mihail', nickname: 'Mikhail_K', online: false, lastSeen: ago(5 * 3_600_000) },
   { userId: 'u-zaya', nickname: 'Zaya', online: false, lastSeen: ago(2 * DAY) },
   { userId: 'u-denis', nickname: 'Denis_Pro', online: false, lastSeen: ago(9 * DAY) },
@@ -641,7 +645,20 @@ async function rulesOf() {
  */
 let ladderItems: Promise<LiveItems> | null = null
 
+let demoPassOwned = false
+
+/** `&pass=1` — пропуск сезона продаётся (1 990), `&pass=b` — цена группы b (2 490), `&pass=plus` — куплен PLUS,
+ * `&pass=diamond` — куплен Diamond, `&pass=ending` — PLUS кончается через 2 дня (см. demoTier). */
 async function daily() {
+  const base = await dailyBase()
+  const mode = new URLSearchParams(location.search).get('pass')
+  if (!mode) return base
+  const price = mode === 'b' ? 2490 : 1990
+  const tiered = mode === 'plus' || mode === 'diamond' || mode === 'ending'
+  return { ...base, ...(demoPassOwned || tiered ? { plus: true } : {}), pass: { owned: demoPassOwned || tiered, price, arm: (mode === 'b' ? 'b' : 'a') as 'a' | 'b', includedInPlus: true, via: (tiered ? 'plus' : demoPassOwned ? 'pass' : null) as 'plus' | 'pass' | null } }
+}
+
+async function dailyBase() {
   const q = new URLSearchParams(location.search)
   // `&nyfire=zero|day1|fire5|burned|restored|late|lost|final|diamond` — календарь v3 с огоньком (demoLadder.ts), `&plus=plus|diamond` — с подпиской.
   if (ladderScenario()) {
@@ -847,15 +864,45 @@ interface DemoBot {
 const DEMO_BOTS: DemoBot[] = [
   { id: 'u-kirpich', nick: 'Kirpich', voteMs: 1600, readyMs: 2400 },
   { id: 'u-grom', nick: 'Grom228', voteMs: 3400, readyMs: 4200 },
+  { id: 'u-nastya', nick: 'Nastya_Lis', voteMs: 2400, readyMs: 1800 },
 ]
 /** Боты в меню «Позвать друга» в витрине dev-приложения (в демо они и так есть среди друзей). */
 export const SHOWCASE_FRIENDS: { userId: string; nickname: string; online: boolean; place: 'launcher' | 'game'; playing?: boolean; serverName?: string }[] = import.meta.env.DEV
   ? [
       { userId: 'u-kirpich', nickname: 'Kirpich', online: true, place: 'launcher' },
       { userId: 'u-grom', nickname: 'Grom228', online: true, place: 'game', playing: true, serverName: 'Анархия' },
+      { userId: 'u-nastya', nickname: 'Nastya_Lis', online: true, place: 'launcher' },
     ]
   : []
 const DEMO_PVP = { kind: 'server', ref: 'mpvp.millida.host', version: '', title: 'PvP-дуэли', game: '26.2' }
+/** Комнаты в показе в форме `GET /v2/rooms`: наши серверы и серверы клиентов хостинга с включённой галочкой. */
+const V = { type: 'vanilla', verified: true, name: '' }
+const roomAgo = (h: number) => Date.now() - h * 3_600_000
+const DEMO_ROOMS = [
+  { id: 'room-1', private: false, source: 'millida', name: 'Millida SMP', address: 'mpvp.millida.host', online: 214, max: 0, version: '26.2', modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 24, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(900), mode: '' },
+  { id: 'room-2', private: false, source: 'millida', name: 'Анархия MCRU', address: 'mcru.me', online: 1380, max: 0, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 31, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(2000), mode: '' },
+  { id: 'room-3', private: false, source: 'hosting', name: 'SkyFarm', address: 'skyfarm.millida.host', online: 37, max: 60, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 38, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(30), mode: '' },
+  { id: 'room-4', reserved: 1, private: false, source: 'hosting', name: 'Выживание Кирпича', address: 'kirpich.millida.host', online: 12, max: 20, version: '1.21.4', modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 41, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(5), mode: '' },
+  { id: 'room-5', private: false, source: 'hosting', name: 'BedWars у Грома', address: 'grom-bw.millida.host', online: 16, max: 16, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'ru', region: 'fra', ping: 92, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(2), mode: 'minigame' },
+  { id: 'room-6', private: false, source: 'hosting', name: 'ТехноМагия: острова', address: 'tm-isles.millida.host', online: 9, max: 30, version: '1.21.1', modded: true, loader: 'NeoForge', modpack: 'ТехноМагия', lang: 'ru', region: 'msk', ping: 45, pack: { type: 'catalog', verified: true, name: 'ТехноМагия', catalogId: 'technomagic' }, onlineMode: false, packSize: 251_658_240, unknownMods: 0, createdAt: roomAgo(48), mode: '' },
+  { id: 'room-7', private: true, source: 'hosting', name: 'Прятки с друзьями', address: '', online: 3, max: 12, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 36, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(1), mode: 'minigame' },
+  { id: 'room-8', private: false, source: 'hosting', name: 'Creative Build', address: 'cbuild.millida.host', online: 5, max: 40, version: '1.20.1', modded: true, loader: 'Fabric', modpack: null, lang: 'ru', region: 'ams', ping: 118, pack: { type: 'custom', verified: false, name: 'Build Pack' }, onlineMode: false, packSize: null, unknownMods: 3, createdAt: roomAgo(12), mode: '' },
+  { id: 'room-9', private: false, source: 'hosting', name: 'Лицензионный SMP', address: 'lic-smp.millida.host', online: 22, max: 50, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 29, pack: V, onlineMode: true, packSize: null, unknownMods: 0, createdAt: roomAgo(70), mode: '' },
+  { id: 'room-10', reserved: 2, private: false, source: 'hosting', name: 'Cobblemon RU', address: 'cobble.millida.host', online: 41, max: 80, version: '1.21.1', modded: true, loader: 'Fabric', modpack: 'Cobblemon', lang: 'ru', region: 'msk', ping: 52, pack: { type: 'catalog', verified: true, name: 'Cobblemon Official', catalogId: 'cobblemon' }, onlineMode: false, packSize: 419_430_400, unknownMods: 0, createdAt: roomAgo(200), mode: '' },
+  { id: 'room-11', private: false, source: 'hosting', name: 'Сборка Хрена', address: 'hren.millida.host', online: 2, max: 10, version: '1.20.1', modded: true, loader: 'Forge', modpack: null, lang: 'ru', region: 'nsk', ping: 186, pack: { type: 'custom', verified: false, name: '' }, onlineMode: false, packSize: null, unknownMods: 7, createdAt: roomAgo(0.5), mode: '' },
+  { id: 'room-12', private: false, source: 'hosting', name: 'Lucky Blocks', address: 'lucky.millida.host', online: 14, max: 24, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 33, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(9), mode: 'minigame' },
+  { id: 'room-13', private: false, source: 'hosting', name: 'Chill Survival EU', address: 'chill-eu.millida.host', online: 18, max: 40, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'en', region: 'fra', ping: 74, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(20), mode: '' },
+  { id: 'room-14', private: false, source: 'hosting', name: 'Українське виживання', address: 'ua-surv.millida.host', online: 11, max: 30, version: '1.21.4', modded: false, loader: null, modpack: null, lang: 'uk', region: 'waw', ping: 63, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(40), mode: '' },
+  { id: 'room-15', private: false, source: 'hosting', name: 'Qazaq SkyBlock', address: 'kz-sky.millida.host', online: 6, max: 20, version: '1.21.11', modded: false, loader: null, modpack: null, lang: 'kk', region: 'ala', ping: 140, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: roomAgo(3), mode: '' },
+]
+/** Своя комната в показе: после «Создать комнату» на платном сервере она встаёт в список. */
+let demoMyRoom: any = null
+const demoChat: { id: string; from: string; nick: string; text: string; at: number }[] = []
+let demoChatN = 0
+let demoInviteGone = false
+let demoQueueAt = 0
+/** `?host=paid` — у демо-аккаунта платный сервер хостинга; без него — бесплатный. */
+const demoHostPaid = (): boolean => typeof location !== 'undefined' && new URLSearchParams(location.search).get('host') === 'paid'
 let demoParty: any = null
 let demoSearchAt = 0
 let demoPoke: (() => void) | null = null
@@ -930,31 +977,44 @@ function demoPropose(byId: string, nick: string, target: any) {
 }
 function demoPartyNew() {
   demoParty = {
-    id: 'demo-party', leaderId: DEMO_ID, capacity: 3, maxCapacity: 8, targetRev: 1, rev: 1, launch: null, target: null,
+    id: 'demo-party', leaderId: DEMO_ID, capacity: 10, maxCapacity: 20, targetRev: 1, rev: 1, launch: null, target: null,
     members: [{ userId: DEMO_ID, nickname: DEMO_NICK, avatarUrl: null, role: 'leader', ready: false, joinedAt: 1, have: null }],
     voice: [], chat: [], proposal: null, room: { open: false, since: null },
   }
   return demoParty
 }
 /* Комнаты ботов в списке «Найти пати»: у каждой своя цель; пока я не в ней — она «открыта». */
-const DEMO_VANILLA = { kind: 'version', ref: '1.21.11', version: '1.21.11', title: 'Minecraft 1.21.11', game: '1.21.11' }
+// Адрес как в ownServer.ANARCHY: импорт оттуда замыкает круг демо ↔ состояние.
+const DEMO_ANARCHY = { kind: 'server', ref: 'mcru.me', version: '', title: 'Анархия MCRU', game: '1.21.11' }
 const demoRooms = () =>
   DEMO_BOTS.filter((b) => !demoParty || !demoParty.members.some((m: any) => m.userId === b.id)).map((b, i) => ({
     id: 'room-' + b.id,
     host: { userId: b.id, nickname: b.nick, avatarUrl: null },
-    target: i === 0 && b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_VANILLA,
+    target: i === 0 && b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_ANARCHY,
     size: 1,
     capacity: 3,
     since: Date.now() - (i + 1) * 47_000,
     members: [{ userId: b.id, nickname: b.nick, avatarUrl: null }],
   }))
+/** Комнаты ботов на цель из ключа `вид|ссылка|версия`: строка «Ищут компанию» в лобби. */
+function demoHere(key: string) {
+  const [kind, ref] = key.split('|')
+  const rooms = demoRooms().filter((r) => r.target.kind === kind && r.target.ref === ref)
+  const first = rooms[0]
+  return {
+    rooms: rooms.length,
+    people: rooms.reduce((n, r) => n + r.size, 0),
+    ...(first ? { roomId: first.id } : {}),
+    members: rooms.flatMap((r) => r.members).slice(0, 4),
+  }
+}
 /** Вхожу в комнату бота: он лидер, цель уже выбрана, остаётся отметиться готовым. */
 function demoJoinRoom(id: string) {
   const b = DEMO_BOTS.find((x) => 'room-' + x.id === id)
   if (!b) return false
-  const target = b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_VANILLA
+  const target = b.id === DEMO_BOTS[0]!.id ? DEMO_PVP : DEMO_ANARCHY
   demoParty = {
-    id: 'demo-party', leaderId: b.id, capacity: 3, maxCapacity: 8, targetRev: 2, rev: 1, launch: null, target,
+    id: 'demo-party', leaderId: b.id, capacity: 10, maxCapacity: 20, targetRev: 2, rev: 1, launch: null, target,
     members: [
       { userId: b.id, nickname: b.nick, avatarUrl: null, role: 'leader', ready: true, joinedAt: 1, have: null },
       { userId: DEMO_ID, nickname: DEMO_NICK, avatarUrl: null, role: 'member', ready: false, joinedAt: Date.now(), have: null },
@@ -963,17 +1023,14 @@ function demoJoinRoom(id: string) {
     chat: [], proposal: null, room: { open: true, since: Date.now() - 60_000 },
   }
   demoSys(DEMO_NICK + ' зашёл')
-  demoLater(1400, () => demoSay(demoLine(b.id, b.nick, 'привет! жми «Готов» — и заходим')))
   return true
 }
 function demoBotJoins(b: DemoBot) {
   if (!demoParty) demoPartyNew()
   if (demoFull() || demoParty.members.some((m: any) => m.userId === b.id)) return
-  const first = botsIn().length === 0
   demoParty.members.push({ userId: b.id, nickname: b.nick, avatarUrl: null, role: 'member', ready: false, joinedAt: Date.now(), have: null })
   demoParty.voice = [...demoParty.voice, { userId: b.id, since: Date.now(), muted: false, screen: false }]
   demoSys(b.nick + ' зашёл')
-  demoLater(1500, () => demoSay(demoLine(b.id, b.nick, demoParty.target ? 'привет, я с вами' : first ? 'привет! го пвп?' : 'ку, я с вами')))
   // Зашёл в комнату с объявленной целью — сразу ставит её и отмечается готовым.
   if (demoParty.target) {
     const rev = demoParty.targetRev
@@ -985,11 +1042,6 @@ function demoBotJoins(b: DemoBot) {
       }
     })
   }
-  // Первый бот сам зовёт играть, если пати ещё никуда не идёт.
-  if (first)
-    demoLater(4400, () => {
-      if (!demoParty.proposal && !demoParty.target && demoParty.members.some((m: any) => m.userId === b.id)) demoPropose(b.id, b.nick, DEMO_PVP)
-    })
 }
 function demoBotLeaves(userId: string) {
   const b = DEMO_BOTS.find((x) => x.id === userId)
@@ -1043,7 +1095,36 @@ if (import.meta.env.DEV && typeof location !== 'undefined' && /[?&]party=invite(
   }, 2000)
 }
 
+/**
+ * Вещь в одно нажатие в `?preview=user`: служба отвечает «страница оплаты», через 6 с
+ * после открытия — «оплачено, вещь выдана». Только dev.
+ */
+const PAY_PATHS = /^\/launcher\/pay\/(item|pack|demo-[^/]+)$|^\/core\/wallet\/topups\/demo-[^/]+\/payment-init$/
+const PAY_PREVIEW = (): boolean => {
+  try {
+    return !!import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('preview') && !('__TAURI_INTERNALS__' in window)
+  } catch {
+    return false
+  }
+}
+const demoPays = new Map<string, number>()
+const demoPayStart = (kind: string, kopecks: number) => {
+  const topupId = 'demo-' + kind + '-' + Date.now().toString(36)
+  demoPays.set(topupId, Date.now())
+  return { status: 'topup', kind, topupId, checkoutUrl: 'https://millida.net/checkout/topup/' + topupId, amountKopecks: kopecks, missingKopecks: kopecks }
+}
+const demoPayState = (p: string) => {
+  const topupId = p.split('/').pop() || ''
+  const done = Date.now() - (demoPays.get(topupId) ?? Date.now()) > 6_000
+  return { topupId, paid: done, done, failed: false }
+}
+
 const ROUTES: [RegExp, Handler][] = [
+  [/^\/launcher\/pay\/item$/, (_p, _m, body) => ({ ...demoPayStart('ruby-pack-item', 14_900), price: 0, pack: (body && body.pack) || 'pinch' })],
+  [/^\/launcher\/pay\/demo-[^/]+$/, (p) => demoPayState(p)],
+  [/^\/launcher\/pay\/pack$/, (_p, _m, body) => ({ ...demoPayStart('ruby-pack', 151_100), pack: (body && body.pack) || 'pinch' })],
+  [/^\/core\/wallet\/topups\/demo-[^/]+\/payment-init$/, (p) =>
+    new URLSearchParams(location.search).has('pay-browser') ? { method: 'sbp' } : { method: 'sbp', sbpQrUrl: 'https://qr.nspk.ru/AS10003P3RH0LJ2A9ENVPIJ' + p.split('/')[4]!.slice(-6).toUpperCase() + '?type=02&bank=100000000008&sum=151100&cur=RUB&crc=C08B' }],
   [/^\/party$/, (_p, method) => {
     if (method === 'POST' && !demoParty) demoPartyNew()
     const invites = demoInvites.filter((i) => i.expiresAt > Date.now())
@@ -1061,7 +1142,136 @@ const ROUTES: [RegExp, Handler][] = [
     demoInvites = []
     return { ok: true }
   }],
-  [/^\/party\/rooms$/, () => ({ rooms: demoRooms() })],
+  [/^\/rooms\/mine$/, () => {
+    if (localStorage.getItem('m-demo-noserver') === '1') return { servers: [] }
+    const paid = demoHostPaid()
+    return {
+      servers: [
+        { id: SERVER_ID, name: SERVER.name, address: 'nash-vyzhivach.millida.host', version: SERVER.version, running: true, canCreateRoom: paid, isRoom: paid && !!demoMyRoom, roomId: demoMyRoom ? 'room-mine' : null, tariffEndsAt: Date.now() + 2 * 86_400_000 - 3_600_000, joins7d: 37 },
+        ...(paid ? [{ id: 'demo-srv-2', name: 'Тестовый', address: 'test-srv.millida.host', version: '1.21.11', running: false, canCreateRoom: false, isRoom: false }] : []),
+      ],
+    }
+  }],
+  [/^\/rooms\/[^/]+\/players$/, () => ({
+    players: ['Grom228', 'Kirpich', 'Nastya_Lis', 'Steve_2011', 'MineDanya', 'Lera_Pixel', 'Tolik777', 'zhenya_pvp', 'CubeKing', 'Vasya_Builder', 'NochnayaSova', 'Artyom_Volk'].map(
+      (name, i) => ({ name, uuid: 'demo-uuid-' + i, since: Date.now() - (i * 7 + 3) * 60_000, role: i === 1 ? 'mod' : '' }),
+    ),
+    me: new URLSearchParams(location.search).get('room-me') === 'mod' ? 'mod' : 'owner',
+  })],
+  [/^\/rooms\/join$/, (_p, _m, body) => {
+    const code = String(body?.code || '').toUpperCase()
+    if (code === 'BAN1') return Promise.reject(Object.assign(new Error('http 403'), { code: 'ROOM_BANNED' }))
+    if (code !== 'HIDE42') return Promise.reject(Object.assign(new Error('http 404'), { code: 'ROOM_NOT_FOUND' }))
+    return { address: 'hide.millida.host', roomId: 'room-7' }
+  }],
+  // Персональные котировки хостинга: `&exp=b` — группа B опыта «Год −40%» (как на сайте), без параметра — группа A.
+  [/^\/hosting\/experiments$/, () => ({ arms: {}, trial8: new URLSearchParams(location.search).get('exp') === 'b' ? 'B' : 'A' })],
+  [/^\/hosting\/plans\/quotes/, async () => {
+    const list = await live<any[]>('/hosting/plans/quotes?brand=millida&lang=ru')
+    if (new URLSearchParams(location.search).get('exp') !== 'b') return list
+    return list.map((q) => ({
+      ...q,
+      terms: (q.terms || []).map((t: any) => {
+        if (t.months !== 12) return t
+        const listK = q.priceMinor * 12
+        const pay = Math.round((listK * 0.6) / 100) * 100
+        return { ...t, listKopecks: listK, discountBps: 4000, discountKopecks: listK - pay, payKopecks: pay, perMonthKopecks: Math.round(pay / 12), badge: 'лучшая цена' }
+      }),
+    }))
+  }],
+  [/^\/rooms\/demand/, () => ({ searching: 312 })],
+  [/^\/rooms\/invites/, (_p, method) => {
+    if (method === 'DELETE') {
+      demoInviteGone = true
+      return { ok: true }
+    }
+    const on = new URLSearchParams(location.search).get('invite') === '1' && !demoInviteGone
+    return { invites: on ? [{ id: 'inv-1', from: 'Kirpich', roomId: 'room-3', roomName: 'SkyFarm' }] : [] }
+  }],
+  [/^\/rooms\/wizard\/plan/, async (p) => {
+    // Настоящие тарифы хостинга Millida: первый платный, где комфортно помещаются игроки (сборка модов — от 8 ГБ).
+    const q = new URLSearchParams(p.split('?')[1] || '')
+    const slots = Number(q.get('slots')) || 10
+    const modpack = q.get('pack') === 'modpack'
+    const plans = ((await live<any[]>('/hosting/plans?brand=millida').catch(() => [])) || []).filter((x) => x.priceKopecks > 0).sort((a, b) => a.priceKopecks - b.priceKopecks)
+    const pick = plans.find((x) => (x.playersComfort || x.maxPlayers) >= slots && (!modpack || x.ramMb >= 8192)) || plans[plans.length - 1]
+    if (!pick) return Promise.reject(Object.assign(new Error('http 404'), { code: 'WIZARD_NO_PLAN' }))
+    return { tariff: pick.code, name: pick.name, ram: pick.ramMb / 1024, slots: pick.playersComfort || pick.maxPlayers, priceRub: Math.round(pick.priceKopecks / 100) }
+  }],
+  [/^\/rooms\/[^/]+\/reserve$/, (_p, method) => (method === 'DELETE' ? { ok: true } : { reservedUntil: Date.now() + 5 * 60_000, slotsLeft: 3 })],
+  [/^\/rooms\/[^/]+\/chat/, (p, method, body) => {
+    if (method === 'POST') {
+      demoChat.push({ id: 'm' + ++demoChatN, from: 'launcher', nick: 'Ты', text: String(body?.text || '').slice(0, 200), at: Date.now() })
+      return { ok: true }
+    }
+    const after = Number(new URLSearchParams(p.split('?')[1] || '').get('after')) || 0
+    if (!demoChat.length) {
+      const seed: [string, 'game' | 'launcher', string][] = [['Grom228', 'game', 'го на спавн, ждём'], ['Kirpich', 'launcher', 'качаю сборку, 2 минуты'], ['Nastya_Lis', 'game', 'я уже тут, кто со мной?'], ['', 'game', 'Steve_2011 присоединился к игре']]
+      seed.forEach(([nick, from, text], i) => demoChat.push({ id: 'm' + ++demoChatN, from, nick, text, at: Date.now() - (3 - i) * 40_000 }))
+    }
+    return { messages: demoChat.filter((m) => Number(m.id.slice(1)) > after) }
+  }],
+  [/^\/rooms\/[^/]+\/invite$/, (_p, method) => (method === 'POST' ? { ok: true } : { code: 'NASH42', link: 'https://millida.net/room/NASH42' })],
+  [/^\/rooms\/[^/]+\/report$/, () => ({ ok: true })],
+  [/^\/rooms\/[^/]+\/queue$/, (_p, method) => {
+    if (method === 'DELETE') {
+      demoQueueAt = 0
+      return { ok: true }
+    }
+    if (method === 'POST') demoQueueAt = Date.now()
+    const left = Math.max(0, 3 - Math.floor((Date.now() - demoQueueAt) / 5000))
+    return { position: Math.max(1, left), freeSlots: left ? 0 : 1, ready: !left }
+  }],
+  [/^\/rooms\/[^/]+\/(kick|ban|mods)(\/[^/]+)?$/, () => ({ ok: true })],
+  [/^\/rooms\/[^/]+$/, (_p, method, body) => {
+    if (method === 'PATCH') {
+      if (demoMyRoom && typeof body?.name === 'string') demoMyRoom = { ...demoMyRoom, name: body.name, private: !!body.private }
+      return { ok: true }
+    }
+    if (method !== 'DELETE') return undefined
+    demoMyRoom = null
+    return { ok: true }
+  }],
+  [/^\/rooms$/, (_p, method, body) => {
+    if (method === 'POST') {
+      if (!demoHostPaid() || body?.serverId !== SERVER_ID) return Promise.reject(Object.assign(new Error('http 403'), { code: 'PARTY_SHOWCASE_PAID_ONLY' }))
+      demoMyRoom = { id: 'room-mine', private: false, source: 'hosting', name: SERVER.name, address: 'nash-vyzhivach.millida.host', online: 1, max: 20, version: SERVER.version, modded: false, loader: null, modpack: null, lang: 'ru', region: 'msk', ping: 27, pack: V, onlineMode: false, packSize: null, unknownMods: 0, createdAt: Date.now(), mode: '' }
+      return { room: demoMyRoom }
+    }
+    const rooms = (demoMyRoom ? [...DEMO_ROOMS, demoMyRoom] : DEMO_ROOMS).map((r: any, i: number) => ({ ...r, sessionStartedAt: r.online > 0 ? Date.now() - (47 + i * 37) * 60_000 : 0 }))
+    return { rooms, total: rooms.length }
+  }],
+  [/^\/hosting\/servers\/[^/]+\/settings$/, (_p, method, body) => {
+    if (method !== 'PATCH' || typeof body?.partyShowcase !== 'boolean') return undefined
+    if (!demoHostPaid()) return Promise.reject(new Error('http 403'))
+    demoMyRoom = body.partyShowcase
+      ? { id: 'room-mine', private: false, source: 'hosting', name: SERVER.name, address: 'nash-vyzhivach.millida.host', online: 0, max: 20, version: SERVER.version, modded: false, loader: null, modpack: null }
+      : null
+    return { ok: true }
+  }],
+  [/^\/party\/rooms$/, () => ({ rooms: demoRooms(), seeking: demoSeeking() })],
+  [/^\/party\/seeking$/, (p) => {
+    const key = new URLSearchParams(p.split('?')[1] || '').get('target')
+    return key === null ? demoSeeking() : { ...demoSeeking(), here: demoHere(key) }
+  }],
+  // Ссылка-приглашение в пати: другу — одна ссылка.
+  [/^\/party\/code$/, () => ({ code: 'AB23CD45', url: 'https://millida.net/party/AB23CD45', expiresAt: Date.now() + 3_600_000 })],
+  [/^\/party\/quick$/, (_p, _m, body) => {
+    const target = body?.target
+    if (!target) return Promise.reject(new Error('Нет цели'))
+    // Бот с такой целью в комнате — садимся к нему; иначе открываем свою и через 5 с к нам заходит Grom228.
+    const room = demoRooms().find((r) => r.target.kind === target.kind && r.target.ref === target.ref)
+    if (room && demoJoinRoom(room.id)) return { ...demoPartyReply(), joined: true }
+    if (!demoParty) demoPartyNew()
+    demoParty.target = target
+    demoParty.targetRev++
+    demoParty.room = { open: true, since: Date.now() }
+    demoLater(5000, () => {
+      const b = DEMO_BOTS.find((x) => x.nick === 'Grom228') || botFree()
+      if (b && demoParty.room?.open && !demoFull()) demoBotJoins(b)
+    })
+    return { ...demoPartyReply(), joined: false }
+  }],
   [/^\/party\/rooms\/[^/]+\/join$/, (p) => {
     const id = decodeURIComponent(bare(p).split('/')[3] || '')
     if (!demoJoinRoom(id)) return Promise.reject(new Error('Комнаты больше нет'))
@@ -1130,6 +1340,20 @@ const ROUTES: [RegExp, Handler][] = [
     if (demoParty && /target$/.test(bare(p)) && body?.target) {
       demoParty.target = body.target
       demoParty.targetRev++
+      // Лидер выбрал сервер — каждый сразу готов: в пати уже согласились играть вместе.
+      for (const m of demoParty.members) {
+        m.ready = m.role === 'leader'
+        m.have = m.role === 'leader' ? { kind: body.target.kind, ref: body.target.ref, version: body.target.version } : null
+      }
+      const rev = demoParty.targetRev
+      for (const b of botsIn())
+        demoLater(Math.min(900, b.readyMs / 3), () => {
+          const m = demoParty.members.find((x: any) => x.userId === b.id)
+          if (m && demoParty.target && demoParty.targetRev === rev) {
+            m.ready = true
+            m.have = { kind: demoParty.target.kind, ref: demoParty.target.ref, version: demoParty.target.version }
+          }
+        })
     }
     if (demoParty && /ready$/.test(bare(p))) {
       const me = demoParty.members.find((m: any) => m.userId === DEMO_ID)
@@ -1145,7 +1369,7 @@ const ROUTES: [RegExp, Handler][] = [
     }
     if (demoParty && /capacity$/.test(bare(p))) {
       const n = Number(body?.capacity)
-      if (!Number.isInteger(n) || n < Math.max(2, demoParty.members.length) || n > 8) return Promise.reject(new Error('Размер пати — от 2 до 8'))
+      if (!Number.isInteger(n) || n < Math.max(2, demoParty.members.length) || n > demoParty.maxCapacity) return Promise.reject(new Error('Мест в пати — от 2 до ' + demoParty.maxCapacity))
       demoParty.capacity = n
     }
     if (demoParty && /promote$/.test(bare(p)) && body?.userId) {
@@ -1288,13 +1512,20 @@ const ROUTES: [RegExp, Handler][] = [
     return {
       active: !!tier,
       tier,
-      paidUntil: tier ? inDays(19) : null,
+      paidUntil: tier ? inDays(new URLSearchParams(location.search).get('pass') === 'ending' ? 2 : 19) : null,
       canceled: false,
       priceKopecks: (plus && plus.priceKopecks) || 0,
       items: (plus && plus.items) || 0,
       checkout: demoForeign() ? 'dollar-wallet' : 'gateway',
       checkoutOptions: [demoForeign() ? 'dollar-wallet' : 'gateway'],
       quote: demoQuote(29900),
+      // Сроки 1 и 3 месяца, как отдаёт служба: окно PLUS показывает переключатель срока.
+      terms: [
+        { tier: 'PLUS', months: 1, priceKopecks: 29900, discountPct: 0, available: true, availableFrom: null },
+        { tier: 'PLUS', months: 3, priceKopecks: 79900, discountPct: 11, available: true, availableFrom: null },
+        { tier: 'DIAMOND', months: 1, priceKopecks: 53900, discountPct: 0, available: true, availableFrom: null },
+        { tier: 'DIAMOND', months: 3, priceKopecks: 143900, discountPct: 11, available: true, availableFrom: null },
+      ],
       ...(await economy.plus()),
     }
   }],
@@ -1311,6 +1542,13 @@ const ROUTES: [RegExp, Handler][] = [
     )],
   [/^\/rubies\/daily\/claim-all$/, async () =>
     dailyCredit(ladderScenario() ? ladderClaim(await daily(), RUBY_BALANCE.balance, 'all') : demoClaim(await daily(), RUBY_BALANCE.balance, 'all'))],
+  [/^\/rubies\/pass\/buy$/, () => {
+    const price = new URLSearchParams(location.search).get('pass') === 'b' ? 2490 : 1990
+    if (RUBY_BALANCE.balance < price) return Promise.reject(Object.assign(new Error('Не хватает рубинов'), { status: 402 }))
+    RUBY_BALANCE.balance -= price
+    demoPassOwned = true
+    return { owned: true, price, arm: price === 2490 ? 'b' : 'a', balance: RUBY_BALANCE.balance }
+  }],
   [/^\/rubies\/daily\/restore$/, async () => ladderRestore(await daily(), RUBY_BALANCE)],
   [/^\/rubies\/sets$/, () => setsDemo.sets()],
   [/^\/rubies\/sets\/buy$/, (_p, _m, body) => setsDemo.buy(body || {})],
@@ -1395,7 +1633,7 @@ const ROUTES: [RegExp, Handler][] = [
       qualified: 2,
       pending: 1,
       perFriendPlusDays: 1,
-      rules: { playSeconds: 7200, playDays: 2, dailyLimit: 3, accountCap: 30 },
+      rules: { playSeconds: 3600, playDays: 1, dailyLimit: 3, accountCap: 30 },
       earned: { plusDays: 5, chests: 0 },
       perks: [{ id: 'badge-leader', kind: 'badge', name: 'Вожак' }],
       invitee: {
@@ -1424,7 +1662,7 @@ const ROUTES: [RegExp, Handler][] = [
   }],
   [/^\/launcher\/referrals\/lookup$/, () => ({ found: true, nickname: 'Daniil' })],
   [/^\/launcher\/referrals\/onboarding$/, ok],
-  [/^\/launcher\/plus\/subscribe$/, () => ({ subscriptionId: 'demo', paymentUrl: 'https://millida.net/profile#plus' })],
+  [/^\/launcher\/plus\/checkout$/, () => ({ checkoutPath: '/checkout/subscription/demo.preview', checkoutUrl: 'https://millida.net/checkout/subscription/demo.preview' })],
 
   [/^\/launcher\/top$/, (p) => boardTop(p)],
   // Лайк на доске топа: в демо не уходит на прод (там 401/429 по IP владельца).
@@ -1538,7 +1776,9 @@ const ROUTES: [RegExp, Handler][] = [
     }
   }],
   [/^\/hosting\/networks\/me$/, () => []],
-  [/^\/hosting\/servers\/me$/, () => (localStorage.getItem('m-demo-noserver') === '1' ? [] : [SERVER])],
+  // Плитка «Играть с друзьями» у новичка создаёт бесплатный сервер сразу.
+  [/^\/hosting\/servers$/, () => ({ id: 'demo-srv' })],
+  [/^\/hosting\/servers\/me$/, () => (localStorage.getItem('m-demo-noserver') === '1' ? [] : [demoHostPaid() ? { ...SERVER, planName: 'Стандарт', planCode: 'std-4', planPriceKopecks: 39_000 } : SERVER])],
   // Смена тарифа: цены сроков берутся из живых гостевых котировок прода, зачёт остатка в демо нулевой.
   [/^\/hosting\/servers\/[^/]+\/plan\/quotes$/, async () => {
     const list = await live<any[]>('/hosting/plans/quotes?brand=millida&lang=ru')
@@ -1666,11 +1906,18 @@ const ROUTES: [RegExp, Handler][] = [
  * Демо-ответ для пути или `undefined`, если его нет: тогда запрос идёт на прод
  * живым — публичные данные в демо остаются настоящими.
  */
+/** Счётчик «Ищут» для витрины: открытые комнаты демо и люди в них. */
+function demoSeeking(): { rooms: number; people: number } {
+  const rooms = demoRooms()
+  return { rooms: rooms.length, people: rooms.reduce((n, r) => n + (r.size || 0), 0) }
+}
+
 export function demoAnswer(pathname: string, opts?: RequestInit): Promise<unknown> | undefined {
   if (
     !DEMO_USER &&
     !(ECONOMY_SHOWCASE && ECONOMY_PATHS.test(bare(pathname))) &&
-    !(PARTY_SHOWCASE && PARTY_PATHS.test(bare(pathname)))
+    !(PARTY_SHOWCASE && PARTY_PATHS.test(bare(pathname))) &&
+    !(PAY_PREVIEW() && PAY_PATHS.test(bare(pathname)))
   )
     return undefined
   const path = bare(pathname)

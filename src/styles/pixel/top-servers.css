@@ -1,0 +1,14 @@
+/* Блок «Топ-серверы» в лобби (src/components/lobby/TopServers.tsx): под баннером «Рекомендуем», та же подложка со срезом угла. */
+.tsv {
+  position: absolute; z-index: 5; right: 20px; top: calc(50% + 112px); width: 300px; padding: 8px 10px 10px;
+  display: grid; gap: 6px; color: #fff; background: rgba(10, 30, 16, 0.78);
+  --px-n: 10px; clip-path: var(--px-10);
+  --px-ol: rgba(0, 0, 0, 0.5); --px-ol-w: 3px;
+  --px-ft: rgba(255, 255, 255, 0.12); --px-ft-w: 3px; --px-fb: rgba(0, 0, 0, 0.35); --px-fb-w: 5px;
+}
+.tsv-head { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.8; }
+.tsv-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; cursor: pointer; }
+.tsv-row > :first-child { width: 36px !important; height: 36px !important; margin: 0 !important; }
+.tsv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.tsv-on { font-size: 12px; font-weight: 900; color: #ffd36b; font-variant-numeric: tabular-nums; }
+@media (max-height: 760px) { .tsv { display: none; } }

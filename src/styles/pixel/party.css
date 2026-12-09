@@ -318,7 +318,52 @@
   font: 800 15px/1 var(--m-font); letter-spacing: 0; color: rgba(6, 32, 14, 0.85);
 }
 .lchip-party svg, .lchip-invite svg { color: var(--m-accent); }
+.lchip-seek { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; font: 900 12px/1 var(--m-font); color: #06200e; background: var(--m-accent); --px-n: 4px; clip-path: var(--px-4); }
 /* «Найти пати» на том же месте становится отменой: красная, со счётчиком поиска. */
 :root .lchip.lchip-cancel { color: #fff; background-color: var(--m-danger); --px-ft: rgba(255, 255, 255, 0.22); --px-fb: rgba(0, 0, 0, 0.32); }
 @media (hover: hover) and (pointer: fine) { :root .lchip.lchip-cancel:hover { background-color: var(--m-danger); filter: brightness(1.1); } }
 .lchip-clock { font: 800 15px/1 var(--m-font); font-variant-numeric: tabular-nums; opacity: 0.9; }
+
+/* Строка «Ищут компанию» и «Найти компанию» над «Играть»: те же чипы, рамка — слой ступенек .lchip. */
+.lobby-chips { flex-wrap: wrap; }
+.lchip-quick svg { color: var(--m-accent); }
+.lchip-quick:disabled { opacity: 0.7; cursor: progress; }
+.lchip-here b { font-size: 15px; }
+.lchip-faces { display: inline-flex; }
+.lchip-faces > * + * { margin-left: -6px; }
+.pty-head .pty-link { margin-left: auto; }
+/* «Найти компанию» — главная кнопка пати: плотный акцент, тёмный текст. */
+:root .lchip.lchip-quick { color: #06200e; background-color: var(--m-accent); --px-ft: rgba(255, 255, 255, 0.3); --px-fb: rgba(0, 0, 0, 0.3); }
+:root .lchip.lchip-quick svg { color: #06200e; }
+@media (hover: hover) and (pointer: fine) { :root .lchip.lchip-quick:hover { background-color: var(--m-accent); filter: brightness(1.08); } }
+/* Строка «Ищут компанию: N · Зайти»: сама не кнопка; число открывает комнаты. */
+.lchip-here { cursor: default; }
+.lchip-here button { border: 0; cursor: pointer; font: inherit; }
+.lchip-here .lchip-seek { height: 24px; min-width: 26px; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) { .lchip-here button:hover { filter: brightness(1.12); } }
+
+/* Одна полоска пати у «Играть» (06.12.2026): «Компания» с цифрой ищущих и «Позвать» — в один ряд, спокойные:
+   главное на экране — «Играть» (владелец). Рамка — слой ступенек .lchip (12-pixel.css). */
+.lobby-chips { flex-wrap: nowrap; }
+.lchip.lchip-co { gap: 0; padding: 0 6px 2px 0; }
+.lchip-co button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.lchip-co-main { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px 0 14px; }
+.lchip-co-main svg { color: var(--m-accent); }
+.lchip-co-main:disabled { opacity: 0.7; cursor: progress; }
+.lchip-co .lchip-seek { height: 24px; min-width: 26px; font-size: 13px; color: var(--m-accent); background: rgba(90, 206, 102, 0.16); }
+@media (hover: hover) and (pointer: fine) { .lchip-co .lchip-seek:hover { filter: brightness(1.12); } }
+.lchip-invite b { font-size: 15px; }
+/* «Позвать друга»: ссылка первой строкой, во всю ширину. */
+.pim-link { width: 100%; justify-content: center; gap: 8px; margin-bottom: 10px; }
+.pim-link b { font: 800 13px/1 var(--m-mono); letter-spacing: 0.06em; opacity: 0.75; }
+:root .lobby-row #playBtn .play-sm { font-size: 0.78em; }
+/* Итог копирования ссылки: «Друг заходит…» → «{ник} с тобой». */
+.pim-sent { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; margin: -4px 0 10px; font: 700 13px/1.2 var(--m-font); color: var(--m-fg-muted); }
+.pim-sent.is-in { color: var(--m-accent); }
+.pim-sent .icon { width: 16px; height: 16px; }
+.pim-dots { width: 8px; height: 8px; background: var(--m-accent); animation: pim-dot 1s steps(2, end) infinite; }
+@keyframes pim-dot { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .pim-dots { animation: none; } }
+/* Ссылка скопирована — успех, не ошибка: зелёный текст с галочкой на тихой подложке. */
+:root .pim-link.is-done { color: var(--m-success); background: var(--m-success-soft); box-shadow: none; }
+:root .pim-link.is-done:hover { background: var(--m-success-soft); }

@@ -39,10 +39,12 @@ const NewBuildModal = lazy(() => import('./modals/NewBuild').then((m) => ({ defa
 const OnboardingModal = lazy(() => import('./modals/Onboarding').then((m) => ({ default: m.OnboardingModal })))
 import { gameStepPending, hasGameAccount, useFirstRun } from './state/firstRun'
 import { UpdateBanner } from './components/UpdateBanner'
+import { RenewBanner } from './components/RenewBanner'
 import { PartyHost } from './components/party/PartyHost'
 import { ChatNotify } from './components/ChatNotify'
 import {
   AccountAddModal,
+  AccountManagerModal,
   BuildPicker,
   BuyModal,
   CallPanel,
@@ -72,6 +74,7 @@ import {
   ServerDetail,
   Tour,
   LagCard,
+  OgonekSkate,
   LobbyKeeper,
   McNewsModal,
   WallpaperLibrary,
@@ -90,7 +93,8 @@ import { initDesktopToasts, showAwayCard, showDesktopToast } from './lib/desktop
 import { parseInvite } from './lib/invite'
 import { parseCallLog } from './lib/call/callLog'
 import { markPreview, parseMark } from './lib/waypointShare'
-import { effectiveNick, getAccount, getMillidaAccount, restoreAccounts, useAccounts } from './state/accounts'
+import { effectiveNick, getAccount, getMillidaAccount, hydrateAccountsFromCore, restoreAccounts, useAccounts } from './state/accounts'
+import { startAccountsBridge } from './state/accountsBridge'
 import { markMillidaEver, millidaEver, useOnboarding } from './state/onboarding'
 import { useEverTrue } from './lib/everTrue'
 import { initAccent } from './lib/accent'
@@ -99,6 +103,7 @@ import { refreshGameNick } from './state/gameNick'
 import { warmHeads } from './lib/heads'
 import { Guard } from './components/Guard'
 import { useUi, closeModal, setScreen as gotoScreen, showToast } from './state/ui'
+import { openBuildSettings } from './state/instance'
 import { modalToClose, openLayers } from './lib/escClose'
 import { useWallpaper } from './state/wallpaper'
 import { loadLiveRating } from './state/servers'
@@ -258,7 +263,7 @@ import { useMods } from './state/mods'
 import { refreshMsAccounts } from './state/msLogin'
 import { enterApp, noAccountReason, showLogin } from './lib/session'
 import { initSecrets, refreshSessionState, type SessionCheck } from './lib/secure'
-import { listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
+import { listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenOwnModOff, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
 import { useCrash } from './state/crash'
 import { fixMark, forgetCrash, rememberCrash } from './lib/repair'
 import { tryAutoHeal } from './lib/autoHeal'
@@ -585,12 +590,13 @@ export function App() {
         entered = true
       } else showLogin(noAccountReason(millidaEver()))
     }
-    void Promise.all([initSecrets(), hydratePrefs()]).then(([check]) => {
+    void Promise.all([initSecrets(), hydratePrefs(), hydrateAccountsFromCore()]).then(([check, , fromCore]) => {
       clearTimeout(safety)
       syncLocaleFromPrefs()
       // Список аккаунтов стёрт вместе с хранилищем вебвью — берём копию с диска; сессии её
       // игровых аккаунтов спрашиваем заново (первый вопрос был по пустому списку).
-      if (restoreAccounts()) void refreshSessionState()
+      // The core's list differs from this window's copy (the game changed it while no window was open): sessions are asked again too.
+      if (restoreAccounts() || fromCore) void refreshSessionState()
       decide(check, 0)
       void refreshProfiles()
       loadLiveRating()
@@ -692,13 +698,22 @@ export function App() {
 
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
+    let unlistenOwnMod: UnlistenFn | null = null
     void listenLaunchWarning((msg) => showToast(msg, 'error')).then((u) => {
       unlisten = u
     })
+    void listenOwnModOff((n) =>
+      showToast(n.message, 'error', undefined, { label: t('Вернуть мод'), run: () => openBuildSettings(n.profile, 'content') }),
+    ).then((u) => {
+      unlistenOwnMod = u
+    })
     return () => {
       if (unlisten) unlisten()
+      if (unlistenOwnMod) unlistenOwnMod()
     }
   }, [])
+
+  useEffect(() => startAccountsBridge(), [])
 
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
@@ -797,6 +812,14 @@ export function App() {
     void import('./lib/lagHelp').then((m) => m.startLagHelp())
     void import('./lib/worldAutoBackupToast').then((m) => m.watchWorldAutoBackups())
     startLiveLog()
+    let hostWatchDropped = false
+    let offHostWatch = () => {
+      hostWatchDropped = true
+    }
+    void import('./state/hostingEntry').then((m) => {
+      if (hostWatchDropped) return
+      offHostWatch = m.watchHostingCreate()
+    })
     const stopJoinClaims = watchJoinClaims()
     void listenGameWindow(gameWindowShown)
     void listenGameStuck((profile) => void import('./lib/gameStuck').then((m) => m.gameStuck(profile)))
@@ -818,6 +841,9 @@ export function App() {
         showToast(t('Игра «{name}» закрыта', { name: profile }))
         return
       }
+      // Одиночный мир (сервер в журнале не появился) — раз в день зовём друга на свой сервер.
+      const exitServer = gameSession()?.server
+      if (calm) void import('./state/afterGame').then((m) => m.afterGameExit(exitServer))
       gameStartedAt = 0
       storeGameStart(0)
       setGameSession(null)
@@ -890,6 +916,7 @@ export function App() {
       offLive()
       if (unlisten) unlisten()
       stopJoinClaims()
+      offHostWatch()
       if (unServer) unServer()
       if (unCrash) unCrash()
       if (unPackAccess) unPackAccess()
@@ -1165,6 +1192,7 @@ export function App() {
       <div className="window" id="win">
         <Titlebar />
         <UpdateBanner />
+        {logged && <RenewBanner />}
 
         <Login on={!logged} />
 
@@ -1300,6 +1328,7 @@ export function App() {
           </Suspense>
         )}
         <AccountAddModal />
+        <AccountManagerModal />
         <BuyModal />
         <ScreenshotsOverlay />
         <ModpackVersionsOverlay />
@@ -1313,6 +1342,7 @@ export function App() {
         <CrashModal />
         <BisectWizard />
         <LagCard />
+        <OgonekSkate />
         <LiveLog />
         <ServerDetail />
         <ChatNotify />

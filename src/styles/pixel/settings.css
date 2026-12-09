@@ -412,3 +412,8 @@
   line-height: 1.45;
   color: var(--m-fg-faint);
 }
+
+/* Значки разделов — белые, одним тоном, как в меню мода (серверы, создание мира):
+   цветной рисунок сводится в силуэт. Неактивная вкладка — приглушённая. */
+.set-tab svg, .s2-found-sec svg { filter: brightness(0) invert(1); opacity: .72; }
+.set-tab:hover svg, .set-tab.on svg { opacity: 1; }
