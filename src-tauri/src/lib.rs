@@ -12,6 +12,7 @@ mod commands;
 pub mod tray;
 mod background;
 mod realtime_core;
+mod call_ring;
 mod notify;
 mod overlay;
 mod mic;
@@ -241,6 +242,62 @@ fn avoid_colrv1_fonts_on_appimage() {
     }
 }
 
+/// The AppImage's GLib (Ubuntu 22.04) loads GIO modules from its built-in
+/// /usr/lib/x86_64-linux-gnu/gio/modules, which on Debian and Ubuntu is the host's
+/// own folder: Ubuntu 24.04's gvfs and dconf modules, built for a newer GLib, then
+/// load into the old one ("undefined symbol: g_task_set_static_name") and the
+/// window closes with SIGSEGV (VokselCat1338, 07.12.2026). The bundle ships its own
+/// module folder with the TLS module WebKit needs for https, and the gtk hook only
+/// adds it as GIO_EXTRA_MODULES. Pointing GIO_MODULE_DIR there keeps host modules
+/// out. Children lose it again in engine::outside_appimage, as it lies in the mount.
+#[cfg(any(target_os = "linux", test))]
+fn appimage_gio_module_dir(appimage: bool, module_dir_set: bool, appdir: Option<&str>, extra_modules: Option<&str>, has_tls: impl Fn(&str) -> bool) -> Option<String> {
+    if !appimage || module_dir_set {
+        return None;
+    }
+    let root = appdir?.trim_end_matches('/');
+    if root.is_empty() {
+        return None;
+    }
+    let inside = format!("{root}/");
+    extra_modules?.split(':').find(|dir| dir.starts_with(&inside) && has_tls(dir)).map(str::to_string)
+}
+
+#[cfg(target_os = "linux")]
+fn avoid_host_gio_modules_on_appimage() {
+    const VAR: &str = "GIO_MODULE_DIR";
+    let appdir = std::env::var("APPDIR").ok();
+    let extra = std::env::var("GIO_EXTRA_MODULES").ok();
+    let has_tls = |dir: &str| std::path::Path::new(dir).join("libgiognutls.so").is_file();
+    if let Some(dir) = appimage_gio_module_dir(std::env::var_os("APPIMAGE").is_some(), std::env::var_os(VAR).is_some(), appdir.as_deref(), extra.as_deref(), has_tls) {
+        std::env::set_var(VAR, dir);
+    }
+}
+
+/// Desktops list their own GTK modules in GTK_MODULES (Plasma: colorreload-gtk-module,
+/// window-decorations-gtk-module, often appmenu-gtk-module). They are built for the host's GTK, and
+/// the AppImage's GTK (Ubuntu 22.04) looks for modules in its built-in multiarch folder, which on
+/// Debian and Ubuntu is the host's own: a newer module loaded into the older GTK takes the window
+/// process down like the host GIO modules did. The bundled GTK starts without them; host programs
+/// the launcher starts get the list back in engine::outside_appimage.
+#[cfg(any(target_os = "linux", test))]
+fn appimage_drops_gtk_modules(appimage: bool, modules: Option<&str>) -> bool {
+    appimage && modules.is_some_and(|m| !m.trim().is_empty())
+}
+
+#[cfg(target_os = "linux")]
+fn avoid_host_gtk_modules_on_appimage() {
+    const VAR: &str = "GTK_MODULES";
+    let modules = std::env::var(VAR).ok();
+    if !appimage_drops_gtk_modules(std::env::var_os("APPIMAGE").is_some(), modules.as_deref()) {
+        return;
+    }
+    if let Some(list) = modules {
+        engine::keep_host_gtk_modules(list);
+    }
+    std::env::remove_var(VAR);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // `millida-launcher --version`: answers and exits before any window or webview. Release CI runs it on
@@ -271,6 +328,8 @@ pub fn run() {
         avoid_webkit_dmabuf_renderer();
         avoid_webkit_compositing_on_appimage_wayland();
         avoid_colrv1_fonts_on_appimage();
+        avoid_host_gio_modules_on_appimage();
+        avoid_host_gtk_modules_on_appimage();
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -303,8 +362,15 @@ pub fn run() {
             app_icon::apply_from_env(app.handle());
             // Portable builds never run an installer, so the deep link scheme is
             // registered at startup as well.
-            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            #[cfg(target_os = "windows")]
             {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let _ = app.deep_link().register_all();
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(executable) = app.env().appimage {
+                cli::register_appimage_links(app.handle(), std::path::Path::new(&executable));
+            } else {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let _ = app.deep_link().register_all();
             }
@@ -568,6 +634,8 @@ pub fn run() {
             commands::accounts::ms_session_refresh,
             commands::accounts::ms_session_validate,
             commands::accounts::ms_session_forget,
+            commands::accounts::accounts_load,
+            commands::accounts::accounts_sync,
             commands::accounts::mc_textures,
             commands::accounts::ms_profile,
             commands::accounts::ms_set_cape,
@@ -707,6 +775,8 @@ pub fn run() {
             commands::rewind::rewind_state,
             commands::rewind::rewind_set_settings,
             commands::rewind::rewind_clips,
+            commands::moments::moment_prepare,
+            commands::moments::moment_put,
             commands::rewind::rewind_delete_clip,
             commands::rewind::rewind_open_folder,
             commands::rewind::rewind_reveal_clip,
@@ -1094,6 +1164,34 @@ mod tests {
         ];
         for &(appimage, nvidia, expected, why) in cases {
             assert_eq!(crate::needs_dmabuf_off(appimage, nvidia), expected, "appimage={appimage} nvidia={nvidia}: {why}");
+        }
+    }
+
+    #[test]
+    fn the_appimage_loads_only_its_own_gio_modules() {
+        let bundled = "/tmp/.mount_MilliX/usr/lib/x86_64-linux-gnu/gio/modules";
+        let extra = format!("{bundled}:/usr/lib/x86_64-linux-gnu/gio/modules");
+        let tls = |dir: &str| dir == bundled;
+        let pick = |appimage, set, appdir: Option<&str>, extra: Option<&str>| crate::appimage_gio_module_dir(appimage, set, appdir, extra, tls);
+        assert_eq!(pick(true, false, Some("/tmp/.mount_MilliX"), Some(&extra)).as_deref(), Some(bundled), "Ubuntu 24.04: host gvfs stays out");
+        assert_eq!(pick(true, false, Some("/tmp/.mount_MilliX/"), Some(&extra)).as_deref(), Some(bundled));
+        assert_eq!(pick(false, false, Some("/tmp/.mount_MilliX"), Some(&extra)), None, "deb/rpm use the host GLib with the host modules");
+        assert_eq!(pick(true, true, Some("/tmp/.mount_MilliX"), Some(&extra)), None, "a GIO_MODULE_DIR set by the user wins");
+        assert_eq!(pick(true, false, Some("/tmp/.mount_MilliX"), Some("/usr/lib/x86_64-linux-gnu/gio/modules")), None, "never a host folder");
+        let no_tls = crate::appimage_gio_module_dir(true, false, Some("/tmp/.mount_MilliX"), Some(&extra), |_| false);
+        assert_eq!(no_tls, None, "a bundle without the TLS module keeps the host's, or https in WebKit dies");
+    }
+
+    #[test]
+    fn the_appimage_gtk_starts_without_the_hosts_gtk_modules() {
+        let cases: &[(bool, Option<&str>, bool, &str)] = &[
+            (true, Some("colorreload-gtk-module:window-decorations-gtk-module"), true, "Plasma under the AppImage: host modules stay out of the bundled GTK"),
+            (false, Some("colorreload-gtk-module"), false, "deb/rpm use the host GTK, which the modules are built for"),
+            (true, None, false, "nothing to drop"),
+            (true, Some("  "), false, "an empty list is left as it is"),
+        ];
+        for &(appimage, modules, expected, why) in cases {
+            assert_eq!(crate::appimage_drops_gtk_modules(appimage, modules), expected, "{why}");
         }
     }
 

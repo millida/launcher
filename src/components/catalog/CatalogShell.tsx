@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { MilliSays } from '../ogonek/MilliSays'
 import { Icon } from '../Icon'
 import { CatalogSkeleton } from './CatalogRow'
 import '../../styles/pixel/catalog2.css'
@@ -88,10 +89,12 @@ export function CatalogNotice({ note }: { note: CatalogNote }) {
   if ('fail' in note) return <LoadFail shape="page" retryKey={note.retryKey} track="notice_action" onRetry={note.fail} />
   return (
     <div className="cat-empty">
-      <span className="cat-empty-ic">
-        <Icon id={note.icon} />
-      </span>
-      <b>{note.title}</b>
+      {/* МИЛЛИ-ГОЛОС: есть кнопка — реплика зовёт к ней; нажать нечего — Милли молчит, под ним подпись. */}
+      <MilliSays
+        state={note.icon === 'i-search' ? 'surprise' : note.action ? 'wave' : 'stand'}
+        text={note.action ? note.title : undefined}
+        caption={note.action ? undefined : note.title}
+      >
       {note.action ? (
         <button
           className={'btn md ' + (note.action.primary ? 'primary' : 'secondary')}
@@ -102,6 +105,7 @@ export function CatalogNotice({ note }: { note: CatalogNote }) {
           {note.action.label}
         </button>
       ) : null}
+      </MilliSays>
     </div>
   )
 }

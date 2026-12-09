@@ -49,6 +49,17 @@ impl AuthSource {
     fn pending(&self) -> bool {
         matches!(self, AuthSource::Account(Some(args)) if args.kind.as_deref() == Some("millida"))
     }
+
+    /// Kind and id of the account the game will run as (what the game's account list marks as current).
+    fn who_is(&self) -> (String, String) {
+        match self {
+            AuthSource::Account(Some(args)) => (
+                args.kind.clone().filter(|k| !k.is_empty()).unwrap_or_else(|| "offline".into()),
+                args.account_id.clone().unwrap_or_default(),
+            ),
+            _ => ("offline".into(), String::new()),
+        }
+    }
 }
 
 /// Who plays: the session and the nick the game starts with.
@@ -213,7 +224,11 @@ async fn mods_step(
                     // Without a Millida login there are no purchases to miss.
                     if millida_token().is_some() {
                         if let Some(text) = take_no_mod_notice(&profile, why) {
-                            warn(&app, text);
+                            if why == NoMod::Quarantine {
+                                warn_own_mod_off(&app, &profile, text);
+                            } else {
+                                warn(&app, text);
+                            }
                         }
                     }
                 }
@@ -236,7 +251,9 @@ async fn mods_step(
     }
     if touch_mods && modded && !out.own_mod {
         let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
-        if want_skin {
+        if want_skin && !csl_fits_game(&game_version) {
+            drop_unfit_csl(&profile);
+        } else if want_skin {
             match ensure_custom_skin_loader(&profile, &loader, root.as_deref(), &w.nick, licensed).await {
                 Err(e) => warn(&app, &format!("Мод скинов не поставлен: {}", e)),
                 Ok(off) if !off.is_empty() => warn(
@@ -540,6 +557,7 @@ pub(crate) struct LaunchAsk {
 
 pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> Result<String, String> {
     let LaunchAsk { version_id, nick, with_fabric, ram_mb, profile, auth: auth_source, quick } = ask;
+    let (account_kind, account_id) = auth_source.who_is();
     check_cancel()?;
     let _slot = match claim_profile_start(&profile, || emit(&app, "files", 2.0, "Останавливаем прошлый запуск этой сборки…")).await {
         Ok(slot) => slot,
@@ -587,6 +605,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         return launch_horizon(app, ask, perf).await;
     }
     share_common_before_launch(&profile);
+    fit_lang_to_version(&profile, &game_version);
     let game_dir = profile_dir(&profile);
     // the descriptor is a file in the profile folder: it is honoured only for
     // a build the core itself installed from the catalogue
@@ -782,7 +801,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     check_cancel()?;
     let party = mod_token.as_ref().and_then(|_| crate::engine::party_voice::bound_party());
-    let env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled());
+    // Our mod is the one reader of the account list; a game without it gets no channel back.
+    let bridge = if mods.own_mod { AccountBridge::start(&app, &profile, &account_kind, &account_id) } else { None };
+    let env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
     // ── Start, then Watch (launch.rs) ───────────────────────────────────────────────────────
     start_game(
         app,
@@ -799,6 +820,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
             quick_server,
             pack_watch: pack.filter(|s| s.needs_token && !s.slug.is_empty()).map(|s| s.slug),
             agent: skin.held.clone(),
+            bridge,
         },
         &perf,
     )

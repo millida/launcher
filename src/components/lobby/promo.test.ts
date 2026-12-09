@@ -10,7 +10,8 @@ test('Arcania opens the carousel and is the only pack in it', () => {
 
 test('the invite slide shows only once the referral terms came from the server', () => {
   expect(promoSlides({ arcania: true, invite: false }), 'without live terms the slide would promise days nobody confirmed').not.toContain('invite')
-  expect(promoSlides({ arcania: false, invite: true }).slice(-1)[0], 'the friend offer closes the carousel').toBe('invite')
+  expect(promoSlides({ arcania: false, invite: true })[0], 'the friend offer goes right after Arcania (owner 06.12.2026)').toBe('invite')
+  expect(promoSlides({ arcania: true, invite: true }).slice(0, 2)).toEqual(['arcania', 'invite'])
 })
 
 test('outside the Russian market Telegram leads to the English channel', () => {
@@ -40,4 +41,11 @@ test('start is spread by day and player, never out of range', () => {
 test('a running cosmetics collection opens the carousel', () => {
   expect(promoSlides({ arcania: true, invite: true, collection: true }).slice(0, 2), 'the timed collection is the freshest news, it leads').toEqual(['collection', 'arcania'])
   expect(promoSlides({ arcania: true, invite: true }), 'without a running collection the slide does not appear').not.toContain('collection')
+})
+
+test('an unclaimed Telegram reward moves its slide right behind Arcania', () => {
+  expect(promoSlides({ arcania: true, invite: true, tgReward: true }).slice(0, 3), 'the funnel slide is second, not fourth').toEqual(['arcania', 'telegram', 'invite'])
+  expect(promoSlides({ arcania: true, invite: true, tgReward: true }).filter((s) => s === 'telegram')).toHaveLength(1)
+  expect(promoSlides({ arcania: true, invite: true, collection: true, tgReward: true }).slice(0, 3)).toEqual(['collection', 'arcania', 'telegram'])
+  expect(promoSlides({ arcania: true, invite: true, tgReward: false })).toEqual(PROMO_ORDER)
 })

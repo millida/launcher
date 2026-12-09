@@ -4,7 +4,6 @@ import { intlTag, useT } from '../i18n'
 import { Ruby } from '../components/Ruby'
 import { TopbarPortal } from '../components/TopbarPortal'
 import { showLogin } from '../lib/session'
-import { Packs } from '../components/shop/Packs'
 import { PlusChip } from '../components/shop/PlusBanner'
 import { Shard } from '../components/shop/parts'
 import { ShopFeed, ShopOverlays, useShop } from '../components/shop/ShopKit'
@@ -22,8 +21,8 @@ import '../styles/pixel/shop2.css'
 export function Rubies({ on }: { on: boolean }) {
   const t = useT()
   const s = useShop(on)
-  const { signedIn, day, rules, busy, tier, balance, error, bump } = s
-  const { toPacks, doManage, doPlus, doPack, reloadShop } = s
+  const { signedIn, day, tier, balance, error, bump } = s
+  const { toPacks, doManage, doPlus, reloadShop } = s
   // Срок подписки чипом в шапке вместо полосы над магазином (владелец 06.10.2026).
   const until = s.plus?.paidUntil
     ? new Date(s.plus.paidUntil).toLocaleDateString(intlTag(), { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' })
@@ -42,10 +41,18 @@ export function Rubies({ on }: { on: boolean }) {
               <b>{day ? balance.toLocaleString(intlTag()) : '—'}</b>
             </span>
             {/* Осколки — рядом с рубинами, а не только в блоке «За осколки» (владелец 11.10.2026). */}
-            <span className="sh-bal" data-cur="shards" data-tip={t('Осколки')}>
+            <button
+              type="button"
+              className="sh-bal"
+              data-cur="shards"
+              data-tip={t('Осколки меняются на фрагменты вещей')}
+              aria-label={t('Осколки')}
+              data-track="shards_chip"
+              onClick={() => s.scrollTo('shop-shards')}
+            >
               <Shard size={20} />
               <b>{day ? (s.workshop?.shards ?? day.shards ?? 0).toLocaleString(intlTag()) : '—'}</b>
-            </span>
+            </button>
             <button className="btn sm primary sh-add" aria-label={t('Пополнить')} data-track="top_up" onClick={toPacks}>
               <Icon id="i-plus" />
             </button>
@@ -55,16 +62,14 @@ export function Rubies({ on }: { on: boolean }) {
       ) : null}
 
       {!signedIn ? (
-        <>
-          <div className="card sh-block sh-guest">
-            <Ruby size={40} />
-            <button className="btn md primary" id="rubiesLoginCta" data-track="login" onClick={() => showLogin()}>
-              <Icon id="i-login" />
-              {t('Войти')}
-            </button>
-          </div>
-          <Packs packs={rules ? rules.packs.items : null} busy={busy} onBuy={(p, art) => void doPack(p, art)} />
-        </>
+        // Магазин без входа — одна кнопка «Войти» (владелец 06.12.2026: вход остаётся).
+        <div className="card sh-block sh-guest">
+          <Ruby size={72} />
+          <button className="btn lg primary" id="rubiesLoginCta" data-track="login" onClick={() => showLogin()}>
+            <Icon id="i-login" />
+            {t('Войти')}
+          </button>
+        </div>
       ) : error && !day ? (
         <LoadFail shape="page" retryKey="shop" track="retry" onRetry={reloadShop} />
       ) : (

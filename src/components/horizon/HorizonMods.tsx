@@ -124,7 +124,7 @@ export function HorizonModsPane({ q = '' }: { q?: string }) {
           <HorizonMods profile={target} q={q} />
         </>
       ) : (
-        <CatalogNotice note={{ icon: 'i-blocks', title: t('Нужна сборка Horizon'), action: { label: t('Создать сборку Horizon'), primary: true, onClick: () => void create() } }} />
+        <CatalogNotice note={{ icon: 'i-blocks', title: t('Создадим сборку Horizon?'), action: { label: t('Создать'), primary: true, onClick: () => void create() } }} />
       )}
     </div>
   )
