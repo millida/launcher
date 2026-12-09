@@ -162,7 +162,7 @@ span.tb-rubies { cursor: default; }
 .topbar.is-lobby .lb-btn > svg { width: 22px; height: 22px; color: #fff; }
 .lb-num { font: 900 18px/1 var(--m-font); color: var(--m-accent); }
 .lb-badge {
-  position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0 4px;
+  position: absolute; top: 4px; inset-inline-end: 4px; min-width: 18px; height: 18px; padding: 0 4px;
   display: grid; place-items: center; font: 900 11px/1 var(--m-font); color: #fff;
   background: #e8202a; --px-n: 3px; clip-path: polygon(3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px), 0 3px, 3px 3px);
 }
@@ -171,7 +171,7 @@ span.tb-rubies { cursor: default; }
 .lb-me .lb-acc .acc-nick { font: 800 16px/1 var(--m-font); max-width: 160px; }
 .lb-me .lb-acc > svg { width: 16px; height: 16px; color: var(--m-fg-subtle); }
 /* Счётчик не налезает на число и иконку: у кнопки со счётчиком место справа. */
-.topbar.is-lobby .lb-btn:has(> .lb-badge) { padding-right: 30px; }
+.topbar.is-lobby .lb-btn:has(> .lb-badge) { padding-inline-end: 30px; }
 
 /* Крупнее (правка 23.09.2026, 21:02): кнопки 64px, аккаунт — главная плашка. */
 :is(.topbar.is-lobby, .lb-me) .lb-btn { height: 64px; min-width: 64px; padding: 0 14px; }
@@ -185,13 +185,13 @@ span.tb-rubies { cursor: default; }
 .lb-acc-txt i.plus { color: #1a0d05; background: var(--m-rarity-legendary); padding: 3px 6px; clip-path: var(--px-4); font-weight: 900; }
 .lb-heads { display: flex; align-items: center; }
 .lb-heads .lb-head { width: 36px; height: 36px; display: block; outline: 3px solid var(--m-surface); outline-offset: 0; }
-.lb-heads .lb-head + .lb-head { margin-left: -12px; }
+.lb-heads .lb-head + .lb-head { margin-inline-start: -12px; }
 .lb-heads.off .lb-head { filter: grayscale(1) brightness(0.6); }
 .lb-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .lb-txt b { font: 900 20px/1 var(--m-font); color: var(--m-accent); }
 .lb-txt i { font: 700 11px/1 var(--m-font); font-style: normal; color: var(--m-fg-muted); }
-.topbar.is-lobby .lb-btn:has(> .lb-badge) { padding-right: 32px; }
-.lb-badge { top: 6px; right: 6px; min-width: 20px; height: 20px; font-size: 12px; }
+.topbar.is-lobby .lb-btn:has(> .lb-badge) { padding-inline-end: 32px; }
+.lb-badge { top: 6px; inset-inline-end: 6px; min-width: 20px; height: 20px; font-size: 12px; }
 
 /* «Мой персонаж» внизу слева: аккаунт + гардероб одной высоты. */
 .lb-me { position: absolute; z-index: 60; left: 20px; bottom: 20px; display: flex; gap: 8px; align-items: stretch; }
@@ -227,9 +227,9 @@ span.tb-rubies { cursor: default; }
 /* Квадратные кнопки (сообщения и т. п.) со счётчиком не раздуваются: счётчик
    лежит поверх иконки в углу (владелец 24.09.2026, 17:10). Место справа —
    только у широкой кнопки друзей, где рядом текст. */
-.topbar.is-lobby .lb-btn.lb-msg:has(> .lb-badge) { padding-right: 14px; }
+.topbar.is-lobby .lb-btn.lb-msg:has(> .lb-badge) { padding-inline-end: 14px; }
 .topbar.is-lobby .lb-btn.lb-msg { width: 64px; padding: 0; justify-content: center; }
-.topbar.is-lobby .lb-btn.lb-msg > .lb-badge { top: 4px; right: 4px; }
+.topbar.is-lobby .lb-btn.lb-msg > .lb-badge { top: 4px; inset-inline-end: 4px; }
 
 /* Вкладки хаба — тумблер из двух настоящих кнопок полосы: выбранная зелёная,
    вторая выпуклая серая, чтобы её хотелось нажать (владелец 26.09.2026). */
@@ -265,7 +265,7 @@ span.tb-rubies { cursor: default; }
 /* Счётчики лобби — на углу кнопки поверх рамки, как «!» у плиток (25.09.2026).
    Кнопка режется clip-path, поэтому значок стоит рядом с ней, а не внутри. */
 .lb-badge-wrap { position: relative; display: inline-flex; }
-.lb-badge-wrap > .lb-badge { top: -8px; right: -8px; z-index: 2; pointer-events: none; min-width: 22px; height: 22px; font-size: 12px; box-shadow: inset 0 -2px 0 #9e0f16; }
+.lb-badge-wrap > .lb-badge { top: -8px; inset-inline-end: -8px; z-index: 2; pointer-events: none; min-width: 22px; height: 22px; font-size: 12px; box-shadow: inset 0 -2px 0 #9e0f16; }
 .topbar .tb-tab .tb-tab-block { width: 26px; height: 26px; object-fit: contain; flex: none; }
 
 /* Огоньки серии у ника (11.10.2026): ник ужимается, огонь — нет. */

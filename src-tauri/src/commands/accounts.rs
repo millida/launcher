@@ -69,6 +69,18 @@ pub fn ms_session_forget(account_id: String) -> Result<(), String> {
     engine::ms_forget(&account_id)
 }
 
+/// The account list the core keeps (accounts.json); None until the window has handed its list over once.
+#[tauri::command(async)]
+pub fn accounts_load() -> Option<engine::AccountBook> {
+    engine::accounts_book()
+}
+
+/// The window's list goes to the core after every change. Rows are cut down to the whitelist there: no token, no face.
+#[tauri::command(async)]
+pub fn accounts_sync(accounts: Vec<serde_json::Value>, active: String) -> Result<(), String> {
+    engine::accounts_replace(accounts, &active).map(|_| ())
+}
+
 #[tauri::command]
 pub async fn mc_textures(query: String) -> Result<serde_json::Value, String> { engine::mc_textures(query).await }
 

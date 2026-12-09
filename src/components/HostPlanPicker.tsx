@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { deviceFingerprint } from '../lib/deviceFingerprint'
 import { api } from '../lib/api'
 import { track } from '../lib/telemetry'
 import { getMillidaAccount } from '../state/accounts'
@@ -91,6 +92,9 @@ async function mapGameVersion(modId: number): Promise<string | null> {
   return null
 }
 
+/// Paid plans first, the free one last (owner 09.12.2026): the list sells before it gives away.
+export const paidFirst = (list: HostPlan[]): HostPlan[] => [...list.filter((p) => !!p.priceKopecks), ...list.filter((p) => !p.priceKopecks)]
+
 export function HostPlanPicker({
   mode,
   serverId,
@@ -136,7 +140,7 @@ export function HostPlanPicker({
   useEffect(() => {
     const t = setTimeout(() => setVis(true), 10)
     api('/hosting/plans?brand=millida')
-      .then((r) => setPlans((Array.isArray(r) ? r : []).filter((p: HostPlan) => p.code)))
+      .then((r) => setPlans(paidFirst((Array.isArray(r) ? r : []).filter((p: HostPlan) => p.code))))
       .catch(() => setPlans([]))
     return () => clearTimeout(t)
   }, [])
@@ -223,6 +227,7 @@ export function HostPlanPicker({
       if (mode === 'create') {
         const body: Record<string, unknown> = { playKind }
         if (!isFree) body.planCode = p.code
+        else body.fingerprint = await deviceFingerprint()
         if (name.trim()) body.name = name.trim()
         const srv = await api('/hosting/servers', { method: 'POST', body: JSON.stringify(body) })
         if (isFree && srv && srv.id) {

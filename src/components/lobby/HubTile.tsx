@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useShopGiftReady } from '../shop'
 import { dailyReady, useDaily } from '../../state/daily'
-import { api, hasMillidaAccount } from '../../lib/api'
+import { hasMillidaAccount } from '../../lib/api'
+import { abArm } from '../../lib/abArm'
+import { friendsTileMode } from '../../lib/hostingEntry'
+import { myServerCount, noteHostingEntry, openHosting } from '../../state/hostingEntry'
 import { track } from '../../lib/telemetry'
 import { useUi } from '../../state/ui'
 import { useAccounts } from '../../state/accounts'
@@ -13,6 +16,10 @@ import { calendarTileText } from '../daily/calendarTile'
 import { openPvp } from '../../state/pvp'
 import '../../styles/pixel/hubtile.css'
 import { useT } from '../../i18n'
+import { formatMoney } from '../../lib/money'
+import { accountCurrency } from '../../lib/useMoney'
+import { quickFreeServer } from '../../state/playInviteCreate'
+import { showLogin } from '../../lib/session'
 
 /**
  * Плитка раздела под сундуком лобби (23.09.2026, «сделайте всё остальное
@@ -48,7 +55,7 @@ const skinSeen = () => {
   }
 }
 
-function go(kind: HubTileKind) {
+function go(kind: HubTileKind, src = 'lobby_tile') {
   if (kind === 'pvp') {
     openPvp('play')
     return
@@ -60,9 +67,21 @@ function go(kind: HubTileKind) {
     useUi.getState().setScreen('skins')
     return
   }
-  const screen = kind === 'shop' ? 'rubies' : 'hosting'
-  if (kind === 'server') track('hosting_open', {})
-  useUi.getState().setScreen(screen)
+  if (kind === 'server') {
+    track('hosting_open', {})
+    // Плитка обещает «Бесплатно»: новичок без сервера получает его сразу, без списка тарифов (живой тест 06.12.2026).
+    if (src === 'tile_friends_host') {
+      if (!hasMillidaAccount()) {
+        noteHostingEntry(src)
+        return showLogin('hosting')
+      }
+      void quickFreeServer(src)
+      return
+    }
+    openHosting(src)
+    return
+  }
+  useUi.getState().setScreen('rubies')
 }
 
 
@@ -96,16 +115,25 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
   useCalendarAutoOpen()
   // «Создать сервер», а у кого сервер уже есть — «Мои серверы» (правка 21:24).
   const [servers, setServers] = useState(0)
+  const [known, setKnown] = useState(false)
   useEffect(() => {
-    if (kind !== 'server' || !hasMillidaAccount()) return
+    if (kind !== 'server') return
     let alive = true
-    api<unknown>('/hosting/servers/me')
-      .then((l) => alive && setServers(Array.isArray(l) ? l.length : 0))
+    myServerCount()
+      .then((n) => {
+        if (!alive) return
+        // Без аккаунта Millida серверов нет: плитка зовёт за бесплатным (вход — по нажатию).
+        if (n === null) n = hasMillidaAccount() ? null : 0
+        if (n === null) return
+        setServers(n)
+        setKnown(true)
+      })
       .catch(() => {})
     return () => {
       alive = false
     }
   }, [kind])
+  const hostTile = kind === 'server' && !daily && friendsTileMode(abArm('host_friends_tile'), known ? servers : null) === 'host'
   const gift = shop && shopGift
   const skin = kind === 'wardrobe'
   const skinNew = skin && !skinSeen()
@@ -124,7 +152,7 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
         : null
       : shop
       ? calStatus
-        ? calendarTileText(calStatus) + (bonus ? '' : ' · ' + timerText(calLeft))
+        ? calendarTileText(calStatus, bonus ? undefined : timerText(calLeft))
         : bonus
         ? t('Бонус ждёт')
         : gift
@@ -134,17 +162,19 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
         ? // Плитка называет хостинг: слова «сервер» в лобби не было нигде (QA 24.10.2026).
           servers
           ? t('Мои серверы')
-          : t('Свой сервер')
+          : hostTile
+            ? t('Свой сервер') + ' · ' + formatMoney(0, accountCurrency() ?? 'RUB')
+            : t('Свой сервер')
         : null
-  const ribbon = pvp ? t('Новое') : daily || skin || shop ? null : servers ? null : t('Бесплатно')
+  const ribbon = pvp ? t('Новое') : null
   return (
     <button
       type="button"
       className={'ht ht-' + kind + (hot ? ' is-gift' : '') + (className ? ' ' + className : '')}
       data-sound="nav"
-      data-track={'tile_' + (daily ? 'daily' : kind)}
+      data-track={hostTile ? 'tile_friends_host' : 'tile_' + (daily ? 'daily' : kind)}
       data-section="lobby_tiles"
-      onClick={() => (daily ? daily.onClick() : go(kind))}
+      onClick={() => (daily ? daily.onClick() : go(kind, hostTile ? 'tile_friends_host' : 'lobby_tile'))}
       aria-label={title + (sub ? ': ' + sub : '')}
     >
       <span className="ht-frame" aria-hidden="true">

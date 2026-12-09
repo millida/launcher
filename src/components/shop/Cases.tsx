@@ -443,7 +443,7 @@ function GroupTile({ g, big }: { g: Group; big?: boolean }) {
             </button>
           ) : null}
         </span>
-      ) : null}
+      ) : big ? null : <span className="cs4-dots" aria-hidden="true" />}
       {all ? (
         <span className="cs4-own" aria-label={t('Есть')}>
           <Icon id="i-check" />
@@ -457,7 +457,7 @@ function GroupTile({ g, big }: { g: Group; big?: boolean }) {
 function RestGrid({ groups }: { groups: Group[] }) {
   const v = useVirtualRows(groups.length, { minCol: 160, gap: 10 })
   return (
-    <div ref={v.ref} className="cs4-grid" style={{ paddingTop: v.padTop, paddingBottom: v.padBottom }}>
+    <div ref={v.ref} className="cs4-grid cs4-grid-virtual" style={{ paddingTop: v.padTop, paddingBottom: v.padBottom }}>
       {groups.slice(v.from, v.to).map((g) => (
         <GroupTile key={g.base} g={g} />
       ))}

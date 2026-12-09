@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { MilliSays } from './ogonek/MilliSays'
 import { Icon } from './Icon'
 import { Head } from './Head'
 import { Slider } from './Slider'
@@ -375,11 +376,19 @@ function useDockBox(ref: React.RefObject<HTMLDivElement | null>) {
  * выключенный микрофон и показ экрана. Это ответ на единственный вопрос,
  * который возникает в группе — «кто сейчас говорит».
  */
-function RoomParticipants({ parts, screenOf }: { parts: CallParticipant[]; screenOf: string }) {
+function RoomParticipants({ parts, screenOf, onRing }: { parts: CallParticipant[]; screenOf: string; onRing: () => void }) {
   const t = useT()
   const set = useCall((s) => s.set)
   if (!parts.length) {
-    return <div className="call-room-empty">{t('Пока ты один — позови остальных')}</div>
+    return (
+      <div className="call-room-empty">
+        <MilliSays state="wave" cell={2} text={t('Позовём остальных?')}>
+          <button className="btn sm primary" data-track="call_ring_empty" onClick={onRing}>
+            <Icon id="i-bell" /> {t('Позвать')}
+          </button>
+        </MilliSays>
+      </div>
+    )
   }
   return (
     <div className="call-room">
@@ -601,7 +610,7 @@ export function CallPanel() {
           <VoiceGraph />
         </div>
 
-        {mode === 'room' ? <RoomParticipants parts={parts} screenOf={screenOf} /> : null}
+        {mode === 'room' ? <RoomParticipants parts={parts} screenOf={screenOf} onRing={() => void ringRoom(roomId)} /> : null}
 
         <CamTiles mine={camStream} parts={parts} />
 
