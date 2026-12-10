@@ -1,4 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { MilliSays } from '../components/ogonek/MilliSays'
+import type { OgonekState } from '../components/ogonek/ogonekArt'
 import { Icon } from '../components/Icon'
 import { hasTauri } from '../ipc/tauri'
 import { importInstance, importPackFile, scanImports, tlauncherNick } from '../ipc/commands'
@@ -10,7 +12,7 @@ import { TOUR_STEPS } from '../state/tour'
 import { getAccount, isOfflineNick, useAccounts } from '../state/accounts'
 import { foundKey, leftBehindNote } from '../lib/imports'
 import { setSoundMode, soundMode } from '../lib/sound'
-import { musicAutostartOn, setMusicAutostart, useMusic } from '../state/music'
+import { setMusicAutostart, useMusic } from '../state/music'
 import { track } from '../lib/telemetry'
 import { trackImportFailure } from '../lib/importTrack'
 import { MovePanel } from './MoveBuilds'
@@ -27,16 +29,10 @@ import { PcStep } from '../components/GfxPresets'
 import { globalChoice, setGlobalChoice, type GfxChoice } from '../lib/gfxPresets'
 import { GRAPHICS_PRESETS_PUBLIC } from '../lib/graphicsRelease'
 
-function Welcome({ nick }: { nick: string }) {
+function Welcome() {
   const t = useT()
   return (
     <>
-      <div className="onb-hero">
-        <img src="/millida-logo.svg" alt="" />
-        <div>
-          <h3>{nick ? t('Привет, {nick}!', { nick }) : t('Привет!')}</h3>
-        </div>
-      </div>
       <div className="onb-list">
         <div className="onb-point">
           <Icon id="i-box2" />
@@ -346,29 +342,20 @@ function commitGfx() {
   track('screen_view', { screen: 'onboarding-gfx', preset: choice })
 }
 
+/** Музыка в лаунчере: автозапуск и сам плеер сразу (кнопки облачка на шаге «Звук»). */
+function setMusicOn(on: boolean) {
+  setMusicAutostart(on)
+  const player = useMusic.getState()
+  if (player.playing !== on && player.tracks.length) player.togglePlay()
+}
+
 function LookStep() {
   const t = useT()
-  const [music, setMusic] = useState(musicAutostartOn)
   const [sound, setSound] = useState(() => soundMode() !== 'off')
 
   return (
     <>
-      <h3>{t('Звук')}</h3>
-      <div className="set-row">
-        <span className="lab">
-          {t('Музыка')}
-        </span>
-        <span
-          className={'tgl' + (music ? ' on' : '')}
-          onClick={() => {
-            const next = !music
-            setMusic(next)
-            setMusicAutostart(next)
-            const player = useMusic.getState()
-            if (player.playing !== next && player.tracks.length) player.togglePlay()
-          }}
-        ></span>
-      </div>
+      {/* Музыку включают кнопки в облачке Милли («Включим музыку?»), здесь — только звуки интерфейса. */}
       <div className="set-row">
         <span className="lab">
           {t('Звуки')}
@@ -454,6 +441,49 @@ function ReadyStep() {
   )
 }
 
+type Guide = 'hi' | 'friend' | 'import' | 'gfx' | 'look' | 'survey' | 'ready'
+
+function guideOf(step: number): Guide {
+  if (step === 0) return 'hi'
+  if (step === INVITER_STEP) return 'friend'
+  if (step === 2) return 'import'
+  if (step === GFX_STEP) return 'gfx'
+  if (step === LOOK_STEP) return 'look'
+  if (step === LOOK_STEP + 1) return 'survey'
+  return 'ready'
+}
+
+/** Поза Милли на каждом шаге: машет, ждёт друга, работает, думает о графике, слушает музыку, сидит, радуется. */
+const GUIDE_POSE: Record<Guide, OgonekState> = {
+  hi: 'wave',
+  friend: 'wave',
+  import: 'work',
+  gfx: 'cool',
+  look: 'joy',
+  survey: 'sit',
+  ready: 'jump',
+}
+
+/** Реплика Милли на шаге (владелец 06.12: «Милли ведёт онбординг, на каждом слайде своя короткая реплика»). */
+function guideLine(step: number, nick: string): string {
+  switch (guideOf(step)) {
+    case 'hi':
+      return nick ? t('Привет, {nick}! Поехали?', { nick }) : t('Привет! Поехали?')
+    case 'friend':
+      return t('Введёшь код друга?')
+    case 'import':
+      return t('Перенесём твои сборки?')
+    case 'gfx':
+      return t('Какой у тебя компьютер?')
+    case 'look':
+      return t('Включим музыку?')
+    case 'survey':
+      return t('Ответишь на два вопроса?')
+    default:
+      return t('Показать, где что?')
+  }
+}
+
 export function OnboardingModal() {
   const t = useT()
   const open = useOnboarding((s) => s.open)
@@ -470,14 +500,59 @@ export function OnboardingModal() {
 
   return (
     <div className="modal-bg open vis" id="onbModal">
-      <div className={'modal onb-modal' + (step === GFX_STEP ? ' onb-gfx' : '')}>
+      <div className={'modal onb-modal has-guide' + (step === GFX_STEP ? ' onb-gfx' : '')}>
         <div className="onb-bar">
           {Array.from({ length: ONBOARDING_STEPS }, (_, i) => (
             <span key={i} className={'onb-bar-seg' + (i <= step ? ' on' : '')}></span>
           ))}
         </div>
 
-        {step === 0 ? <Welcome nick={acc ? acc.nick : ''} /> : null}
+        <div className="onb-guide">
+          <MilliSays key={step} state={GUIDE_POSE[guideOf(step)]} cell={4} text={guideLine(step, acc ? acc.nick : '')}>
+            {/* Кнопки повторяют глагол реплики (МИЛЛИ-ГОЛОС): на первом, звуковом и последнем шаге они в облачке. */}
+            {step === 0 ? (
+              <>
+                <button className="btn md primary" onClick={() => onboardingNext(!hasMillidaAccount())}>
+                  {t('Поехали')}
+                </button>
+                <button className="btn md secondary" onClick={() => finishOnboarding(false)}>
+                  {t('Пропустить')}
+                </button>
+              </>
+            ) : step === LOOK_STEP ? (
+              <>
+                <button
+                  className="btn md primary"
+                  onClick={() => {
+                    setMusicOn(true)
+                    onboardingNext(!hasMillidaAccount())
+                  }}
+                >
+                  {t('Включить')}
+                </button>
+                <button
+                  className="btn md secondary"
+                  onClick={() => {
+                    setMusicOn(false)
+                    onboardingNext(!hasMillidaAccount())
+                  }}
+                >
+                  {t('Без музыки')}
+                </button>
+              </>
+            ) : last ? (
+              <>
+                <button className="btn md primary" onClick={() => finishOnboarding(true)}>
+                  {t('Показать')}
+                </button>
+                <button className="btn md secondary" onClick={() => finishOnboarding(false)}>
+                  {t('Не надо')}
+                </button>
+              </>
+            ) : null}
+          </MilliSays>
+        </div>
+        {step === 0 ? <Welcome /> : null}
         {step === INVITER_STEP ? <InviterStep /> : null}
         {step === 2 ? <ImportStep /> : null}
         {step === GFX_STEP ? <GraphicsStep /> : null}
@@ -485,40 +560,28 @@ export function OnboardingModal() {
         {step === LOOK_STEP + 1 ? <OnboardingSurvey /> : null}
         {step === LOOK_STEP + 2 ? <ReadyStep /> : null}
 
-        <div className="onb-actions">
-          {step > 0 ? (
+        {/* Первый шаг ведут кнопки облачка; на «Звук» и последнем шаге внизу только «Назад». */}
+        {step === 0 ? null : (
+          <div className="onb-actions">
             <button className="btn md secondary" onClick={() => onboardingBack(!hasMillidaAccount())}>
               {t('Назад')}
             </button>
-          ) : (
-            <button className="btn md ghost" onClick={() => finishOnboarding(false)}>
-              {t('Пропустить')}
-            </button>
-          )}
-          <span className="tour-spacer"></span>
-          {last ? (
-            <>
-              <button className="btn md ghost" onClick={() => finishOnboarding(false)}>
-                {t('Без гайда')}
+            <span className="tour-spacer"></span>
+            {last || step === LOOK_STEP ? null : (
+              <button
+                className={'btn md ' + (step === INVITER_STEP ? 'secondary' : 'primary')}
+                data-track={step === INVITER_STEP ? 'onb_ref_skip' : undefined}
+                data-gfx-done={step === GFX_STEP ? '' : undefined}
+                onClick={() => {
+                  if (step === GFX_STEP) commitGfx()
+                  onboardingNext(!hasMillidaAccount())
+                }}
+              >
+                {step === INVITER_STEP ? t('Пропустить') : t('Далее')}
               </button>
-              <button className="btn md primary" onClick={() => finishOnboarding(true)}>
-                <Icon id="i-play" /> {t('Показать гайд')}
-              </button>
-            </>
-          ) : (
-            <button
-              className={'btn md ' + (step === INVITER_STEP ? 'secondary' : 'primary')}
-              data-track={step === INVITER_STEP ? 'onb_ref_skip' : undefined}
-              data-gfx-done={step === GFX_STEP ? '' : undefined}
-              onClick={() => {
-                if (step === GFX_STEP) commitGfx()
-                onboardingNext(!hasMillidaAccount())
-              }}
-            >
-              {step === 0 ? t('Поехали') : step === INVITER_STEP ? t('Пропустить') : t('Далее')}
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

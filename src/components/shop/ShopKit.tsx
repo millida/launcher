@@ -1,4 +1,5 @@
-import { lazy, memo, startTransition, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react'
+import { lazy, memo, startTransition, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useStableView } from './stableView'
 import { hasMillidaAccount } from '../../lib/api'
 import { onRealtime } from '../../lib/realtime'
 import { apiErrorText } from '../../lib/apiError'
@@ -39,6 +40,7 @@ import {
   type ShopSource,
   type ShopPack,
   type ShopTier,
+  type WeeklyParcel,
   type PackPromo,
 } from '../../lib/rubies'
 import { loadCosmeticCatalog, type CosmeticItem, type PlusTier } from '../../lib/gameProfile'
@@ -56,12 +58,12 @@ import { claimWeeklyStep, loadWeeklyAny, type WeeklyPath } from './weekly'
 const EventFeed = lazy(() => import('./EventFeed'))
 import { useShopGift } from './giftState'
 import { Shard } from './parts'
-import { PLUS_PASS, topUpOf } from '../daily/chestDrops'
+import { PLUS_PASS } from '../daily/chestDrops'
 import { CreatorBanner, CreatorCode } from './CreatorCode'
 import { useDaily } from '../../state/daily'
 import { purchaseFlow } from '../../lib/purchaseTrack'
 import { track, trackFailure } from '../../lib/telemetry'
-import { PackPicker, ShortfallBar } from './PackPicker'
+import { PackPicker } from './PackPicker'
 import {
   affordNoticeOn,
   affordNoticedToday,
@@ -88,12 +90,12 @@ import { ItemShot, ItemStage, TodaySection, TrendSection, type TodayActs } from 
 import { CollectionsSection } from './Collections'
 import { EffectsSection } from './Effects'
 import { BuyLabel, BuySheetHost, openSheet, useBuySheet } from './BuySheet'
-import { PlusTermPrice, PlusTermSegs, plusTermMonths, resetPlusTerm } from './PlusTerms'
+import { PayQrHost } from './PayQr'
+import { PlusTermPer, PlusTermPrice, PlusTermSegs, plusTermMonths, resetPlusTerm } from './PlusTerms'
 import { openGiftPicker, openProductGift, type GiftTarget } from './giftPick'
 import { GiftPickerHost } from './giftPickerHost'
 import { GiftNote } from './GiftNote'
 import { topUpFragments } from './topUp'
-import { FragBar } from './rarityUi'
 import { THEME_TONE } from './Sets'
 import { PriceRiseTag } from './priceRise'
 import { usePlus } from '../../state/plus'
@@ -114,14 +116,12 @@ function keepSame<T>(was: T, next: T): T {
   return JSON.stringify(was) === JSON.stringify(next) ? was : next
 }
 
-import { ShardsSection } from './Shards'
 import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
 import { SHARDS_CHANGED } from '../feedbackStatus'
-import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
-import { openCheckout, payAmountKopecks, payPack, watchPay } from '../../lib/nyPay'
+import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubPerUsd, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
+import { packFor, payAmount, payItem, payPack, startPay, watchPay } from '../../lib/nyPay'
 import { formatMoney, isQuote, moneyShortfall, quoteText, scaleQuote, shortfallText, type MoneyShortfall } from '../../lib/money'
 import { PackPromoField, forgetPackPromo } from './PackPromo'
-import { fragmentWord } from './rarity'
 import { noted } from '../../lib/noted'
 
 /**
@@ -155,6 +155,7 @@ export function useShop(on: boolean) {
   const [memo] = useState(() => (signedIn && shopMemo?.who === who ? shopMemo : null))
   const [day, setDay] = useState<ShopDay | null>(memo?.day ?? null)
   const [weekly, setWeekly] = useState<WeeklyPath | null>(null)
+  const [parcel, setParcel] = useState<WeeklyParcel | null>(null)
   const [quests, setQuests] = useState<PackQuest[]>([])
   const [telegram, setTelegram] = useState<TelegramReward | null>(null)
   const [discord, setDiscord] = useState<DiscordReward | null>(null)
@@ -234,9 +235,6 @@ export function useShop(on: boolean) {
     })
     void reloadSets()
     void reloadCases()
-    loadWeeklyAny()
-      .then((w) => startTransition(() => setWeekly(w?.path ?? null)))
-      .catch(() => setWeekly(null))
     loadPlusEconomy()
       .then((p) => startTransition(() => setPlus(p)))
       .catch(() => setPlus(null))
@@ -244,6 +242,23 @@ export function useShop(on: boolean) {
       .then((r) => startTransition(() => setQuests(questsToShow(r))))
       .catch(() => setQuests([]))
   }, [on, signedIn])
+
+  useEffect(() => {
+    setWeekly(null)
+    setParcel(null)
+    if (!on || !signedIn) return
+    let current = true
+    loadWeeklyAny()
+      .then((result) => {
+        if (!current) return
+        setWeekly(result?.path ?? null)
+        setParcel(result?.parcel ?? null)
+      })
+      .catch((error) => {
+        if (current) trackFailure('shop', error, { step: 'weekly' })
+      })
+    return () => { current = false }
+  }, [on, signedIn, who])
 
   useEffect(() => {
     if (!on || !signedIn) return
@@ -434,8 +449,12 @@ export function useShop(on: boolean) {
       return
     }
     const result = purchaseFlow('item', card.item.code, card.price, 'rubies')
-    // Не хватает рубинов — окно вещи всё равно открываем (крупно на игроке, цена): «Купить» в нём ведёт к пополнению.
-    const view = (item: ItemRef, price: number, from: ShopSource) => ({
+    // Не хватает рубинов — «Купить · 149 ₽»: одна оплата, служба докупает пакет и сразу покупает вещь (06.12.2026).
+    // Пакет на кнопке — тот же, что возьмёт служба; не рубли или старая служба — прежнее окно пакетов.
+    const view = (item: ItemRef, price: number, from: ShopSource) => {
+      const pack = price > balanceRef.current && accountCurrency() === 'RUB' ? packFor(day?.packs ?? [], price - balanceRef.current) : null
+      const packSum = pack ? rubyPackPrice(pack.code, pack.kopecks) : null
+      return {
       name: item.name,
       art: (
         <>
@@ -443,13 +462,47 @@ export function useShop(on: boolean) {
           <PriceRiseTag rise={item.priceRise} corner />
         </>
       ),
-      confirm: <BuyLabel price={price} />,
+      confirm: pack && packSum ? t('Купить · {sum}', { sum: packSum }) : <BuyLabel price={price} />,
       gift: () => doGift(item, from),
       run: async () => {
         if (price > balanceRef.current) {
-          result(false, 'insufficient')
-          openPackNeed({ target: price, from: 'item', title: item.name })
-          return null
+          let start: Awaited<ReturnType<typeof payItem>> = null
+          try {
+            start = pack ? await payItem(item.code, from, pack.code) : null
+          } catch (e) {
+            result(false, 'error', e)
+            showToast(apiErrorText(e, err()), 'error')
+            throw e
+          }
+          if (!start) {
+            result(false, 'insufficient')
+            openPackNeed({ target: price, from: 'item', title: item.name })
+            return null
+          }
+          if (start.status === 'topup') {
+            const how = await startPay(start)
+            if (!how) return null
+            result(false, 'checkout')
+            track('pay_item_open', { item: item.code, pack: pack?.code ?? '', kopecks: start.amountKopecks })
+            watchPay(
+              start.topupId,
+              () => {
+                track('pay_item_done', { item: item.code })
+                void refreshMoney()
+                void reloadShop()
+                showToast(t('Вещь твоя: {item}', { item: item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems([item]) })
+              },
+              () => showToast(t('Оплата не прошла'), 'error'),
+            )
+            if (how === 'browser') showToast(t('Оплати в браузере — вещь придёт сама'), 'ok')
+            return null
+          }
+          result(true)
+          void refreshMoney()
+          if (start.balance !== undefined) setDay((d) => (d ? { ...d, balance: start.balance ?? d.balance } : d))
+          void reloadShop()
+          after?.()
+          return { onWear: () => wearItems([item]) }
         }
         setBusy(item.code)
         try {
@@ -468,7 +521,8 @@ export function useShop(on: boolean) {
           setBusy('')
         }
       },
-    })
+    }
+    }
     // Расцветка карточки — по коду; если в каталоге её нет под этим кодом, карточкой считается первая.
     const cardAt = Math.max(0, ways.findIndex((w) => w.id === card.item.code))
     // Расцветка без цены службы (не продаётся, уже куплена, служба не ответила) в окно не попадает.
@@ -674,11 +728,11 @@ export function useShop(on: boolean) {
         <>
           {tier === 'DIAMOND' ? 'Diamond ' : 'PLUS '}
           <PlusTermPrice tier={tier} />
-          {plusTermMonths(tier) === 1 ? ' ' + t('в мес') : ''}
+          <PlusTermPer tier={tier} />
         </>
       ),
       run: async () => {
-        await useDaily.getState().startPlus(tier, undefined, plusTermMonths(tier))
+        await useDaily.getState().startPlus(tier, plusTermMonths(tier))
         return null
       },
     })
@@ -712,7 +766,7 @@ export function useShop(on: boolean) {
    * покупка через окно выбора пакета: после успеха пишем pack_bought и, если
    * копили на вещь, предлагаем её купить, как только баланса хватит.
    */
-  const doPack = async (pack: ShopPack, art: string, promo: PackPromo | null = null, picked?: { recommended: boolean; target: number; item?: PackNeed['item'] }) => {
+  const doPack = async (pack: ShopPack & { item?: ItemRef | null }, art: string, promo: PackPromo | null = null, picked?: { recommended: boolean; target: number; item?: PackNeed['item'] }) => {
     if (!signedIn) return showLogin()
     const result = purchaseFlow('ruby_pack', pack.code, promo?.kopecks ?? pack.kopecks, 'kopecks')
     const quote = promo ? (isQuote(promo.quote) ? promo.quote : scaleQuote(rubyQuote(pack.code), pack.kopecks, promo.kopecks)) : rubyQuote(pack.code)
@@ -725,7 +779,12 @@ export function useShop(on: boolean) {
     }
     // Не хватает денег: одна кнопка «Оплатить N ₽», а не «пополни на сайте, вернись и купи заново».
     // Службе без этой ручки (404) остаётся прежний путь через сайт.
-    const oneStep = !!missing && missing.missingKopecks !== null && accountCurrency() === 'RUB'
+    const payCurrency = accountCurrency()
+    const payAsk =
+      missing && missing.missingKopecks !== null && (payCurrency === 'RUB' || payCurrency === 'USD')
+        ? payAmount(missing.missingKopecks, payCurrency, rubPerUsd())
+        : null
+    const oneStep = !!payAsk
     const done = async (balanceAfter: number, from: number) => {
       result(true)
       if (promo) forgetPackPromo()
@@ -761,8 +820,9 @@ export function useShop(on: boolean) {
           <PackCount n={pack.rubies} />
         </span>
       ),
-      confirm: oneStep
-        ? t('Оплатить {sum}', { sum: formatMoney(payAmountKopecks(missing?.missingKopecks ?? 0), 'RUB') })
+      name: pack.item ? t('{title} + {item}', { title: pack.title, item: pack.item.name }) : undefined,
+      confirm: payAsk
+        ? t('Оплатить {sum}', { sum: formatMoney(payAsk.minor, payAsk.currency) })
         : missing?.topup
           ? t('Пополнить {sum}', { sum: formatMoney(missing.topup.amountMinor, missing.topup.currency) })
           : ((promo ? quoteText(quote) : rubyPackPrice(pack.code, pack.kopecks)) ?? ''),
@@ -786,7 +846,7 @@ export function useShop(on: boolean) {
         try {
           if (oneStep) {
             const start = await payPack(pack.code, promo?.code).catch((e) => {
-              if (/404|not found|нет такой/i.test(String((e as { message?: string })?.message ?? e))) return null
+              if (/404|not found|нет такой|одним шагом/i.test(String((e as { message?: string })?.message ?? e))) return null
               throw e
             })
             if (!start) {
@@ -795,7 +855,8 @@ export function useShop(on: boolean) {
               return null
             }
             if (start.status === 'topup') {
-              if (!openCheckout(start)) return null
+              const how = await startPay(start)
+              if (!how) return null
               result(false, 'checkout')
               track('pay_step_open', { pack: pack.code, kopecks: start.amountKopecks })
               if (picked?.item) pendingBuy.current = picked.item
@@ -824,7 +885,7 @@ export function useShop(on: boolean) {
                 },
                 () => showToast(t('Оплата не прошла'), 'error'),
               )
-              showToast(t('Оплати в браузере, рубины придут сами'), 'ok')
+              if (how === 'browser') showToast(t('Оплати в браузере, рубины придут сами'), 'ok')
               return null
             }
             return await done(start.balance ?? (await reloadShop())?.balance ?? from, from)
@@ -855,16 +916,14 @@ export function useShop(on: boolean) {
     window.addEventListener(SHARDS_CHANGED, reload)
     return () => window.removeEventListener(SHARDS_CHANGED, reload)
   }, [on, signedIn])
-  /** Осколки → половина фрагментов вещи; остаток докупается рубинами. */
+  /** Осколки → вещь целиком (осколочная линия): рубинами её не докупить. */
   const doCraft = (w: { item: ItemRef; cost: number }) => {
     if (!signedIn) return showLogin()
     if (workshop && w.cost > workshop.shards) return showToast(t('Не хватает осколков'), 'error')
     const result = purchaseFlow('craft', w.item.code, w.cost, 'shards')
     openSheet({
       kind: 'craft',
-      // The exchange pays half of the fragments, not the item: without saying so
-      // players reported shards taken and nothing given.
-      name: t('{name} — половина фрагментов', { name: w.item.name }),
+      name: w.item.name,
       art: <ItemShot item={w.item} big />,
       confirm: <ShardLabel n={w.cost} />,
       onCancel: () => result(false, 'cancel'),
@@ -877,29 +936,7 @@ export function useShop(on: boolean) {
           loadWorkshop().then(setWorkshop).catch(() => undefined)
           void reloadShop()
           window.dispatchEvent(new Event(FRAGMENTS_CHANGED))
-          const got = res.fragments
-          if (!got || got.have >= got.need) return { onWear: () => wearItems([res.item]) }
-          // Вещь не собрана: окно не закрывается молча (17.11.2026: «осколки списались,
-          // кигуруми нет»), а показывает, сколько собрано и как дособрать.
-          const price = topUpOf(got, w.item.rarity)
-          const rest = price > 0 ? { item: res.item, topUp: price } : null
-          return {
-            art: (
-              <div className="sd-got">
-                <ItemShot item={w.item} big />
-                <b>{t('+{n} {word} · {have} из {need}', { n: got.amount, word: fragmentWord(got.amount), have: got.have, need: got.need })}</b>
-                <FragBar have={got.have} need={got.need} rarity={w.item.rarity} gain={got.amount} />
-                <span>{t('Вещь соберётся, когда наберутся все фрагменты. Остаток можно докупить за рубины.')}</span>
-                {rest ? (
-                  <button className="btn md primary" data-track="craft_result_topup" onClick={() => doTopUpFragments(rest)}>
-                    {t('Докупить')}
-                    <Ruby size={16} />
-                    {rest.topUp.toLocaleString(intlTag())}
-                  </button>
-                ) : null}
-              </div>
-            ),
-          }
+          return { onWear: () => wearItems([res.item]) }
         } catch (e) {
           result(false, 'error', e)
           showToast(apiErrorText(e, err()), 'error')
@@ -1001,7 +1038,7 @@ export function useShop(on: boolean) {
 
   return {
     on, signedIn, day, setDay, rules, busy, plus, tier, balance, error, bump, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, setOpening, caseResult,
-    weekly, setWeekly, quests, telegram, discord, workshop, habit, order, dayCase, daySet, plusTile, todayActs, setActs, scrollTo, toPacks,
+    weekly, setWeekly, parcel, setParcel, quests, telegram, discord, workshop, habit, order, dayCase, daySet, plusTile, todayActs, setActs, scrollTo, toPacks,
     reloadShop, reloadSets, reloadCases, doOpenCase, doWeekly, doPackQuest, claimTask, relinkTelegram, doPlus, doManage, doPack, doCraft, doNeedBuy, doTopUpFragments,
   }
 }
@@ -1038,7 +1075,11 @@ export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolea
   // Every shop answer and every opening of the screen used to redraw the whole feed in one long task.
   // The blocks below the event render from a deferred copy: React draws them in the background in short
   // slices, and an urgent redraw skips them (FeedRest is memoized on this copy).
-  const rest = useDeferredValue<FeedRestProps | null>({ s, chip, onTrySet }, null)
+  // A fresh `s` arrives on every shop update, so memo on FeedRest never skipped: the view keeps identity until data changes.
+  const stableShop = useStableView(s)
+  const { onTrySet: stableTry } = useStableView({ onTrySet })
+  const restNow = useMemo<FeedRestProps>(() => ({ s: stableShop, chip, onTrySet: stableTry }), [stableShop, chip, stableTry])
+  const rest = useDeferredValue<FeedRestProps | null>(restNow, null)
   // Лента события приходит позже: пока ждём (≤ 6 с) — держим её место, блоки ниже не прыгают.
   const [eventWait, setEventWait] = useState(true)
   useEffect(() => {
@@ -1117,7 +1158,7 @@ type FeedRestProps = { s: Shop; chip: boolean; onTrySet?: SetActs['onTry'] }
 const FeedRest = memo(function FeedRest({ rest }: { rest: FeedRestProps | null }) {
   const day = rest?.s.day
   if (!rest || !day) return <span className="skel sh-skel" style={{ height: '300px' }} aria-hidden="true" />
-  const { s, chip, onTrySet } = rest
+  const { s, onTrySet } = rest
   const { on, busy, tier, balance, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, telegram, discord, todayActs, setActs } = s
   const { reloadShop, reloadSets, doOpenCase, claimTask, relinkTelegram, doPlus, doPack } = s
   return (
@@ -1127,8 +1168,6 @@ const FeedRest = memo(function FeedRest({ rest }: { rest: FeedRestProps | null }
           <MonthOfferBlock offer={day.monthOffer} packs={day.packs} busy={busy === day.monthOffer.code} onBuy={() => void doPack(day.monthOffer!, '/packs/vault.png')} onEnd={() => void reloadShop()} />
         </Guard>
       ) : null}
-
-      <ShortfallBar day={day} />
 
       <Guard what="Коллекции" silent>
         <CollectionsSection acts={todayActs} />
@@ -1155,18 +1194,12 @@ const FeedRest = memo(function FeedRest({ rest }: { rest: FeedRestProps | null }
       </Guard>
 
       <Guard what="Ящики" silent>
-        <CasesSection cases={cases} drops={drops} refreshAt={casesAt || undefined} ofDayPct={ofDayPct} balance={balance} busy={!!opening} sub={!!tier} onOpen={doOpenCase} />
+        <CasesSection cases={cases?.filter((c) => c.currency !== 'shards') ?? null} drops={drops} refreshAt={casesAt || undefined} ofDayPct={ofDayPct} balance={balance} busy={!!opening} sub={!!tier} onOpen={doOpenCase} />
       </Guard>
 
       <Guard what="Эффекты" silent>
         <EffectsSection balance={balance} signedIn={s.signedIn} plusActive={!!tier} onPlus={() => doPlus('PLUS')} onBalance={(rubies) => s.setDay((d) => (d ? { ...d, balance: rubies } : d))} />
       </Guard>
-
-      {s.workshop ? (
-        <Guard what="За осколки" silent>
-          <ShardsSection data={s.workshop} busy={busy} onCraft={s.doCraft} onTopUp={s.doTopUpFragments} showBalance={chip} />
-        </Guard>
-      ) : null}
 
       <div className="sv-banners">
         <Guard what="Стать автором" silent>
@@ -1188,6 +1221,7 @@ export function ShopOverlays({ s }: { s: Shop }) {
   return (
     <>
       <BuySheetHost />
+      <PayQrHost />
       <GiftPickerHost />
       {day ? <PackPicker day={day} busy={busy} onBuy={doNeedBuy} /> : null}
       {opening ? (

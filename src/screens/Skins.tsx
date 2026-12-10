@@ -44,7 +44,7 @@ import {
   applyCatalogCape,
   applyCosmetics,
   loadPlus,
-  subscribePlus,
+  startPlusCheckout,
   catalogKnowing,
   loadCosmeticCatalog,
   loadCosmeticOwned,
@@ -406,6 +406,11 @@ const COSMETIC_SECTIONS = (): SectionDef[] => [
     ],
   },
 ]
+
+/** Баннер, рамка и значок: картинки профиля без 3D-модели. В гардероб и на фигуру не попадают. */
+const PROFILE_ONLY_SLOTS = new Set(['BANNER', 'FRAME', 'BADGE'])
+const withoutProfileSlots = <T extends { slot: string }>(items: T[]): T[] =>
+  items.filter((i) => !PROFILE_ONLY_SLOTS.has(i.slot))
 
 const KNOWN_SLOTS = new Set(['CAPE', ...COSMETIC_SECTIONS().flatMap((s) => s.chips.flatMap((c) => c.slots))])
 
@@ -1025,7 +1030,7 @@ export function Skins({ on }: { on: boolean }) {
     try {
       const catalog = await withRetry(loadCosmeticCatalog)
       catalogIn.current = true
-      setCosmetics(catalog.items || [])
+      setCosmetics(withoutProfileSlots(catalog.items || []))
     } catch {
       catalogIn.current = true
       setCosmetics([])
@@ -1049,12 +1054,12 @@ export function Skins({ on }: { on: boolean }) {
     if (ownedIds.length) {
       void catalogKnowing(ownedIds)
         .then((known) => {
-          if (known.items?.length) setCosmetics(known.items)
+          if (known.items?.length) setCosmetics(withoutProfileSlots(known.items))
         })
         .catch(() => {})
     }
     if (served.status === 'fulfilled') {
-      const list = served.value
+      const list = served.value.filter((w) => !PROFILE_ONLY_SLOTS.has(w.slot))
       // Тот же состав, что уже на фигуре (образ с прошлого раза), — не переодеваем: вещи не мигают.
       setWorn((now) => (sameWorn(now, list) ? now : list))
       if (!list.length) setDressReady(true)
@@ -1373,8 +1378,11 @@ export function Skins({ on }: { on: boolean }) {
     // Исход — настоящая оплата (её ловит опрос) или ошибка.
     const result = purchaseFlow('plus', 'plus_wardrobe')
     try {
-      const started = await subscribePlus()
-      openPaymentUrl(started.paymentUrl)
+      const started = await startPlusCheckout()
+      if (!openPaymentUrl(started.url)) {
+        result(false, 'error')
+        return
+      }
       showToast(t('Оплата открыта в браузере. Набор откроется сразу после оплаты'))
       stopPlusWatch.current?.()
       stopPlusWatch.current = watchPlusPurchase(plus ?? null, (status) => {
@@ -2422,13 +2430,11 @@ export function Skins({ on }: { on: boolean }) {
   // Upload, Import and Remove all live in the top bar of the screen.
   const pickSkinRef = useRef<() => void>(() => {})
   const takeOffAllRef = useRef<() => void>(() => {})
+  const openImportRef = useRef<() => void>(() => {})
   useEffect(() => {
     const up = () => pickSkinRef.current()
     const off = () => takeOffAllRef.current()
-    const imp = () => {
-      setSection('skin')
-      setImportOpen(true)
-    }
+    const imp = () => openImportRef.current()
     window.addEventListener(SKINS_UPLOAD_EVENT, up)
     window.addEventListener(SKINS_IMPORT_EVENT, imp)
     window.addEventListener(SKINS_TAKE_OFF_EVENT, off)
@@ -3097,8 +3103,15 @@ export function Skins({ on }: { on: boolean }) {
    * вместо надетого в тех же местах, ничего не покупается и не надевается по-настоящему.
    * Недостающее докупается из примерки.
    */
+  const setFigure = (way: SetColorwayView) =>
+    [...way.items]
+      .sort((a, b) => Number(b.owned) - Number(a.owned))
+      .map((x) => cosmetics.find((c) => c.id === x.item.code))
+      .filter((c): c is CosmeticItem => !!c)
+      .filter((c, i, all) => all.findIndex((o) => o.slot === c.slot) === i)
+
   const trySet = (set: SetView, way: SetColorwayView) => {
-    const items = way.items.map((x) => cosmetics.find((c) => c.id === x.item.code)).filter((c): c is CosmeticItem => !!c)
+    const items = setFigure(way)
     if (!items.length) return
     setFitting((now) => now.filter((c) => !items.some((i) => i.slot === c.slot)).concat(items))
     setSetOffer(way.items.some((x) => !x.owned) && way.price > 0 ? { setId: set.id, colorway: way.name, title: set.title, price: way.price } : null)
@@ -3146,9 +3159,7 @@ export function Skins({ on }: { on: boolean }) {
       const owned = await loadCosmeticOwned().catch(() => null)
       if (owned) setCosmeticOwned(Array.from(new Set(owned.items.concat(got))))
       setRubies(res.balance)
-      const all = (way?.items ?? [])
-        .map((x) => cosmetics.find((c) => c.id === x.item.code))
-        .filter((c): c is CosmeticItem => !!c)
+      const all = way ? setFigure(way) : []
       const next = worn
         .filter((w) => !all.some((c) => c.slot === w.slot))
         .concat(all.map((c) => ({ id: c.id, slot: c.slot, variant: variantOf(c)?.name })))
@@ -3331,6 +3342,10 @@ export function Skins({ on }: { on: boolean }) {
     }
     setSection(key)
     setCosmeticQuery('')
+  }
+  openImportRef.current = () => {
+    pickSection('skin')
+    setImportOpen(true)
   }
 
 

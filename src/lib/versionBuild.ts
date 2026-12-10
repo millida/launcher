@@ -243,10 +243,6 @@ export const pvpBuildName = (version: string) => 'Millida PvP ' + version
 
 export const PVP_VERSIONS = ['1.8.9', '1.12.2', '1.20.1', '1.21.11'] as const
 
-export function ensurePvpBuild(version: string): Promise<string | null> {
-  return ensureVersionBuild(version, { fps: true, name: pvpBuildName(version) })
-}
-
 /**
  * Сборки по умолчанию для «Моих сборок» (правка владельца 23.09.2026, 20:05):
  * у кого нет ни одной сборки, сразу видит три готовые — версии, в которые
