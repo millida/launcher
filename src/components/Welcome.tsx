@@ -9,6 +9,9 @@ import { ItemArt } from './shop/parts'
 import { FragBar, RarityFx, RarityPlate } from './shop/rarityUi'
 import { rarityProps } from './shop/rarity'
 import { useT } from '../i18n'
+import { lazyHost } from '../lib/lateMount'
+
+const RewardMilli = lazyHost(() => import('./ogonek/MilliSays').then((m) => ({ default: m.RewardMilli })), () => true)
 
 /**
  * Заставка при запуске: «С возвращением, <ник>» на зелёной сцене лобби
@@ -154,6 +157,9 @@ export function Welcome() {
         <span className="welcome-hi">{first ? t('Добро пожаловать') : t('С возвращением,')}</span>
         <b className="welcome-nick">{first ? t('в Millida') : nick || t('игрок')}</b>
         {gift ? (
+          <div className="welcome-gift-wrap">
+          {/* Милли цепляется за край подарка, как на большой награде (владелец 06.12: «заебись»). */}
+          <RewardMilli />
           <div className="welcome-gift sh-card is-show" {...rarityProps(gift.item.rarity)}>
             <RarityFx />
             <span className="welcome-gift-tag">{t('Подарок')}</span>
@@ -167,6 +173,7 @@ export function Welcome() {
                 <span className="welcome-gift-on">{t('Надето')}</span>
               )}
             </span>
+          </div>
           </div>
         ) : null}
       </div>

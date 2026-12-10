@@ -661,7 +661,15 @@ const GRAPHICS_START_MARKERS: [&str; 2] = ["backend library: lwjgl", "trying gl 
 
 const DISCRETE_FALLBACK_REASON: &str = "Игра закрылась, пока открывала окно. Лаунчер переключил сборку на встроенную видеокарту — запусти игру ещё раз. Вернуть прежний выбор можно в настройках сборки, пункт «Видеокарта».";
 
-const FALLBACK_UNDONE_REASON: &str = "Игра закрылась при открытии окна и на встроенной видеокарте — дело не в видеокарте. Лаунчер вернул выбор «Авто». Посмотри, на чём обрывается лог, или пришли его в поддержку.";
+const FALLBACK_UNDONE_REASON: &str = "Игра закрылась и на встроенной видеокарте. Лаунчер вернул выбор «Авто».";
+
+fn gpu_retry_verdict(kind: &'static str, reason: &str, retry_kind: &'static str, retry_reason: &str) -> (&'static str, String) {
+    if matches!(kind, "gpu" | "gpu_driver" | "amd_driver") {
+        (kind, format!("{reason}; {retry_reason}"))
+    } else {
+        (retry_kind, retry_reason.to_string())
+    }
+}
 
 /// The integrated card was the launcher's choice after a crash, not the player's
 /// (`set_profile_gpu` clears it). A build that crashes the same way on it gets
@@ -714,6 +722,15 @@ const API_MISMATCH_GAME_REASON: &str =
     "Один из модов собран под другую версию игры: он зовёт код, которого в ней нет. Обнови моды сборки под её версию.";
 
 const API_MISMATCH_LIBRARY_REASON: &str = "Один из модов зовёт код другого мода или библиотеки, которого нет в установленной версии: версии модов не сходятся между собой. Обнови мод из конца лога вместе с модами, от которых он зависит, или убери его.";
+
+/// ModLauncher before 8.1.3 (Forge 1.16.x before 36.2.26, all of 1.16.4 and older on
+/// ModLauncher) calls a JDK-internal constructor that Java 8u321 removed. The crash read
+/// as «mod versions disagree» and sent the player after mods (Daniil1111, 07.12.2026).
+fn old_modlauncher_on_new_java8(low: &str) -> bool {
+    low.contains("nosuchmethoderror") && low.contains("manifestentryverifier") && low.contains("securejarhandler")
+}
+
+const OLD_MODLAUNCHER_JAVA8_REASON: &str = "Эта версия Forge не работает с Java 8 новее 8u312: загрузчик зовёт код, который из Java убрали. Обнови Forge сборки (для 1.16.5 — 36.2.26 или новее) или выбери в настройках сборки Java 8 версии 8u312 или старше.";
 
 const SODIUM_NEOFORGE_REASON: &str =
     "Sodium не работает с этой версией NeoForge (26.3.0.65 и новее): игра падает на старте. Отключи Sodium кнопкой ниже — без него сборка запустится.";
@@ -798,6 +815,8 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         ("Конфликт модов — есть дубли или несовместимые моды.", "conflict")
     } else if sodium_hook_gone_from_neoforge(&low) {
         (SODIUM_NEOFORGE_REASON, "mixin")
+    } else if old_modlauncher_on_new_java8(&low) {
+        (OLD_MODLAUNCHER_JAVA8_REASON, "java_version")
     } else if super::crashcause::mixin_failed_fatally(text, &MIXIN_VERDICT_MARKERS) {
         ("Один из модов не подошёл к этой версии игры (ошибка миксина).", "mixin")
     } else if let Some(line) = super::crashcause::fatal_line_with(text, &LINKAGE_MARKERS) {
@@ -824,7 +843,7 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
 /// «драйвер видеокарты» — ссылку на сайт производителя, а у повреждённых файлов главной остаётся «Починить сборку».
 const FREQUENT_CAUSES: [(&[&str], &str, &str); 6] = [
     (
-        &["zip end header not found", "invalid or corrupt jarfile", "zip file is empty", "datapacks/bundle/pack.mcmeta", "end of input at line 1 column 1"],
+        &["zip end header not found", "invalid or corrupt jarfile", "zip file is empty"],
         "Файл игры или мода повреждён (обрыв загрузки или сбой диска). Нажми «Починить сборку» — лаунчер проверит файлы и перекачает битые.",
         "corrupt_files",
     ),
@@ -1609,6 +1628,7 @@ pub(crate) async fn install_and_launch_into(
 ) -> Result<String, String> {
     let perf = super::launch_perf::LaunchPerf::new(super::launch_perf::take_launch_prep(&profile));
     let reporter = app.clone();
+    super::account_switch::remember(&profile, &version_id, with_fabric, ram_mb, &quick);
     let ask = super::pipeline::LaunchAsk { version_id, nick, with_fabric, ram_mb, profile, auth, quick };
     let res = super::launch_perf::scope(perf.clone(), super::pipeline::launch(app, ask, perf.clone())).await;
     // Only a real start or a real failure is worth a timing: raising an open window or a
@@ -1639,12 +1659,14 @@ pub(crate) struct StartSpec {
     pub pack_watch: Option<String>,
     /// authlib-injector's jar, held open while the game runs.
     pub agent: Option<Arc<GameAgent>>,
+    /// The game's channel back to the account list; closes with the game.
+    pub bridge: Option<crate::engine::AccountBridge>,
 }
 
 /// Start: the command line goes to Java (through an argument file when Windows would not take it
 /// whole), the process starts, and Watch follows it from there.
 pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::launch_perf::LaunchPerf) -> Result<String, String> {
-    let StartSpec { profile, nick, game_dir, mut args, env, java, settings, own_mod, own_mod_jar, quick_server, pack_watch, agent } = spec;
+    let StartSpec { profile, nick, game_dir, mut args, env, java, settings, own_mod, own_mod_jar, quick_server, pack_watch, agent, bridge } = spec;
     // Captured separately from the game's own log: it also covers crashes that
     // happen before the game logger is initialized.
     let logs = game_dir.join("logs");
@@ -1792,6 +1814,7 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
         media,
         agent,
         pack_watch,
+        bridge,
     }, perf);
     emit(&app, "launch", 100.0, "Игра запущена");
     Ok("started".into())
@@ -1819,12 +1842,13 @@ struct Watch {
     media: Option<super::now_playing::MediaLink>,
     agent: Option<Arc<GameAgent>>,
     pack_watch: Option<String>,
+    bridge: Option<crate::engine::AccountBridge>,
 }
 
 /// Watch: the game counts as running, its window is timed, its playtime is credited, and when it
 /// exits a crash is read, explained and sent to the window.
 fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
-    let Watch { app, profile, nick, game_dir, java, mut child, start, start_wall, server_now, readers, window_probe, hooks, own_mod_jar, gpu, gpu_fallback, lag_watch, media, agent, pack_watch } = w;
+    let Watch { app, profile, nick, game_dir, java, mut child, start, start_wall, server_now, readers, window_probe, hooks, own_mod_jar, gpu, gpu_fallback, lag_watch, media, agent, pack_watch, bridge } = w;
     let launch_id = format!(
         "{}-{}",
         start_wall.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
@@ -1853,6 +1877,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
         let _media = media;
         let _rewind = rewind;
         let _agent = agent;
+        let _bridge = bridge;
         let mods_at_start = super::goodrun::enabled_mod_files(&pname);
         let (status, evidence, elapsed) = watch_session(&mut child, start, pid, &pname, &server_now, &app2, |status| {
             if status.is_ok() {
@@ -1939,21 +1964,19 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                     }
                 }
             }
-            else if gpu_fallback.is_none() && auto_runs_on_discrete(gpu) && died_bringing_up_graphics(kind, &verdict.cause, &log_text) {
+            else if gpu_fallback.is_none() && auto_runs_on_discrete(gpu) && died_bringing_up_graphics(kind, &verdict.cause, &log_text) && super::gpu::has_integrated_and_discrete(&super::gpu::adapter_names()) {
                 let mut patch = serde_json::Map::new();
                 patch.insert("gpu".into(), serde_json::json!(GpuPref::Integrated.as_str()));
                 patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(true));
                 merge_settings(&pname, patch);
-                reason = DISCRETE_FALLBACK_REASON.into();
-                kind = "gpu_fallback";
+                (kind, reason) = gpu_retry_verdict(kind, &reason, "gpu_fallback", DISCRETE_FALLBACK_REASON);
             }
             else if gpu_fallback == Some(true) && gpu == GpuPref::Integrated && died_bringing_up_graphics(kind, &verdict.cause, &log_text) {
                 let mut patch = serde_json::Map::new();
                 patch.insert("gpu".into(), serde_json::json!(GpuPref::Auto.as_str()));
                 patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(false));
                 merge_settings(&pname, patch);
-                reason = FALLBACK_UNDONE_REASON.into();
-                kind = "gpu_fallback_undone";
+                (kind, reason) = gpu_retry_verdict(kind, &reason, "gpu_fallback_undone", FALLBACK_UNDONE_REASON);
             }
             // The game died within seconds of starting. The page was told "started" before this
             // could be known, so the failure to start is told here, from the launcher's capture
@@ -2067,7 +2090,25 @@ pub(crate) fn server_join_args(mc_version: &str, addr: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// Daniil1111, 07.12.2026: Forge 35.1.29 (ModLauncher 8.0.6) on Java 8u514.
+    #[test]
+    fn old_modlauncher_on_new_java8_is_named_as_java_not_as_mods() {
+        let log = "[main/ERROR]: Exception in thread \"main\" java.lang.NoSuchMethodError: sun.security.util.ManifestEntryVerifier.<init>(Ljava/util/jar/Manifest;)V\n\tat cpw.mods.modlauncher.SecureJarHandler.createCodeSource(SecureJarHandler.java:66)\n\tat cpw.mods.modlauncher.TransformingClassLoader$DelegatedClassLoader.findClass(TransformingClassLoader.java:265)";
+        let v = crash_verdict(log);
+        assert_eq!(v.kind, "java_version", "{}", v.reason);
+        assert!(v.reason.contains("8u312"), "{}", v.reason);
+    }
+
     use super::*;
+
+    #[test]
+    fn changing_the_gpu_keeps_a_confirmed_driver_crash_diagnosis() {
+        let (kind, reason) = gpu_retry_verdict("amd_driver", "Сбой в драйвере AMD.", "gpu_fallback_undone", FALLBACK_UNDONE_REASON);
+        assert_eq!(kind, "amd_driver");
+        assert!(reason.starts_with("Сбой в драйвере AMD."));
+        assert!(reason.contains(FALLBACK_UNDONE_REASON));
+        assert_eq!(gpu_retry_verdict("unknown", "Неизвестный вылет", "gpu_fallback", DISCRETE_FALLBACK_REASON).0, "gpu_fallback");
+    }
 
     /// The version's own `arguments.jvm` is the source of truth for what the game needs: 26.3 asks
     /// for `-XX:StackShadowPages=32` (without it the game dies), 26.1 dropped
@@ -2631,6 +2672,8 @@ mod tests {
         }
         let noisy = "[Render thread/ERROR]: Couldn't connect to realms\ncom.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401\n[main/ERROR]: Something real broke";
         assert!(!crash_verdict(noisy).cause.contains("realms"), "{}", crash_verdict(noisy).cause);
+        let json_warning = "[main/WARN]: Skipping datapacks/bundle/pack.mcmeta: End of input at line 1 column 1\n[main/ERROR]: Something real broke";
+        assert_ne!(crash_verdict(json_warning).kind, "corrupt_files");
     }
 
     /// Окно — только до меню. «GLFW»/«OpenGL» в отчёте о вылете посреди игры

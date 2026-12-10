@@ -1354,21 +1354,13 @@ async fn fabric_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: 
                 &lcache.join(format!("{}-{}-list.json", loader, vid)),
                 LOADER_TTL,
             ).await.map_err(|e| loader_meta_refusal(loader, e))?;
-            let arr = loaders.as_array().cloned().unwrap_or_default();
+            let builds = fabric_like_builds(loader, &loaders);
             // The pinned build wins, but only if meta actually lists it.
-            let pinned = loader_version.filter(|v| {
-                arr.iter().any(|l| l["loader"]["version"].as_str() == Some(v))
-            }).map(String::from);
-            match pinned {
-                Some(v) => v,
-                None => arr
-                    .iter()
-                    .find(|l| l["loader"]["stable"] == true)
-                    .or(arr.first())
-                    .and_then(|l| l["loader"]["version"].as_str())
-                    .ok_or(format!("{} недоступен для этой версии", loader))?
-                    .to_string(),
-            }
+            builds.iter()
+                .find(|build| loader_version == Some(build.version.as_str()))
+                .or_else(|| builds.iter().find(|build| build.recommended))
+                .map(|build| build.version.clone())
+                .ok_or_else(|| format!("{} недоступен для этой версии", loader))?
         }
     };
     check_loader_version(&loader_v)?;

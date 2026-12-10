@@ -9,11 +9,11 @@ export const ONEBLOCK_PACK = 'oneblock-metalabs'
 export const requiresMillidaAuth = (packSlug: string | null | undefined): boolean => packSlug === ONEBLOCK_PACK
 
 /**
- * Millida SMP (дуэли по тир-листу) пускает и лицензию, но плагин сразу кикает
- * не-Millida аккаунт: тир пишется на аккаунт Millida. Вход туда — только с ним.
+ * Millida SMP пускает и лицензию, но плагин сразу кикает
+ * не-Millida аккаунт: вход туда — только с ним.
  */
 export const MILLIDA_SMP_ADDR = 'mpvp.millida.host'
-/** Тот же сервер под адресом сайта (millida.net/tiers): smp.millida.net. */
+/** Тот же сервер под адресом сайта: smp.millida.net. */
 const MILLIDA_SMP_ADDRS = [MILLIDA_SMP_ADDR, 'smp.millida.net'].map((a) => canonAddr(a))
 export const serverNeedsMillidaAuth = (addr: string | null | undefined): boolean =>
   !!addr && !!addr.trim() && MILLIDA_SMP_ADDRS.includes(canonAddr(addr))

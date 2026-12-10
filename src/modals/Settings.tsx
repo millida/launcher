@@ -33,6 +33,7 @@ import type { JavaInfo, JavaRuntime, OverlayState } from '../ipc/commands'
 import { CARD_TTL_CHOICES, CARD_TTL_MS } from '../lib/overlayCards'
 import { apiErrorText } from '../lib/apiError'
 import { Icon } from '../components/Icon'
+import { PxIcon } from '../components/PxIcon'
 import { Block, Group, Query, Row, Segs, Toggle } from '../components/SetKit'
 import { NY_LAB_PIN, useNyLab } from '../lib/nyLab'
 import { CloudSync } from '../components/CloudSync'
@@ -182,17 +183,17 @@ type SecId = 'look' | 'graphics' | 'sound' | 'game' | 'clips' | 'files' | 'accou
 /** Раздел тестировщиков «Новый год · тест» (lib/nyLab): свой чанк, в настройки игрока не входит. */
 const NewYearLab = lazy(() => import('../components/staff/NewYearLab'))
 
-const sections = (): { id: SecId; label: string }[] => [
-  { id: 'look', label: t('Вид') },
-  ...(GRAPHICS_PRESETS_PUBLIC ? [{ id: 'graphics' as const, label: t('Графика') }] : []),
-  { id: 'sound', label: t('Звук') },
-  { id: 'game', label: t('Игра') },
-  { id: 'clips', label: t('Клипы') },
-  { id: 'files', label: t('Файлы') },
-  { id: 'account', label: t('Аккаунт') },
-  { id: 'about', label: t('Лаунчер') },
+const sections = (): { id: SecId; label: string; icon: string }[] => [
+  { id: 'look', label: t('Вид'), icon: 'i-brush' },
+  ...(GRAPHICS_PRESETS_PUBLIC ? [{ id: 'graphics' as const, label: t('Графика'), icon: 'i-monitor' }] : []),
+  { id: 'sound', label: t('Звук'), icon: 'i-volume' },
+  { id: 'game', label: t('Игра'), icon: 'i-play' },
+  { id: 'clips', label: t('Клипы'), icon: 'i-cam' },
+  { id: 'files', label: t('Файлы'), icon: 'i-folder' },
+  { id: 'account', label: t('Аккаунт'), icon: 'i-mo-user' },
+  { id: 'about', label: t('Лаунчер'), icon: 'i-download' },
   // Для тестировщиков, открывается пином; не переводится.
-  ...(useNyLab.getState().on ? [{ id: 'newyear' as const, label: 'Новый год · тест' }] : []),
+  ...(useNyLab.getState().on ? [{ id: 'newyear' as const, label: 'Новый год · тест', icon: 'i-gift' }] : []),
 ]
 
 /// Старые адреса вкладок (openSettings('notify') и сохранённый m-set-tab)
@@ -306,6 +307,7 @@ export function Settings({ on }: { on: boolean }) {
   const [returning, setReturning] = useState(false)
   const updStaged = useUpdate((s) => s.staged)
   const [skins, setSkins] = useState<SkinSource>(skinSource)
+  const [syncOptions, setSyncOptions] = useState(() => readPref('m-sync-options', '1') !== '0')
   const [target, setTarget] = useState<SkinTarget>(skinTarget)
   const charAnim = useViewPrefs((s) => s.charAnim)
   const bgAnim = useViewPrefs((s) => s.bgAnim)
@@ -863,6 +865,25 @@ export function Settings({ on }: { on: boolean }) {
 
   const game = (
     <>
+      {hasTauri() ? (
+        <Group>
+          <Row
+            title={t('Синхронизировать настройки между версиями')}
+            hint={t('Управление, звук и графика — одни на все сборки')}
+            keys="синхронизация настройки версии сборки options управление клавиши sync"
+          >
+            <Toggle
+              label={t('Синхронизировать настройки между версиями')}
+              on={syncOptions}
+              onChange={() => {
+                const next = !syncOptions
+                setSyncOptions(next)
+                writePref('m-sync-options', next ? '1' : '0')
+              }}
+            />
+          </Row>
+        </Group>
+      ) : null}
       <Group title={t('Скин')}>
         <Row title={t('Откуда брать скин')} keys="скины плащи лицензия millida mojang">
           <Segs<SkinSource>
@@ -1276,7 +1297,7 @@ export function Settings({ on }: { on: boolean }) {
             width={48}
             height={48}
             onClick={(e) => {
-              if (e.detail !== 7) return
+              if (!import.meta.env.DEV || e.detail !== 7) return
               if (labOn) setSec('newyear')
               else setPinAsk(true)
             }}
@@ -1506,7 +1527,7 @@ export function Settings({ on }: { on: boolean }) {
         <div className="s2-head">
           <h1 className="s2-title">{t('Настройки')}</h1>
           <label className="input sm s2-search">
-            <Icon id="i-search" />
+            <PxIcon name="search-line" className="icon" />
             <input
               value={query}
               placeholder={t('Найти')}
@@ -1514,7 +1535,7 @@ export function Settings({ on }: { on: boolean }) {
               onChange={(e) => {
                 const v = e.target.value
                 // Пин раздела тестировщиков в поиске открывает его, а не ищет.
-                if (v.trim() === NY_LAB_PIN && useNyLab.getState().unlock(v)) {
+                if (import.meta.env.DEV && v.trim() === NY_LAB_PIN && useNyLab.getState().unlock(v)) {
                   setSec('newyear')
                   return
                 }
@@ -1545,6 +1566,7 @@ export function Settings({ on }: { on: boolean }) {
                 setSec(s.id)
               }}
             >
+              <Icon id={s.icon} flat />
               {s.label}
             </button>
           ))}
@@ -1559,6 +1581,7 @@ export function Settings({ on }: { on: boolean }) {
                   .map((s) => (
                   <div className="s2-found" key={s.id}>
                     <button className="s2-found-sec" onClick={() => setSec(s.id)}>
+                      <Icon id={s.icon} flat />
                       {s.label}
                       <Icon id="i-chev-r" />
                     </button>
