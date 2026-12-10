@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { api, hasMillidaAccount } from '../lib/api'
 import { setDemoPartyPoke } from '../lib/demo'
 import { apiErrorText } from '../lib/apiError'
+import { copyText } from '../lib/clipboard'
 import { warmHeads } from '../lib/heads'
 import { isRealtimeLive, onRealtime } from '../lib/realtime'
 import { partyPollEveryMs, staleParty } from '../lib/realtimePace'
@@ -22,6 +23,14 @@ import { t } from '../i18n'
 export interface PartySafety {
   ageBracket: AgeBracket | null
   newAccount: boolean
+}
+
+export interface PartyHere {
+  key: string
+  rooms: number
+  people: number
+  roomId: string | null
+  members: { userId: string; nickname: string; avatarUrl: string | null }[]
 }
 
 interface PartyReply {
@@ -62,6 +71,10 @@ interface PartyState {
   inviteOpen: boolean
   /** Открыт список комнат («Найти пати»). */
   roomsOpen: boolean
+  /** Сколько человек сейчас ждут в открытых комнатах (общий счётчик, без фильтров). */
+  seeking: number
+  /** Открытые комнаты на выбранную цель, видимые мне: строка над «Играть». */
+  here: PartyHere | null
   lfgOpen: boolean
   packAsk: PackConfirmAsk | null
   reportAsk: ReportAsk | null
@@ -76,6 +89,8 @@ export const usePartyStore = create<PartyState>((set) => ({
   loaded: false,
   inviteOpen: false,
   roomsOpen: false,
+  seeking: 0,
+  here: null,
   lfgOpen: false,
   packAsk: null,
   reportAsk: null,
@@ -243,7 +258,9 @@ export const answerPartyProposal = (id: string, yes: boolean) =>
 
 /** Открытые комнаты моей возрастной группы; своя в список не входит. */
 export async function loadRooms(): Promise<PartyRoom[]> {
-  const r = await api<{ rooms: PartyRoom[] }>('/party/rooms')
+  const r = await api<{ rooms: PartyRoom[]; seeking?: { rooms?: number; people?: number } }>('/party/rooms')
+  const people = Number(r?.seeking?.people)
+  usePartyStore.setState({ seeking: Number.isFinite(people) && people > 0 ? Math.floor(people) : 0 })
   return Array.isArray(r?.rooms) ? r.rooms : []
 }
 
@@ -367,4 +384,66 @@ export function initParty(onChange: () => void): () => void {
     off()
     clearInterval(timer)
   }
+}
+
+/** Только счётчик «ищут» для бейджа в лобби: лёгкая ручка с кэшем на сервере, без списка комнат. */
+export async function loadSeeking(): Promise<number> {
+  const r = await api<{ people?: number }>('/party/seeking')
+  const people = Number(r?.people)
+  const n = Number.isFinite(people) && people > 0 ? Math.floor(people) : 0
+  usePartyStore.setState({ seeking: n })
+  return n
+}
+
+/** Размер пати для телеметрии: 0, если играем не в пати. */
+export const partySizeNow = (): number => {
+  const p = usePartyStore.getState().party
+  return p && p.members.length > 1 ? p.members.length : 0
+}
+
+/** Счётчик «ищут» и комнаты на цель («Сегодня играем») одним лёгким запросом. */
+export async function loadHere(key: string): Promise<void> {
+  const r = await api<{
+    people?: number
+    here?: { rooms?: number; people?: number; roomId?: string; members?: PartyHere['members'] }
+  }>('/party/seeking?target=' + encodeURIComponent(key))
+  const people = Number(r?.people)
+  const h = r?.here
+  const rooms = Number(h?.rooms)
+  usePartyStore.setState({
+    seeking: Number.isFinite(people) && people > 0 ? Math.floor(people) : 0,
+    here:
+      h && Number.isFinite(rooms) && rooms > 0
+        ? {
+            key,
+            rooms: Math.floor(rooms),
+            people: Math.max(1, Math.floor(Number(h.people) || 1)),
+            roomId: h.roomId || null,
+            members: Array.isArray(h.members) ? h.members.slice(0, 4) : [],
+          }
+        : null,
+  })
+}
+
+/** «Найти компанию»: сесть в открытую комнату на цель или открыть свою и ждать. */
+export async function quickParty(target: PartyTarget): Promise<{ party: Party | null; joined: boolean } | null> {
+  const seq = ++loadSeq
+  return attempt(async () => {
+    const r = await api<PartyReply & { joined?: boolean }>('/party/quick', { method: 'POST', body: JSON.stringify({ target }) })
+    if (seq === loadSeq && !staleParty(st().party, r.party ?? null)) applyParty(r.party ?? null)
+    usePartyStore.setState({ here: null })
+    return { party: r.party ?? null, joined: !!r.joined }
+  }, t('Не удалось найти компанию'))
+}
+
+/** Ссылка-приглашение в пати: копируется в буфер. */
+export async function copyPartyLink(): Promise<boolean> {
+  const r = await partyInviteCode()
+  if (!r) return false
+  if (await copyText(r.url)) {
+    showToast(t('Ссылка скопирована'))
+    return true
+  }
+  showToast(t('Не удалось скопировать'), 'error')
+  return false
 }

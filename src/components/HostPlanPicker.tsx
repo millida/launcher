@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { deviceFingerprint } from '../lib/deviceFingerprint'
 import { api } from '../lib/api'
 import { track } from '../lib/telemetry'
 import { getMillidaAccount } from '../state/accounts'
@@ -13,7 +14,11 @@ import { formatFixed, intlTag, t, useT } from '../i18n'
 import { withCatalogLang } from './catalog/catalogLang'
 import { hostingPackCards, packInstallRequest, type PackCard } from './hostingPackCards'
 import { loadHostingPacks } from './playhub/data'
-import { affords, balanceText, hostingPlanPrice, hostingQuote, openTopup, refreshMoney, shortfallFor, showMoneyError, showShortfall, useMoney } from '../lib/useMoney'
+import { affords, balanceText, hostingPlanPrice, hostingQuote, moneyText, openTopup, refreshMoney, shortfallFor, showMoneyError, showShortfall, useMoney } from '../lib/useMoney'
+import { loadPlanViews, type PlanView } from '../lib/hostingPlans'
+import { marketFit, type PlanMode } from '../lib/hostingPlanNorms'
+import { PlanFit } from './hosting/PlanFit'
+import { TermPick, termPay } from './hosting/TermPick'
 
 /** Импортёр дописывает к названию сборки «— скачать сборку…»: в выборе это шум. */
 const packTitle = (title: string): string => title.replace(/\s+[—–-]\s+(скачать|download).*$/i, '')
@@ -91,6 +96,9 @@ async function mapGameVersion(modId: number): Promise<string | null> {
   return null
 }
 
+/// Paid plans first, the free one last (owner 09.12.2026): the list sells before it gives away.
+export const paidFirst = (list: HostPlan[]): HostPlan[] => [...list.filter((p) => !!p.priceKopecks), ...list.filter((p) => !p.priceKopecks)]
+
 export function HostPlanPicker({
   mode,
   serverId,
@@ -129,14 +137,45 @@ export function HostPlanPicker({
   const [packs, setPacks] = useState<PackCard[] | null>(null)
   const [packPick, setPackPick] = useState<PackCard | null>(null)
   const [packErr, setPackErr] = useState(false)
+  // Подбор тарифа и срок как на сайте (owner 10.12.2026): только для «Новый сервер».
+  const [views, setViews] = useState<PlanView[] | null>(null)
+  const [players, setPlayers] = useState(4)
+  const [fitMode, setFitMode] = useState<PlanMode>('vanilla')
+  const [crossplay, setCrossplay] = useState(false)
+  const [pickedCode, setPickedCode] = useState('')
+  const [months, setMonths] = useState<1 | 12>(12)
   const millidaAcc = getMillidaAccount()
   const ownNick = (millidaAcc && millidaAcc.nick) || ''
   const autoAddress = ownNick && !name.trim() ? hostAddressPreview(ownNick) : ''
 
   useEffect(() => {
+    if (mode !== 'create') return
+    let live = true
+    loadPlanViews()
+      .then((l) => live && setViews(l))
+      .catch(() => live && setViews([]))
+    return () => {
+      live = false
+    }
+  }, [mode])
+  const lockedFit: PlanMode | undefined = playKind === 'modpack' ? 'mods' : undefined
+  // Пока тариф не выбран руками, выбран подходящий по ответам — как на сайте.
+  useEffect(() => {
+    if (!views?.length) return
+    setPickedCode((was) => was || marketFit(views, players, lockedFit ?? fitMode, crossplay)?.code || '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [views])
+  useEffect(() => {
+    if (!views?.length || !lockedFit) return
+    setPickedCode(marketFit(views, players, lockedFit, crossplay)?.code || '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedFit])
+  const chosenView = views?.find((v) => v.code === pickedCode) || null
+
+  useEffect(() => {
     const t = setTimeout(() => setVis(true), 10)
     api('/hosting/plans?brand=millida')
-      .then((r) => setPlans((Array.isArray(r) ? r : []).filter((p: HostPlan) => p.code)))
+      .then((r) => setPlans(paidFirst((Array.isArray(r) ? r : []).filter((p: HostPlan) => p.code))))
       .catch(() => setPlans([]))
     return () => clearTimeout(t)
   }, [])
@@ -198,10 +237,20 @@ export function HostPlanPicker({
     }
   }, [mode, playKind, packQuery])
 
-  const pick = async (p: HostPlan) => {
+  // The lineup is the paid plans; the free one is a small link under it (owner 09.12.2026). The «free» road
+  // from a banner (focus="free") still shows its card.
+  const hideFree = mode === 'create' && focus !== 'free' && !freeServer && plans.some((x) => !!x.priceKopecks)
+  const shown = hideFree ? plans.filter((x) => !!x.priceKopecks) : plans
+  // «Новый сервер»: тарифы — лента подбора (только платные), бесплатный — маленькая ссылка под ней, если он ещё свободен.
+  const freePlan = (mode === 'create' ? !freeServer : hideFree) ? plans.find((x) => !x.priceKopecks) : undefined
+
+  const pick = async (p: HostPlan, term: 1 | 12 = 1) => {
     if (busy) return
     const isFree = !p.priceKopecks
-    if (!isFree && mode === 'create' && affords(hostingQuote(p.code)) === false) {
+    // Год списывается суммой за год: её показывает подтверждение, нехватку ловит ответ службы (showMoneyError).
+    const view = term === 12 ? views?.find((v) => v.code === p.code) : undefined
+    const sum = view ? moneyText(termPay(view, 12), view.cur) : null
+    if (!isFree && mode === 'create' && !sum && affords(hostingQuote(p.code)) === false) {
       await refreshMoney()
       const short = shortfallFor(hostingQuote(p.code))
       if (short) return showShortfall(short)
@@ -210,9 +259,9 @@ export function HostPlanPicker({
     // подтверждения (аудит 22.09.2026, docs/audit-2026-09-22/hosting-settings.md).
     if (
       !isFree &&
-      !(await uiConfirm(t('{price} в месяц спишем с кошелька Millida.', { price: hostingPlanPrice(p.code) ?? '' }), {
+      !(await uiConfirm(sum ? t('{price} спишем с кошелька Millida.', { price: sum }) : t('{price} в месяц спишем с кошелька Millida.', { price: hostingPlanPrice(p.code) ?? '' }), {
         title: t('Тариф «{name}»', { name: p.name }),
-        confirmLabel: t('Оплатить {price}', { price: hostingPlanPrice(p.code) ?? '' }),
+        confirmLabel: t('Оплатить {price}', { price: sum ?? hostingPlanPrice(p.code) ?? '' }),
         danger: false,
       }))
     )
@@ -222,7 +271,11 @@ export function HostPlanPicker({
     try {
       if (mode === 'create') {
         const body: Record<string, unknown> = { playKind }
-        if (!isFree) body.planCode = p.code
+        if (!isFree) {
+          body.planCode = p.code
+          if (term === 12) body.months = 12
+          if (crossplay && playKind === 'vanilla') body.crossplay = true
+        } else body.fingerprint = await deviceFingerprint()
         if (name.trim()) body.name = name.trim()
         const srv = await api('/hosting/servers', { method: 'POST', body: JSON.stringify(body) })
         if (isFree && srv && srv.id) {
@@ -302,7 +355,7 @@ export function HostPlanPicker({
       className={'modal-bg open' + (vis ? ' vis' : '')}
       {...backdropClose(onClose)}
     >
-      <div className="modal mw-lg">
+      <div className={'modal mw-lg' + (mode === 'create' ? ' hpp-create' : '')}>
         <h2>{mode === 'create' ? t('Новый сервер') : t('Сменить тариф')}</h2>
         {mode === 'create' && then ? <span className="sub hpp-then">{t('Потом поставим «{name}»', { name: then })}</span> : null}
 
@@ -475,7 +528,45 @@ export function HostPlanPicker({
           </button>
         </div>
 
-        <div className="plan-list">
+        {mode === 'create' ? (
+          <div className="hpp-fit">
+            <PlanFit
+              plans={views}
+              pickedCode={pickedCode}
+              onPick={setPickedCode}
+              players={players}
+              onPlayers={setPlayers}
+              mode={fitMode}
+              onMode={setFitMode}
+              lockedMode={lockedFit}
+              crossplay={crossplay}
+              onCrossplay={setCrossplay}
+            />
+            {chosenView ? (
+              <>
+                <TermPick plan={chosenView} months={chosenView.year ? months : 1} onChange={setMonths} />
+                <button
+                  className="btn md primary hpp-pay"
+                  data-track="hosting_create_pay"
+                  disabled={!!busy || (playKind === 'map' && !mapPick)}
+                  onClick={() => {
+                    const base = plans.find((x) => x.code === chosenView.code)
+                    if (base) void pick(base, chosenView.year ? months : 1)
+                  }}
+                >
+                  <Icon id="i-wallet" />
+                  {busy
+                    ? t('Оформляем…')
+                    : playKind === 'map' && !mapPick
+                      ? t('Сначала выбери карту')
+                      : t('Оплатить {price}', { price: moneyText(termPay(chosenView, chosenView.year ? months : 1), chosenView.cur) ?? '' })}
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="plan-list" hidden={mode === 'create'}>
           {plans.length === 0 ? (
             /* Канон 3.9: скелетон формы тарифных карточек вместо текста «Загружаем…» */
             <>
@@ -489,7 +580,7 @@ export function HostPlanPicker({
               ))}
             </>
           ) : (
-            plans.map((p, _i, all) => {
+            shown.map((p, _i, all) => {
               // Одна зелёная кнопка на окно: первый доступный тариф (бесплатный,
               // если он ещё свободен). Девять зелёных подряд читались стеной.
               const free0 = (x: HostPlan) => !x.priceKopecks
@@ -551,7 +642,14 @@ export function HostPlanPicker({
           )}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+          {freePlan ? (
+            <button type="button" className="btn ghost" style={{ height: 24, padding: '0 6px', fontSize: 12 }} data-track="host_try_free" disabled={!!busy} onClick={() => void pick(freePlan)}>
+              {t('Попробовать бесплатно')}
+            </button>
+          ) : (
+            <span />
+          )}
           <button className="btn sm ghost" onClick={onClose}>{t('Закрыть')}</button>
         </div>
       </div>

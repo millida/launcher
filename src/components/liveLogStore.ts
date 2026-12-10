@@ -6,7 +6,6 @@ import { hasTauri } from '../ipc/tauri'
 import { followGameLog } from '../lib/gameLogFeed'
 import { LIVE_LOG_MAX } from '../lib/liveLog'
 import { readPref } from '../lib/prefs'
-import { lastCrash } from '../lib/repair'
 import { useCrash } from '../state/crash'
 
 export const LIVE_LOG_PREF = 'm-live-log'
@@ -38,8 +37,7 @@ export function startLiveLog() {
   if (started || !hasTauri()) return
   started = true
   void listenGameLogStart((profile) => {
-    // A build that crashed last time opens the log by itself: that is when the player wants to watch it.
-    const open = readPref(LIVE_LOG_PREF, '0') === '1' || !!lastCrash(profile)
+    const open = readPref(LIVE_LOG_PREF, '0') === '1'
     useLiveLog.setState((s) => ({ profile, lines: [], crash: null, open: s.open || open }))
   })
   followGameLog(LIVE_LOG_MAX, (lines, profile) => {

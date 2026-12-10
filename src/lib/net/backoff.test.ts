@@ -156,7 +156,6 @@ const routes: Array<[string, string, boolean, string]> = [
   ['GET', '/hosting/servers/s1', true, 'a server card'],
   ['GET', '/hosting/servers/s1/stats', true, 'the 5 s stats poll'],
   ['GET', '/hosting/servers/s1/online', true, 'the players tab poll'],
-  ['GET', '/tiers/state/u1', true, 'the arena polls every 2-2.5 s'],
   ['GET', '/party/lfg/requests', true, 'mate search polls every 2 s'],
   ['GET', '/rubies/gifts', true, 'gifts, fetched twice by every catch-up'],
   ['GET', '/rubies/daily?streak=2', true, 'every mounted daily widget reloads it at the reset second'],
@@ -168,7 +167,6 @@ const routes: Array<[string, string, boolean, string]> = [
   ['POST', '/rubies/buy', false, 'buying is an action'],
   ['POST', '/friends/chat/abc', false, 'sending a message to the thread that is polled must never wait'],
   ['POST', '/friends/rooms', false, 'creating a room is an action'],
-  ['POST', '/tiers/queue', false, 'joining the arena queue is an action, the same address as its beat'],
   ['GET', '/hosting/servers/s1/backups', false, 'backups are opened by hand'],
   ['POST', '/hosting/servers/s1/start', false, 'starting a server is an action'],
   ['GET', '/catalog/packs', false, 'the catalog is opened by hand'],
@@ -207,7 +205,6 @@ test('затвор не открывает адрес раньше его обы
     ['/friends/poll', 20_000, 'a held poll returns no sooner than a healthy one would'],
     ['/friends/stats', 600_000, 'a play stats snapshot goes every ten minutes, a failure must not make it every minute'],
     ['/launcher/telemetry', 300_000, 'telemetry keeps its flush period'],
-    ['/tiers/state/u1', 10_000, 'a 2.5 s arena poll slows down to the route floor'],
   ]
   for (const [path, want, why] of cases) {
     g.fail(path, 'http 503', 0)

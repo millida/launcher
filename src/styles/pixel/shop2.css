@@ -136,8 +136,8 @@
 }
 .sv-rail-btn:hover { background: var(--m-raised); }
 .sv-rail-btn > svg.icon { width: 20px; height: 20px; }
-.sv-rail-btn.is-l { left: 4px; }
-.sv-rail-btn.is-r { right: 4px; }
+.sv-rail-btn.is-l { inset-inline-start: 4px; }
+.sv-rail-btn.is-r { inset-inline-end: 4px; }
 .sv-card { scroll-snap-align: start; gap: 10px; padding: 8px 8px 10px; }
 .sv-card.on { background: color-mix(in srgb, var(--sh-tone) 26%, var(--m-surface-2)); --px-ol: var(--m-accent); --px-ol-w: 3px; }
 .sv-card-pick {
@@ -311,6 +311,9 @@
 .pk-art.is-lg img { width: 190px; height: 190px; }
 .pk-count { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 26px; font-weight: 900; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .pk > .btn { width: 100%; }
+/* Кнопка внизу плитки: у «Акция · один раз» сумма в самой кнопке, и кнопка вставала выше
+   соседних, сразу под картинкой (Максим Руденко, 07.12.2026). */
+.pk > .pk-btn { margin-top: auto; }
 .pk-best {
   position: absolute; z-index: 3; top: 14px; left: 14px; padding: 4px 9px; font-size: 13px; font-weight: 900;
   background: var(--m-accent); color: var(--px-on-accent); --px-n: 4px; clip-path: var(--px-4);
@@ -388,21 +391,6 @@
 .pp-left { font-size: 12px; font-weight: 700; color: color-mix(in srgb, var(--m-fg) 72%, transparent); }
 .pp-next { font-size: 12px; font-weight: 700; color: var(--m-danger); }
 .pp-opt-price { font-size: 17px; font-weight: 900; white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-/* ---------- Полоска «не хватает» над витриной ---------- */
-.sf-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px;
-  background: color-mix(in srgb, var(--m-accent) 14%, var(--m-surface-2)); --px-n: 10px; clip-path: var(--px-10);
-}
-.sf-bar { margin-top: -24px; animation: mo-in 320ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both; }
-.sf-text { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 750; }
-.sf-miss { flex: none; font-variant-numeric: tabular-nums; }
-.sf-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m-fg-muted); }
-.sf-acts { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.sf-x { display: grid; place-items: center; width: 32px; height: 32px; background: var(--m-inset); color: var(--m-fg); --px-n: 5px; clip-path: var(--px-5); }
-.sf-x > svg.icon { width: 16px; height: 16px; }
-@media (prefers-reduced-motion: reduce) { .sf-bar { animation: none; } }
-
 /* ---------- Два баннера внизу: «Стань автором» и «Поддержи автора» ---------- */
 .sv-banners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 @container shop (max-width: 900px) { .sv-banners { grid-template-columns: 1fr; } }
@@ -438,12 +426,23 @@
   background: color-mix(in srgb, var(--sh-tone, var(--m-accent)) 18%, var(--m-inset)); --px-n: 10px; clip-path: var(--px-10);
 }
 .bs-art > .sv-shot, .bs-art > .sv-stage { position: absolute; inset: 0; min-height: 0; }
+.bs-art > .sv-stage .sv-stage-load { right: auto; left: 14px; }
 .bs[data-kind='sheet_item'] .sv-scene, .bs[data-kind='sheet_item_owned'] .sv-scene, .bs[data-kind='sheet_craft'] .sv-scene { --sh-tone: var(--m-rarity-common); }
 .bs-art > .sv-shot .sv-shot-skel { inset: 24px; }
 .bs-name { font-size: 24px; font-weight: 900; letter-spacing: -0.02em; text-align: center; }
-.bs-acts { display: grid; grid-template-columns: 1.6fr 1fr; gap: 10px; }
+.bs-split { display: grid; gap: 4px; margin: 0; font-size: 14px; line-height: 20px; }
+.bs-split > div { display: flex; justify-content: space-between; gap: 12px; }
+.bs-split dt { color: var(--m-fg-muted); }
+.bs-split dd { margin: 0; font-weight: 700; color: var(--m-fg); font-variant-numeric: tabular-nums; }
+.bs-split > .is-due dt, .bs-split > .is-due dd { font-weight: 900; color: var(--m-fg); }
+.bs-acts { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .bs.is-done .bs-acts { grid-template-columns: 1fr; }
-.bs-acts.has-gift { grid-template-columns: 1.6fr 56px 1fr; }
+.bs-acts.has-gift { grid-template-columns: 1fr 56px; }
+/* Закрыть — крестик в углу окна вместо кнопки «Отмена» (владелец 06.12.2026). */
+:root:root .modal.bs { position: relative; }
+.bs-x { position: absolute; top: 24px; right: 24px; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; color: var(--m-fg); background: rgba(0, 0, 0, 0.45); --px-n: 5px; clip-path: var(--px-5); }
+.bs-x > svg.icon { width: 20px; height: 20px; }
+@media (hover: hover) and (pointer: fine) { .bs-x:hover { background: rgba(0, 0, 0, 0.65); } }
 .bs-tones { display: flex; justify-content: center; gap: 10px; margin-top: -4px; }
 .bs-tone { width: 30px; height: 30px; padding: 0; background: var(--m-inset); --px-n: 4px; clip-path: var(--px-4); }
 .bs-tone.on { box-shadow: inset 0 0 0 3px var(--m-fg), inset 0 0 0 5px var(--m-surface); }
@@ -530,6 +529,11 @@
 .cs4-name { padding: 8px 10px 4px; font-size: 13px; font-weight: 850; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .cs4-tile.is-big .cs4-name { font-size: 15px; }
 .cs4-dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; padding: 2px 8px 12px; min-height: 30px; }
+/* A recycled row must keep its height even when the next item has no variants. */
+.cs4-grid-virtual { overflow-anchor: none; }
+.cs4-grid-virtual .cs4-dots { box-sizing: border-box; flex: 0 0 32px; align-items: center; flex-wrap: nowrap; gap: 3px; padding-inline: 5px; }
+.cs4-grid-virtual .cs4-dot { flex: 0 0 16px; height: 16px; }
+.cs4-grid-virtual .cs4-more { min-width: 0; max-width: 32px; padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs4-dot {
   display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; cursor: pointer; background-color: var(--dot);
   --px-n: 4px; clip-path: var(--px-4); --px-ol: color-mix(in srgb, #000 55%, transparent); --px-ol-w: 2px;
@@ -782,9 +786,9 @@
 .sv-loop { position: absolute; inset: 0; z-index: 1; display: block; overflow: hidden; pointer-events: none; }
 .sv-loop > img {
   position: absolute; top: 0; left: 0; display: block; width: calc(100% * var(--n)); height: 100%; max-width: none; max-height: none;
-  animation: sv-loop var(--dur) steps(var(--n)) infinite; animation-play-state: paused; will-change: transform;
+  animation: sv-loop var(--dur) steps(var(--n)) infinite; animation-play-state: paused;
 }
-.sv-loop.is-on > img { animation-play-state: running; }
+.sv-loop.is-on > img { animation-play-state: running; will-change: transform; }
 @keyframes sv-loop { to { transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) { .sv-loop > img { animation: none; } }
 
@@ -823,3 +827,18 @@ button.sv-ci:disabled { cursor: default; }
 .gift-note { display: flex; align-items: center; gap: 8px; width: 100%; }
 .gift-note > input { flex: 1; min-width: 0; }
 .gift-note-n { flex: none; font-size: 12px; font-weight: 700; color: var(--m-fg-faint); font-variant-numeric: tabular-nums; }
+/* Пояснение к сроку PLUS от 3 месяцев: за какой сезон награды и чем платить (07.12.2026). */
+.plus-term-note { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--m-fg-muted); text-wrap: pretty; }
+
+/* Оплата по СБП в окне лаунчера (06.12.2026): QR на белой плите со срезом 10px, ниже сумма, строка и ссылка. */
+.modal.bs.pq { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(380px, calc(100vw - 32px)); padding: 32px 24px 22px; text-align: center; }
+.pq-code { align-self: center; margin-inline: auto; flex: none; width: 248px; height: 248px; box-sizing: border-box; padding: 10px; background: #fff; --px-n: 10px; clip-path: var(--px-10); }
+.pq-code svg { display: block; width: 100%; height: 100%; }
+.pq-sum { margin-top: 8px; font-size: 22px; line-height: 28px; font-weight: 800; color: var(--m-fg); }
+.pq-line { font-size: 14px; line-height: 20px; color: var(--m-fg-muted); }
+.pq-other { all: unset; cursor: pointer; margin-top: 6px; padding: 8px 10px; font-size: 14px; font-weight: 600; color: var(--m-accent); }
+@media (hover: hover) and (pointer: fine) { .pq-other:hover { text-decoration: underline; } }
+.pq-other:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
+
+/* Вкладки экрана магазина: «Магазин» и последняя «За осколки». Кнопки — общий .btn, срез и рамку даёт он. */
+.sh-tabbar { display: flex; gap: 10px; padding: 0 var(--sh-pad, 18px) 10px; }
