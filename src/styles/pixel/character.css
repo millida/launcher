@@ -616,6 +616,7 @@
 /* ---- Лента: плотнее, без лишних пустот (отзыв владельца 29.11.2026) ---- */
 .ch-feed { gap: 12px }
 .ch-feed-sec > .ch-bar { min-height: 0; margin-bottom: 8px }
+.ch-feed-sec > .ch-import { margin-bottom: 8px }
 .ch-feed-sec .sv-sec { margin: 0 }
 .ch-feed-sec .ch-bar-title { line-height: 1.2 }
 .ch-sticky { gap: 6px; padding-bottom: 6px }

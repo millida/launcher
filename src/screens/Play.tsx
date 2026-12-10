@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { MilliRunner } from '../components/ogonek/MilliRunner'
 import { Icon } from '../components/Icon'
 import { tx, useLocale, useMarketOffers, useT } from '../i18n'
 import { BuildIcon } from '../components/playhub/BuildIcon'
@@ -20,6 +21,7 @@ import { PixelField } from '../components/lobby/PixelField'
 import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
 import { festiveActive, useFestive } from '../lib/festiveStore'
 import { HubTile } from '../components/lobby/HubTile'
+import { AfterGameCard } from '../components/lobby/AfterGameCard'
 import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
 import { LOADER_NAME, fmtN, fmtPlaytime } from '../lib/format'
@@ -56,7 +58,6 @@ import '../styles/pixel/play.css'
 import '../styles/pixel/lobby.css'
 import '../styles/pixel/retention.css'
 import '../styles/pixel/party.css'
-import { TIERS_SECTION_PUBLIC } from '../lib/tiersSection'
 import { liveInterval } from '../lib/liveInterval'
 
 /* Разделы на лобби, как в Brawl Stars: у каждого ровно один вход (владелец
@@ -102,7 +103,25 @@ function LobbyBackdrop({ on }: { on: boolean }) {
   )
 }
 
+function useDockLift() {
+  const side = useRef<HTMLDivElement>(null)
+  const who = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const s = side.current
+    const w = who.current
+    const top = s?.querySelector<HTMLElement>('.lobby-side-top')
+    if (!s || !w || !top || typeof ResizeObserver === 'undefined') return
+    const sync = () => w.style.setProperty('--dock-lift', top.offsetTop + 'px')
+    const ro = new ResizeObserver(sync)
+    ro.observe(s)
+    sync()
+    return () => ro.disconnect()
+  }, [])
+  return { side, who }
+}
+
 export function Play({ on }: { on: boolean }) {
+  const dock = useDockLift()
   const t = useT()
   const profiles = useProfiles((s) => s.profiles)
   const picked = useLobby((s) => s.picked)
@@ -284,6 +303,7 @@ export function Play({ on }: { on: boolean }) {
       <PartyBar on={on} />
       {social ? null : <NewbieCard />}
       <EmoteBubble />
+      <AfterGameCard />
       {/* Баннер справа виден всем, и новичкам тоже: реклама на самом видном месте (владелец 11.10.2026). */}
       {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : <Recommend on={on} />}
       {/* Левый край — как в Brawl Stars: крупный сундук и под ним разделы.
@@ -294,19 +314,18 @@ export function Play({ on }: { on: boolean }) {
       <div className="lobby-left">
         <nav className="lobby-nav" aria-label={t('Разделы')}>
           <HubTile kind="shop" />
-          {TIERS_SECTION_PUBLIC ? <HubTile kind="pvp" /> : null}
           <HubTile kind="wardrobe" />
           <HubTile kind="server" />
           <ServersTile on={!!on} />
         </nav>
       </div>
       {/* Кнопки пати стоят над «Играть» всегда: «Найти пати» на том же месте становится «Отменой». */}
-      <div className="lobby-who">
+      <div className="lobby-who" ref={dock.who}>
         <SkinCta />
-        <LobbyChips on={on} />
+        <LobbyChips on={on} mode={mode} />
       </div>
 
-      <div className={'lobby-side' + (dayZero ? ' day0' : '')}>
+      <div className={'lobby-side' + (dayZero ? ' day0' : '')} ref={dock.side}>
         {/* Downloads sit above the play card: in the window corner they covered
             the card on narrow screens. */}
         <Installs inLobby />
@@ -317,6 +336,7 @@ export function Play({ on }: { on: boolean }) {
           <span />
           <span className="lobby-tools" />
         </div>
+        {btn.kind === 'installing' ? <MilliRunner pct={btn.pct} /> : null}
         <div className="lobby-row">
           {/* OneBlock в лобби убран (владелец 24.09.2026, 07:26: «пока убираем»). */}
           {/* Плашка ведёт в каталог режимов, «Играть» — только запуск. */}
@@ -410,7 +430,7 @@ export function Play({ on }: { on: boolean }) {
             >
               <span className="fill" style={btn.kind === 'installing' ? { width: btn.pct + '%' } : undefined}></span>
               <span className="lbl">
-                {btn.kind === 'installing' ? null : <Icon id="i-play" />}
+                {btn.kind === 'installing' ? null : <Icon id="i-play" flat />}
                 <span id="playLbl">
                   {btn.kind === 'installing' ? (
                     <>
@@ -422,7 +442,8 @@ export function Play({ on }: { on: boolean }) {
                     </>
                   ) : inParty ? (
                     <>
-                      {partyMember ? (partyReady ? t('Не готов') : t('Готов')) : t('Играть')}
+                      {/* Готовность в комнате ставится сама: кнопка говорит, чего ждём, а не «Не готов». */}
+                      {partyMember ? (partyReady ? <span className="play-sm">{t('Ждём лидера')}</span> : t('Готов')) : t('Играть')}
                       {/* В пати кнопка говорит, что запустит (владелец 12.10.2026). */}
                       <span className="play-what">{partyTarget !== null ? partyTarget : mode ? modeTitle : t('Куда идём?')}</span>
                     </>
@@ -520,7 +541,7 @@ export function Play({ on }: { on: boolean }) {
               >
                 {c.kind === 'video' ? (
                   <span className="wp-item-ph">
-                    <Icon id="i-play" />
+                    <Icon id="i-play" flat />
                   </span>
                 ) : (
                   <img

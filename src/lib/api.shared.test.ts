@@ -30,7 +30,6 @@ test('отказ не залипает', async () => {
 // of one address in the same tick, and a fixed-rate poll would stack requests on a hung one.
 const joined: Array<[string, boolean, string]> = [
   ['/launcher/plus', true, 'PLUS status is asked by the sidebar, the shop and the Plus screen at once'],
-  ['/tiers/state/u1', true, 'the arena polls every 2.5 s with no guard of its own'],
   ['/rubies/daily?streak=2', true, 'every daily widget reloads at the reset second'],
   ['/catalog/packs', false, 'a read opened by hand is not a background route'],
 ]

@@ -12,6 +12,7 @@ import { addServer, pinServerDat } from '../ipc/commands'
 import { rememberServerName } from '../state/playStats'
 import { useHasMillida } from '../state/auth'
 import { noteHostingServers } from '../state/navHint'
+import { takePlanPick } from '../state/hostingEntry'
 import { joinStarted, joinWithAuth, showLaunchError } from '../lib/launch'
 import { buildForServer } from '../lib/joinServer'
 import { serverVersions } from '../lib/mcVersion'
@@ -24,7 +25,7 @@ import { encodeInvite } from '../lib/invite'
 import { usePolling } from '../lib/usePolling'
 import { noteMyServers } from '../state/playInvite'
 import { InviteChip } from '../components/friends/InviteChip'
-import { HostRoads, hostPlanFacts } from '../components/hosting/HostRoads'
+import { hostPlanFacts } from '../components/hosting/HostRoads'
 import type { HostPlanLite } from '../components/hosting/HostRoads'
 import { HostScene, HostStat } from '../components/hosting/HostScene'
 import { BalancePill } from '../components/hosting/HostKit'
@@ -121,6 +122,8 @@ export function Hosting({ on }: { on: boolean }) {
   // Экран с сайта сам ходит за списком; родной список в это время не опрашивает и тарифы не тянет.
   const remoteActive = millida && remoteUiEnabled() && !remoteFailed
   const loadedRef = useRef(false)
+  // The lineup opens by itself once per visit to an empty hosting screen; closing it is final until the next visit.
+  const autoPick = useRef(false)
 
   // Числа платных тарифов нужны и полосе продажи под карточкой сервера.
   useEffect(() => {
@@ -181,6 +184,11 @@ export function Hosting({ on }: { on: boolean }) {
     noteHostingServers(arr.length)
     setList(arr)
     setView(arr.length ? 'list' : 'empty')
+    takePlanPick()
+    if (!arr.length && !autoPick.current) {
+      autoPick.current = true
+      setPicker({ mode: 'create', focus: 'paid' })
+    }
     // «Позвать играть» из друзей ждёт сервер: как только у него есть адрес,
     // приглашение уходит само (state/playInvite).
     noteMyServers(arr)
@@ -469,7 +477,11 @@ export function Hosting({ on }: { on: boolean }) {
         {view === 'gate' ? (
           // Сервер живёт в аккаунте Millida: обе дороги ведут на вход, после него
           // человек вернётся сюда и выберет тариф по-настоящему.
-          <HostRoads paidId="hostLoginCta" freeId="hostLoginFree" onPaid={() => showLogin()} onFree={() => showLogin()} />
+          <div className="host-empty">
+            <button className="btn lg primary" id="hostLoginCta" data-track="host_pick_plan" onClick={() => showLogin('hosting')}>
+              {t('Выбрать тариф')}
+            </button>
+          </div>
         ) : null}
         {view === 'error' ? (
           <div data-err={err}>
@@ -477,12 +489,12 @@ export function Hosting({ on }: { on: boolean }) {
           </div>
         ) : null}
         {view === 'empty' ? (
-          <HostRoads
-            paidId="hostCreate"
-            freeId="hostCreateFree"
-            onPaid={() => setPicker({ mode: 'create', focus: 'paid' })}
-            onFree={() => setPicker({ mode: 'create', focus: 'free' })}
-          />
+          // One lineup of plans, not a choice between «paid» and «free» (owner 09.12.2026): the picker opens at once.
+          <div className="host-empty">
+            <button className="btn lg primary" data-track="host_pick_plan" onClick={() => setPicker({ mode: 'create', focus: 'paid' })}>
+              {t('Выбрать тариф')}
+            </button>
+          </div>
         ) : null}
         {view === 'list' ? list.map(card) : null}
       </div>

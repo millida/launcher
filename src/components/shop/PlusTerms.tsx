@@ -5,6 +5,8 @@ import { formatMoney, plusCheckout } from '../../lib/money'
 import { plusPrice, plusQuote } from '../../lib/useMoney'
 import { plusTermsOf, type PlusStatus, type PlusTerm, type PlusTermMonths, type PlusTier } from '../../lib/gameProfile'
 import { useDaily } from '../../state/daily'
+import { daysWord } from '../daily/track'
+import { usePlusPass } from '../daily/passTotals'
 
 export const usePlusTerm = create<{ months: PlusTermMonths }>(() => ({ months: 1 }))
 
@@ -35,10 +37,24 @@ export function PlusTermPrice({ tier }: { tier: PlusTier }) {
   return <>{plusTermPrice(plus, tier, months) ?? ''}</>
 }
 
+/**
+ * «в мес» под ценой, или «за 3 месяца» у длинного срока. Живой, как и цена: окно
+ * строит кнопку один раз, и подпись, решённая при открытии, оставалась «в мес»
+ * над ценой трёх месяцев (Максим Руденко, 07.12.2026).
+ */
+export function PlusTermPer({ tier }: { tier: PlusTier }) {
+  const t = useT()
+  const plus = useDaily((s) => s.plus)
+  const months = usePlusTerm((s) => s.months)
+  const n = chosenTerm(plus, tier, months)?.months ?? 1
+  return <>{' ' + (n === 1 ? t('в мес') : t('за {term}', { term: n + ' ' + plural(n, t('месяц'), t('месяца'), t('месяцев')) }))}</>
+}
+
 export function PlusTermSegs({ tier, className }: { tier: PlusTier; className?: string }) {
   const t = useT()
   const plus = useDaily((s) => s.plus)
   const months = usePlusTerm((s) => s.months)
+  const { days } = usePlusPass()
   const terms = plusTerms(plus, tier)
   if (!terms.length) return null
   const picked = chosenTerm(plus, tier, months)?.months ?? 1
@@ -48,7 +64,7 @@ export function PlusTermSegs({ tier, className }: { tier: PlusTier; className?: 
       ? t('с {date}', { date: at.toLocaleDateString(intlTag(), { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow' }) })
       : ''
   }
-  return (
+  const segs = (
     <div className={'segs' + (className ? ' ' + className : '')} role="radiogroup" aria-label={t('Срок')}>
       {terms.map((x) => (
         <button
@@ -66,5 +82,18 @@ export function PlusTermSegs({ tier, className }: { tier: PlusTier; className?: 
         </button>
       ))}
     </div>
+  )
+  if (picked === 1) return segs
+  // Награды на карточках — один сезон пропуска, а платёж за несколько месяцев идёт только
+  // через рублёвый шлюз (plusTerms): без пояснения тестер не понял ни того, ни другого (07.12.2026).
+  const term = picked + ' ' + plural(picked, t('месяц'), t('месяца'), t('месяцев'))
+  return (
+    <>
+      {segs}
+      <p className="plus-term-note">
+        {days ? t('Награды показаны за один сезон пропуска, {days}. Подписка действует {term}.', { days: daysWord(days), term }) : t('Подписка действует {term}.', { term })}{' '}
+        {t('Срок от 3 месяцев оплачивается картой российского банка или СБП, зарубежной картой — помесячно.')}
+      </p>
+    </>
   )
 }

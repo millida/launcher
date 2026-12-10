@@ -66,20 +66,25 @@ fn restore_from(download_url: &str, has_hash: bool) -> RestoreFrom {
 
 const CONTENT_KINDS: [&str; 4] = ["mod", "resourcepack", "shader", "datapack"];
 
-fn content_file_path(profile: &str, kind: &str, file_name: &str) -> Option<(PathBuf, bool)> {
+fn content_file_path(profile: &str, kind: &str, file_name: &str) -> Option<PathBuf> {
     let dir = profile_dir(profile).join(content_dir(kind));
     let file = safe_file_name(file_name).ok()?;
     let on = safe_child(&dir, &file).ok()?;
     let off = safe_child(&dir, &format!("{}.disabled", file)).ok()?;
-    match (on.exists(), off.exists()) {
-        (true, _) => Some((on, true)),
-        (false, true) => Some((off, false)),
-        _ => Some((on, true)),
+    Some(if !on.exists() && off.exists() { off } else { on })
+}
+
+fn content_sum(entry: &ContentEntry) -> Option<Sum<'_>> {
+    if !entry.sha512.trim().is_empty() {
+        Some(Sum::Sha512(&entry.sha512))
+    } else if !entry.sha1.trim().is_empty() {
+        Some(Sum::Sha1(&entry.sha1))
+    } else {
+        None
     }
 }
 
-/// Size and hash come from the catalog record; the archive check catches the
-/// files that pass both and are still unreadable.
+/// Catalog hashes catch same-size damage even when the central directory still opens.
 fn content_file_intact(path: &Path, entry: &ContentEntry) -> bool {
     let Ok(md) = std::fs::metadata(path) else { return false };
     if entry.file_size > 0 && md.len() != entry.file_size {
@@ -88,7 +93,7 @@ fn content_file_intact(path: &Path, entry: &ContentEntry) -> bool {
     if md.len() == 0 {
         return false;
     }
-    zip_readable(path)
+    zip_readable(path) && content_sum(entry).is_none_or(|sum| hash_matches(path, &sum))
 }
 
 fn drop_partials(dir: &Path) -> u32 {
@@ -112,24 +117,28 @@ async fn repair_content(app: &AppHandle, profile: &str, report: &mut RepairRepor
     let tracked: Vec<ContentEntry> =
         manifest.into_iter().filter(|e| CONTENT_KINDS.contains(&e.kind.as_str())).collect();
 
-    let mut damaged: Vec<(ContentEntry, PathBuf, bool)> = vec![];
-    for entry in &tracked {
+    let mut damaged = vec![];
+    for entry in tracked {
         report.checked += 1;
-        let Some((path, enabled)) = content_file_path(profile, &entry.kind, &entry.file_name) else { continue };
-        if content_file_intact(&path, entry) {
+        let Some(path) = content_file_path(profile, &entry.kind, &entry.file_name) else { continue };
+        let Ok((entry, path, intact)) = tokio::task::spawn_blocking(move || {
+            let intact = content_file_intact(&path, &entry);
+            (entry, path, intact)
+        }).await else { continue };
+        if intact {
             continue;
         }
         // Decided before anything is deleted: a refused source leaves the
         // player's current copy in place.
-        match restore_from(&entry.download_url, !entry.sha512.is_empty() || !entry.sha1.is_empty()) {
-            RestoreFrom::Catalog => damaged.push((entry.clone(), path, enabled)),
+        match restore_from(&entry.download_url, content_sum(&entry).is_some()) {
+            RestoreFrom::Catalog => damaged.push((entry, path)),
             RestoreFrom::Refused => report.refused.push(entry.file_name.clone()),
             RestoreFrom::Nowhere => report.broken.push(entry.file_name.clone()),
         }
     }
 
     let total = damaged.len();
-    for (i, (entry, path, enabled)) in damaged.into_iter().enumerate() {
+    for (i, (entry, path)) in damaged.into_iter().enumerate() {
         if cancelled() {
             return;
         }
@@ -139,29 +148,11 @@ async fn repair_content(app: &AppHandle, profile: &str, report: &mut RepairRepor
             88.0 + 12.0 * (i as f32 / total.max(1) as f32),
             &format!("Восстанавливаем моды {}/{}", i + 1, total),
         );
-        // The damaged copy goes first: a download that resumes onto it would
-        // append to garbage, and download_checked accepts a file it cannot hash.
-        // Deletes one damaged mod from the modpack and downloads it again at once, with a hash check.
-        let _ = std::fs::remove_file(&path);
-        let dest = match content_file_path(profile, &entry.kind, &entry.file_name) {
-            Some((p, _)) if !enabled => p,
-            _ => profile_dir(profile).join(content_dir(&entry.kind)).join(&entry.file_name),
-        };
-        let sum = if !entry.sha512.is_empty() {
-            Some(Sum::Sha512(&entry.sha512))
-        } else if !entry.sha1.is_empty() {
-            Some(Sum::Sha1(&entry.sha1))
-        } else {
-            None
-        };
+        // The original path includes .disabled when appropriate. Keep the old copy until the download is verified.
+        let Some(sum) = content_sum(&entry) else { continue };
         let size = (entry.file_size > 0).then_some(entry.file_size);
-        match download_checked(&entry.download_url, &dest, sum, size).await {
-            Ok(()) => {
-                report.restored += 1;
-                if !enabled {
-                    let _ = toggle_content(profile, &entry.kind, &entry.file_name, false);
-                }
-            }
+        match replace_download_checked(&entry.download_url, &path, sum, size).await {
+            Ok(()) => report.restored += 1,
             Err(_) => report.broken.push(entry.file_name.clone()),
         }
     }
@@ -246,6 +237,9 @@ mod tests {
         write_jar(&jar);
         let good = entry_for(&jar);
         assert!(content_file_intact(&jar, &good), "целый jar нужного размера — трогать нечего");
+        let mut wrong_hash = good.clone();
+        wrong_hash.sha1 = "00".repeat(20);
+        assert!(!content_file_intact(&jar, &wrong_hash), "читаемый jar того же размера может содержать другие байты");
 
         let mut wrong_size = good.clone();
         wrong_size.file_size = good.file_size + 1;

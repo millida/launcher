@@ -12,7 +12,8 @@ export function useRail(focus: unknown, step: number, focusSel?: string) {
   const sync = () => {
     const el = ref.current
     if (!el) return
-    setEdge({ l: el.scrollLeft > 2, r: el.scrollLeft < el.scrollWidth - el.clientWidth - 2 })
+    const fromStart = Math.abs(el.scrollLeft)
+    setEdge({ l: fromStart > 2, r: fromStart < el.scrollWidth - el.clientWidth - 2 })
   }
 
   // Первая клетка, которую можно забрать (или ближайшая закрытая), — по
@@ -81,6 +82,11 @@ export function useRail(focus: unknown, step: number, focusSel?: string) {
     }
   }, [])
 
-  const page = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * step, behavior: 'smooth' })
+  const page = (dir: 1 | -1) => {
+    const el = ref.current
+    if (!el) return
+    const inline = getComputedStyle(el).direction === 'rtl' ? -1 : 1
+    el.scrollBy({ left: dir * inline * step, behavior: 'smooth' })
+  }
   return { ref, edge, page }
 }

@@ -61,10 +61,16 @@ const ZANE = 'https://opengameart.org/content/starlight-city-loop-included'
 
 /**
  * Радио Millida: чиптюн 115–160 BPM, мажор, громкость выровнена до −18 LUFS.
- * Первым всегда идёт «Starlight City» — с него радио начинает, когда игрок
+ * Первым идёт «Первый блок» (своя тема Millida) — с него радио начинает, когда игрок
  * его включил (само оно не стартует). Откуда треки и почему они — docs/MUSIC.md.
  */
 export const RADIO: Track[] = [
+  { src: '/music/m1-first-block.mp3', media: 'music/m1-first-block.mp3', title: 'Первый блок', author: 'Millida' },
+  { src: '/music/m2-gold-hour.mp3', media: 'music/m2-gold-hour.mp3', title: 'Золотой час', author: 'Millida' },
+  { src: '/music/m3-edge.mp3', media: 'music/m3-edge.mp3', title: 'Грань', author: 'Millida' },
+  { src: '/music/m5-platformer.mp3', media: 'music/m5-platformer.mp3', title: 'Платформер', author: 'Millida' },
+  { src: '/music/m6-desktop.mp3', media: 'music/m6-desktop.mp3', title: 'Рабочий стол', author: 'Millida' },
+  { src: '/music/m7-cursor.mp3', media: 'music/m7-cursor.mp3', title: 'Курсор', author: 'Millida' },
   { src: '/music/01-starlight-city.mp3', media: 'music/01-starlight-city.mp3', title: 'Starlight City', author: 'Zane Little', license: 'CC0 1.0', url: ZANE },
   { src: '/music/02-chibi-ninja.mp3', media: 'music/02-chibi-ninja.mp3', title: 'Chibi Ninja', author: 'Eric Skiff', license: 'CC BY 4.0', url: SKIFF },
   { src: '/music/03-secret-base.mp3', media: 'music/03-secret-base.mp3', title: 'Secret Base', author: 'PPEAK', license: 'CC BY 4.0', url: PPEAK },
@@ -77,7 +83,8 @@ export const RADIO: Track[] = [
 // Файлы лежат в media/music: внутри сборки или (MEDIA_REMOTE=1) на CDN, откуда их качает ядро при первом
 // обращении (media/manifest.json, src/lib/media.ts); сборка без медиа (чистый checkout) должна собираться —
 // флаг ставит vite.config.ts.
-const BUNDLED: Track[] = __HAS_BUNDLED_MUSIC__ ? RADIO : []
+// typeof: тесты без vite (bun test) не знают этой константы — тогда считаем, что медиа в сборке нет.
+const BUNDLED: Track[] = typeof __HAS_BUNDLED_MUSIC__ !== 'undefined' && __HAS_BUNDLED_MUSIC__ ? RADIO : []
 
 /**
  * Свои треки игрока из папки music. Музыку Minecraft (C418, Lena Raine) радио
@@ -98,10 +105,9 @@ const linkTrack = (link: MusicLink): Track => ({ src: link.url, title: link.titl
  * вместо обычного саундтрека, а я не могу её выключить»). Атрибут, а не импорт: слой темы грузится отдельно.
  */
 const SEASON_ATTR = 'data-season-track'
-const FESTIVE_SRC = 'https://commons.wikimedia.org/wiki/Category:MIDI_files_of_Christmas_music'
 function seasonTrack(): Track | null {
   const src = globalThis.document?.documentElement?.getAttribute?.(SEASON_ATTR)
-  return src ? { src, title: 'Jingle Bells · We Wish You a Merry Christmas', author: 'Millida 8-bit', license: 'CC0 1.0', url: FESTIVE_SRC } : null
+  return src ? { src, title: 'Бубенцы', author: 'Millida' } : null
 }
 
 const radioTracks = (): Track[] => {
@@ -515,10 +521,19 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // Каждый запуск открывается одной и той же темой (как меню Brawl Stars):
 // повтор первых секунд и делает её «звуком Millida». Дальше — по кругу.
+/** Свой трек у каждой темы лаунчера: PLUS и Diamond открывают радио своим звуком, остальным — «Первый блок». */
+const THEME_TRACK: Record<string, string> = { plus: 'm2-gold-hour', diamond: 'm3-edge' }
+
+export function startIndex(list: Track[], theme: string | undefined): number {
+  const want = THEME_TRACK[theme ?? '']
+  const at = want ? list.findIndex((x) => x.src.includes(want)) : -1
+  return at < 0 ? 0 : at
+}
+
 function pickStart(list: Track[]) {
   if (started || !list.length) return
   started = true
-  useMusic.setState({ index: 0 })
+  useMusic.setState({ index: startIndex(list, globalThis.document?.documentElement?.dataset?.ptheme) })
 }
 
 let inited = false
