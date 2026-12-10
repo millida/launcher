@@ -1,3 +1,4 @@
+import { ModalX } from '../ModalX'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { exportPack } from '../../ipc/commands'
@@ -60,6 +61,7 @@ export function ExportModal({ profile, ramGb, onClose }: { profile: string; ramG
   return createPortal(
     <div className="modal-bg open vis" style={{ zIndex: 970 }} {...backdropClose(() => !busy && onClose())}>
       <div className="modal mw-sm">
+        <ModalX onClick={onClose} disabled={busy} />
         <h3>{t('Экспорт сборки')}</h3>
         <div className="bx-formats" role="radiogroup" aria-label={t('Формат')}>
           {FORMATS.map(([id, label]) => (

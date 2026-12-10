@@ -1,3 +1,4 @@
+import { ModalX } from '../components/ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { hasTauri } from '../ipc/tauri'
@@ -238,6 +239,7 @@ export function MoveBuildsModal() {
   return (
     <div className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')} id="mvModal" {...backdropClose(close)}>
       <div className="modal mw-md">
+        <ModalX onClick={close} />
         <h3>{t('Перенести всё в Millida')}</h3>
         <div className="sub">{t('Миры, моды, настройки, скриншоты и серверы переедут вместе со сборкой')}</div>
         <MovePanel />

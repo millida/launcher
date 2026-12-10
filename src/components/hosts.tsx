@@ -17,6 +17,7 @@ import { usePaidOpen } from './catalog/paidOpen'
 import { useReward } from './reward/rewardBus'
 import { useGifts } from '../state/gifts'
 import { useGiftFor } from '../state/giftFor'
+import { usePayQr } from '../lib/payQr'
 import { lateMount, lazyHost, lazyHostWith } from '../lib/lateMount'
 
 /*
@@ -25,12 +26,13 @@ import { lateMount, lazyHost, lazyHostWith } from '../lib/lateMount'
  * а не в стартовом бандле (26.10.2026: стартовый JS был 764 КБ при бюджете 300).
  */
 
-const modalOpen = (id: 'impModal' | 'mvModal' | 'accModal' | 'shotOverlay' | 'mpOverlay' | 'mgModal' | 'smModal') => () =>
+const modalOpen = (id: 'impModal' | 'mvModal' | 'accModal' | 'amModal' | 'shotOverlay' | 'mpOverlay' | 'mgModal' | 'smModal') => () =>
   useUi((s) => s.modals[id].open || s.modals[id].vis)
 
 export const ImportModal = lazyHost(() => import('../modals/Import').then((m) => ({ default: m.ImportModal })), modalOpen('impModal'))
 export const MoveBuildsModal = lazyHost(() => import('../modals/MoveBuilds').then((m) => ({ default: m.MoveBuildsModal })), modalOpen('mvModal'))
 export const AccountAddModal = lazyHost(() => import('../modals/AccountAdd').then((m) => ({ default: m.AccountAddModal })), modalOpen('accModal'))
+export const AccountManagerModal = lazyHost(() => import('../modals/AccountManager').then((m) => ({ default: m.AccountManagerModal })), modalOpen('amModal'))
 export const ScreenshotsOverlay = lazyHost(() => import('../modals/Overlays').then((m) => ({ default: m.ScreenshotsOverlay })), modalOpen('shotOverlay'))
 export const ModpackVersionsOverlay = lazyHost(() => import('../modals/Overlays').then((m) => ({ default: m.ModpackVersionsOverlay })), modalOpen('mpOverlay'))
 export const MigrateBuildModal = lazyHost(() => import('../modals/MigrateBuild').then((m) => ({ default: m.MigrateBuildModal })), modalOpen('mgModal'))
@@ -49,6 +51,8 @@ export const LiveLog = lazyHost(() => import('./LiveLog').then((m) => ({ default
 export const McNewsModal = lazyHost(() => import('./McNews').then((m) => ({ default: m.McNewsModal })), () => useMcNews((s) => s.open))
 export const WallpaperLibrary = lazyHost(() => import('./WallpaperLibrary').then((m) => ({ default: m.WallpaperLibrary })), () => useWallpaperLibrary((s) => s.open))
 export const ImageLightbox = lazyHost(() => import('./ImageLightbox').then((m) => ({ default: m.ImageLightbox })), () => useLightbox((s) => !!s.src))
+/** QR СБП одно на лаунчер: его открывают и магазин, и оплата хостинга с комнатами. */
+export const PayQrHost = lazyHost(() => import('./shop/PayQr').then((m) => ({ default: m.PayQrHost })), () => usePayQr((s) => !!s.spec))
 export const CallPanel = lazyHost(
   () => import('./CallPanel').then((m) => ({ default: m.CallPanel })),
   () => {
@@ -61,6 +65,9 @@ export const RoomModals = lazyHost(() => import('./RoomManage').then((m) => ({ d
 
 /** Помощник Милли / кнопка поддержки: появляется после простоя, не с первым кадром. */
 export const MilliDock = lateMount(() => import('./milli/MilliDock').then((m) => ({ default: m.MilliDock })), 700)
+
+/** Огонёк на скейте: проезжает по низу окна в простое (чанк грузится после старта). */
+export const OgonekSkate = lateMount(() => import('./ogonek/OgonekSkate').then((m) => ({ default: m.OgonekSkate })), 4000)
 
 /** «Почему лагало»: карточка и её логика (lagHelp, lagPlan) — отдельный чанк, не стартовый; слушатели ставит startLagHelp из App. */
 export const LagCard = lateMount(() => import('./LagCard').then((m) => ({ default: m.LagCard })), 1500)

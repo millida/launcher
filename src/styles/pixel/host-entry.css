@@ -1,0 +1,20 @@
+/* Входы в хостинг: баннер хаба; «Позови друга» после игры — слайд карусели лобби. */
+.hb-host { margin: 4px 0 20px; }
+.hb-host .hs-host2 { display: block; width: 100%; height: 168px; }
+.hb-host .hs-host2-img { right: 6%; }
+.hb-host .hs-host2-copy { padding: 18px 26px; gap: 8px; }
+.hb-host .hs-host2-copy b { font-size: 34px; }
+.hb-host .hs-host2-copy > span:not(.btn) { font-size: 15px; }
+
+/* «Друзья» без входа: под заглушкой — свой сервер бесплатно, той же ширины. */
+.card.fr-gate-host {
+  display: grid; grid-template-columns: 88px 1fr auto; align-items: center; gap: 14px;
+  max-width: 460px; margin: 0 auto 24px; padding: 14px 16px; text-align: start; width: 100%;
+  background: #123a24; cursor: pointer;
+}
+.card.fr-gate-host:hover { filter: brightness(1.08); }
+.fr-gate-host-art { width: 88px; height: 64px; object-fit: contain; image-rendering: pixelated; }
+.fr-gate-host-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fr-gate-host-copy b { font: 900 18px/1.1 var(--m-font); color: #fff; }
+.fr-gate-host-copy span { font: 700 13px/1.2 var(--m-font); color: rgba(255,255,255,.8); }
+.fr-gate-host > .btn { pointer-events: none; }

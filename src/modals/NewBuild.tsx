@@ -1,3 +1,4 @@
+import { ModalX } from '../components/ModalX'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Select } from '../components/Select'
@@ -265,6 +266,7 @@ export function NewBuildModal() {
       {...backdropClose(close)}
     >
       <div className="modal nb-modal nb2">
+        <ModalX onClick={close} />
         <h3>{t('Новая сборка')}</h3>
         {templates.length ? (
           <div className="bx-tags" role="group" aria-label={t('Шаблон')}>
@@ -406,7 +408,7 @@ export function NewBuildModal() {
           <label className="nb2-vhead">
             <span>{t('Версия Minecraft')}</span>
             <span className="input nb2-search">
-              <Icon id="i-search" />
+              <PxIcon name="search-line" className="icon" />
               <input placeholder={t('Найти')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Найти версию')} />
             </span>
             <span

@@ -477,6 +477,10 @@ const RULES: &[Rule] = &[
     Rule { event: "session-kicked", cap: 8, keep_newest: true, repeat: Repeat::SkipAny, stamp: false, max_age_ms: 0 },
     Rule { event: "game-server", cap: 16, keep_newest: true, repeat: Repeat::SkipLast, stamp: false, max_age_ms: 12 * HOUR_MS },
     // The mod reports every 5 s: an hour of play is 720 reports.
+    // The game's account menu (accounts/bridge.rs) works while the launcher window is unloaded: what it asked for waits for the page.
+    Rule { event: "accounts:add", cap: 1, keep_newest: true, repeat: Repeat::SkipLast, stamp: false, max_age_ms: 5 * 60 * 1000 },
+    Rule { event: "accounts:switched", cap: 4, keep_newest: true, repeat: Repeat::Keep, stamp: false, max_age_ms: HOUR_MS },
+    Rule { event: "accounts:switch-failed", cap: 4, keep_newest: true, repeat: Repeat::Keep, stamp: false, max_age_ms: HOUR_MS },
     Rule { event: "game-perf", cap: 720, keep_newest: true, repeat: Repeat::Keep, stamp: true, max_age_ms: 6 * HOUR_MS },
 ];
 

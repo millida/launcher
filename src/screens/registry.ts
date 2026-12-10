@@ -23,7 +23,6 @@ const loaders = {
   chat: () => import('./Messages'),
   hosting: () => import('./Hosting'),
   playhub: () => import('./PlayHub'),
-  pvp: () => import('./Pvp'),
   settings: () => import('../modals/Settings'),
 } satisfies Record<ScreenId, () => Promise<unknown>>
 
@@ -53,7 +52,6 @@ export const Top = lazy(() => open('top').then((m) => ({ default: m.Top })))
 export const Messages = lazy(() => open('chat').then((m) => ({ default: m.Messages })))
 export const Hosting = lazy(() => open('hosting').then((m) => ({ default: m.Hosting })))
 export const PlayHub = lazy(() => open('playhub').then((m) => ({ default: m.PlayHub })))
-export const Pvp = lazy(() => open('pvp').then((m) => ({ default: m.Pvp })))
 export const Settings = lazy(() => open('settings').then((m) => ({ default: m.Settings })))
 
 export function preloadScreen(id: ScreenId) {
@@ -80,7 +78,6 @@ export const PRELOAD_ORDER: readonly ScreenId[] = [
   'builds',
   'plus',
   'premium',
-  'pvp',
 ]
 
 /** Сколько экранов подгружать вперёд на слабом ПК: остальные откроются по требованию. */

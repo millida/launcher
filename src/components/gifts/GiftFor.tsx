@@ -1,3 +1,4 @@
+import { ModalX } from '../ModalX'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
@@ -127,6 +128,7 @@ export function GiftFor() {
   return createPortal(
     <div className="modal-bg open vis pp-bg gfr-bg" onClick={() => !busy && closeGiftFor()}>
       <div ref={body} className="modal pp gfr" role="dialog" aria-label={t('Подарок для {nick}', { nick: friend.nickname })} onClick={(e) => e.stopPropagation()}>
+        <ModalX onClick={closeGiftFor} disabled={busy} />
         <div className="pp-head">
           <b className="pp-title">{t('Подарок для {nick}', { nick: friend.nickname })}</b>
           {balance ? <span className="pp-sub">{t('На балансе {sum}', { sum: balance })}</span> : null}

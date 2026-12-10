@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { backdropClose } from '../lib/dismiss'
 import { isPaletteShortcut, rankItems, type PaletteItem, type PaletteKind } from '../lib/palette'
@@ -116,6 +117,7 @@ export function CommandPalette() {
   return (
     <div className="modal-bg open vis cmdk-bg" style={{ zIndex: 970 }} {...backdropClose(close)}>
       <div className="modal mw-sm cmdk" role="dialog" aria-modal="true" aria-label={t('Быстрый поиск')}>
+        <ModalX onClick={close} />
         <input
           ref={input}
           className="input cmdk-input"

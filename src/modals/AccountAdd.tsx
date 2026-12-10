@@ -1,3 +1,4 @@
+import { ModalX } from '../components/ModalX'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
 import { PxIcon } from '../components/PxIcon'
@@ -31,7 +32,13 @@ function kindMeta(kind: Kind, t: (key: string, vars?: Vars) => string): KindMeta
   return { id: kind, icon: <Icon id="i-mo-key" />, title: t('Аккаунт Millida'), sub: t('Друзья, ник и баланс') }
 }
 
-export function KindPanel({ kind, onBack, onDone, onSafety }: { kind: Kind; onBack: () => void; onDone: () => void; onSafety: () => void }) {
+/** Выход из шага входа: оборвать начатый вход, чтобы код не висел. */
+export function cancelKindLogin(kind: Kind) {
+  if (kind === 'millida') cancelWebLogin()
+  if (kind === 'microsoft') cancelMsLogin()
+}
+
+export function KindPanel({ kind, onBack, onDone, onSafety, backless = false }: { kind: Kind; onBack: () => void; onDone: () => void; onSafety: () => void; backless?: boolean }) {
   const t = useT()
   const login = useLogin()
   const ms = useMsLogin()
@@ -73,18 +80,20 @@ export function KindPanel({ kind, onBack, onDone, onSafety }: { kind: Kind; onBa
 
   return (
     <>
-      <button
-        className="btn sm ghost"
-        style={{ alignSelf: 'flex-start', marginBottom: '12px' }}
-        onClick={() => {
-          if (millida) cancelWebLogin()
-          if (kind === 'microsoft') cancelMsLogin()
-          onBack()
-        }}
-      >
-        <Icon id="i-chev-l" />
-        {t('Назад')}
-      </button>
+      {backless ? null : (
+        <button
+          className="btn sm ghost"
+          style={{ alignSelf: 'flex-start', marginBottom: '12px' }}
+          onClick={() => {
+            if (millida) cancelWebLogin()
+            if (kind === 'microsoft') cancelMsLogin()
+            onBack()
+          }}
+        >
+          <Icon id="i-chev-l" />
+          {t('Назад')}
+        </button>
+      )}
       <div className="acc-opt" style={{ cursor: 'default' }}>
         <span className="acc-opt-ic">{meta.icon}</span>
         <span style={{ flex: 1, minWidth: 0 }}>
@@ -208,6 +217,12 @@ export function AccountAddModal() {
 
   if (!modal.open) return null
   const close = () => closeModal('accModal')
+  const goBack = () => {
+    if (safety) return setSafety(false)
+    if (kind) cancelKindLogin(kind)
+    if (preset) close()
+    else setKind(null)
+  }
 
   return (
     <div
@@ -216,15 +231,17 @@ export function AccountAddModal() {
       {...backdropClose(close)}
     >
       <div className={'modal ' + (safety ? 'mw-md' : 'mw-sm')} style={{ display: 'flex', flexDirection: 'column' }}>
+        <ModalX onClick={close} />
         <h3>{safety ? t('Как это работает') : t('Добавить аккаунт')}</h3>
 
         <div style={{ marginTop: '18px', display: 'flex', flexDirection: 'column' }}>
           {safety ? (
-            <SecurityInfo onBack={() => setSafety(false)} />
+            <SecurityInfo />
           ) : kind ? (
             <KindPanel
               kind={kind}
-              onBack={() => (preset ? close() : setKind(null))}
+              onBack={goBack}
+              backless
               onDone={close}
               onSafety={() => setSafety(true)}
             />
@@ -233,11 +250,13 @@ export function AccountAddModal() {
           )}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '22px' }}>
-          <button className="btn md secondary" data-sound="close" onClick={close}>
-            {t('Закрыть')}
-          </button>
-        </div>
+        {safety || kind ? (
+          <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '22px' }}>
+            <button className="btn md secondary" onClick={goBack}>
+              <Icon id="i-chev-l" /> {t('Назад')}
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   )

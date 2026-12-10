@@ -78,6 +78,7 @@ export function BalancePill() {
     <button
       className="hp-balance"
       data-tip={t('Пополнить кошелёк Millida')}
+      aria-label={balanceText() ?? t('Пополнить кошелёк Millida')}
       onClick={() => {
         track('store_open', { where: 'wallet_topup' })
         openTopup()
@@ -85,6 +86,7 @@ export function BalancePill() {
     >
       <Icon id="i-wallet" />
       <b>{balanceText() ?? '—'}</b>
+      <span className="hp-balance-dot" aria-hidden />
       <span className="hp-balance-add">
         <Icon id="i-plus" />
       </span>

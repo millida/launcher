@@ -1,6 +1,7 @@
 // «Найти мод, из-за которого вылет»: мастер поверх ядра (engine/content/bisect.rs). Ядро выключает
 // половину подозреваемых, игрок запускает, вылет ловится сам (App → bisectTakesCrash), «Запустилось»
 // жмёт игрок. Ход поиска хранится в ядре, окно можно закрыть и вернуться из вкладки модов.
+import { ModalX } from '../components/ModalX'
 import { useEffect, useState } from 'react'
 import { stopGame, updateContent, type BisectView } from '../ipc/commands'
 import { bisectAnswer, bisectFinish, bisectStart, bisectVerify } from '../ipc/modTools'
@@ -106,6 +107,7 @@ export function BisectWizard() {
   return (
     <div className="modal-bg open vis" style={{ zIndex: 215 }} {...backdropClose(() => void abort())}>
       <div className="modal mw-sm" data-bisect={view?.phase ?? 'start'}>
+        <ModalX onClick={() => void abort()} esc />
         <div className="crash-head">
           <span className="crash-ic">
             <Icon id="i-search" />

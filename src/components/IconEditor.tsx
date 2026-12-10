@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { IconGrid } from './IconGrid'
@@ -80,6 +81,7 @@ export function IconEditor({
   return (
     <div className="modal-bg open vis" style={{ zIndex: 620 }} {...backdropClose(onCancel)}>
       <div className="modal mw-lg ic-ed">
+        <ModalX onClick={onCancel} />
         <div className="ic-ed-head">
           <div>
             <h3 style={{ margin: 0 }}>{t('Редактор иконки')}</h3>

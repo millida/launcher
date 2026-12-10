@@ -1,0 +1,72 @@
+import { ModalX } from '../ModalX'
+import { useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon } from '../Icon'
+import { useT } from '../../i18n'
+import { formatMoney } from '../../lib/money'
+import { openPaymentUrl } from '../../lib/openPayment'
+import { usePayQr } from '../../lib/payQr'
+import { Ecc, QrCode } from '../../lib/qrcodegen'
+// Окно живёт и вне магазина (оплата хостинга и комнат): его вид приезжает вместе с ним.
+import '../../styles/pixel/shop2.css'
+
+/** QR как один путь SVG: модули — квадраты 1×1, рамка тишины — 2 модуля. */
+function qrPath(text: string): { size: number; d: string } {
+  const qr = QrCode.encodeText(text, Ecc.MEDIUM)
+  const border = 2
+  let d = ''
+  for (let y = 0; y < qr.size; y++) {
+    for (let x = 0; x < qr.size; x++) {
+      if (qr.getModule(x, y)) d += `M${x + border} ${y + border}h1v1h-1z`
+    }
+  }
+  return { size: qr.size + border * 2, d }
+}
+
+/**
+ * Окно «Оплати по СБП»: QR на недостающую сумму. Закрывается само, когда служба отметит
+ * оплату (watchPay), или крестиком. Покупка при этом не теряется: оплата дойдёт и позже.
+ */
+export function PayQrHost() {
+  const spec = usePayQr((s) => s.spec)
+  const close = usePayQr((s) => s.close)
+  const t = useT()
+  const qr = useMemo(() => (spec ? qrPath(spec.url) : null), [spec])
+
+  useEffect(() => {
+    if (!spec) return
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [spec, close])
+
+  if (!spec || !qr) return null
+  const sum = formatMoney(spec.amountKopecks, 'RUB')
+  return createPortal(
+    <div className="modal-bg open vis bs-bg pq-bg" onClick={close}>
+      <div className="modal bs pq" role="dialog" aria-modal="true" aria-label={t('Оплата по СБП')} onClick={(e) => e.stopPropagation()}>
+        <ModalX onClick={close} />
+        <button className="bs-x" aria-label={t('Закрыть')} data-track="pay_qr_close" onClick={close}>
+          <Icon id="i-x" />
+        </button>
+        <div className="pq-code">
+          <svg viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" role="img" aria-label={t('QR-код для оплаты')}>
+            <path d={qr.d} fill="#0b0d0c" />
+          </svg>
+        </div>
+        <b className="pq-sum">{t('{sum} по СБП', { sum })}</b>
+        <span className="pq-line">{t('Наведи камеру телефона — откроется банк')}</span>
+        <button
+          className="pq-other"
+          data-track="pay_qr_other"
+          onClick={() => {
+            if (openPaymentUrl(spec.checkoutUrl)) close()
+          }}
+        >
+          {t('Другой способ')}
+        </button>
+      </div>
+    </div>,
+    document.body,
+  )
+}

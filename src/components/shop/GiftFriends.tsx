@@ -1,3 +1,4 @@
+import { ModalX } from '../ModalX'
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
@@ -44,6 +45,7 @@ export function GiftPickerHost() {
   return createPortal(
     <div className="modal-bg open vis pp-bg gfp-bg" onClick={close}>
       <div className="modal pp gfp" role="dialog" aria-label={t('Кому подарить')} onClick={(e) => e.stopPropagation()}>
+        <ModalX onClick={close} />
         <div className="pp-head">
           <b className="pp-title">{t('Кому подарить')}</b>
           <span className="pp-sub">{ask.name}</span>

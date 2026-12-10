@@ -95,7 +95,7 @@ export function BuyBtn({
 }
 
 /** Карточка витрины: одна клетка сетки, одна высота. Название, редкость, цена, кнопка. */
-export function ItemCard({ card, source, i = 0, ...p }: { card: ShopCard; source: ShopSource; i?: number } & BuyProps) {
+export function ItemCard({ card, source, i = 0, shards, ...p }: { card: ShopCard; source: ShopSource; i?: number; /** Вещь за осколки: цена в осколках, без «Хочу». */ shards?: boolean } & BuyProps) {
   const t = useT()
   const it = card.item
   return (
@@ -109,7 +109,7 @@ export function ItemCard({ card, source, i = 0, ...p }: { card: ShopCard; source
     >
       <RarityFx />
       {card.discountPct ? <span className="sh-off">−{card.discountPct}%</span> : null}
-      {!card.owned ? <WishBtn code={it.code} wishlist={p.wishlist} onWish={p.onWish} /> : null}
+      {!card.owned && !shards ? <WishBtn code={it.code} wishlist={p.wishlist} onWish={p.onWish} /> : null}
       <ItemArt item={it} />
       <b className="sh-card-name">{it.name}</b>
       <span className="sh-card-meta">
@@ -126,7 +126,7 @@ export function ItemCard({ card, source, i = 0, ...p }: { card: ShopCard; source
         ) : null}
       </span>
       <span className="sh-card-foot">
-        <Price price={card.price} base={card.basePrice} />
+        <Price price={card.price} base={card.basePrice} shards={shards} />
         <BuyBtn card={card} source={source} balance={p.balance} busy={p.busy} onBuy={p.onBuy} />
       </span>
     </div>

@@ -10,6 +10,20 @@ pub const MILLIDA_API_V3: &str = "https://api.millida.net/v3";
 
 /// The API `message` field is either a string or a list of validator messages.
 pub fn api_error_message(text: &str) -> Option<String> {
+    let out = api_error_words(text)?;
+    let v: Value = serde_json::from_str(text).ok()?;
+    // The service's code (`{code,message}`) rides along in brackets: screens tell answers apart by it, and the shared
+    // error text strips it before showing the words.
+    let code = v.get("code").and_then(|c| c.as_str()).unwrap_or("");
+    if code.len() >= 3 && code.len() <= 64 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') {
+        return Some(format!("{} [{}]", out, code));
+    }
+    Some(out)
+}
+
+/// The words of the API `message` alone, without the service's code: for verdicts that carry the code
+/// apart (the marketplace guard, `ApiFailure.code`).
+fn api_error_words(text: &str) -> Option<String> {
     let v: Value = serde_json::from_str(text).ok()?;
     let msg = v.get("message")?;
     let out = match msg {
@@ -394,7 +408,7 @@ impl ApiFailure {
     }
 
     fn answered(status: u16, body: &str, server_wait: Option<u64>) -> Self {
-        ApiFailure { status: Some(status), code: error_code(body), message: api_error_message(body), text: failure_text(status, body, server_wait) }
+        ApiFailure { status: Some(status), code: error_code(body), message: api_error_words(body), text: failure_text(status, body, server_wait) }
     }
 
     fn session_over() -> Self {
@@ -695,7 +709,7 @@ fn off_platform_reason(text: &str) -> Option<String> {
     if v.get("code")?.as_str()? != "OFF_PLATFORM_BLOCKED" {
         return None;
     }
-    api_error_message(text)
+    api_error_words(text)
 }
 
 pub const INSUFFICIENT_FUNDS_PREFIX: &str = "insufficient-funds: ";
