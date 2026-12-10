@@ -18,6 +18,13 @@ describe('lookup falls back own language -> English -> Russian key', () => {
     test(c.locale + ' ' + c.key, () => {
       expect(lookup(c.locale, c.key, c.locale === 'en' ? english : c.locale === 'ru' ? undefined : own, english), c.why).toBe(c.want)
     })
+  test('a key with a context shows the bare Russian word and its own translation', () => {
+    const en = { 'Компания': 'Campaign', 'party|Компания': 'Group' }
+    expect(lookup('ru', 'party|Компания', undefined, en), 'Russian must not show the context marker').toBe('Компания')
+    expect(lookup('en', 'party|Компания', en, en), 'the party word must not borrow the catalog category translation').toBe('Group')
+    expect(lookup('en', 'Компания', en, en), 'the catalog category keeps its own translation').toBe('Campaign')
+    expect(lookup('de', 'party|Новое', {}, {}), 'an untranslated key with a context falls back to the bare word').toBe('Новое')
+  })
   test('ru with a fix from the site', () => {
     expect(lookup('ru', 'Далее', { 'Далее': 'Дальше' }, english), 'the only Russian table is the site fixes').toBe('Дальше')
     expect(lookup('ru', 'Назад', { 'Далее': 'Дальше' }, english), 'a key without a fix stays the text').toBe('Назад')

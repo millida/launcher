@@ -1,75 +1,42 @@
-import type { FragmentCard, ItemRef, Workshop } from '../../lib/rubies'
+import type { ItemRef, Workshop } from '../../lib/rubies'
 import { Head, Shard, toneStyle } from './parts'
-import { Ruby } from '../Ruby'
+import { CasesSection } from './Cases'
+import type { Shop } from './ShopKit'
+import { Icon } from '../Icon'
 import { ItemShot } from './Today'
-import { FragBar } from './rarityUi'
-import { topUpOf } from '../daily/chestDrops'
 import { intlTag, useT } from '../../i18n'
 
 /**
- * «За осколки» (мастерская): вещи недели за осколки. Обмен даёт половину
- * фрагментов вещи, а не её целиком (17.11.2026: игрок отдал 200 осколков за
- * кигуруми и решил, что вещь не пришла). Поэтому карточка говорит об этом
- * сама, а начатая вещь показывает полосу и кнопку «Докупить» за рубины.
+ * «За осколки» (09.12.2026): отдельная страница, не лента магазина. Вещи линии продаются только за осколки,
+ * целиком; в рубиновом магазине их нет, докупки за рубины нет. Цена — число рядом с осколком.
  */
-export function ShardsSection({
-  data,
-  busy,
-  onCraft,
-  onTopUp,
-  showBalance = true,
-}: {
-  data: Workshop
-  busy: string
-  onCraft: (w: { item: ItemRef; cost: number }) => void
-  /** Дособрать начатую вещь за рубины. Без него кнопки «Докупить» нет. */
-  onTopUp?: (f: FragmentCard) => void
-  /** Счётчик в шапке блока — только там, где нет шапки магазина с осколками (гардероб). */
-  showBalance?: boolean
-}) {
+export function ShardsPage({ s }: { s: Shop }) {
   const t = useT()
-  const items = data.workshop.items.filter((w) => !w.owned).slice(0, 6)
-  if (!items.length) return null
-  const started = new Map((data.fragments ?? []).map((f) => [f.item.code, f]))
+  const data: Workshop = s.workshop!
+  const busy = s.busy
+  const onCraft: (w: { item: ItemRef; cost: number }) => void = s.doCraft
+  const cases = s.cases?.filter((c) => c.currency === 'shards') ?? null
+  const items = data.workshop.items
   return (
-    <section id="shop-shards" className="sv-sec" data-section="shards">
-      <Head title={t('За осколки')}>
-        {showBalance ? (
+    <div className="sh-flow sv-flow" id="shop-shards" data-section="shards">
+      <section className="sv-sec">
+        <Head title={t('За осколки')}>
           <span className="sh-bal sd-bal">
             <Shard size={20} />
             <b>{data.shards.toLocaleString(intlTag())}</b>
           </span>
-        ) : null}
-      </Head>
-      <div className="td-grid is-row">
-        {items.map((w) => {
-          const prog = started.get(w.item.code)
-          const price = prog ? topUpOf(prog, w.item.rarity) : 0
-          const topUp = prog && prog.have > 0 && prog.have < prog.need && onTopUp && price > 0 ? { ...prog, topUp: price } : null
-          return (
-            <div key={w.item.code} className="sh-card td-tile" style={toneStyle(w.item)} data-kind="craft" data-id={w.item.code}>
-              <button className="sv-card-pick td-pick" aria-label={w.item.name} disabled={busy === w.item.code} data-track="craft_pick" onClick={() => onCraft(w)}>
+        </Head>
+        <div className="td-grid is-row">
+          {items.map((w) => (
+            <div key={w.item.code} className="sh-card td-tile" style={toneStyle(w.item)} data-kind="craft" data-id={w.item.code} data-owned={w.owned ? '' : undefined}>
+              <button className="sv-card-pick td-pick" aria-label={w.item.name} disabled={w.owned || busy === w.item.code} data-track="craft_pick" onClick={() => onCraft(w)}>
                 <ItemShot item={w.item} />
               </button>
               <b className="sv-card-name">{w.item.name}</b>
-              {prog && prog.have > 0 ? (
-                <span className="td-frag">
-                  <FragBar have={prog.have} need={prog.need} rarity={w.item.rarity} />
+              {w.owned ? (
+                <span className="sd-half">
+                  <Icon id="i-check" />
                 </span>
-              ) : (
-                <span className="sd-half">{t('½ фрагментов вещи')}</span>
-              )}
-              {topUp ? (
-                <button
-                  className="btn md primary sv-pbtn"
-                  disabled={busy === w.item.code}
-                  data-track="craft_topup"
-                  onClick={() => onTopUp?.(topUp)}
-                >
-                  {t('Докупить')}
-                  <Ruby size={16} />
-                  {topUp.topUp.toLocaleString(intlTag())}
-                </button>
               ) : (
                 <button
                   className={'btn md ' + (w.cost > data.shards ? 'secondary' : 'primary') + ' sv-pbtn'}
@@ -82,9 +49,12 @@ export function ShardsSection({
                 </button>
               )}
             </div>
-          )
-        })}
-      </div>
-    </section>
+          ))}
+        </div>
+      </section>
+      {cases?.length ? (
+        <CasesSection cases={cases} drops={s.drops} ofDayPct={s.ofDayPct} balance={s.balance} busy={!!s.opening} onOpen={s.doOpenCase} />
+      ) : null}
+    </div>
   )
 }

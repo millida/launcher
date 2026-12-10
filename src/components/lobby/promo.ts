@@ -5,9 +5,9 @@ import { RECS_UID_KEY, dayIndex, hashStr } from '../../lib/recsMix'
  * в минуту меняется»). С 25.11.2026 из сборок и серверов в ней только Аркания, она и открывает карусель:
  * Анархию, PrisonRPG и «Абонент» владелец убрал, карточки их слайдов остались в Recommend.tsx.
  */
-export type PromoSlide = 'collection' | 'abonent' | 'discord' | 'telegram' | 'anarchy' | 'arcania' | 'prisonrpg' | 'smp' | 'invite'
+export type PromoSlide = 'collection' | 'abonent' | 'discord' | 'telegram' | 'anarchy' | 'arcania' | 'prisonrpg' | 'invite'
 
-export const PROMO_ORDER: PromoSlide[] = ['arcania', 'discord', 'telegram', 'smp', 'invite']
+export const PROMO_ORDER: PromoSlide[] = ['arcania', 'invite', 'discord', 'telegram']
 /** Слайд держится 7 секунд (владелец 11.10.2026: «минута — слишком долго»); наведение держит. */
 export const PROMO_ROTATE_MS = 7_000
 
@@ -23,9 +23,17 @@ export { ARCANIA_SLUG } from '../../lib/arcaniaRelease'
 
 /** Слайды, которые сейчас можно показать: сборка без карточки в каталоге выпадает. */
 /** A running cosmetics collection is the freshest news: it opens the carousel ahead of the owner-ordered slides. */
-export function promoSlides(ready: { arcania: boolean; invite: boolean; collection?: boolean }): PromoSlide[] {
+export function promoSlides(ready: { arcania: boolean; invite: boolean; collection?: boolean; tgReward?: boolean }): PromoSlide[] {
   const release: PromoSlide[] = ready.collection ? ['collection'] : []
-  return release.concat(PROMO_ORDER.filter((s) => (s === 'arcania' ? ready.arcania : s === 'invite' ? ready.invite : true)))
+  const order = PROMO_ORDER.filter((s) => (s === 'arcania' ? ready.arcania : s === 'invite' ? ready.invite : true))
+  // Воронка «привязка Telegram» (штаб 08.12.2026): незабранная награда идёт вторым слайдом, а не четвёртым, —
+  // привязанный Telegram открывает игроку бота: письма о продлении, возвраты, рассылки по цепочкам.
+  if (ready.tgReward) {
+    const rest = order.filter((s) => s !== 'telegram')
+    const lead = rest[0] === 'arcania' ? 1 : 0
+    return release.concat(rest.slice(0, lead), 'telegram', rest.slice(lead))
+  }
+  return release.concat(order)
 }
 
 /** С какого слайда начать: у каждого игрока свой день — так все слайды получают показы поровну. */

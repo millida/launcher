@@ -77,7 +77,7 @@
      сборок (владелец 25.09.2026): раньше строка налезала на док, потом ушла
      слишком высоко к коленям. Держим прямо над доком снизу. */
   top: auto;
-  bottom: 150px;
+  bottom: calc(150px + var(--dock-lift, 0px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -351,7 +351,7 @@
 
 /* Подготовка к запуску на самой кнопке: сплошная заливка акцентом,
    без градиента кита (пиксельный язык). */
-.lobby-row #playBtn.loading { background: var(--m-surface-2); color: var(--m-fg); font-size: 24px; font-weight: 800; }
+:root .lobby-row #playBtn.loading { background: var(--m-surface-2); color: var(--m-fg); font-size: 24px; font-weight: 800; }
 .lobby-row #playBtn.loading #playLbl { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .lobby-row #playBtn .play-stage { font-size: 12px; font-weight: 600; color: var(--m-fg-muted); white-space: nowrap; }
 .lobby-row #playBtn.loading .fill { background: var(--m-accent); opacity: 0.35; }
@@ -712,7 +712,7 @@
 @media (max-width: 1100px) {
   :root .lobby-row .lobby-mode { flex-basis: 400px; width: 400px; }
   :root .lobby-row #playBtn { flex-basis: 230px; width: 230px; min-width: 230px; font-size: 28px; }
-  :root .lobby-row #playBtn.stop { font-size: 20px; }
+  :root .lobby-row #playBtn.stop, :root .lobby-row #playBtn.loading { font-size: 20px; }
   :root .lobby-row .lobby-mode-card { grid-template-columns: 110px minmax(0, 1fr); }
   :root .lobby-row .lobby-mode-card .lobby-mode-art { width: 110px; height: 88px; }
   :root .lobby-row .lobby-mode-card .lobby-mode-body b { font-size: 24px; }
@@ -766,7 +766,7 @@
 .lobby-mode-cover.lobby-mode-bi { display: grid; place-items: center; width: 100%; height: 100%; }
 .lobby-mode-cover.lobby-mode-bi .bi { width: 100%; height: 100%; }
 
-/* ---------- Карусель баннера справа (11.10.2026): чаты, Аркания, PvP-тиры ---------- */
+/* ---------- Карусель баннера справа (11.10.2026): чаты, Аркания ---------- */
 .lobby-rec.lobby-an.lobby-chat { --an-ink: #fff; }
 .lobby-rec.lobby-an.lobby-chat.is-discord { --an-night: #2a2f86; --an-lava: #5865f2; --an-lava-hover: #6d78f5; background: #2a2f86; }
 .lobby-rec.lobby-an.lobby-chat.is-telegram { --an-night: #0b4a6e; --an-lava: #2aabee; --an-lava-hover: #47b9f2; background: #0b4a6e; }
@@ -780,10 +780,12 @@
 .lch-logo .px-icon { width: 100%; height: 100%; display: block; filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.3)); }
 /* Значок ниже первой строки заголовка: на широком окне «ПЕРВЫМИ» и «ПАТИ» упирались в него (замер 1920). */
 .lobby-chat.is-discord:not(.is-reward) .lch-logo, .lobby-chat.is-telegram:not(.is-reward) .lch-logo { top: 66px; width: 72px; height: 72px; }
+.lobby-chat.is-discord:not(.is-reward) .lan-title, .lobby-chat.is-telegram:not(.is-reward) .lan-title { right: 14px; bottom: 70px; white-space: nowrap; }
+.lobby-chat.is-discord:not(.is-reward) .lan-title em, .lobby-chat.is-telegram:not(.is-reward) .lan-title em { display: inline-block; margin-right: 82px; white-space: normal; }
+.lobby-chat.is-discord:not(.is-reward) .lan-foot, .lobby-chat.is-telegram:not(.is-reward) .lan-foot { right: 96px; }
+.lobby-chat.is-discord:not(.is-reward) .lan-go, .lobby-chat.is-telegram:not(.is-reward) .lan-go { min-width: 0; white-space: nowrap; }
 .lobby-chat.is-invite .lch-logo { top: auto; bottom: 30px; height: 40px; display: flex; align-items: center; justify-content: center; }
 .lch-logo .pmark { filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.3)); }
-.lobby-rec.lobby-an.lobby-smp { --an-night: #2a1606; --an-lava: #f07a18; --an-lava-hover: #ff8f33; --an-ink: #1a0d05; background: #2a1606; }
-.lsmp-rig { right: -14px; top: 30px; height: 142px; image-rendering: pixelated; }
 .lobby-pack .pr-co { max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (hover: hover) and (pointer: fine) {
   .lobby-chat:hover .lch-logo { translate: 0 -4px; }
@@ -876,7 +878,18 @@ body:has(#s-play.on) #toast { bottom: auto; top: 72px; }
 }
 .lobby-chat.is-coll .lan-foot { grid-row: 4; margin-top: 8px; }
 .lco-clock { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding-inline: 7px; font: 700 11px/1 var(--m-font); color: rgba(255, 255, 255, 0.7); background: rgba(0, 0, 0, 0.32); clip-path: var(--c4, none); white-space: nowrap; }
-.lco-clock b { color: #fff; font-weight: 800; }
-.lco-clock svg { width: 12px; height: 12px; }
+.lco-clock b { flex: none; color: #fff; font-weight: 800; }
+.lco-clock svg { width: 12px; height: 12px; flex: none; }
+.lco-top > .lco-clock { flex: 0 1 auto; min-width: 0; }
+.lco-clock-lab { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* В карусели левая стрелка заходит на 18 px внутрь — текст начинается правее неё. */
 .lrec-wrap .lobby-rec.lobby-an.lobby-chat.is-coll { padding-left: 26px; }
+/* «Позови друзей»: тот же каркас слайда, справа машущий друг (кадр из duo). */
+.lobby-an .lan-hero.inv-hero { right: -14px; top: 34px; height: 150px; }
+/* В картинке левая рука упирается в край кадра и обрывалась ровной линией посреди баннера
+   (Максим Руденко, 07.12.2026): край тает, пока нет кадра с рукой целиком. */
+.lobby-an .lan-hero.inv-hero { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 34px); mask-image: linear-gradient(to right, transparent 0, #000 34px); }
+.lobby-chat.is-invite .lan-title { font-size: 20px; right: 96px; bottom: 70px; }
+/* Лестница рефералки вместо верхней строки: дни золотом, картинка чистая. */
+.lobby-an .lan-co.inv-steps { right: 12px; white-space: nowrap; color: rgba(255, 255, 255, 0.85); }
+.inv-steps b { color: var(--m-rarity-legendary); font-weight: 900; }

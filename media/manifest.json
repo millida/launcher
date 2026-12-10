@@ -55,6 +55,30 @@
    "sha256": "4278f048900c89ac1c07d69a33c31e8b2377021560013e1551eafbb0083e9e33",
    "size": 2051329
   },
+  "music/m1-first-block.mp3": {
+   "sha256": "e781e87d6b91ebceabfb4b3a55825dec46458166b1f8bcdfe1c855917568c8fe",
+   "size": 1530590
+  },
+  "music/m2-gold-hour.mp3": {
+   "sha256": "0b70bc031980b2ef8081955c641b6cd6e4d53580cddb6d7445079c45936b80ce",
+   "size": 1664460
+  },
+  "music/m3-edge.mp3": {
+   "sha256": "5c8843138f66ddcf1e09090a0771d1b74e450d1fe1e10f57a70c65ca6a7693ad",
+   "size": 1561610
+  },
+  "music/m5-platformer.mp3": {
+   "sha256": "419a441753b9eff511fdc254c5720fd2f4a221dce0296498d9a188f3d7c2a06b",
+   "size": 1286104
+  },
+  "music/m6-desktop.mp3": {
+   "sha256": "f1d395d730f121c11c83be777aabb45920f16e4ed3e0dfb7f9caffb21bdd4ecf",
+   "size": 1779788
+  },
+  "music/m7-cursor.mp3": {
+   "sha256": "3071f647ab4b214b40c603137ff6e099c3ee9293ce7009c17469d58a7cf1643d",
+   "size": 1435821
+  },
   "packs/arcania/archer.webp": {
    "sha256": "cf6daf2c6eef6549ca87102b4a1fd8f8dee2ff4813772846c7e1eec835a82a17",
    "size": 98762,

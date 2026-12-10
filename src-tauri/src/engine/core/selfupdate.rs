@@ -31,8 +31,19 @@ const RELEASE_MANIFEST: &str = "https://github.com/millida/launcher/releases/lat
 // before it lands on all of them.
 const BETA_PREF: &str = "m-beta";
 
+/// The side-by-side test build (version 99.x, «Millida Test») exists to try what is not out yet:
+/// it always reads the testing channel, the setting or not (09.12.2026: the owner's test build
+/// played a stale mod because the choice rested on a UI preference alone).
+static TEST_BUILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub const TEST_BUILD_MAJOR: u64 = 99;
+
+pub fn note_build_version(major: u64) {
+    TEST_BUILD.store(major == TEST_BUILD_MAJOR, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn beta_channel() -> bool {
-    ui_pref(BETA_PREF).as_deref() == Some("1")
+    TEST_BUILD.load(std::sync::atomic::Ordering::Relaxed) || ui_pref(BETA_PREF).as_deref() == Some("1")
 }
 
 /// The beta manifest sits next to the stable one under the same name, signed by

@@ -15,3 +15,15 @@ export function isPaymentUrl(url: string | null | undefined): boolean {
     return false
   }
 }
+
+/// Ссылка СБП для QR в окне оплаты: только НСПК. QR сканирует телефон игрока,
+/// и подменённая ссылка увела бы его банк на чужие реквизиты.
+export function isSbpQrUrl(url: string | null | undefined): boolean {
+  if (!url) return false
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && u.hostname.toLowerCase() === 'qr.nspk.ru'
+  } catch {
+    return false
+  }
+}

@@ -406,7 +406,7 @@ export function NewBuildModal() {
           <label className="nb2-vhead">
             <span>{t('Версия Minecraft')}</span>
             <span className="input nb2-search">
-              <Icon id="i-search" />
+              <PxIcon name="search-line" className="icon" />
               <input placeholder={t('Найти')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('Найти версию')} />
             </span>
             <span
