@@ -28,12 +28,83 @@ pub fn open_external(url: &str) -> Result<(), String> {
 /// The link must reach the user even when the OS has no working handler for it:
 /// after every browser candidate fails, the page opens in a launcher window,
 /// which cannot fail because the launcher itself is a webview.
+#[cfg(not(target_os = "linux"))]
 pub fn open_external_anyhow(app: &AppHandle, url: &str) -> Result<(), String> {
     let parsed = validate_external_url(url)?;
     if open_resolved(&parsed).is_ok() {
         return Ok(());
     }
     open_in_app(app, &parsed)
+}
+
+/// Linux: xdg-open starting is not xdg-open working. A broken one (no default browser,
+/// a host script that dies on load) exited at once while the launcher counted the link
+/// as opened, and «Open page» at sign-in did nothing on Manjaro KDE (02.12.2026). Each
+/// opener's exit is awaited off the main thread; when all fail, the launcher window opens.
+#[cfg(target_os = "linux")]
+pub fn open_external_anyhow(app: &AppHandle, url: &str) -> Result<(), String> {
+    let parsed = validate_external_url(url)?;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = open_with_host_opener_checked(parsed.as_str()) {
+            eprintln!("[open] {e}");
+            let _ = open_in_app(&app, &parsed);
+        }
+    });
+    Ok(())
+}
+
+/// What an opener did within the grace period: a quick zero exit or still running
+/// (it opened the browser in the foreground) count as opened; anything else does not.
+#[cfg(any(target_os = "linux", test))]
+fn opener_worked(exit: Option<Option<i32>>) -> bool {
+    matches!(exit, None | Some(Some(0)))
+}
+
+#[cfg(target_os = "linux")]
+fn open_with_host_opener_checked(target: &str) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    const GRACE: Duration = Duration::from_secs(3);
+    let mut refused = String::new();
+    for (program, args) in OPENERS {
+        let mut cmd = Command::new(program);
+        cmd.args(*args).arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+        let mut child = match super::proc::outside_appimage(&mut cmd).spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                refused = format!("{program}: {e}");
+                continue;
+            }
+        };
+        let started = Instant::now();
+        let exit = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status.code()),
+                Ok(None) if started.elapsed() < GRACE => std::thread::sleep(Duration::from_millis(100)),
+                _ => break None,
+            }
+        };
+        if opener_worked(exit) {
+            if exit.is_none() {
+                std::thread::spawn(move || child.wait());
+            }
+            return Ok(());
+        }
+        refused = format!("{program}: exit {exit:?}");
+    }
+    Err(refused)
+}
+
+#[cfg(test)]
+#[test]
+fn an_opener_that_exits_with_an_error_did_not_open_the_page() {
+    assert!(opener_worked(Some(Some(0))), "xdg-open handed the link over");
+    assert!(opener_worked(None), "still running: the browser came up in the foreground");
+    assert!(!opener_worked(Some(Some(3))), "xdg-open: no method available for opening");
+    assert!(!opener_worked(Some(Some(127))), "the host script died on load");
+    assert!(!opener_worked(Some(None)), "killed by a signal");
 }
 
 const VIEW_LABEL: &str = "external";
@@ -57,14 +128,24 @@ fn open_in_app(app: &AppHandle, url: &url::Url) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
+const OPENERS: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"]), ("kde-open", &["--"])];
+
+#[cfg(target_os = "linux")]
 fn open_resolved(url: &url::Url) -> Result<(), String> {
+    open_with_host_opener(url.as_str())
+}
+
+/// A link, file or folder opened by the host's own opener. The opener plugin would run
+/// xdg-open with the AppImage's LD_LIBRARY_PATH and bundled readline, and the host's
+/// shell script dies with "symbol lookup error" before opening anything.
+#[cfg(target_os = "linux")]
+pub(crate) fn open_with_host_opener(target: &str) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
-    const OPENERS: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"]), ("kde-open", &["--"])];
     let mut refused = String::new();
     for (program, args) in OPENERS {
         let mut cmd = Command::new(program);
-        cmd.args(*args).arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+        cmd.args(*args).arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
         match super::proc::outside_appimage(&mut cmd).spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());

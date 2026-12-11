@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ModalX } from './ModalX'
 import { TOUR_STEPS, stopTour, tourNext, tourPrev, useTour } from '../state/tour'
 import { useT } from '../i18n'
 
@@ -104,6 +105,7 @@ export function Tour() {
         <div className="tour-dim" />
       )}
       <div ref={cardRef} className="tour-card" style={{ left: pos.left, top: pos.top, width: CARD_W }}>
+        <ModalX onClick={stopTour} />
         {/* Счётчик шагов — полоской, как в первой настройке: видно без чтения. */}
         <div className="tour-bar" aria-label={t('Шаг {n} из {total}', { n: index + 1, total: TOUR_STEPS.length })}>
           {TOUR_STEPS.map((_, i) => (

@@ -375,11 +375,15 @@ pub async fn update_notes(app: tauri::AppHandle) -> Result<Option<engine::Fallba
 
 #[tauri::command]
 // Starts a downloaded and checked launcher update (fallback path if the built-in update failed). The signature is checked in core/selfupdate.rs.
-pub fn update_fallback_run(
+pub async fn update_fallback_run(
     app: tauri::AppHandle,
     path: String,
     restart: Option<bool>,
 ) -> Result<engine::FallbackInstall, String> {
+    // A newer release may have come out since the file was downloaded: the latest goes in, in one step.
+    engine::refresh_staged(&app).await;
+    let probe = app.clone();
+    let path = super::blocking(move || engine::newest_install_path(&probe, &path)).await?;
     engine::fallback_run(&app, &path, restart.unwrap_or(true))
 }
 

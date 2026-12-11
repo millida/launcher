@@ -21,6 +21,11 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MAX_INSTALLER_BYTES: u64 = 1024 * 1024 * 1024;
 const STALE_AFTER: Duration = Duration::from_secs(3600);
 const MAX_REDIRECTS: usize = 5;
+/// Reading and checking the file takes well under a second; an antivirus that holds the fresh file
+/// for its own scan can stall the read for minutes. Past this the player gets a reason, not a spinner.
+const VERIFY_LIMIT: Duration = Duration::from_secs(120);
+/// How long the silent NSIS setup may run. It takes seconds; the same antivirus scan can stretch it.
+const SETUP_LIMIT: Duration = Duration::from_secs(900);
 const DOWNLOAD_ATTEMPTS: usize = 3;
 
 const PARALLEL_PARTS: u64 = 4;
@@ -345,10 +350,15 @@ pub fn download_verified(
     build: &Build,
     dest: &Path,
     mut report: impl FnMut(u64, Option<u64>),
+    mut on_verify: impl FnMut(),
 ) -> Result<(), String> {
     let mut failures: Vec<String> = Vec::new();
     for url in std::iter::once(&build.url).chain(build.mirror.iter()) {
-        match download(client, url, dest, &mut report).and_then(|()| verify(dest, &build.signature)) {
+        let checked = download(client, url, dest, &mut report).and_then(|()| {
+            on_verify();
+            verify_within(dest, &build.signature, VERIFY_LIMIT)
+        });
+        match checked {
             Ok(()) => return Ok(()),
             Err(e) => {
                 // The file failed the signature check or the download is incomplete: delete it.
@@ -547,7 +557,18 @@ fn open_locked(file: &Path) -> std::io::Result<File> {
     {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_SHARE_READ: u32 = 1;
-        std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(file)
+        // An antivirus that scans the fresh file holds it open for writing for a moment (os error 32
+        // or 33): wait it out instead of failing the install.
+        let mut waited = 0;
+        loop {
+            match std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(file) {
+                Err(e) if matches!(e.raw_os_error(), Some(32) | Some(33)) && waited < 60 => {
+                    waited += 1;
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                other => return other,
+            }
+        }
     }
     #[cfg(not(windows))]
     {
@@ -572,19 +593,55 @@ pub fn verify(file: &Path, signature: &str) -> Result<(), String> {
         .map_err(|_| "подпись установщика не сошлась".to_string())
 }
 
+/// Runs `work` on its own thread and gives up waiting after `limit`. A read held by an antivirus
+/// scan never returns on its own, and the installer window would say "checking" for ever.
+fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    rx.recv_timeout(limit).ok()
+}
+
+/// The signature check with a time limit and a reason in words when it runs out.
+pub fn verify_within(file: &Path, signature: &str, limit: Duration) -> Result<(), String> {
+    let (file, signature) = (file.to_path_buf(), signature.to_string());
+    within(limit, move || verify(&file, &signature)).unwrap_or_else(|| {
+        Err(format!(
+            "проверка подписи не закончилась за {} с. Обычно файл держит антивирус (VBA32 и другие): \
+             добавьте Millida Launcher и папку %TEMP% в исключения или отключите его на минуту и запустите установщик снова",
+            limit.as_secs()
+        ))
+    })
+}
+
 /// /S installs without questions, /R starts the launcher afterwards. The NSIS
 /// bundle is built in currentUser mode, so neither step asks for administrator
 /// rights — with a per-machine bundle a silent install would fail silently.
 #[cfg(windows)]
 pub fn run_installer(file: &Path, cwd: &Path) -> Result<(), String> {
     // Runs the downloaded NSIS installer with /S (silent) and /R (open the launcher after). Only a file with a valid signature gets here.
-    let status = Command::new(file)
+    let mut child = Command::new(file)
         .args(["/S", "/R"])
         // Otherwise the child inherits the Downloads folder, where any site can
         // drop a dll under a name the installer looks for.
         .current_dir(cwd)
-        .status()
+        .spawn()
         .map_err(|e| format!("установщик не запустился: {}", e))?;
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait().map_err(|e| format!("установщик не отвечает: {}", e))? {
+            Some(status) => break status,
+            // Not killed: it may be halfway through copying files. The player is told why the window ends.
+            None if started.elapsed() > SETUP_LIMIT => {
+                return Err(format!(
+                    "установка не закончилась за {} мин. Скорее всего антивирус проверяет файлы: дождитесь его или добавьте Millida Launcher в исключения и запустите установщик снова",
+                    SETUP_LIMIT.as_secs() / 60
+                ));
+            }
+            None => std::thread::sleep(Duration::from_millis(250)),
+        }
+    };
     match status.code() {
         Some(0) => Ok(()),
         Some(code) => Err(format!("установщик завершился с кодом {}", code)),
@@ -595,6 +652,17 @@ pub fn run_installer(file: &Path, cwd: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stuck_check_ends_with_a_reason_instead_of_hanging() {
+        let started = std::time::Instant::now();
+        let out = within(Duration::from_millis(100), || {
+            std::thread::sleep(Duration::from_secs(5));
+        });
+        assert!(out.is_none(), "работа дольше лимита обязана вернуть None");
+        assert!(started.elapsed() < Duration::from_secs(2), "ожидание не длиннее лимита");
+        assert_eq!(within(Duration::from_secs(5), || 7), Some(7), "быстрая работа возвращает результат");
+    }
 
     #[test]
     fn manifest_failures_continue_to_a_valid_source() {

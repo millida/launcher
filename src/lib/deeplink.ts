@@ -1,3 +1,4 @@
+import { wantShopSection } from '../state/shopIntent'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { hasTauri } from '../ipc/tauri'
 import { setScreen, showToast } from '../state/ui'
@@ -31,9 +32,11 @@ import { enterArcania } from '../components/arcania/transition'
 import { installFromCatalog } from './catalogInstall'
 import { openGameFromLink } from './gameInvite'
 import { t } from '../i18n'
-import { normalizePartyCode, partyCodeOk, prettyPartyCode } from './party'
+import { normalizePartyCode, partyCodeOk } from './party'
 import { joinPartyByCode } from '../state/party'
 import { noted } from './noted'
+import { openHosting } from '../state/hostingEntry'
+import { openRoomByCode, openRoomWizard } from './roomLink'
 
 function handle(raw: string) {
   let url: URL
@@ -76,7 +79,7 @@ function handle(raw: string) {
     return
   }
   if (action === 'hosting') {
-    setScreen('hosting')
+    openHosting('deeplink')
     return
   }
   if (action === 'play') {
@@ -177,11 +180,20 @@ function handle(raw: string) {
     openGameFromLink(slug, q.get('invite') || '')
     return
   }
+  if (action === 'room') {
+    const what = (rest.split('/')[1] || q.get('code') || '').trim()
+    if (what.toLowerCase() === 'new') openRoomWizard()
+    else void openRoomByCode(what)
+    return
+  }
   if (action === 'skins') {
     setScreen('skins')
     return
   }
   if (action === 'shop') {
+    // millida://shop/shards (host `shop`, rest `shards`) or millida:///shop/shards (rest `shop/shards`).
+    const parts = rest.split('/').filter(Boolean)
+    wantShopSection((parts[0] === 'shop' ? parts[1] : parts[0]) || '')
     setScreen('rubies')
     return
   }
@@ -193,12 +205,21 @@ function handle(raw: string) {
     const code = normalizePartyCode(rest || q.get('code') || '')
     if (!partyCodeOk(code)) return
     // Any web page can fire a millida:// link, and a party shares voice, so joining asks first.
-    void uiConfirm(t('Вступить в пати {code}?', { code: prettyPartyCode(code) }), {
+    // Ребёнку не нужен код: одна строка, одна кнопка, после входа — «{ник} с тобой» (владелец 06.12.2026).
+    void uiConfirm(t('Друг зовёт в компанию'), {
       title: 'Millida',
-      confirmLabel: t('Вступить'),
+      confirmLabel: t('Войти'),
       danger: false,
     }).then((ok) => {
-      if (ok) void joinPartyByCode(code).catch(() => {})
+      if (!ok) return
+      void joinPartyByCode(code)
+        .then((p) => {
+          if (!p) return
+          setScreen('play')
+          const lead = p.members.find((m) => m.userId === p.leaderId)
+          showToast(t('{nick} с тобой', { nick: lead?.nickname || t('Друг') }))
+        })
+        .catch(() => {})
     })
     return
   }

@@ -1,0 +1,10 @@
+/* Крестик «Закрыть» — единый для всех окон (приказ владельца 10.12.2026).
+   Кнопка — обычная пиксельная .btn кита: срез угла и рамка от неё же. */
+.modal:has(> .mx-close) { position: relative; }
+.btn.mx-close { position: absolute; top: 12px; right: 12px; z-index: 3; width: 34px; padding: 0; justify-content: center; }
+.btn.mx-close svg { width: 16px; height: 16px; }
+.modal > .mx-close ~ h3,
+.modal > .mx-close + * > h3:first-child { padding-right: 44px; }
+/* Страница сборки — тоже окно: крестик в углу шапки, шапка не залезает под него. */
+.instance-shell { position: relative; }
+#bsModal .inst-head { padding-right: 64px; }

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { throttleTail } from '../../lib/throttleTail'
 import { ACCENT_EVENT, accentBase, shade } from '../../lib/accent'
-import { currentDeviceTier, currentSceneFpsCap, maxCanvasPixelRatio } from '../../lib/deviceTier'
+import { currentDeviceTier, currentSceneFpsCap, fieldPixelRatio } from '../../lib/deviceTier'
 import { onRenderGate, renderLive } from '../../lib/renderGate'
 import { gpuLite } from '../../lib/gpuLite'
 import { liteOn, onLiteChange } from '../../lib/liteMode'
@@ -318,7 +318,7 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
       }
       // Два холста во всё окно: при DPR 2 это ~40 МБ видеопамяти. Пиксель-арт
       // выше 1.5 не выигрывает, в лёгкой графике — 1; слабые устройства режут сильнее.
-      const dpr = lite ? 1 : Math.min(window.devicePixelRatio || 1, 1.5, maxCanvasPixelRatio(currentDeviceTier()))
+      const dpr = fieldPixelRatio(r.width, r.height, window.devicePixelRatio || 1, currentDeviceTier(), lite)
       scene = build(r.width, r.height, dpr, !!cv.closest('.lobby'), backdrop, fit, look)
       cv.width = scene.W
       cv.height = scene.H
