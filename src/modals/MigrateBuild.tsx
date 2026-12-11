@@ -1,3 +1,4 @@
+import { ModalX } from '../components/ModalX'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Select } from '../components/Select'
@@ -98,6 +99,7 @@ export function MigrateBuildModal() {
       {...backdropClose(close)}
     >
       <div className="modal mw-lg" style={{ maxHeight: '88%' }}>
+        <ModalX onClick={close} />
         <h3>{t('Перенос сборки на другую версию')}</h3>
         <div className="sub">
           {t('Соберём копию «{name}» под другую версию Minecraft: миры, конфиги и настройки скопируем, а каждому моду подберём файл под новую версию. Исходная сборка останется как есть.', { name: profile ?? '' })}

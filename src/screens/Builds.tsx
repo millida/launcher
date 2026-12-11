@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { MilliSays } from '../components/ogonek/MilliSays'
 import { Icon } from '../components/Icon'
 import { tx, useT } from '../i18n'
 import { BuildCard } from '../components/BuildCard'
@@ -278,23 +279,17 @@ export function Builds({ on }: { on: boolean }) {
           </>
         ) : (
           <div className="card bx-empty">
-            <span className="bx-stack lg" aria-hidden="true">
-              <img src="/block-icons/Block7Millida.png" alt="" />
-              <img src="/block-icons/Block45Millida.png" alt="" />
-              <img src="/block-icons/Block35Millida.png" alt="" />
-            </span>
-            <b className="bx-empty-title">{t('Создай первую сборку')}</b>
-            <div className="bx-empty-acts">
+            <MilliSays state="wave" text={t('Соберём первую сборку?')}>
               <button className="btn md primary" data-sound="open" onClick={() => openModal('nbModal')}>
-                <Icon id="i-plus" /> {t('Новая сборка')}
+                <Icon id="i-plus" /> {t('Новая')}
               </button>
               <button className="btn md secondary" onClick={() => setScreen('mods')}>
-                <Icon id="i-blocks" /> {t('Готовые сборки')}
+                <Icon id="i-blocks" /> {t('Готовые')}
               </button>
               <button className="btn md secondary" data-sound="open" onClick={() => openModal('impModal')}>
                 <Icon id="i-download" /> {t('Импорт')}
               </button>
-            </div>
+            </MilliSays>
           </div>
         )}
       </div>

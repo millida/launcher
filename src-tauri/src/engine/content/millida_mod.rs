@@ -22,8 +22,13 @@ fn mod_base_allowed(base: &str) -> bool {
 }
 const FILE_PREFIX: &str = "millida-mod-";
 
+/// Our jar under any name it reached the build with: the launcher writes `millida-mod-…`, a
+/// hand-dropped test copy comes as `test-millida-mod-…-release.jar`. 09.12.2026 such a copy (0.2.54)
+/// sat next to nothing the launcher counted as ours, survived every launch and the game started on
+/// it while the channel was on 0.2.89: a jar the launcher does not recognise is a jar it never replaces.
 pub(crate) fn is_millida_mod_file(name: &str) -> bool {
-    name.starts_with(FILE_PREFIX) && name.ends_with(".jar")
+    let n = name.to_ascii_lowercase();
+    n.ends_with(".jar") && (n.starts_with(FILE_PREFIX) || n.contains(&format!("-{FILE_PREFIX}")) || n.contains(&format!("_{FILE_PREFIX}")))
 }
 
 #[derive(serde::Serialize, Default, Clone)]
@@ -241,7 +246,7 @@ fn installed_jars(profile: &str) -> Vec<String> {
     let mut out: Vec<String> = entries
         .flatten()
         .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| n.starts_with(FILE_PREFIX) && n.ends_with(".jar"))
+        .filter(|n| is_millida_mod_file(n))
         .collect();
     out.sort();
     out
@@ -1797,6 +1802,22 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// file name -> whether the launch treats it as our jar (replaces it, removes extra copies)
+    #[test]
+    fn a_hand_dropped_copy_of_our_jar_is_still_ours() {
+        let cases = [
+            ("millida-mod-fabric-1.21.11-0.2.89.jar", true, "the name the launcher writes"),
+            ("test-millida-mod-fabric-1.21.11-0.2.54-release.jar", true, "09.12: a test copy loaded instead of the channel's 0.2.89"),
+            ("Millida-Mod-fabric-1.21.11-0.2.55.jar", true, "case does not hide it"),
+            ("millida-mod-fabric-1.21.11-0.2.89.jar.disabled", false, "a switched-off file is not loaded"),
+            ("sodium-fabric-0.8.14+mc1.21.11.jar", false, "someone else's mod"),
+            ("notmillida-mod-x.jar", false, "only a separate word, not a substring of another name"),
+        ];
+        for (name, want, why) in cases {
+            assert_eq!(is_millida_mod_file(name), want, "{name}: {why}");
+        }
+    }
+
     /// stable list, beta list -> which version the testing channel installs. Leaving the
     /// channel is covered by `manifest` itself: with the setting off the beta list is not read.
     #[test]
@@ -2102,7 +2123,7 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| n.starts_with(FILE_PREFIX) && n.ends_with(".jar"))
+            .filter(|n| is_millida_mod_file(n))
             .collect();
         ours.sort();
 

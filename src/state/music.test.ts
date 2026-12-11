@@ -279,3 +279,10 @@ test('«предыдущий» с первого трека уходит на п
   useMusic.getState().prev()
   expect(useMusic.getState().index).toBe(mus.RADIO.length - 2)
 })
+
+test('у PLUS и Diamond радио открывается своим треком, у остальных — первым', () => {
+  const title = (theme?: string) => mus.RADIO[mus.startIndex(mus.RADIO, theme)]?.title
+  expect(title()).toBe('Первый блок')
+  expect(title('plus')).toBe('Золотой час')
+  expect(title('diamond')).toBe('Грань')
+})

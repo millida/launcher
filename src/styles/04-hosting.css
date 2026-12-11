@@ -243,3 +243,8 @@
   .host-notify-k{min-width:auto}
   .host-set-grid{grid-template-columns:1fr}
 }
+
+.plan-free-link{display:block;margin:12px auto 0;padding:6px 0;font-size:13px;color:var(--m-fg-subtle);background:none;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.plan-free-link:hover{color:var(--m-fg-muted)}
+.prm-free-link{align-self:center;padding:4px 6px;font-size:13px;color:var(--m-fg-subtle);background:none;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.prm-free-link:hover{color:var(--m-fg-muted)}

@@ -47,13 +47,15 @@ function Trust() {
   )
 }
 
-export function SecurityInfo({ onBack }: { onBack: () => void }) {
+export function SecurityInfo({ onBack }: { onBack?: () => void }) {
   const t = useT()
   return (
     <div className="sec-info">
-      <button className="btn sm ghost" onClick={onBack} style={{ alignSelf: 'flex-start', marginBottom: '12px' }}>
-        <Icon id="i-chev-l" /> {t('Назад')}
-      </button>
+      {onBack ? (
+        <button className="btn sm ghost" onClick={onBack} style={{ alignSelf: 'flex-start', marginBottom: '12px' }}>
+          <Icon id="i-chev-l" /> {t('Назад')}
+        </button>
+      ) : null}
       <div className="sec-info-scroll">
         <Trust />
         {SEC_SECTIONS.map((s) => (
