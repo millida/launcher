@@ -7,6 +7,7 @@
 //!   server takes anonymous connections only from the launcher's own User-Agent;
 //! - a signed-in launcher whose window is unloaded under the game keeps the account online in `lp:*`
 //!   the same way the page did, with the presence beat as the RPC `launcher:presence` on a change.
+//!   The same socket rings incoming calls while there is no page (call_ring.rs).
 //!
 //! Any refusal, a server that does not know any of this yet, or no connection at all answers
 //! `Outcome::Http`: the caller sends the same body over HTTP, exactly as before.
@@ -29,6 +30,7 @@ const SOCKET_HOST: &str = "api.millida.net";
 const CLIENT_NAME: &str = "launcher";
 const GUEST_CHANNEL: &str = "ll:";
 const ACCOUNT_CHANNEL: &str = "lp:";
+const PERSONAL_CHANNEL: &str = "personal:#";
 /// Malformed connect data: the server will refuse it again, so the guest socket stays off for this run.
 const BAD_DATA: [u64; 2] = [1400, 4400];
 const TOKEN_EXPIRED: u64 = 109;
@@ -395,6 +397,9 @@ where
                         renew_at = renew_time(&result);
                         let allowed = session.mode == Mode::Guest || session.presence;
                         session.link.track(conn, allowed && subscribed_to(&result, channel));
+                        if session.mode == Mode::Account {
+                            crate::call_ring::catch_up();
+                        }
                         continue;
                     }
                     if id > 0 && Some(id) == refresh_id {
@@ -440,6 +445,12 @@ fn push(session: &Session<'_>, conn: u64, channel: &str, push: &Value) -> Option
         return Some(if terminal(code) { End::Refused(code) } else { End::Dropped });
     }
     let on = push.get("channel").and_then(Value::as_str).unwrap_or_default();
+    if session.mode == Mode::Account && on.starts_with(PERSONAL_CHANNEL) {
+        if let Some(data) = push.get("pub").and_then(|p| p.get("data")) {
+            crate::call_ring::pushed(data);
+        }
+        return None;
+    }
     if !on.starts_with(channel) {
         return None;
     }
@@ -534,11 +545,9 @@ async fn session(link: &Link, mode: Mode, guest_off: bool) -> End {
             (guest_hello(&id, version, os_name()), false, None)
         }
         Mode::Account => {
+            // Without socket presence the connection is still held: incoming calls ring through it (call_ring.rs).
             let Some(grant) = account_grant().await else { return End::Refused(0) };
-            if !grant.presence {
-                return End::Refused(0);
-            }
-            (account_hello(&grant.token, version), true, Some(renewer()))
+            (account_hello(&grant.token, version), grant.presence, Some(renewer()))
         }
     };
     let ws = match open_socket().await {

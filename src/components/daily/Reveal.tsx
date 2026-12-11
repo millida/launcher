@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ModalX } from '../ModalX'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { playSound } from '../../lib/sound'
@@ -261,6 +262,9 @@ export function Reveal({
         if (opened && !finished) setShown(beats.length)
       }}
     >
+      <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
+        <ModalX onClick={onDone} esc />
+      </div>
       {chest ? (
         <div className="rv-stage">
           <Chest3D tier={tier} mode={mode} framing="reveal" onOpened={onOpened} holdShelf />

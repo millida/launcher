@@ -285,3 +285,51 @@
 .ivp .bp-node.done .bp-day { background-color: #24452a; }
 .ivp .bp-col.ms .bp-day { background-color: #ffc933; color: #3a2400; }
 .ivp .bp-col.today .bp-day { min-width: 44px; height: 36px; font-size: 18px; background-color: var(--m-accent); color: var(--px-on-accent); }
+
+/* «Пригласить»: что получает каждый, как далеко ступень, куда отправить ссылку. Плоские плашки без обводок. */
+.inv-hero { gap: 14px; }
+.inv-bonuses {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 8px;
+}
+.inv-bonus {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  min-width: 0;
+  background: var(--m-inset);
+}
+.inv-bonus.me { background: var(--m-accent-soft); }
+.inv-bonus-cap {
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--m-fg-subtle);
+}
+.inv-bonus-big { display: flex; align-items: center; gap: 8px; }
+.inv-bonus-big b { font-size: 34px; line-height: 1; font-weight: 900; color: var(--m-accent); font-variant-numeric: tabular-nums; }
+.inv-bonus small { font-size: 12.5px; font-weight: 650; color: var(--m-fg-subtle); }
+.inv-bonus-gifts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.inv-bonus-gift {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px;
+  text-align: center;
+  color: var(--m-accent);
+  background: var(--m-surface);
+}
+.inv-bonus-gift svg { width: 26px; height: 26px; }
+.inv-bonus-gift b { font-size: 12.5px; font-weight: 800; color: var(--m-fg); }
+.inv-goal { display: flex; flex-direction: column; gap: 8px; }
+.inv-goal-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.inv-goal-n { font-size: 22px; font-weight: 900; color: var(--m-fg); font-variant-numeric: tabular-nums; }
+.inv-goal-n i { font-style: normal; color: var(--m-fg-subtle); }
+.inv-goal-reward { font-size: 13.5px; font-weight: 800; color: var(--m-accent); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-goal-bar { display: block; height: 10px; background: var(--m-inset); }
+.inv-goal-bar i { display: block; height: 100%; background: var(--m-accent); }
+@media (max-width: 760px) { .inv-bonuses { grid-template-columns: 1fr; } }

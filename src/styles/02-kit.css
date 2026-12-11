@@ -330,7 +330,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .msg-act:hover{color:var(--m-accent)}
 .msg-act svg{width:14px;height:14px}
 .msg-reactions{display:flex;flex-wrap:wrap;gap:4px;max-width:82%}
-.msg-reaction{display:flex;align-items:center;gap:3px;padding:2px 7px;border-radius:var(--m-r-pill);border:1px solid var(--m-border);background:var(--m-surface-2);color:var(--m-fg-subtle);font-size:11.5px;line-height:1.5;cursor:pointer;font-variant-numeric:tabular-nums}
+.msg-reaction{min-height:24px;display:flex;align-items:center;gap:3px;padding:2px 7px;border-radius:var(--m-r-pill);border:1px solid var(--m-border);background:var(--m-surface-2);color:var(--m-fg-subtle);font-size:11.5px;line-height:1.5;cursor:pointer;font-variant-numeric:tabular-nums}
 .msg-reaction:hover{border-color:var(--m-border-strong)}
 .msg-reaction.on{border-color:var(--m-accent);background:var(--m-accent-soft);color:var(--m-fg)}
 /* Контекстное меню карточки сборки — та же панель, что у меню сообщения:
@@ -724,8 +724,8 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .wp-row{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding:0 2px}
 .wp-row .lab{font-size:13px;font-weight:600}
 /* Toggle */
-.tgl{width:38px;height:22px;border-radius:var(--m-r-pill);background:var(--m-inset);position:relative;cursor:pointer;transition:background var(--m-t-base);flex-shrink:0}
-.tgl::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--m-fg-subtle);transition:all var(--m-t-base) var(--m-ease-move)}
+.tgl{width:38px;height:24px;border-radius:var(--m-r-pill);background:var(--m-inset);position:relative;cursor:pointer;transition:background var(--m-t-base);flex-shrink:0}
+.tgl::after{content:"";position:absolute;top:4px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--m-fg-subtle);transition:all var(--m-t-base) var(--m-ease-move)}
 .tgl.on{background:var(--m-accent)}
 .tgl.on::after{left:19px;background:var(--m-accent-fg)}
 /* Selection checkbox: a distinct shape from the on/off toggle in the same row.

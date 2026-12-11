@@ -131,6 +131,7 @@
 }
 .hub-pane .ph-card:not(.skel-card):not(.ph-mt):not(.fy-more):not(.hh-cont2):not(.ph-st) > .ph-card-body b {
   font: 900 17px/1.08 var(--m-font); letter-spacing: -.01em; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, .55);
+  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
 .hub-pane .ph-card:not(.skel-card):not(.ph-mt):not(.fy-more):not(.hh-cont2):not(.ph-st) .ph-card-meta { font: 700 12px/1.1 var(--m-font); color: rgba(255, 255, 255, .78); }
 .hub-pane .ph-card:not(.skel-card):not(.ph-mt):not(.fy-more):not(.hh-cont2):not(.ph-st):hover { background: var(--m-inset); }
@@ -214,6 +215,7 @@
 /* У своих сборок значок не затемняем: тень только под названием. */
 .hub-pane .ph-mine > .ph-card-art::after { background: linear-gradient(0deg, rgba(4,6,5,.9) 0%, rgba(4,6,5,.5) 30%, rgba(4,6,5,0) 48%) !important; }
 .ph-mine-acts .ph-mine-ed { width: 32px; padding: 0; justify-content: center; }
+:root:root .ph-mine-acts .btn.sm.ph-mine-ed { padding-inline: 0; }
 .hub-pane .ph-mine-acts ~ .ph-mine-more, .hub-pane .ph-mine:hover .ph-mine-more { top: 6px; right: 6px; z-index: 5; }
 .hub-pane .ph-mine .ph-card-art :is(.ph-mine-acts, .ph-mine-more) svg { transform: none; max-height: none; width: 15px; height: 15px; }
 /* Сборка со своей картинкой (PrisonRPG, OneBlock): картинка на всю обложку, без сдвига и обрезки по высоте. */

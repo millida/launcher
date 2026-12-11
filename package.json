@@ -1,7 +1,7 @@
 {
   "name": "millida-launcher",
   "private": true,
-  "version": "2.20.0",
+  "version": "2.20.24",
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {

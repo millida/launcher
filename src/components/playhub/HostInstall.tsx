@@ -1,3 +1,4 @@
+import { ModalX } from '../ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
@@ -344,6 +345,7 @@ export function HostInstall({
     <>
       <div className="modal-bg open vis" {...backdropClose(() => !busy && onClose())}>
         <div className="modal mw-sm hi">
+          <ModalX onClick={onClose} disabled={busy} />
           <h3>{heading}</h3>
           <span className="sub">{target.title}</span>
           {body}

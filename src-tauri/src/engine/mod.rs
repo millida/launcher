@@ -21,7 +21,7 @@ pub struct Auth { pub token: String, pub uuid: String, pub xuid: String, pub ygg
 
 /// What the webview may say about a launch: which account to play as, never the
 /// credentials themselves.
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthArgs {
     pub kind: Option<String>,
@@ -50,6 +50,12 @@ pub(crate) fn emit_progress(app: &AppHandle, stage: &str, pct: f32, msg: &str) {
 /// The launch continues, but not exactly as requested.
 fn warn(app: &AppHandle, msg: &str) {
     let _ = app.emit("launch-warning", msg.to_string());
+}
+
+/// The launch goes without our mod because it crashed this build: the toast carries the build so it
+/// can lead the player to the mods tab, where the mod is turned back on.
+fn warn_own_mod_off(app: &AppHandle, profile: &str, msg: &str) {
+    let _ = app.emit("launch-own-mod-off", serde_json::json!({ "profile": profile, "message": msg }));
 }
 
 /// The launch continues, but the build has several loading screens and the player has to keep one:

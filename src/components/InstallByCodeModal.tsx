@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { fmtSize } from '../lib/format'
@@ -72,6 +73,7 @@ export function InstallByCodeModal({ onClose, initialCode = '' }: Props) {
   return (
     <div className="modal-bg open vis" {...backdropClose(onClose)}>
       <div className="modal mw-sm">
+        <ModalX onClick={onClose} />
         <div className="crash-head">
           <span className="crash-ic ok">
             <Icon id="i-download" />

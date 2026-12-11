@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { backdropClose } from '../lib/dismiss'
 import { cropScreenshot, type Screenshot } from '../ipc/commands'
@@ -66,6 +67,7 @@ export function ShotCrop({ shot, src, onClose, onSaved }: { shot: Screenshot; sr
   return (
     <div className="modal-bg open vis" style={{ zIndex: 965 }} {...backdropClose(onClose)}>
       <div className="modal mw-xl shot-crop" role="dialog" aria-modal="true" aria-label={t('Обрезать скриншот')}>
+        <ModalX onClick={onClose} />
         <h3>{t('Обрезать скриншот')}</h3>
         <div
           className="shot-crop-stage"

@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { openMilli } from '../state/milli'
 import { Icon } from './Icon'
@@ -17,6 +18,7 @@ import { crashAskBody, crashDisableOffers } from '../lib/crashAi'
 import { milliCrash } from '../lib/milli'
 import { useHasMillida } from '../state/auth'
 import { Milli } from './milli/Milli'
+import { Ogonek } from './ogonek/Ogonek'
 import { crashWhy, isModCrash } from '../lib/crashWhy'
 import { exactCrashFix } from '../lib/liveLog'
 import { t, tx, useT } from '../i18n'
@@ -80,7 +82,9 @@ export function CrashModal() {
       {...backdropClose(close)}
     >
       <div className="modal mw-sm">
+        <ModalX onClick={close} />
         <div className="crash-head">
+          {/* Шапка — наш 3D-значок; Милли только на кнопке «Починить с Милли» (владелец 06.12, третий круг). */}
           <span className="crash-ic">
             <Icon id="i-alert" />
           </span>
@@ -179,7 +183,8 @@ export function CrashModal() {
                       .catch(failed)
                   }}
                 >
-                  {acting === a.kind + (a.arg ?? '') ? t('Делаем…') : tx(a.label)}
+                  <Icon id={a.kind === 'share-log' ? 'i-link' : a.kind === 'open-url' ? 'i-ext' : 'i-wrench'} />
+                  <span className="crash-fix-label">{acting === a.kind + (a.arg ?? '') ? t('Делаем…') : tx(a.label)}</span>
                 </button>
               ))}
           </div>
@@ -224,7 +229,7 @@ export function CrashModal() {
                 .finally(() => setRepairing(false))
             }}
           >
-            <Icon id="i-restart" /> {repairing ? t('Чиним…') : t('Починить сборку')}
+            <Icon id="i-wrench" /> {repairing ? t('Чиним…') : t('Починить сборку')}
           </button>
           {/* Автопочинка через Милли (09.10.2026): она объясняет причину и сама применяет исправления ядра. */}
           <button
@@ -232,7 +237,7 @@ export function CrashModal() {
             data-track="crash_milli"
             onClick={repairWithMilli}
           >
-            <Icon id="i-sparkle" /> {t('Починить с Милли')}
+            <Ogonek state="stand" cell={1} className="crash-btn-ogk" /> {t('Починить с Милли')}
           </button>
           {/* Лог не назвал мод: мастер найдёт виновника выключением половин (modals/BisectWizard). */}
           {(!info.kind || info.kind === 'unknown' || info.kind === 'mod_loading') && !hasMainFix && info.profile ? (
@@ -289,10 +294,10 @@ export function CrashModal() {
                 void import('./liveLogStore').then((m) => m.openLiveLog())
               }}
             >
-              <Icon id="i-list" /> {t('Лог')}
+              <Icon id="i-terminal" /> {t('Лог')}
             </button>
             <button className="btn md ghost" onClick={close}>
-              {t('Закрыть')}
+              <Icon id="i-cross" /> {t('Закрыть')}
             </button>
           </div>
         </div>
