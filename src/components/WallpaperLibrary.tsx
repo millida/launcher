@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { convertFileSrc } from '../ipc/commands'
 import { backdropClose } from '../lib/dismiss'
@@ -303,11 +304,9 @@ export function WallpaperLibrary() {
   return (
     <div className="modal-bg open vis" style={{ zIndex: 960 }} {...backdropClose(closeWallpaperLibrary)}>
       <div className="modal mw-lg wplib" role="dialog" aria-modal="true" aria-label={t('Библиотека фонов')}>
+        <ModalX onClick={closeWallpaperLibrary} />
         <div className="wplib-head">
           <h3>{t('Библиотека фонов')}</h3>
-          <button className="btn sm ghost wplib-x" aria-label={t('Закрыть')} onClick={closeWallpaperLibrary}>
-            <Icon id="i-x" />
-          </button>
         </div>
         <div className="wplib-bar">
           <Segs<LibraryTab> value={tab} options={tabs} onPick={(v) => useWallpaperLibrary.setState({ tab: v })} />

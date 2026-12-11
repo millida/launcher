@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { openHosting, useMyServerCount } from '../../state/hostingEntry'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { Icon } from '../Icon'
@@ -567,12 +568,18 @@ export function useMyBuilds(profiles: Profile[]): Profile[] {
 export function PlayhubBar() {
   const t = useT()
   const have = useProfiles((s) => s.profiles.map((p) => p.name).join('\n'))
+  const nServers = useMyServerCount()
   return (
     <span className="ph-bar">
       {/* «Импорт» мельче «Новой сборки» — не перетягивает внимание (17:24). */}
       <span className="ph-bar-imp">
         <TakeAllCard have={have ? have.split('\n') : []} bar />
       </span>
+      {nServers ? (
+        <button className="btn md secondary" data-sound="open" data-track="hub_my_servers" onClick={() => openHosting('hub_bar')}>
+          {t('Мои серверы · {n}', { n: nServers })}
+        </button>
+      ) : null}
       <button className="btn md primary" data-sound="open" data-track="new_build" onClick={() => openModal('nbModal')}>
         <Icon id="i-plus" /> {t('Новая сборка')}
       </button>

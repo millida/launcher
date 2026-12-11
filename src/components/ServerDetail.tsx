@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { honestOnline } from '../lib/onlineHonest'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
@@ -72,6 +73,7 @@ export function ServerDetail() {
         data-kind="server"
         data-id={sv.slug || sv.ip || undefined}
       >
+        <ModalX onClick={close} />
         <div className="srv-detail-banner">
           {sv.banner ? (
             <img src={sv.banner} alt="" onError={(e) => e.currentTarget.remove()} />
@@ -84,9 +86,6 @@ export function ServerDetail() {
               ))}
             </span>
           ) : null}
-          <button className="srv-detail-close" data-sound="close" data-track="close" onClick={close} aria-label={t('Закрыть')}>
-            <Icon id="i-x" />
-          </button>
         </div>
 
         <div className="srv-detail-body">

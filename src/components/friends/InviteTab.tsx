@@ -17,6 +17,7 @@ import {
 import type { InviteOverview } from '../../lib/referrals'
 import { FRIENDS_TAB_EVENT } from './friendsView'
 import { INVITEE_GIFTS } from '../../lib/inviteGifts'
+import { InviteHero } from './InviteHero'
 import '../../styles/pixel/invite.css'
 import { useT } from '../../i18n'
 
@@ -201,28 +202,14 @@ export function InviteTab({ on }: { on: boolean }) {
         </Suspense>
       ) : null}
 
-      <div className="card inv-card">
-        <div className="inv-title">
-          <Icon id="i-users" />
-          {t('Пригласи друга — получи PLUS')}
-        </div>
-        <div className="inv-code-row">
-          <span className="inv-code" data-private>
-            {data.code}
-          </span>
-          <button className="btn sm primary" data-track="invite_copy_link" onClick={() => void copy(data.link, t('Ссылка'))}>
-            <Icon id="i-link" />
-            {t('Копировать ссылку')}
-          </button>
-          <button className="btn sm secondary" data-track="invite_copy_code" onClick={() => void copy(data.code, t('Код'))}>
-            <Icon id="i-copy" />
-            {t('Код')}
-          </button>
-        </div>
-        <p className="faint-note inv-rule">
-          {t('+{days} PLUS за друга · {hours} ч за {n} дня', { days: daysText(data.perFriendPlusDays), hours, n: data.rules.playDays })}
-        </p>
-      </div>
+      <InviteHero data={data} onCopy={(text, what) => void copy(text, what)} />
+      <p className="faint-note inv-rule">
+        {/* «+1 день PLUS за друга · 2 ч за 2 дня» над ступенью «3 дня PLUS» не говорило, кто играет и что
+            с чем связано (Максим Руденко, 07.12.2026). */}
+        {data.rules.playDays <= 1
+          ? t('Друг наиграл {hours} ч — тебе +{days} PLUS.', { days: daysText(data.perFriendPlusDays), hours })
+          : t('Друг засчитывается, когда наиграет {hours} ч за {n} дня. За каждого такого друга тебе +{days} PLUS, а ступени ниже открываются по числу засчитанных друзей.', { days: daysText(data.perFriendPlusDays), hours, n: data.rules.playDays })}
+      </p>
 
       <Suspense fallback={<div className="card inv-card fr-skel" style={{ height: 300 }} />}>
         <InviteTrack data={data} />
@@ -234,11 +221,13 @@ export function InviteTab({ on }: { on: boolean }) {
       ) : null}
       {data.pending > 0 ? (
         <p className="faint-note inv-rule">
-          {t('Ещё не засчитаны: {friends}. Друг засчитывается, когда наиграет {hours} ч за {n} дня.', {
-            friends: friendsText(data.pending),
-            hours,
-            n: data.rules.playDays,
-          })}
+          {data.rules.playDays <= 1
+            ? t('Не засчитаны: {friends}. Дождись {hours} ч игры — и PLUS твой.', { friends: friendsText(data.pending), hours })
+            : t('Ещё не засчитаны: {friends}. Друг засчитывается, когда наиграет {hours} ч за {n} дня.', {
+                friends: friendsText(data.pending),
+                hours,
+                n: data.rules.playDays,
+              })}
         </p>
       ) : null}
 

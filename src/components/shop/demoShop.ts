@@ -69,8 +69,9 @@ export const v3Price = (p: number) => Math.round((p * 7) / 5 / 10) * 10
 /** Уровень подписки демо-игрока: `&plus=plus|diamond`, иначе подписки нет. */
 export function demoTier(): ShopTier {
   try {
-    const v = new URLSearchParams(location.search).get('plus')
-    return v === 'diamond' ? 'DIAMOND' : v === 'plus' ? 'PLUS' : null
+    const q = new URLSearchParams(location.search)
+    const v = q.get('plus') ?? q.get('pass')
+    return v === 'diamond' ? 'DIAMOND' : v === 'plus' || v === 'ending' ? 'PLUS' : null
   } catch {
     return null
   }
@@ -614,7 +615,9 @@ export function demoEconomy(deps: {
     if (!w || s.owned.has(w.item.code)) return fail('not craftable')
     if (s.workshop.shards < w.cost) return fail('http 402')
     s.workshop.shards -= w.cost
-    return { shards: s.workshop.shards, item: w.item, fragments: addDemoFragments(s, w.item) }
+    s.owned.add(w.item.code)
+    w.owned = true
+    return { shards: s.workshop.shards, item: w.item, owned: true }
   }
 
   /** Половина фрагментов вещи, не выше need − 1: так служба выдаёт бывшие бесплатные вещи. */

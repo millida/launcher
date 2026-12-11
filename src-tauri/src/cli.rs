@@ -6,6 +6,44 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::Emitter;
 
+#[cfg(any(target_os = "linux", all(unix, test)))]
+fn appimage_link_entry(executable: &std::path::Path) -> Option<String> {
+    let path = executable.to_str()?;
+    if !executable.is_absolute() || path.contains(['\n', '\r', '=']) {
+        return None;
+    }
+    let quoted = path.replace('\\', r"\\\\").replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$").replace('%', "%%");
+    Some(format!("[Desktop Entry]\nType=Application\nName=Millida Launcher\nNoDisplay=true\nExec=\"{quoted}\" %u\nMimeType=x-scheme-handler/millida;\n"))
+}
+
+/// Tauri's registration launches system tools with the AppImage's bundled GTK and readline.
+/// Keep its desktop entry name, but start the same tools with the host's environment.
+#[cfg(target_os = "linux")]
+pub(crate) fn register_appimage_links(app: &tauri::AppHandle, executable: &std::path::Path) {
+    use std::process::Command;
+    use tauri::Manager;
+
+    let (Some(entry), Ok(data)) = (appimage_link_entry(executable), app.path().data_dir()) else { return };
+    let applications = data.join("applications");
+    const ENTRY: &str = "millida-launcher-handler.desktop";
+    std::thread::spawn(move || {
+        if crate::engine::write_bytes_atomic(&applications.join(ENTRY), entry.as_bytes()).is_err() {
+            return;
+        }
+        let _ = crate::engine::outside_appimage(Command::new("update-desktop-database").arg(&applications)).status();
+        let _ = crate::engine::outside_appimage(Command::new("xdg-mime").args(["default", ENTRY, "x-scheme-handler/millida"])).status();
+    });
+}
+
+#[cfg(all(unix, test))]
+#[test]
+fn appimage_link_paths_are_quoted_as_one_executable() {
+    use std::path::Path;
+    let entry = appimage_link_entry(Path::new("/home/kit/100% ready.AppImage")).unwrap();
+    assert!(entry.contains("Exec=\"/home/kit/100%% ready.AppImage\" %u\n"));
+    assert!(appimage_link_entry(Path::new("/tmp/game\nTerminal=true")).is_none());
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliAction {

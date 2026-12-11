@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { backdropClose } from '../lib/dismiss'
@@ -29,6 +30,7 @@ export function LagCard() {
   return (
     <div className="modal-bg open vis" style={{ zIndex: 205 }} {...backdropClose(dismissLag)}>
       <div className="modal mw-sm" role="dialog" aria-labelledby="lag-title">
+        <ModalX onClick={dismissLag} />
         <div className="crash-head">
           <span className="crash-ic">
             <Icon id="i-alert" />

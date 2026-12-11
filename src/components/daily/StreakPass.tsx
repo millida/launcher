@@ -1,3 +1,4 @@
+import { useEscClose } from '../ModalX'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
@@ -177,6 +178,7 @@ function FireOut({
   onClose: () => void
 }) {
   const t = useT()
+  useEscClose(onClose)
   const burn = ladder.burn!
   const lost = lostRewards(ladder, own)
   const sum = lost.reduce((n, l) => n + stepValue([l.reward]).value, 0)

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useShopGiftReady } from '../shop'
 import { dailyReady, useDaily } from '../../state/daily'
-import { api, hasMillidaAccount } from '../../lib/api'
+import { hasMillidaAccount } from '../../lib/api'
+import { abArm } from '../../lib/abArm'
+import { friendsTileMode } from '../../lib/hostingEntry'
+import { myServerCount, noteHostingEntry, openHosting } from '../../state/hostingEntry'
 import { track } from '../../lib/telemetry'
 import { useUi } from '../../state/ui'
 import { useAccounts } from '../../state/accounts'
@@ -10,9 +13,10 @@ import { ladderOf } from '../daily/streak'
 import { useCountdown } from '../daily/useCountdown'
 import { useCalendarAutoOpen } from '../daily/calendarAuto'
 import { calendarTileText } from '../daily/calendarTile'
-import { openPvp } from '../../state/pvp'
 import '../../styles/pixel/hubtile.css'
 import { useT } from '../../i18n'
+import { quickFreeServer } from '../../state/playInviteCreate'
+import { showLogin } from '../../lib/session'
 
 /**
  * Плитка раздела под сундуком лобби (23.09.2026, «сделайте всё остальное
@@ -27,15 +31,13 @@ import { useT } from '../../i18n'
  * - подпись — на плотной плашке поверх низа арта, одна строка;
  * - в покое ничего не движется, на наведении арт подпрыгивает ступенями.
  */
-export type HubTileKind = 'shop' | 'server' | 'daily' | 'wardrobe' | 'pvp'
+export type HubTileKind = 'shop' | 'server' | 'daily' | 'wardrobe'
 
 const ART: Record<HubTileKind, string> = {
   shop: '/lobby/skins@2x.png',
   server: '/lobby/duo@2x.webp',
   daily: '/lobby/daily@2x.png',
   wardrobe: '/lobby/capes@2x.png',
-  // PvP — свой раздел лаунчера (12.10.2026): герой с мечом из рендеров тир-листа.
-  pvp: '/mode-art/kit-rigs/sword.webp',
 }
 
 /** Свой скин уже открывали — «!» на «Моём скине» гаснет. */
@@ -48,11 +50,7 @@ const skinSeen = () => {
   }
 }
 
-function go(kind: HubTileKind) {
-  if (kind === 'pvp') {
-    openPvp('play')
-    return
-  }
+function go(kind: HubTileKind, src = 'lobby_tile') {
   if (kind === 'wardrobe') {
     try {
       localStorage.setItem(SKIN_SEEN_KEY, '1')
@@ -60,9 +58,21 @@ function go(kind: HubTileKind) {
     useUi.getState().setScreen('skins')
     return
   }
-  const screen = kind === 'shop' ? 'rubies' : 'hosting'
-  if (kind === 'server') track('hosting_open', {})
-  useUi.getState().setScreen(screen)
+  if (kind === 'server') {
+    track('hosting_open', {})
+    // Новичок без сервера попадает в выбор тарифа: платные первыми, бесплатный — мелкой ссылкой внизу (приказ 09.12.2026).
+    if (src === 'tile_friends_host') {
+      if (!hasMillidaAccount()) {
+        noteHostingEntry(src)
+        return showLogin('hosting')
+      }
+      void quickFreeServer(src)
+      return
+    }
+    openHosting(src)
+    return
+  }
+  useUi.getState().setScreen('rubies')
 }
 
 
@@ -96,16 +106,25 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
   useCalendarAutoOpen()
   // «Создать сервер», а у кого сервер уже есть — «Мои серверы» (правка 21:24).
   const [servers, setServers] = useState(0)
+  const [known, setKnown] = useState(false)
   useEffect(() => {
-    if (kind !== 'server' || !hasMillidaAccount()) return
+    if (kind !== 'server') return
     let alive = true
-    api<unknown>('/hosting/servers/me')
-      .then((l) => alive && setServers(Array.isArray(l) ? l.length : 0))
+    myServerCount()
+      .then((n) => {
+        if (!alive) return
+        // Без аккаунта Millida серверов нет: плитка зовёт создать сервер (вход — по нажатию).
+        if (n === null) n = hasMillidaAccount() ? null : 0
+        if (n === null) return
+        setServers(n)
+        setKnown(true)
+      })
       .catch(() => {})
     return () => {
       alive = false
     }
   }, [kind])
+  const hostTile = kind === 'server' && !daily && friendsTileMode(abArm('host_friends_tile'), known ? servers : null) === 'host'
   const gift = shop && shopGift
   const skin = kind === 'wardrobe'
   const skinNew = skin && !skinSeen()
@@ -114,8 +133,7 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
   // скин (правка владельца 23.09.2026, 21:31).
   // Хостинг продаётся через друзей (владелец 24.09.2026, 13:33): плитка зовёт
   // играть вместе, а не «Мои серверы». Друзья в сети — живым числом.
-  const pvp = kind === 'pvp'
-  const title = daily ? daily.title : pvp ? t('Тиры PvP') : skin ? t('Мой скин') : shop ? t('Магазин') : t('Играть с друзьями')
+  const title = daily ? daily.title : skin ? t('Мой скин') : shop ? t('Магазин') : t('Играть с друзьями')
   const sub = daily
     ? daily.sub
     : skin
@@ -124,7 +142,7 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
         : null
       : shop
       ? calStatus
-        ? calendarTileText(calStatus) + (bonus ? '' : ' · ' + timerText(calLeft))
+        ? calendarTileText(calStatus, bonus ? undefined : timerText(calLeft))
         : bonus
         ? t('Бонус ждёт')
         : gift
@@ -136,15 +154,15 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
           ? t('Мои серверы')
           : t('Свой сервер')
         : null
-  const ribbon = pvp ? t('Новое') : daily || skin || shop ? null : servers ? null : t('Бесплатно')
+  const ribbon = daily?.ribbon ?? null
   return (
     <button
       type="button"
       className={'ht ht-' + kind + (hot ? ' is-gift' : '') + (className ? ' ' + className : '')}
       data-sound="nav"
-      data-track={'tile_' + (daily ? 'daily' : kind)}
+      data-track={hostTile ? 'tile_friends_host' : 'tile_' + (daily ? 'daily' : kind)}
       data-section="lobby_tiles"
-      onClick={() => (daily ? daily.onClick() : go(kind))}
+      onClick={() => (daily ? daily.onClick() : go(kind, hostTile ? 'tile_friends_host' : 'lobby_tile'))}
       aria-label={title + (sub ? ': ' + sub : '')}
     >
       <span className="ht-frame" aria-hidden="true">

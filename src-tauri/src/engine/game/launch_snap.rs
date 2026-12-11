@@ -361,7 +361,7 @@ fn pipeline_launch(case: &Case) -> Built {
         java_major: Some(case.java_major),
         platform: &case.platform,
     });
-    let env = game_env(case.own_mod.then_some("mod-token"), case.party, case.telemetry);
+    let env = game_env(case.own_mod.then_some("mod-token"), case.party, case.telemetry, None);
     Built { main_class, classpath, args, env: env.into_iter().map(|(k, v)| (k.to_string(), v)).collect() }
 }
 

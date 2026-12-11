@@ -1,0 +1,157 @@
+/* Подбор тарифа и срок как на сайте (millida-web hosting-plan-fit.css / hosting-year-offer.css, 10.12.2026),
+   в пиксельном языке лаунчера: срез 10px у подложек и 5px у кнопок, рамки — слой-кольцо ::after
+   (--px-ring-10 / --px-ring-5), не border и не inset-тень: так линия идёт и по ступенькам угла. */
+.pf { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+
+.pf-qs { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pf-q { display: grid; grid-template-columns: 28px 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; padding: 10px 14px; background-color: var(--m-surface-2); clip-path: var(--px-10); }
+.pf-num { display: grid; place-items: center; width: 28px; height: 28px; font: 800 15px/1 var(--m-font); color: var(--px-on-accent); background-color: var(--m-accent); font-variant-numeric: tabular-nums; clip-path: var(--px-4); }
+.pf-q-t { font: 700 16px/1.2 var(--m-font); color: var(--m-fg); }
+.pf-slider { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 14px; min-width: 280px; }
+.pf-slider b { font: 800 22px/1 var(--m-font); color: var(--m-fg); text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pf-slider input[type='range'] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 12px; margin: 0; cursor: pointer;
+  /* Заполненная часть трека — сплошной цвет акцента (одноцветная заливка, не градиент). */
+  background: linear-gradient(var(--m-accent), var(--m-accent)) 0 0 / var(--v, 0%) 100% no-repeat, var(--m-bg);
+}
+.pf-slider input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; background: var(--m-fg); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.35); }
+
+.pf-toggle { position: relative; display: inline-flex; align-items: center; width: 92px; height: 40px; padding: 0; justify-self: end; border: 0; cursor: pointer; font: 800 14px/1 var(--m-font); color: var(--m-fg-muted); background-color: var(--m-bg); clip-path: var(--px-5); transition: background-color 120ms var(--m-ease-smooth, ease); }
+.pf-toggle::after { content: ''; position: absolute; inset: 0; pointer-events: none; clip-path: var(--px-ring-5); background-color: rgba(255, 255, 255, 0.18); }
+.pf-toggle-t { position: absolute; inset-inline-end: 14px; }
+.pf-toggle-k { position: absolute; top: 6px; inset-inline-start: 6px; width: 28px; height: 28px; background-color: var(--m-fg-subtle); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.35); transition: inset-inline-start 120ms var(--m-ease-smooth, ease); }
+.pf-toggle[data-on] { color: var(--px-on-accent); background-color: var(--m-accent); }
+.pf-toggle[data-on]::after { background-color: var(--m-accent); }
+.pf-toggle[data-on] .pf-toggle-t { inset-inline-end: auto; inset-inline-start: 14px; }
+.pf-toggle[data-on] .pf-toggle-k { inset-inline-start: 58px; background-color: var(--m-fg); }
+@media (prefers-reduced-motion: reduce) { .pf-toggle, .pf-toggle-k { transition: none; } }
+
+/* Лента-карусель: три крупные карточки и край четвёртой, стрелки по бокам, точки снизу. */
+.pf-strip { position: relative; }
+.pf-grid { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 24px) / 5); gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; padding: 20px 2px 8px; scrollbar-width: none; }
+.pf-grid::-webkit-scrollbar { display: none; }
+.pf-cell { position: relative; display: grid; scroll-snap-align: start; }
+.pf-card { position: relative; display: grid; gap: 8px; align-content: start; justify-items: center; text-align: center; min-height: 100%; padding: 22px 8px 10px; color: var(--m-fg); background-color: var(--m-surface-2); clip-path: var(--px-10); cursor: pointer; outline: none; transition: background-color 120ms var(--m-ease-smooth, ease); }
+.pf-card.rooms-skel { min-height: 300px; }
+@media (hover: hover) and (pointer: fine) { .pf-card:hover { background-color: var(--m-raised); } }
+.pf-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; clip-path: var(--px-ring-10); background-color: transparent; }
+.pf-card[data-hint] { background-color: rgba(89, 217, 107, 0.12); }
+.pf-card[data-on] { background-color: rgba(89, 217, 107, 0.14); }
+.pf-card[data-on]::after, .pf-card[data-hint]::after { background-color: var(--m-accent); }
+.pf-card:focus-visible::after { background-color: var(--m-fg); }
+.pf-hint { position: absolute; top: -12px; inset-inline-start: 50%; z-index: 2; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; white-space: nowrap; pointer-events: none; font: 800 11px/1 var(--m-font); color: var(--px-on-accent); background-color: var(--m-accent); clip-path: var(--px-4); }
+.pf-hint svg { width: 14px; height: 14px; }
+.pf-flag { position: absolute; top: 8px; inset-inline-start: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; min-height: 16px; padding: 2px 6px; white-space: nowrap; font: 700 10px/1 var(--m-font); color: var(--m-fg); background-color: rgba(89, 217, 107, 0.22); }
+.pf-cell:has(.pf-hint) .pf-flag { display: none; }
+.pf-flag.is-empty { background: none; padding: 0; }
+.pf-head { display: grid; grid-template-columns: 1fr; grid-template-areas: 'ico' 'ram' 'price'; justify-items: center; align-items: center; gap: 4px; width: 100%; }
+.pf-head img { grid-area: ico; width: 36px; height: 36px; image-rendering: pixelated; }
+.pf-ram { grid-area: ram; font: 800 20px/1.1 var(--m-font); white-space: nowrap; }
+.pf-head .pf-price { grid-area: price; }
+/* Цена «от»: крупно число, «от» — маленьким серым перед ним (владелец 10.12.2026). */
+.pf-price { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pf-price i { font: 600 11px/1 var(--m-font); font-style: normal; color: var(--m-fg-subtle); }
+.pf-price b { font: 800 16px/1.1 var(--m-font); color: inherit; }
+.pf-price small { font: 600 11px/1 var(--m-font); color: var(--m-fg-subtle); }
+.pf-price.is-small b { font-size: 12px; }
+.pf-rows { display: grid; gap: 5px; width: 100%; padding: 8px 6px; background-color: rgba(0, 0, 0, 0.18); text-align: start; }
+.pf-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 5px; font: 600 11px/1.2 var(--m-font); color: var(--m-fg-muted); }
+.pf-row-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-meter { --lv-c: var(--m-accent); display: inline-flex; gap: 1px; flex: none; }
+.pf-meter[data-lv='1'] { --lv-c: var(--m-danger); }
+.pf-meter[data-lv='2'] { --lv-c: var(--m-warning); }
+.pf-meter i { display: block; width: 7px; height: 7px; background-color: rgba(0, 0, 0, 0.35); box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.3); }
+.pf-meter i[data-on] { background-color: var(--lv-c); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.3), inset -2px -2px 0 rgba(0, 0, 0, 0.3); }
+.pf-mark { position: absolute; top: 12px; inset-inline-end: 12px; display: grid; place-items: center; width: 22px; height: 22px; color: var(--px-on-accent); background-color: var(--m-accent); }
+.pf-mark svg { width: 14px; height: 14px; }
+.pf-arrow { position: absolute; top: calc(50% + 8px); z-index: 3; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; color: var(--m-fg); background-color: var(--m-raised); cursor: pointer; transform: translateY(-50%); clip-path: var(--px-5); }
+.pf-arrow svg { width: 20px; height: 20px; }
+.pf-arrow.is-prev { inset-inline-start: -14px; }
+.pf-arrow.is-next { inset-inline-end: -14px; }
+.pf-arrow:disabled { opacity: 0; pointer-events: none; }
+.pf-dots { display: flex; justify-content: center; gap: 6px; }
+.pf-dots i { width: 8px; height: 8px; background-color: rgba(255, 255, 255, 0.18); }
+.pf-dots i[data-on] { width: 20px; background-color: var(--m-accent); }
+@media (max-width: 1000px) { .pf-grid { grid-auto-columns: calc((100% - 12px) / 2.15); } .pf-slider { min-width: 200px; } }
+
+/* Срок: две равные плитки с человечками, у года — скидка на углу и сумма за год плашкой акцента. */
+.pf-term-wrap { display: grid; gap: 8px; max-width: 620px; }
+.pf-term { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 14px; }
+.pf-term-cell { position: relative; display: grid; }
+.pf-term-tile { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; min-width: 0; padding: 16px 12px; border: 0; text-align: center; color: var(--m-fg-muted); background-color: var(--m-surface-2); clip-path: var(--px-10); cursor: pointer; transition: background-color 120ms var(--m-ease-smooth, ease); }
+.pf-term-tile::after { content: ''; position: absolute; inset: 0; pointer-events: none; clip-path: var(--px-ring-10); background-color: transparent; }
+.pf-term-tile[data-on] { color: var(--m-fg); }
+.pf-term-tile[data-on]::after { background-color: var(--m-fg-muted); }
+.pf-term-tile.is-year { color: var(--m-fg); }
+.pf-term-tile.is-year::after { background-color: rgba(89, 217, 107, 0.55); }
+.pf-term-tile.is-year[data-on] { background-color: rgba(89, 217, 107, 0.12); }
+.pf-term-tile.is-year[data-on]::after { background-color: var(--m-accent); }
+@media (hover: hover) and (pointer: fine) { .pf-term-tile:hover { background-color: var(--m-raised); } }
+.pf-term-ico { display: grid; place-items: center; width: 96px; height: 96px; }
+.pf-term-art { display: block; width: 96px; height: 96px; image-rendering: pixelated; }
+.pf-term-fw { opacity: 0; transform-box: fill-box; transform-origin: center; animation: pf-term-fw 2.4s steps(4, end) infinite; }
+.pf-term-fw.is-1 { animation-delay: 0.8s; }
+.pf-term-fw.is-2 { animation-delay: 1.6s; }
+@keyframes pf-term-fw { 0% { opacity: 0; transform: scale(0.3); } 20% { opacity: 1; transform: scale(0.7); } 45% { opacity: 1; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .pf-term-fw { animation: none; opacity: 1; } }
+.pf-term-name { font: 700 15px/1.2 var(--m-font); }
+.pf-term-price { font: 800 26px/1.15 var(--m-font); font-variant-numeric: tabular-nums; }
+.pf-term-tile.is-year .pf-term-price { font-size: 28px; }
+.pf-term-price small { margin-inline-start: 2px; font: 600 13px/1 var(--m-font); color: var(--m-fg-subtle); }
+.pf-term-total { margin-top: 8px; padding: 5px 10px; font: 700 13px/1.2 var(--m-font); color: var(--m-fg-muted); background-color: rgba(255, 255, 255, 0.06); font-variant-numeric: tabular-nums; }
+.pf-term-total.is-year { font-size: 18px; font-weight: 800; padding: 6px 12px; color: var(--px-on-accent); background-color: var(--m-accent); }
+.pf-term-saved { margin-top: 4px; font: 600 12px/1.2 var(--m-font); color: var(--m-fg-muted); }
+.pf-term-badge { position: absolute; top: -14px; inset-inline-end: -10px; z-index: 2; padding: 6px 12px; font: 800 24px/1.1 var(--m-font); white-space: nowrap; color: var(--m-bg); background-color: var(--m-danger); pointer-events: none; clip-path: var(--px-4); }
+.pf-term-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font: 600 13px/1.3 var(--m-font); color: var(--m-fg-muted); }
+.pf-term-hint-go { padding: 0; border: 0; background: none; font: 700 13px/1.3 var(--m-font); color: var(--m-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* «Новый сервер»: окно шире, чтобы три карточки тарифов стояли крупно; одна кнопка оплаты под сроком. */
+:root .modal.hpp-create { width: min(980px, calc(100vw - 48px)); }
+.hpp-fit { display: grid; gap: 16px; margin-top: 8px; }
+:root .hpp-pay { justify-self: start; width: 620px; max-width: 100%; height: 52px; justify-content: center; font-size: 17px; }
+
+/* Цвет тарифа — только мелкий акцент: полоса сверху карточки. */
+.pf-card { --cube: var(--m-fg-muted); }
+.pf-card[data-plan='free'] { --cube: #a38274; }
+.pf-card[data-plan='mc-4'] { --cube: #8e8d91; }
+.pf-card[data-plan='mc-8'] { --cube: #d68361; }
+.pf-card[data-plan='mc-12'] { --cube: #f0dc4e; }
+.pf-card[data-plan='mc-16'] { --cube: #6fe3e6; }
+.pf-card[data-plan='mc-24'] { --cube: #4bd972; }
+.pf-card[data-plan='mc-32'] { --cube: #8a4fc4; }
+.pf-card[data-plan='mc-64'] { --cube: #6e5a78; }
+.pf-extra { list-style: none; padding: 4px 0; }
+.pf-card::before { content: ''; position: absolute; inset-inline: 8px; top: 0; height: 4px; background: var(--cube); pointer-events: none; }
+
+/* «Срок»: колонка по центру окна. */
+.hpp-fit .pf-term-wrap { margin-inline: auto; width: 620px; max-width: 100%; }
+:root .hpp-pay { justify-self: center; }
+
+/* Точки не нужны: листает стрелка. */
+.pf-dots { display: none; }
+
+/* Нехватка денег на сервер или тариф: окно ждёт оплату недостающего, потом сервер (10.12.2026). */
+:root .modal.hpp-wait { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-block: 36px; text-align: center; }
+.hpp-wait h2 { margin: 0; }
+.hpp-wait svg.hpp-wait-ico { width: 64px; height: 64px; color: var(--m-accent); }
+.hpp-wait .rmw-seek { display: inline-flex; align-items: center; gap: 8px; margin: 0; font: 800 15px/1 var(--m-font); color: var(--m-accent); font-variant-numeric: tabular-nums; }
+.hpp-wait .rmw-seek i { width: 8px; height: 8px; background-color: var(--m-accent); animation: hpp-blink 1.4s steps(2) infinite; }
+@keyframes hpp-blink { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .hpp-wait .rmw-seek i { animation: none; } }
+.hpp-wait-acts { display: flex; gap: 8px; }
+
+/* «Проверяем оплату»: по центру, пиксельный индикатор, крестик справа сверху (общий ModalX). */
+.pw { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 100%; height: 100%; min-height: 280px; text-align: center; }
+.pw-h { font: 900 28px/1.15 var(--m-font); }
+.pw-sum { font: 800 22px/1 var(--m-font); color: var(--m-accent); font-variant-numeric: tabular-nums; }
+.pw-acts { display: flex; gap: 10px; margin-top: 6px; }
+.pw-spin { display: grid; grid-template-columns: repeat(2, 14px); gap: 4px; }
+.pw-spin i { width: 14px; height: 14px; background-color: var(--m-accent); animation: pw-chase 1s steps(1, end) infinite; }
+.pw-spin i:nth-child(2) { animation-delay: 0.25s; }
+.pw-spin i:nth-child(4) { animation-delay: 0.5s; }
+.pw-spin i:nth-child(3) { animation-delay: 0.75s; }
+@keyframes pw-chase { 0% { opacity: 1; } 25%, 100% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .pw-spin i { animation: none; } }
+:root .modal.hpp-wait-pay { padding: 24px; }
+/* Комнаты: экран ожидания закрывает весь контент лаунчера без просвета. */
+.rmw-pay-screen { position: fixed; top: 44px; left: 0; right: 0; bottom: 0; z-index: 950; display: grid; background-color: var(--m-raised); }

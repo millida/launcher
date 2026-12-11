@@ -11,6 +11,8 @@ export const NY_LAB_PIN = '0112'
 const KEY = 'm-ny-lab'
 
 function read(): boolean {
+  // Только в dev-сборке: в бете и проде раздела нет, даже если ключ остался в localStorage.
+  if (!import.meta.env.DEV) return false
   try {
     return localStorage.getItem(KEY) === '1'
   } catch {
@@ -30,6 +32,7 @@ function write(on: boolean) {
 export const useNyLab = create<{ on: boolean; unlock: (pin: string) => boolean; lock: () => void }>((set) => ({
   on: read(),
   unlock: (pin) => {
+    if (!import.meta.env.DEV) return false
     if (pin.trim() !== NY_LAB_PIN) return false
     write(true)
     set({ on: true })

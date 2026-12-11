@@ -148,7 +148,10 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
   // браузере — иначе магазин в приложении пустой. Только dev-сборка.
   if (import.meta.env.DEV && ECONOMY_SHOWCASE && !DEMO_USER) {
     const demo = demoAnswer(pathname, opts)
-    if (demo) return (await import('./demoText')).localizeDemoAnswer((await demo) as T)
+    if (demo) {
+      const answer = await demo // сначала ответ: отказ демо не должен висеть без обработчика, пока грузится demoText
+      return (await import('./demoText')).localizeDemoAnswer(answer as T)
+    }
   }
   if (hasTauri()) {
     let body: unknown
@@ -176,7 +179,10 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
   // уходит на прод живым — рейтинг, каталог, тарифы и цены остаются настоящими.
   if (import.meta.env.DEV && (DEMO_USER || ECONOMY_SHOWCASE)) {
     const demo = demoAnswer(pathname, opts)
-    if (demo) return (await import('./demoText')).localizeDemoAnswer((await demo) as T)
+    if (demo) {
+      const answer = await demo // сначала ответ: отказ демо не должен висеть без обработчика, пока грузится demoText
+      return (await import('./demoText')).localizeDemoAnswer(answer as T)
+    }
   }
   const market = marketFor(pathname)
   const lang = getLocale()
@@ -192,7 +198,10 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
     if (!r.ok) {
       const body = await r.json().catch(() => null)
       const wait = r.headers.get('Retry-After')
-      throw new Error((shortfallMarker(body) ?? 'http ' + r.status) + (wait && (r.status === 429 || r.status === 503) && /^\d{1,6}$/.test(wait) ? '; Retry-After: ' + wait : ''))
+      const err = new Error((shortfallMarker(body) ?? 'http ' + r.status) + (wait && (r.status === 429 || r.status === 503) && /^\d{1,6}$/.test(wait) ? '; Retry-After: ' + wait : ''))
+      // Код службы (`{code,message}`) — экранам, которые различают ответы по нему, а не по статусу.
+      const code = body && typeof (body as { code?: unknown }).code === 'string' ? (body as { code: string }).code : ''
+      throw code ? Object.assign(err, { code }) : err
     }
     return r.json()
   }

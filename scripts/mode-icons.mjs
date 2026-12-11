@@ -45,7 +45,9 @@ export const PAL = {
 export const OUTLINE = '#17131c'
 
 /** @type {Record<string, { title: string; color: string; rows: string[] }>} */
-export const MODE_ICONS = {
+import { MORE_ICONS } from './mode-icons-more.mjs'
+
+const BASE_ICONS = {
   // Меч по диагонали.
   PVP: {
     title: 'PvP',
@@ -829,3 +831,5 @@ export const MODE_ICONS = {
     ],
   },
 }
+
+export const MODE_ICONS = { ...BASE_ICONS, ...MORE_ICONS }

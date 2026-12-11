@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Suspense, lazy, type ReactNode } from 'react'
 import { lobby3dAllowed, useIdle3d } from '../../lib/lazy3d'
 import { loadWardrobe } from '../../lib/gameProfile'
-import { nickSkinUrl } from '../../lib/characterStage'
+import { nickLookSkin, wornSlim } from '../../lib/lobbySkin'
 import { outfitShot, shotAspect, type OutfitShot } from '../../lib/outfitShotLazy'
 import { getAccount } from '../../state/accounts'
 import { useHasMillida } from '../../state/auth'
@@ -50,16 +50,22 @@ export function usePlayerSkin(): { url: string; slim: boolean } | null {
     let alive = true
     if (!skinAsked)
       skinAsked = loadWardrobe()
-        .then((w) => (w.active.skinUrl ? { url: w.active.skinUrl, slim: w.active.model === 'slim' } : null))
+        .then(async (w) => (w.active.skinUrl ? { url: w.active.skinUrl, slim: await wornSlim(w.active.skinUrl, w.active.model === 'slim') } : null))
         .catch(() => {
           // A failed read is not remembered: the next screen asks again instead of the nick skin for good.
           skinAsked = null
           return null
         })
     const asked = skinAsked
-    void asked.then((r) => {
+    void asked.then(async (r) => {
       if (!alive) return
-      const next = r ?? { url: nickSkinUrl((getAccount() || { nick: '' }).nick || 'MHF_Steve'), slim: false }
+      let next: { url: string; slim: boolean }
+      if (r) next = r
+      else {
+        const look = await nickLookSkin((getAccount() || { nick: '' }).nick || 'MHF_Steve')
+        next = { url: look.skin, slim: look.slim }
+      }
+      if (!alive) return
       // A failed read or a look changed meanwhile clears skinAsked: such an answer is not remembered.
       if (skinAsked === asked) skinKnown = { signed, skin: next }
       setSkin((was) => (was && was.url === next.url && was.slim === next.slim ? was : next))
