@@ -6,6 +6,8 @@ use opus_rs::{Application, OpusDecoder, OpusEncoder};
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const FRAME_SAMPLES: usize = 960;
 pub const MAX_PAYLOAD: usize = 1275;
+/// Speech needs no more: 32 kbit/s instead of the encoder's 64 halves the relay traffic.
+pub const BITRATE: i32 = 32_000;
 
 pub struct Encoder {
     inner: OpusEncoder,
@@ -16,8 +18,9 @@ pub struct Encoder {
 impl Encoder {
     /// `max_bytes` is the MTU from the ticket, clamped the way the mod clamps it.
     pub fn new(max_bytes: usize) -> Result<Self, String> {
-        let inner = OpusEncoder::new(SAMPLE_RATE as i32, 1, Application::Voip)
+        let mut inner = OpusEncoder::new(SAMPLE_RATE as i32, 1, Application::Voip)
             .map_err(|e| format!("кодек Opus не запустился: {e}"))?;
+        inner.bitrate_bps = BITRATE;
         Ok(Encoder { inner, out: vec![0; MAX_PAYLOAD], max_bytes: max_bytes.clamp(16, MAX_PAYLOAD) })
     }
 

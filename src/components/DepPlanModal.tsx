@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { useDepPlan } from '../state/depPlan'
@@ -75,6 +76,7 @@ export function DepPlanModal() {
   return (
     <div className="modal-bg open vis" style={{ zIndex: 470 }} {...backdropClose(() => decide({ go: false, extras: [] }))}>
       <div className="modal mw-sm">
+        <ModalX onClick={() => decide({ go: false, extras: [] })} />
         <h3>{t('«{title}» — что поставим', { title: plan.title })}</h3>
         {depSummary(plan) ? <div className="sub">{depSummary(plan)}</div> : null}
 

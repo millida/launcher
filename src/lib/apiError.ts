@@ -58,6 +58,8 @@ export function coreNetHint(raw: string): string | null {
 
 /** The core puts the status in front of the service's own words: `http 404: Карточка уже снята`. */
 const CODED = /^http \d{3}:\s*/i
+/** The core keeps the service's code after the words: `Ты забанен [ROOM_BANNED]`; the player sees only the words. */
+const SERVICE_CODE_TAIL = /\s*\[[A-Z][A-Z0-9_]{2,63}\]$/
 const RETRY_AFTER_TAIL = /;\s*Retry-After:\s*\d{1,6}\s*$/i
 
 const unavailableText = (): string => t('Не получилось — попробуй ещё раз')
@@ -76,6 +78,8 @@ function busyWait(e: unknown): number {
   else if (statusOf(raw) === 429 || statusOf(raw) === 503) sec = (retryAfterFrom(raw) ?? 0) / 1000
   return sec > 0 ? Math.min(120, Math.max(1, Math.ceil(sec))) : 0
 }
+
+export const apiErrorStatus = (e: unknown): number => statusOf(String((e as { message?: string } | null)?.message ?? e ?? ''))
 
 export function isTransientApiError(e: unknown): boolean {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '').trim()
@@ -126,7 +130,7 @@ export function apiErrorText(e: unknown, fallback: string): string {
   }
   if (/^unauthorized$/i.test(raw)) return STATUS_TEXT[401]
 
-  const said = raw.replace(CODED, '')
+  const said = raw.replace(CODED, '').replace(SERVICE_CODE_TAIL, '')
   const bare = /^http \d{3}$/i.test(raw) || NOISE.some((pattern) => pattern.test(said))
   if (!bare) return tx(said)
 

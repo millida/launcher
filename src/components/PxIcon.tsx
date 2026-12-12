@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react'
 import { pxRects, pxSize, PX_NAMES } from './pxArt'
+import { Icon } from './Icon'
+import { volFor } from './px3d/px3d'
 
 /**
  * Пиксельный значок. Рисунки — в `pxArt.ts`; здесь только отрисовка.
@@ -23,6 +25,10 @@ export function PxIcon({
   style?: CSSProperties
   title?: string
 }) {
+  // Есть объёмный рисунок (как на сайте) — он, если коробка даёт клетку от 2; иначе плоский.
+  if (!title && volFor('i-' + name)) {
+    return <Icon id={'i-' + name} className={className} style={size ? { width: size, height: size, ...style } : style} />
+  }
   const { w, h } = pxSize(name)
   return (
     <svg

@@ -9,6 +9,7 @@ pub mod overlay;
 pub mod milli;
 pub mod party_voice;
 pub mod rewind;
+pub mod moments;
 pub mod world_backups;
 pub mod bedrock;
 

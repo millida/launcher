@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { MilliSays } from '../components/ogonek/MilliSays'
 import { Icon } from '../components/Icon'
 import { useT } from '../i18n'
 import { ChatThread } from '../components/Chat'
@@ -204,8 +205,7 @@ export function Messages({ on }: { on: boolean }) {
           <ChatThread />
         ) : (
           <div className="msgs-empty">
-            <Icon id="i-msg" />
-            <b>{t('Выбери чат')}</b>
+            <MilliSays state="sit" caption={t('Выбери чат')} />
           </div>
         )}
       </div>

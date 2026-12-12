@@ -1,19 +1,40 @@
-import type { ItemRef, SetColorwayView } from '../../lib/rubies'
+import type { ItemRef, SetColorwayView, SetView } from '../../lib/rubies'
 import { rarityRank } from './rarity'
 
 /** Места, которые закрывает костюм целиком: верх, штаны и юбка при нём не надеваются. */
 const COVERED_BY_BODY = ['TOP', 'PANTS', 'SKIRT']
 
+export interface FitOpts {
+  /** Гардероб: на место встаёт своя вещь, если есть, а не самая дорогая из набора. */
+  ownedFirst?: boolean
+}
+
 /**
  * Что из набора встаёт на фигуру. В «Новогоднем наборе» полсотни вещей на одни и те же места: на персонаже
- * из каждого места одна вещь, самая дорогая, при ничьей — редкая. Остальные у игрока появляются при покупке.
+ * из каждого места одна вещь, самая дорогая, при ничьей — редкая (в гардеробе сначала своя). Остальные у игрока
+ * появляются при покупке.
  */
-export function fitSlots(way: SetColorwayView): ItemRef[] {
-  const best = new Map<string, SetColorwayView['items'][number]>()
+export function fitSlots(way: SetColorwayView, opt: FitOpts = {}): ItemRef[] {
+  type X = SetColorwayView['items'][number]
+  const better = (x: X, cur: X) => {
+    if (opt.ownedFirst && x.owned !== cur.owned) return x.owned
+    return x.price > cur.price || (x.price === cur.price && rarityRank(x.item.rarity) > rarityRank(cur.item.rarity))
+  }
+  const best = new Map<string, X>()
   for (const x of way.items) {
     const cur = best.get(x.item.slot)
-    if (!cur || x.price > cur.price || (x.price === cur.price && rarityRank(x.item.rarity) > rarityRank(cur.item.rarity))) best.set(x.item.slot, x)
+    if (!cur || better(x, cur)) best.set(x.item.slot, x)
   }
   const body = best.has('FULL_BODY')
   return way.items.filter((x) => best.get(x.item.slot) === x && !(body && COVERED_BY_BODY.includes(x.item.slot))).map((x) => x.item)
+}
+
+/**
+ * Что из расцветки надевается на персонажа: у обычного набора все вещи, у сезонного («Вся зима») по одной
+ * на место через fitSlots. Гардероб надевал «Вся зима» целиком, все 49 вещей разом (portal fa724fe3).
+ * Два предмета на одно место — тоже сезонный набор, даже если служба не пометила его `bundle`.
+ */
+export function wornOf(set: Pick<SetView, 'bundle'> | undefined, way: SetColorwayView, opt: FitOpts = {}): ItemRef[] {
+  const slots = new Set(way.items.map((x) => x.item.slot))
+  return set?.bundle || slots.size < way.items.length ? fitSlots(way, opt) : way.items.map((x) => x.item)
 }

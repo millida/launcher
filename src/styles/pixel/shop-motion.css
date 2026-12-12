@@ -12,7 +12,7 @@
 :root:root .screen.on .td-card { animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
 /* Вещь парит без наклона: поворот пиксельной картинки рвал пиксели («кривые»). */
 :root .td-rail.is-live .td-card .sv-shot > img, 
-:root .td-rail.is-live .td-card .sv-shot .sh-art { animation: td-hover 3.6s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.7s); will-change: transform; }
+:root .td-rail.is-live .td-card .sv-shot .sh-art { animation: td-hover 3.6s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.7s); }
 @keyframes td-hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 /* Снимок на игроке приходит позже плоской картинки — проявляется, а не щёлкает. */
 :root .td-shot > img { animation: td-shot-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }

@@ -44,6 +44,7 @@ import { benchChosen } from './bench/benchTabs'
 import { Art, XpOrb } from './MilliModTip'
 import '../../styles/pixel/milli-pack.css'
 import { t, tx, useT } from '../../i18n'
+import { openHosting } from '../../state/hostingEntry'
 
 /*
  * Карточка сборки в ленте Милли — всё внутри маленького чата (решение
@@ -138,7 +139,7 @@ function ServerPick({ pack, projectIds, onClose }: { pack: MilliPack; projectIds
       ) : !list ? (
         <span className="skel" style={{ height: 44 }} />
       ) : !list.length ? (
-        <button type="button" className="btn sm secondary" onClick={() => (closeMilli(), setScreen('hosting'))}>
+        <button type="button" className="btn sm secondary" onClick={() => (closeMilli(), openHosting('milli_pack'))}>
           {t('Создать сервер')}
         </button>
       ) : (

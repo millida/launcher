@@ -1,6 +1,9 @@
 import { api } from './api'
 import { liveInterval } from './liveInterval'
 import { openPaymentUrl } from './openPayment'
+import { isSbpQrUrl } from './payHosts'
+import { closePayQr, usePayQr } from './payQr'
+import { usdCentsCoveringKopecks } from './money'
 
 /**
  * Оплата одним шагом (разбор денег 29.11.2026, docs/NEW-YEAR-2026-API.md, раздел 12).
@@ -31,6 +34,16 @@ export function isPayStart(v: unknown): v is PayStart {
 /** Сколько человек заплатит на странице оплаты: недостающее, но не меньше минимального пополнения. */
 export const payAmountKopecks = (missingKopecks: number): number => Math.max(missingKopecks, MIN_TOPUP_KOPECKS)
 
+const MIN_USD_CENTS = 500
+const MAX_USD_CENTS = 100_000
+
+/// The same sum the service asks on the checkout: a dollar price list tops up in dollars.
+export function payAmount(missingKopecks: number, currency: 'RUB' | 'USD', rubPerUsd: number | null): { currency: 'RUB' | 'USD'; minor: number } | null {
+  if (currency === 'RUB') return { currency, minor: payAmountKopecks(missingKopecks) }
+  if (!rubPerUsd || rubPerUsd <= 0) return null
+  return { currency, minor: Math.min(Math.max(MIN_USD_CENTS, usdCentsCoveringKopecks(missingKopecks, rubPerUsd)), MAX_USD_CENTS) }
+}
+
 export async function payPack(pack: string, promo?: string): Promise<PayStart> {
   const res = await api<unknown>('/launcher/pay/pack', { method: 'POST', body: JSON.stringify(promo ? { pack, promo } : { pack }) })
   if (!isPayStart(res)) throw new Error('pay: unexpected answer')
@@ -38,6 +51,22 @@ export async function payPack(pack: string, promo?: string): Promise<PayStart> {
 }
 
 export const payState = (topupId: string) => api<PayState>('/launcher/pay/' + encodeURIComponent(topupId))
+
+/**
+ * Вещь в одно нажатие (06.12.2026, «сначала покупаешь»): рубинов хватает — служба покупает сразу; нет — сама
+ * подбирает пакет и заводит одну оплату «пакет, потом вещь». Старая служба ручки не знает — null, путь прежний.
+ */
+export async function payItem(code: string, source: string, pack?: string): Promise<PayStart | null> {
+  const res = await api<unknown>('/launcher/pay/item', { method: 'POST', body: JSON.stringify(pack ? { code, source, pack } : { code, source }) }).catch((e) => {
+    if (isMissingRoute(e)) return null
+    throw e
+  })
+  if (res === null) return null
+  if (!isPayStart(res)) throw new Error('pay: unexpected answer')
+  return res
+}
+
+const isMissingRoute = (e: unknown) => /404|not found|cannot post|нет такой/i.test(String((e as { message?: string })?.message ?? e))
 
 const WATCH_MS = 3_000
 const WATCH_LIMIT_MS = 20 * 60_000
@@ -58,15 +87,21 @@ export function watchPay(topupId: string, onDone: () => void, onFail: () => void
   }
   stop = liveInterval(() => {
     if (busy) return
-    if (Date.now() > until) return end()
+    if (Date.now() > until) {
+      end()
+      closePayQr(topupId)
+      return
+    }
     busy = true
     void payState(topupId)
       .then((s) => {
         if (s.done) {
           end()
+          closePayQr(topupId)
           onDone()
         } else if (s.failed) {
           end()
+          closePayQr(topupId)
           onFail()
         }
       })
@@ -79,3 +114,36 @@ export function watchPay(topupId: string, onDone: () => void, onFail: () => void
 
 /** Открыть страницу оплаты пополнения. false - адрес не прошёл проверку хостов. */
 export const openCheckout = (start: Extract<PayStart, { status: 'topup' }>): boolean => openPaymentUrl(start.checkoutUrl)
+
+/**
+ * Пакет под нехватку — то же правило, что у службы (pay-pick.ts): самый дешёвый из покрывающих, иначе самый большой.
+ * Разовые, кроме стартового, служба для этого не берёт.
+ */
+export function packFor<P extends { code: string; rubies: number; kopecks: number; oneTime?: boolean }>(packs: readonly P[], shortRubies: number): P | null {
+  const list = packs.filter((p) => !p.oneTime || p.code === 'starter')
+  if (!list.length) return null
+  const covering = list.filter((p) => p.rubies >= shortRubies).sort((a, b) => a.kopecks - b.kopecks || b.rubies - a.rubies)
+  return covering[0] ?? [...list].sort((a, b) => b.rubies - a.rubies)[0] ?? null
+}
+
+/** Ответ службы на «оплатить СБП» по готовому пополнению (та же ручка, что у страницы оплаты сайта). */
+interface SbpInit {
+  sbpQrUrl?: string | null
+}
+
+/**
+ * Не хватает денег: сразу QR СБП в окне лаунчера. Служба не дала ссылку НСПК (касса другая,
+ * валюта не рубли, сбой) — открываем страницу оплаты в браузере, как раньше.
+ * 'qr' — показан QR, 'browser' — открыта страница, false — ссылка не прошла проверку.
+ */
+export async function startPay(start: Extract<PayStart, { status: 'topup' }>): Promise<'qr' | 'browser' | false> {
+  const init = await api<SbpInit>(
+    '/core/wallet/topups/' + encodeURIComponent(start.topupId) + '/payment-init?method=sbp&qr=1',
+  ).catch(() => null)
+  const url = init?.sbpQrUrl ?? null
+  if (isSbpQrUrl(url)) {
+    usePayQr.getState().open({ topupId: start.topupId, url: url as string, amountKopecks: start.amountKopecks, checkoutUrl: start.checkoutUrl })
+    return 'qr'
+  }
+  return openCheckout(start) ? 'browser' : false
+}

@@ -1,8 +1,10 @@
-// List of launcher accounts (nickname, type, uuid) in localStorage (m-accounts) and the chosen active one (m-active). No tokens here:
+// List of launcher accounts (nickname, type, uuid) and the chosen active one. The core owns it (accounts.json, so the game's
+// account menu can read and change it while this window is unloaded); localStorage (m-accounts, m-active) is this window's
+// copy for its synchronous readers, and every change here goes to the core. No tokens here:
 // they are in the core store. On logout the core deletes the session (msSessionForget).
 import { create } from 'zustand'
 import { hasTauri } from '../ipc/tauri'
-import { msSessionForget } from '../ipc/commands'
+import { accountsLoad, accountsSync, msSessionForget } from '../ipc/commands'
 import { hasAccountSession, refreshSessionState } from '../lib/secure'
 import { writePref } from '../lib/prefs'
 
@@ -60,6 +62,45 @@ function persist(list: Account[]) {
 
 function readActive(): string {
   return localStorage.getItem('m-active') || ''
+}
+
+/// A row as the core keeps it: no face (the longest part, drawn again here), the core cuts the rest down to its whitelist.
+export const coreRows = (list: Account[]): Omit<Account, 'avatar' | 'avatarFrom'>[] =>
+  list.map(({ avatar: _avatar, avatarFrom: _from, ...row }) => row)
+
+// Writes reach the core one after another: two quick changes must not land in reverse.
+let coreQueue: Promise<void> = Promise.resolve()
+
+function syncCore(list: Account[], active: string) {
+  if (!hasTauri()) return
+  const rows = coreRows(list)
+  coreQueue = coreQueue
+    .then(() => accountsSync(rows, active))
+    .catch((e: unknown) => console.warn('[accounts] the core did not take the list', e))
+}
+
+export interface CoreBook {
+  accounts: Account[]
+  active: string
+}
+
+/// Which list this window runs on after it starts. The core's list is the source: a row the game removed must not come back from an
+/// old copy here. Only when the core has no list yet (the first start after the update) or an empty one while this copy
+/// has accounts (a hand-over that never landed) does this copy go to the core, so nobody loses an account.
+export function adoptCoreBook(
+  core: CoreBook | null | undefined,
+  local: { list: Account[]; active: string },
+): { list: Account[]; active: string; push: boolean } {
+  const rows = core && Array.isArray(core.accounts) ? core.accounts.filter((a) => a && a.id && a.nick && a.kind) : null
+  if (!rows || (!rows.length && local.list.length)) return { list: local.list, active: local.active, push: local.list.length > 0 }
+  const mine = new Map(local.list.map((a) => [a.id, a]))
+  const list = rows.map((row) => {
+    const had = mine.get(row.id)
+    // The face is drawn here and never stored in the core: keep it while it is still the same player.
+    return had && had.nick === row.nick && isHeadAvatar(had.avatar, had.avatarFrom) ? { ...row, avatar: had.avatar, avatarFrom: had.avatarFrom } : row
+  })
+  const active = list.some((a) => a.id === core!.active) ? core!.active : (list[0]?.id ?? '')
+  return { list, active, push: false }
 }
 
 /// The Millida session lives in one vault slot for the whole launcher, so a second
@@ -134,6 +175,7 @@ export const useAccounts = create<AccountsState>((set, get) => ({
   setActive: (id) => {
     localStorage.setItem('m-active', id)
     set({ active: id })
+    syncCore(get().list, id)
   },
   add: (input) => {
     const l = get().list.slice()
@@ -153,6 +195,7 @@ export const useAccounts = create<AccountsState>((set, get) => ({
     persist(l)
     localStorage.setItem('m-active', acc.id)
     set({ list: l, active: acc.id })
+    syncCore(l, acc.id)
     return acc
   },
   remove: (id) => {
@@ -168,12 +211,44 @@ export const useAccounts = create<AccountsState>((set, get) => ({
       localStorage.setItem('m-active', active)
     }
     set({ list: l, active })
+    syncCore(l, active)
   },
   save: (list) => {
     persist(list)
     set({ list: list.slice() })
+    syncCore(list, get().active)
   },
 }))
+
+/**
+ * The core's list becomes this window's (see adoptCoreBook). Called at start before anything reads the accounts, and by the
+ * core's `accounts:changed` when the game adds, removes or switches an account. Never fails: without a core nothing changes.
+ * `book` is given by the event; without it the core is asked.
+ */
+export async function hydrateAccountsFromCore(book?: CoreBook | null): Promise<boolean> {
+  if (!hasTauri()) return false
+  let core = book
+  if (core === undefined) {
+    try {
+      core = (await accountsLoad()) as CoreBook | null
+    } catch (e) {
+      console.warn('[accounts] the core list was not read', e)
+      return false
+    }
+  }
+  const { list, active } = useAccounts.getState()
+  const next = adoptCoreBook(core, { list, active })
+  if (next.push) {
+    syncCore(next.list, next.active)
+    return false
+  }
+  if (JSON.stringify(coreRows(next.list)) === JSON.stringify(coreRows(list)) && next.active === active) return false
+  // The copy follows the core; the core already has this list, so nothing is sent back.
+  persist(next.list)
+  localStorage.setItem('m-active', next.active)
+  useAccounts.setState({ list: next.list, active: next.active })
+  return true
+}
 
 /**
  * Список аккаунтов пропал из вебвью, а копия на диске есть — вернуть её (зови после hydratePrefs).

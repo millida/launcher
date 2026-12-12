@@ -138,6 +138,11 @@ pub fn is_content_locked(profile: &str, kind: &str, project_id: &str, file_name:
     load(profile).locked.contains(&content_key(kind, project_id, file_name))
 }
 
+/// The same by file name alone, for code that knows only the jar in mods/.
+pub(crate) fn is_file_locked(profile: &str, kind: &str, file_name: &str) -> bool {
+    load(profile).locked.contains(&key_of(profile, kind, file_name))
+}
+
 pub(crate) fn has_locked_content(profile: &str) -> bool {
     !load(profile).locked.is_empty()
 }

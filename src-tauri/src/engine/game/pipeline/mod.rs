@@ -49,6 +49,17 @@ impl AuthSource {
     fn pending(&self) -> bool {
         matches!(self, AuthSource::Account(Some(args)) if args.kind.as_deref() == Some("millida"))
     }
+
+    /// Kind and id of the account the game will run as (what the game's account list marks as current).
+    fn who_is(&self) -> (String, String) {
+        match self {
+            AuthSource::Account(Some(args)) => (
+                args.kind.clone().filter(|k| !k.is_empty()).unwrap_or_else(|| "offline".into()),
+                args.account_id.clone().unwrap_or_default(),
+            ),
+            _ => ("offline".into(), String::new()),
+        }
+    }
 }
 
 /// Who plays: the session and the nick the game starts with.
@@ -213,7 +224,11 @@ async fn mods_step(
                     // Without a Millida login there are no purchases to miss.
                     if millida_token().is_some() {
                         if let Some(text) = take_no_mod_notice(&profile, why) {
-                            warn(&app, text);
+                            if why == NoMod::Quarantine {
+                                warn_own_mod_off(&app, &profile, text);
+                            } else {
+                                warn(&app, text);
+                            }
                         }
                     }
                 }
@@ -236,7 +251,9 @@ async fn mods_step(
     }
     if touch_mods && modded && !out.own_mod {
         let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
-        if want_skin {
+        if want_skin && !csl_fits_game(&game_version) {
+            drop_unfit_csl(&profile);
+        } else if want_skin {
             match ensure_custom_skin_loader(&profile, &loader, root.as_deref(), &w.nick, licensed).await {
                 Err(e) => warn(&app, &format!("Мод скинов не поставлен: {}", e)),
                 Ok(off) if !off.is_empty() => warn(
@@ -540,6 +557,7 @@ pub(crate) struct LaunchAsk {
 
 pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> Result<String, String> {
     let LaunchAsk { version_id, nick, with_fabric, ram_mb, profile, auth: auth_source, quick } = ask;
+    let (account_kind, account_id) = auth_source.who_is();
     check_cancel()?;
     let _slot = match claim_profile_start(&profile, || emit(&app, "files", 2.0, "Останавливаем прошлый запуск этой сборки…")).await {
         Ok(slot) => slot,
@@ -549,6 +567,11 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     if let Some(outcome) = super::launch::bring_forward_or_adopt(&app, &profile) {
         return Ok(outcome);
+    }
+    // What the in-game mod manager queued goes in before anything reads mods/.
+    let queued_for = profile.clone();
+    if let Err(e) = tokio::task::spawn_blocking(move || super::mod_changes::apply_queued_mod_changes(&queued_for)).await {
+        eprintln!("[mod-changes] apply before launch: {}", e);
     }
 
     // ── Plan ────────────────────────────────────────────────────────────────────────────────
@@ -587,6 +610,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         return launch_horizon(app, ask, perf).await;
     }
     share_common_before_launch(&profile);
+    fit_lang_to_version(&profile, &game_version);
     let game_dir = profile_dir(&profile);
     // the descriptor is a file in the profile folder: it is honoured only for
     // a build the core itself installed from the catalogue
@@ -724,8 +748,31 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     } else {
         Ok(ready.java.clone())
     };
+    let java_major = java_major_of_bin(&ready.java);
+    // Java 8 takes the agent only from a plain ASCII path (authlib.rs, needs_ascii_agent).
+    let java8_copy = match skin.held.as_ref().filter(|h| skin.agent.is_some() && needs_ascii_agent(&h.path, java_major)) {
+        Some(h) => {
+            let jar = h.path.clone();
+            Some(tokio::task::spawn_blocking(move || ascii_agent_for_java8(&jar)).await.map_err(|e| e.to_string()).and_then(|made| made))
+        }
+        None => None,
+    };
+    let mut held = skin.held.clone();
+    let (java8_agent, java8_failed) = match java8_copy {
+        Some(Ok(copy)) => {
+            let arg = format!("-javaagent:{}={}", copy.path.to_string_lossy(), skin.auth.yggdrasil);
+            held = Some(Arc::new(copy));
+            (Some(arg), None)
+        }
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, None),
+    };
+    let runtime = match java8_failed {
+        Some(e) => Err(e),
+        None => runtime,
+    };
     let (java, auth, agent, prefetched) = match runtime {
-        Ok(java) => (java, skin.auth.clone(), skin.agent.as_deref(), skin.prefetched.as_deref()),
+        Ok(java) => (java, skin.auth.clone(), java8_agent.as_deref().or(skin.agent.as_deref()), skin.prefetched.as_deref()),
         Err(e) => {
             warn(&app, &format!("Скины Millida недоступны ({}) — запускаем в офлайн-режиме", e));
             (ready.java.clone(), offline_keeping_uuid(&skin.auth), None, None)
@@ -735,7 +782,6 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         Some(sv) => Some(server_join_target(&game_version, sv).await),
         None => None,
     };
-    let java_major = java_major_of_bin(&ready.java);
     let mut args = jvm_args(&ArgsInput {
         v: &ready.v,
         main_class: &ready.main_class,
@@ -782,7 +828,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     check_cancel()?;
     let party = mod_token.as_ref().and_then(|_| crate::engine::party_voice::bound_party());
-    let env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled());
+    // Our mod is the one reader of the account list; a game without it gets no channel back.
+    let bridge = if mods.own_mod { AccountBridge::start(&app, &profile, &account_kind, &account_id) } else { None };
+    let env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
     // ── Start, then Watch (launch.rs) ───────────────────────────────────────────────────────
     start_game(
         app,
@@ -798,7 +846,8 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
             own_mod_jar: mods.own_mod_jar.clone(),
             quick_server,
             pack_watch: pack.filter(|s| s.needs_token && !s.slug.is_empty()).map(|s| s.slug),
-            agent: skin.held.clone(),
+            agent: held,
+            bridge,
         },
         &perf,
     )

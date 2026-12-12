@@ -179,9 +179,12 @@
   color: #fff;
   font-size: 14px;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.2;
+  /* Две строки вместо многоточия на первом слове: режется только то, что не влезло в две. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .pm-card-foot {
   display: flex;

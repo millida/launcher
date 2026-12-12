@@ -232,6 +232,14 @@ pub fn auto_runs_on_discrete(pref: GpuPref) -> bool {
     cfg!(windows) && windows_pref(pref) != pref
 }
 
+/// Moving the game to the other card helps only where there is another card: one
+/// integrated and one discrete. A PC with only an Intel HD 510 was told «switched to
+/// the integrated card, start again», which changed nothing (HypOenza228, 07.12.2026).
+/// An empty list (the system did not answer) keeps the old guess.
+pub fn has_integrated_and_discrete(names: &[String]) -> bool {
+    names.is_empty() || (names.iter().any(|n| is_integrated_gpu(n)) && names.iter().any(|n| !is_integrated_gpu(n)))
+}
+
 /// PRIME offload is per-process and env-driven on every current driver stack:
 /// Mesa reads DRI_PRIME, the NVIDIA blob reads the __NV/__GLX pair, and Vulkan
 /// picks the same card through __VK_LAYER_NV_optimus.
@@ -315,6 +323,10 @@ mod tests {
         assert!(igpu_only(&s(&["Intel(R) UHD Graphics 620"])), "одна встройка");
         assert!(!igpu_only(&s(&["Intel(R) UHD Graphics 620", "NVIDIA GeForce RTX 3060 Laptop GPU"])), "игра идёт на дискретной");
         assert!(!igpu_only(&[]), "список карт неизвестен");
+        assert!(!has_integrated_and_discrete(&s(&["Intel(R) HD Graphics 510"])), "одна встройка: переключать некуда");
+        assert!(!has_integrated_and_discrete(&s(&["NVIDIA GeForce GTX 1660 SUPER"])), "одна дискретная: тоже");
+        assert!(has_integrated_and_discrete(&s(&["Intel(R) UHD Graphics 620", "NVIDIA GeForce RTX 3060 Laptop GPU"])), "ноутбук с двумя");
+        assert!(has_integrated_and_discrete(&[]), "список неизвестен: прежнее поведение");
     }
 
     /// (card, driver) -> a known bad driver. NVIDIA below 536.23 does not start

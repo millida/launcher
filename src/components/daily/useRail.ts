@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { pageRail, railEdges, type RailEdge } from './railScroll'
 
 /**
  * Лента прокрутки: колесо листает вбок, мышью можно тащить, стрелки —
@@ -7,12 +8,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
  */
 export function useRail(focus: unknown, step: number, focusSel?: string) {
   const ref = useRef<HTMLDivElement>(null)
-  const [edge, setEdge] = useState({ l: false, r: false })
+  const [edge, setEdge] = useState<RailEdge>({ l: false, r: false })
 
   const sync = () => {
     const el = ref.current
     if (!el) return
-    setEdge({ l: el.scrollLeft > 2, r: el.scrollLeft < el.scrollWidth - el.clientWidth - 2 })
+    setEdge(railEdges(el, 2))
   }
 
   // Первая клетка, которую можно забрать (или ближайшая закрытая), — по
@@ -81,6 +82,9 @@ export function useRail(focus: unknown, step: number, focusSel?: string) {
     }
   }, [])
 
-  const page = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * step, behavior: 'smooth' })
+  const page = (dir: 1 | -1) => {
+    const el = ref.current
+    if (el) pageRail(el, dir, step)
+  }
   return { ref, edge, page }
 }

@@ -1,6 +1,7 @@
 // Requests to the Millida API (api.millida.net/v2) and the Millida account session: login, token refresh, file upload.
-// The Millida token goes into the Authorization header only for api.millida.net. Microsoft and Ely.by tokens never get here.
+// The Millida token goes into the Authorization header only for the addresses of core/api_hosts.rs (api.millida.net, api.millida.trade). Microsoft and Ely.by tokens never get here.
 use crate::engine::*;
+use crate::engine::core::api_hosts;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -10,6 +11,20 @@ pub const MILLIDA_API_V3: &str = "https://api.millida.net/v3";
 
 /// The API `message` field is either a string or a list of validator messages.
 pub fn api_error_message(text: &str) -> Option<String> {
+    let out = api_error_words(text)?;
+    let v: Value = serde_json::from_str(text).ok()?;
+    // The service's code (`{code,message}`) rides along in brackets: screens tell answers apart by it, and the shared
+    // error text strips it before showing the words.
+    let code = v.get("code").and_then(|c| c.as_str()).unwrap_or("");
+    if code.len() >= 3 && code.len() <= 64 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') {
+        return Some(format!("{} [{}]", out, code));
+    }
+    Some(out)
+}
+
+/// The words of the API `message` alone, without the service's code: for verdicts that carry the code
+/// apart (the marketplace guard, `ApiFailure.code`).
+fn api_error_words(text: &str) -> Option<String> {
     let v: Value = serde_json::from_str(text).ok()?;
     let msg = v.get("message")?;
     let out = match msg {
@@ -394,7 +409,7 @@ impl ApiFailure {
     }
 
     fn answered(status: u16, body: &str, server_wait: Option<u64>) -> Self {
-        ApiFailure { status: Some(status), code: error_code(body), message: api_error_message(body), text: failure_text(status, body, server_wait) }
+        ApiFailure { status: Some(status), code: error_code(body), message: api_error_words(body), text: failure_text(status, body, server_wait) }
     }
 
     fn session_over() -> Self {
@@ -501,7 +516,8 @@ pub async fn millida_api_in(
 }
 
 async fn exchange(call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
-    let ticket = if goes_to_v3(api_v3(), call.method, call.path) { captcha_ticket_ready() } else { None };
+    // The captcha ticket is issued for the first address; while another one has taken over, `/v2` of it answers.
+    let ticket = if goes_to_v3(api_v3() && api_hosts::active_is_first(), call.method, call.path) { captcha_ticket_ready() } else { None };
     exchange_routed(MILLIDA_API, ticket.as_deref().map(|t| (MILLIDA_API_V3, t)), call, token).await
 }
 
@@ -560,13 +576,39 @@ fn note_outcome(done: &Result<Value, ApiFailure>) {
     });
 }
 
+/// Whether a failure of one address gives way to the next one: a network failure or a shield 5xx.
+/// A write that got no answer may have been done already, so it moves on only after a status that proves
+/// the service was never reached; any other answer (4xx, plain 500) is the service's own.
+fn api_address_failed(failure: &ApiFailure, repeatable: bool) -> bool {
+    match failure.status {
+        Some(status) => api_hosts::failover_status(status),
+        None => repeatable,
+    }
+}
+
+/// One call on the addresses of `api_hosts` in turn. The remembered address goes first; the ones after it are
+/// asked only when the one before failed as `api_address_failed` says.
 async fn exchange_at(base: &str, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
-    let done = match tokio::time::timeout(call.budget, exchange_unbounded(base, call, token, None)).await {
-        Ok(done) => done,
-        Err(_) => Err(ApiFailure::unanswered(no_answer_within(call.budget))),
-    };
-    note_outcome(&done);
-    done
+    let bases = api_hosts::alternates(base);
+    let last = bases.len() - 1;
+    let can_repeat = repeatable(call.method, call.path);
+    for (n, base) in bases.iter().enumerate() {
+        // An attempt that is not the last must leave time for the next one; a held poll or a write waits in full.
+        let budget = if n < last && can_repeat && !long_poll(call.path) { call.budget.min(api_hosts::FIRST_ATTEMPT) } else { call.budget };
+        let done = match tokio::time::timeout(budget, exchange_unbounded(base, call, token.clone(), None)).await {
+            Ok(done) => done,
+            Err(_) => Err(ApiFailure::unanswered(no_answer_within(budget))),
+        };
+        if n < last && matches!(&done, Err(failure) if api_address_failed(failure, can_repeat)) {
+            continue;
+        }
+        if !matches!(&done, Err(failure) if api_address_failed(failure, true)) {
+            api_hosts::note_success(base);
+        }
+        note_outcome(&done);
+        return done;
+    }
+    unreachable!("alternates are never empty")
 }
 
 /// The token never leaves this module: only a call without one can be aimed at a test server.
@@ -601,7 +643,7 @@ async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>, 
             "PUT" => c.put(url),
             _ => c.delete(url),
         };
-        // The Millida account token is added to the header. The address above is always api.millida.net.
+        // The Millida account token is added to the header. The address above is always one of core/api_hosts.rs.
         if let Some(t) = token.as_ref() {
             req = req.header("Authorization", format!("Bearer {}", t));
         }
@@ -627,12 +669,12 @@ async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>, 
         }
         req
     };
-    let build = || build_on(client());
+    let build = || build_on(api_client());
     // GET без ответа за HEDGE_AFTER дублируется вторым пулом соединений: зависший
     // сокет или медленный узел больше не держат каталог десятки секунд. Запись
     // (POST/PUT…) не дублируем — она не идемпотентна.
     let sent = if hedgeable(method, path) {
-        hedged_if(spare_api_attempt, || build().send(), || build_on(spare_client()).send()).await
+        hedged_if(spare_api_attempt, || build().send(), || build_on(api_spare_client()).send()).await
     } else {
         build().send().await
     };
@@ -642,7 +684,7 @@ async fn exchange_unbounded(base: &str, call: &Call<'_>, token: Option<String>, 
         Ok(r) => r,
         Err(e) if (e.is_connect() || e.is_timeout()) && spare_api_attempt() => {
             tokio::time::sleep(Duration::from_millis(600)).await;
-            build_on(spare_client()).send().await.map_err(|e| ApiFailure::unanswered(net_err(&e)))?
+            build_on(api_spare_client()).send().await.map_err(|e| ApiFailure::unanswered(net_err(&e)))?
         }
         Err(e) => return Err(ApiFailure::unanswered(net_err(&e))),
     };
@@ -695,7 +737,7 @@ fn off_platform_reason(text: &str) -> Option<String> {
     if v.get("code")?.as_str()? != "OFF_PLATFORM_BLOCKED" {
         return None;
     }
-    api_error_message(text)
+    api_error_words(text)
 }
 
 pub const INSUFFICIENT_FUNDS_PREFIX: &str = "insufficient-funds: ";
@@ -1340,7 +1382,11 @@ fn cookie_value(header: &str, name: &str) -> Option<String> {
 /// invalidates the whole token family.
 // Session refresh: the refresh token goes to api.millida.net, the new one comes back in the rt2 cookie.
 pub async fn millida_refresh(refresh_token: &str) -> Result<(String, String), String> {
-    refresh_at(MILLIDA_API, refresh_token, [client(), spare_client()], REFRESH_ATTEMPT).await
+    // The second try goes to the next address: a refresh that got no answer from one may have been rotated
+    // there, and the server still honours the spent token for its grace window (see REFRESH_ATTEMPT).
+    let bases = api_hosts::alternates(MILLIDA_API);
+    let spare = bases.get(1).unwrap_or(&bases[0]).clone();
+    refresh_at_bases([bases[0].as_str(), spare.as_str()], refresh_token, [api_client(), api_spare_client()], REFRESH_ATTEMPT).await
 }
 
 /// The server answers a spent refresh token with a fresh pair only for 60 s
@@ -1356,20 +1402,39 @@ enum RefreshFailure {
     Answered(String),
     /// No verdict reached us, yet the server may already have rotated the pair.
     Unanswered(String),
+    /// A shield's 5xx: the service never saw the call, so only another address is worth asking (never the same one).
+    Shield(String),
 }
 
+#[cfg(test)]
 async fn refresh_at(
     base: &str,
+    refresh_token: &str,
+    clients: [reqwest::Client; 2],
+    attempt: std::time::Duration,
+) -> Result<(String, String), String> {
+    refresh_at_bases([base, base], refresh_token, clients, attempt).await
+}
+
+async fn refresh_at_bases(
+    [base, spare_base]: [&str; 2],
     refresh_token: &str,
     [first, spare]: [reqwest::Client; 2],
     attempt: std::time::Duration,
 ) -> Result<(String, String), String> {
     match refresh_once(&first, base, refresh_token, attempt).await {
-        Ok(pair) => Ok(pair),
+        Ok(pair) => {
+            api_hosts::note_success(base);
+            Ok(pair)
+        }
         Err(RefreshFailure::Answered(e)) => Err(e),
-        Err(RefreshFailure::Unanswered(_)) => match refresh_once(&spare, base, refresh_token, attempt).await {
-            Ok(pair) => Ok(pair),
-            Err(RefreshFailure::Answered(e) | RefreshFailure::Unanswered(e)) => Err(e),
+        Err(RefreshFailure::Shield(e)) if spare_base == base => Err(e),
+        Err(RefreshFailure::Unanswered(_) | RefreshFailure::Shield(_)) => match refresh_once(&spare, spare_base, refresh_token, attempt).await {
+            Ok(pair) => {
+                api_hosts::note_success(spare_base);
+                Ok(pair)
+            }
+            Err(RefreshFailure::Answered(e) | RefreshFailure::Unanswered(e) | RefreshFailure::Shield(e)) => Err(e),
         },
     }
 }
@@ -1388,7 +1453,12 @@ async fn refresh_once(
         .await
         .map_err(|e| RefreshFailure::Unanswered(net_err(&e)))?;
     if !res.status().is_success() {
-        return Err(RefreshFailure::Answered(format!("http {}", res.status().as_u16())));
+        let code = res.status().as_u16();
+        // A shield's 5xx never reached the service: nothing was rotated, so the next address may try.
+        if api_hosts::failover_status(code) {
+            return Err(RefreshFailure::Shield(format!("http {}", code)));
+        }
+        return Err(RefreshFailure::Answered(format!("http {}", code)));
     }
     let cookie = res
         .headers()
@@ -1699,6 +1769,35 @@ mod tests {
         assert!(super::api_url_at(super::MILLIDA_API_V3, "/../v2/auth/refresh").is_err(), "a dot segment must not walk out of /v3");
         let v2 = super::api_url_at(MILLIDA_API, "/launcher/telemetry").expect("a v2 route must resolve");
         assert!(v2.path().starts_with("/v2/"), "the plain root must stay on /v2: old routes depend on it");
+    }
+
+    /// The second address of the list takes the token the same way as the first, and only the list does.
+    #[test]
+    fn the_second_address_takes_the_token_and_keeps_the_same_checks() {
+        let roots = crate::engine::core::api_hosts::alternates_at(MILLIDA_API, 0);
+        assert_eq!(roots, ["https://api.millida.net/v2", "https://api.millida.trade/v2"]);
+        let on_trade = super::api_url_at(&roots[1], "/auth/me").expect("a route on the second address must resolve");
+        assert_eq!(on_trade.as_str(), "https://api.millida.trade/v2/auth/me");
+        assert!(super::api_url_at(&roots[1], "/../v3/auth/me").is_err(), "a dot segment must not walk out of /v2 there either");
+        assert!(super::api_url_at(&roots[1], "//evil.example/x").is_err(), "a swapped host must not pass on the second address");
+        assert!(super::api_url_at(&roots[1], "@evil.example/x").is_err());
+        for foreign in ["https://evil.example/v2", "https://api.millida.trade.evil.example/v2", "http://api.millida.trade/v2"] {
+            assert_eq!(crate::engine::core::api_hosts::alternates_at(foreign, 1), [foreign], "an address outside the list gets no alternate: {foreign}");
+        }
+    }
+
+    #[test]
+    fn an_address_gives_way_only_after_a_network_failure_or_a_shield_5xx() {
+        let answered = |status: u16| super::ApiFailure::answered(status, "", None);
+        let silent = || super::ApiFailure::unanswered("нет связи".into());
+        for status in [502u16, 503, 504, 521, 522, 523] {
+            assert!(super::api_address_failed(&answered(status), false), "{status}: the service was never reached, even a write may go on");
+        }
+        for status in [400u16, 401, 403, 404, 429, 500] {
+            assert!(!super::api_address_failed(&answered(status), true), "{status} is the service's own answer");
+        }
+        assert!(super::api_address_failed(&silent(), true), "a read with no answer asks the next address");
+        assert!(!super::api_address_failed(&silent(), false), "a write that may have been done is not repeated");
     }
 
     #[test]

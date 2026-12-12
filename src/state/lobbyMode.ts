@@ -105,7 +105,7 @@ interface LobbyState {
   premiumTarget: string | null
   /** Что открыть в «Во что играем» при заходе: сборку по slug или режим (баннер «Рекомендуем» в лобби). */
   /** `stay` — переход со страницы на страницу (Ещё от…): хаб не уходит из каталога. */
-  hubTarget: { pack?: string; mode?: string; pvp?: boolean; stay?: boolean } | null
+  hubTarget: { pack?: string; mode?: string; stay?: boolean } | null
   pick: (m: LobbyMode) => void
   /** Сборку удалили: снять выбор, если он вёл в неё (lib/buildPick.ts). */
   forgetBuild: (name: string) => void

@@ -227,9 +227,21 @@
 /* ---------- Гость и «сервера ещё нет»: две дороги ---------- */
 .hsx-roads {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  margin: 4px 0 18px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 4px 0 6px;
 }
+.hsx-free-link {
+  display: block;
+  margin: 0 0 18px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--m-fg-subtle);
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.hsx-free-link:hover { color: var(--m-fg-muted); }
 .hsx-road {
   display: flex;
   flex-direction: column;

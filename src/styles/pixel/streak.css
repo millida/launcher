@@ -115,7 +115,7 @@
 
 /* Карточка награды: картинка, название, зачёркнутая цена, состояние. */
 .sp-card {
-  position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto auto auto; justify-items: center; align-items: end; gap: 5px;
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto auto; justify-items: center; align-items: end; gap: 5px;
   min-width: 0; padding: 10px 8px 10px; border: 0; font: inherit; color: var(--m-fg); text-align: center;
   background-color: rgba(22, 18, 32, 0.92);
   --px-n: 10px; clip-path: var(--px-10);
@@ -170,7 +170,7 @@
 }
 .sp-card.plus .sp-name { color: #fff6d8; }
 
-.sp-price { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 900; line-height: 1; white-space: nowrap; }
+.sp-price { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 6px; max-width: 100%; font-size: 12px; font-weight: 900; line-height: 1; white-space: nowrap; }
 .sp-price > s { display: inline-flex; align-items: center; gap: 2px; color: rgba(255, 255, 255, 0.6); text-decoration-thickness: 2px; text-decoration-color: #ff5a5a; }
 .sp-price > s > i { font-style: normal; }
 .sp-price > b { color: var(--m-accent); }
@@ -183,7 +183,7 @@
 .sp-tag > svg.icon { flex: none; width: 13px; height: 13px; }
 .sp-tag.got { color: var(--m-accent); }
 .sp-tag.lost { color: var(--m-fg-faint); }
-.sp-tag.need { color: #ffd9b0; }
+.sp-tag.need { color: #ffd9b0; white-space: normal; line-height: 1.15; }
 .sp-tag.plus { background: #ffc933; color: #3a2400; }
 .sp-take {
   padding: 6px 14px 8px; background: var(--m-accent); color: var(--px-on-accent); font-size: 15px; font-weight: 900; line-height: 1;

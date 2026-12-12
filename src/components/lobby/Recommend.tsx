@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { useAfterGame } from '../../state/afterGame'
+import { openHosting } from '../../state/hostingEntry'
 import { Icon } from '../Icon'
 import { anarchyOnlineShown } from '../playhub/AnarchyTile'
 import { ANARCHY_HERO, LAVA_STRIP, OBSIDIAN_TILE } from '../playhub/anarchyArt'
@@ -14,19 +16,14 @@ import { setScreen } from '../../state/ui'
 import { loadCatalogPacks } from '../playhub/data'
 import { PRISON_SLUG } from '../playhub/featured'
 import { PxIcon } from '../PxIcon'
-import { PlusMark } from '../premium/PlusMark'
-import { modeIcon } from '../playhub/modeIcon'
 import { hasMillidaAccount, openExt } from '../../lib/api'
 import { loadDiscordReward, loadTelegramReward } from '../../lib/rubies'
-import { TIER_SERVER } from '../../state/tiers'
-import { openPvpArena } from '../playhub/hubTab'
 import { ARCANIA_SLUG, DISCORD_INVITE, PROMO_ROTATE_MS, TELEGRAM_CHAT, promoAt, promoSeed, telegramChat, promoSlides, promoStart } from './promo'
 import { PRISON_BANNER, PRISON_CO, type PrisonFace } from '../playhub/PrisonTile'
-import { loadInvites } from '../../lib/referrals'
+import { daysText, friendsText, loadInvites } from '../../lib/referrals'
 import { pickFriendsTab } from '../friends/friendsView'
 import { t, useLocale, useMarket, useMarketOffers, useT, type Market } from '../../i18n'
 import '../../styles/pixel/playhub.css'
-import { TIERS_SECTION_PUBLIC } from '../../lib/tiersSection'
 import { arcaniaLead, isArcania2, useArcania2Live } from '../../lib/arcaniaRelease'
 import { ArcaniaCover, ArcaniaFx, ArcaniaName } from '../arcania/ArcaniaCard'
 import { enterArcania } from '../arcania/transition'
@@ -36,13 +33,14 @@ import { collectionMembers, loadCollections } from '../shop/collectionData'
 import { Countdown } from '../shop/parts'
 import { loadCosmeticCatalog } from '../../lib/gameProfile'
 import { openShopAt } from '../../lib/openShopAt'
+import { useFitText } from '../../lib/useFitText'
 
 type PackFace = PrisonFace
 
 /**
  * Баннер справа в лобби — карусель раз в минуту (владелец 11.10.2026): чаты
- * игроков в Discord и Telegram, наша анархия, Аркания, PrisonRPG и сервер
- * PvP-тиров. Наведение держит слайд. API по-прежнему может снять баннер без
+ * игроков в Discord и Telegram, наша анархия, Аркания и PrisonRPG.
+ * Наведение держит слайд. API по-прежнему может снять баннер без
  * релиза (promo.lobby).
  */
 export function Recommend({ on }: { on: boolean }) {
@@ -60,10 +58,12 @@ export function Recommend({ on }: { on: boolean }) {
   const swipe = useRef<{ x: number; moved: boolean } | null>(null)
   const rewards = useChatRewards(on && shown)
   const invite = useInviteOffer(on && shown)
+  const afterGameOpen = useAfterGame((s) => s.open)
   const coll = useCollectionPromo(on && shown)
-  const slides = packs ? promoSlides({ arcania: !!packs.arcania, invite: !!invite, collection: !!coll }).filter((s) => TIERS_SECTION_PUBLIC || s !== 'smp') : null
+  const ruContent = useMarketOffers('ru-content')
+  const slides = packs ? promoSlides({ arcania: !!packs.arcania, invite: true, collection: !!coll, tgReward: rewards.telegram > 0 && ruContent, host: afterGameOpen }): null
   const seed = promoSeed()
-  const start = slides ? (slides[0] === 'collection' || slides[0] === 'arcania' ? 0 : promoStart(slides.length, seed.day, seed.salt)) : 0
+  const start = slides ? (slides[0] === 'collection' || slides[0] === 'arcania' || slides[0] === 'host' ? 0 : promoStart(slides.length, seed.day, seed.salt)) : 0
   const slide = slides ? promoAt(slides, start, step) : null
 
   useEffect(() => {
@@ -116,9 +116,9 @@ export function Recommend({ on }: { on: boolean }) {
   else if (slide === 'prisonrpg' && packs?.prison) body = <PrisonRecommend pack={packs.prison} hover={hover} dots={null} />
   else if (slide === 'arcania' && packs?.arcania) body = <PackPromo slug={packs.arcaniaSlug} pack={packs.arcania} hover={hover} dots={null} />
   else if (slide === 'abonent' && packs?.abonent) body = <PackPromo slug={ABONENT_SLUG} pack={{ ...packs.abonent, title: t('Абонент') + ' ' + t('вышел') }} hover={hover} dots={null} />
-  else if (slide === 'discord' || slide === 'telegram') body = <ChatPromo kind={slide} reward={rewards[slide]} />
-  else if (slide === 'smp') body = <SmpPromo hover={hover} dots={null} />
-  else if (slide === 'invite' && invite) body = <InvitePromo plusDays={invite.plusDays} />
+  else if (slide === 'discord' || slide === 'telegram') body = <ChatPromo kind={slide} reward={rewards[slide]} joined={rewards.joined[slide]} />
+  else if (slide === 'invite') body = <InvitePromo offer={invite} />
+  else if (slide === 'host') body = <HostPromo />
   else if (slide === 'anarchy') body = <AnarchyPromo on={on} hover={hover} dots={null} />
 
   return (
@@ -174,16 +174,23 @@ export function Recommend({ on }: { on: boolean }) {
 }
 
 /** Награды за Telegram и Discord из магазина: есть незабранная — слайд зовёт её забрать. */
-function useChatRewards(on: boolean): { telegram: number; discord: number } {
-  const [r, setR] = useState({ telegram: 0, discord: 0 })
+type ChatRewards = { telegram: number; discord: number; joined: { telegram: boolean; discord: boolean } }
+
+function useChatRewards(on: boolean): ChatRewards {
+  const [r, setR] = useState<ChatRewards>({ telegram: 0, discord: 0, joined: { telegram: false, discord: false } })
   useEffect(() => {
     if (!on || !hasMillidaAccount()) return
     let alive = true
-    const take = (v: { available?: boolean; claimed?: boolean; amount?: number } | null) =>
-      v && v.available && !v.claimed && typeof v.amount === 'number' ? v.amount : 0
+    type Reward = { available?: boolean; claimed?: boolean; amount?: number } | null
+    const take = (v: Reward) => (v && v.available && !v.claimed && typeof v.amount === 'number' ? v.amount : 0)
+    const claimed = (s: PromiseSettledResult<Reward>) => s.status === 'fulfilled' && !!s.value?.claimed
     void Promise.allSettled([loadTelegramReward(), loadDiscordReward()]).then(([t, d]) => {
       if (!alive) return
-      setR({ telegram: t.status === 'fulfilled' ? take(t.value) : 0, discord: d.status === 'fulfilled' ? take(d.value) : 0 })
+      setR({
+        telegram: t.status === 'fulfilled' ? take(t.value) : 0,
+        discord: d.status === 'fulfilled' ? take(d.value) : 0,
+        joined: { telegram: claimed(t), discord: claimed(d) },
+      })
     })
     return () => {
       alive = false
@@ -192,15 +199,22 @@ function useChatRewards(on: boolean): { telegram: number; discord: number } {
   return r
 }
 
-/// The slide quotes the referral terms the server answers with, so it stays hidden until they arrive.
-function useInviteOffer(on: boolean): { plusDays: number } | null {
-  const [offer, setOffer] = useState<{ plusDays: number } | null>(null)
+/// The slide quotes the referral ladder the server answers with.
+type InviteStep = { friends: number; days: number }
+type InviteOffer = { steps: InviteStep[] }
+function useInviteOffer(on: boolean): InviteOffer | null {
+  const [offer, setOffer] = useState<InviteOffer | null>(null)
   useEffect(() => {
     if (!on || !hasMillidaAccount()) return
     let alive = true
     void loadInvites()
       .then((r) => {
-        if (alive && r.perFriendPlusDays > 0) setOffer({ plusDays: r.perFriendPlusDays })
+        // Одна лестница из правил службы (1 друг — 3 дня · 5 друзей — 14 дней), без «за каждого» (штаб 06.12.2026).
+        const paid = [...(r.tiers || [])].filter((x) => x.plusDays > 0).sort((a, b) => a.friends - b.friends)
+        const first = paid[0]
+        const big = paid.find((x) => first && x.friends > first.friends)
+        const steps = [first, big].filter((x): x is NonNullable<typeof x> => !!x).map((x) => ({ friends: x.friends, days: x.plusDays }))
+        if (alive && steps.length) setOffer({ steps })
       })
       .catch(() => {})
     return () => {
@@ -212,6 +226,7 @@ function useInviteOffer(on: boolean): { plusDays: number } | null {
 
 type CollectionFace = { id: string; title: string; to: string; art: string; fallback: string }
 
+const INVITE_HERO = '/lobby/invite-hero@2x.webp'
 const SHOP_ART = 'https://millida.net/launcher-app/shop/art-solo/'
 
 const RARITY_RANK = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
@@ -245,6 +260,7 @@ function useCollectionPromo(on: boolean): CollectionFace | null {
 
 function CollectionPromo({ coll }: { coll: CollectionFace }) {
   const t = useT()
+  const titleFit = useFitText<HTMLSpanElement>(coll.title, 16)
   return (
     <button
       className="lobby-rec lobby-an lobby-chat is-coll"
@@ -272,10 +288,11 @@ function CollectionPromo({ coll }: { coll: CollectionFace }) {
         <span className="lan-co">{t('Коллекция')}</span>
         <span className="lco-clock">
           <Icon id="i-clock" />
-          {t('Уйдёт через')} <b><Countdown to={coll.to} /></b>
+          <span className="lco-clock-lab">{t('Уйдёт через')}</span>
+          <b><Countdown to={coll.to} /></b>
         </span>
       </span>
-      <span className="lan-title lco-title">{coll.title}</span>
+      <span className="lan-title lco-title" ref={titleFit}>{coll.title}</span>
       <span className="lan-foot">
         <span className="lan-go">
           <Icon id="i-play" /> {t('Смотреть')}
@@ -379,14 +396,17 @@ const chatCopy = (kind: 'discord' | 'telegram', market: Market) =>
       : { what: t('за Discord'), title: t('Вступай в наш'), where: 'Discord', go: t('Вступить') }
     : { what: t('за Telegram'), title: t('Новости первыми'), where: t('в Telegram'), go: t('Подписаться') }
 
-function ChatPromo({ kind, reward }: { kind: 'discord' | 'telegram'; reward: number }) {
+function ChatPromo({ kind, reward, joined }: { kind: 'discord' | 'telegram'; reward: number; joined: boolean }) {
   const t = useT()
   const c = CHAT[kind]
   const market = useMarket()
   const ruContent = useMarketOffers('ru-content')
-  const copy = chatCopy(kind, market)
+  // Задание на подписку уже выполнено: «Подписаться» звало подписаться второй раз (Максим Руденко, 07.12.2026).
+  const copy = joined ? { ...chatCopy(kind, market), go: kind === 'telegram' ? t('Открыть канал') : t('Открыть сервер') } : chatCopy(kind, market)
   const url = kind === 'telegram' ? telegramChat(ruContent) : c.url
   const paid = reward > 0 && (kind !== 'telegram' || ruContent)
+  const titleFit = useFitText<HTMLSpanElement>(paid ? '' : copy.title + copy.where)
+  const goFit = useFitText<HTMLSpanElement>(paid ? '' : copy.go)
   return (
     <button
       className={'lobby-rec lobby-an lobby-chat is-' + kind + (paid ? ' is-reward' : '')}
@@ -410,14 +430,14 @@ function ChatPromo({ kind, reward }: { kind: 'discord' | 'telegram'; reward: num
           <small>{t('рубинов {what}', { what: copy.what })}</small>
         </span>
       ) : (
-        <span className="lan-title">
+        <span className="lan-title" ref={titleFit}>
           {copy.title}
           <br />
           <em>{copy.where}</em>
         </span>
       )}
       <span className="lan-foot">
-        <span className="lan-go">
+        <span className="lan-go" ref={paid ? undefined : goFit}>
           <Icon id={paid ? 'i-gift' : 'i-play'} /> {paid ? t('Забрать') : copy.go}
         </span>
       </span>
@@ -425,11 +445,43 @@ function ChatPromo({ kind, reward }: { kind: 'discord' | 'telegram'; reward: num
   )
 }
 
-function InvitePromo({ plusDays }: { plusDays: number }) {
+/** После игры: «Позови друга в этот мир» — слайд карусели, как «+300 рубинов за Discord»: заголовок, строка, кнопка, герои справа. */
+function HostPromo() {
+  const t = useT()
+  const go = () => {
+    useAfterGame.setState({ open: false })
+    openHosting('after_game_host')
+  }
+  return (
+    <button
+      className="lobby-rec lobby-an lobby-chat is-invite is-host"
+      data-sound="open"
+      data-track="after_game_host"
+      aria-label={t('Позови друга в этот мир')}
+      onClick={go}
+    >
+      <img className="lan-hero inv-hero" src="/lobby/duo@2x.webp" alt="" draggable={false} />
+      <span className="lan-title">
+        {t('Позови друга в этот мир')}
+      </span>
+      <span className="lan-foot">
+        <span className="lan-go">
+          <Icon id="i-server" /> {t('Свой сервер')}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/** «Позови друзей — получи PLUS» (владелец 06.12.2026): всегда в карусели, ведёт в реферальную программу. */
+function InvitePromo({ offer }: { offer: InviteOffer | null }) {
+  const t = useT()
   const open = () => {
     setScreen('friends')
     pickFriendsTab('invite')
   }
+  const stepsFit = useFitText<HTMLSpanElement>(offer ? offer.steps.map((x) => friendsText(x.friends) + daysText(x.days)).join() : '', 8)
+  const titleFit = useFitText<HTMLSpanElement>(t('Позови друзей') + t('получи PLUS'))
   return (
     <button
       className="lobby-rec lobby-an lobby-chat is-invite"
@@ -440,58 +492,30 @@ function InvitePromo({ plusDays }: { plusDays: number }) {
       data-kind="promo"
       data-id="invite"
       data-pos={0}
-      aria-label={t('Бесплатный PLUS за друга')}
+      aria-label={t('Позови друзей — получи PLUS')}
       onClick={open}
     >
-      <span className="lch-logo" aria-hidden="true">
-        <PlusMark height={30} shine />
+      <img className="lan-hero inv-hero" src={INVITE_HERO} alt="" draggable={false} />
+      <span className="lan-co inv-steps" ref={stepsFit}>
+        {offer
+          ? offer.steps.map((x, i) => (
+              <span key={x.friends}>
+                {i ? ' · ' : ''}
+                {friendsText(x.friends)} — <b>{daysText(x.days)}</b>
+              </span>
+            ))
+          : 'Millida PLUS'}
       </span>
-      <span className="lan-co">{t('+{days} дн. PLUS за каждого друга', { days: plusDays })}</span>
-      <span className="lan-title">
-        {t('Бесплатный PLUS')}
+      <span className="lan-title" ref={titleFit}>
+        {t('Позови друзей')}
         <br />
-        <em>{t('за друга')}</em>
+        <em>{t('получи PLUS')}</em>
       </span>
       <span className="lan-foot">
         <span className="lan-go">
-          <Icon id="i-users" /> {t('Пригласить')}
+          <Icon id="i-users" /> {t('Позвать')}
         </span>
       </span>
-    </button>
-  )
-}
-
-/** Сервер PvP-тиров: вход сразу на экзамен, тир пишется на аккаунт Millida. */
-function SmpPromo({ hover, dots }: { hover: Hover; dots: ReactNode }) {
-  const t = useT()
-  const rig = modeIcon('PVP')?.rig
-  return (
-    <button
-      className="lobby-rec lobby-an lobby-smp"
-      data-sound="open"
-      data-track="recommend"
-      data-section="recommend"
-      data-src="recommend"
-      data-kind="own_server"
-      data-id="millida-smp"
-      data-pos={0}
-      aria-label={t('Играть: {name}', { name: TIER_SERVER.name })}
-      onClick={() => openPvpArena()}
-      {...hover}
-    >
-      {rig ? <img className="lan-hero lsmp-rig" src={rig.url} alt="" draggable={false} /> : null}
-      <span className="lan-co">{TIER_SERVER.name}</span>
-      <span className="lan-title">
-        {t('Узнай свой')}
-        <br />
-        <em>{t('PvP-тир')}</em>
-      </span>
-      <span className="lan-foot">
-        <span className="lan-go">
-          <Icon id="i-play" /> {t('Играть')}
-        </span>
-      </span>
-      {dots}
     </button>
   )
 }

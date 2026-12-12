@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { LoginMilli } from '../components/ogonek/LoginMilli'
 import { Icon } from '../components/Icon'
 import { PxIcon } from '../components/PxIcon'
 import { LicenceBuyLink, type GameAccountKind } from '../components/AccountChoice'
@@ -12,8 +13,9 @@ import { refreshGameNick } from '../state/gameNick'
 import { openExt } from '../lib/api'
 import { PixelField } from '../components/lobby/PixelField'
 import { useOfflineEntry, type OfflinePick } from '../lib/offlineEntry'
-import { showToast } from '../state/ui'
+import { showToast, useUi } from '../state/ui'
 import '../styles/pixel/login.css'
+import { useLoginWhy } from '../state/loginWhy'
 
 const SAFETY_URL = 'https://millida.net/launcher/bezopasnost'
 
@@ -115,18 +117,11 @@ function OfflineEntryBlock() {
 export function Login({ on }: { on: boolean }) {
   const t = useT()
   const login = useLogin()
-  const artRef = useRef<HTMLImageElement>(null)
   const step = useFirstRun((s) => s.open)
-
-  const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const r = e.currentTarget.getBoundingClientRect()
-    const x = ((e.clientX - r.left) / r.width - 0.5) * 14
-    if (artRef.current) artRef.current.style.transform = 'translateX(' + x + 'px)'
-  }
+  const why = useLoginWhy((s) => s.why)
 
   return (
-    <div id="scr-login" className={'lg2' + (on ? ' on' : '')} onMouseMove={onMove}>
+    <div id="scr-login" className={'lg2' + (on ? ' on' : '')}>
       {/* Сцена лобби фоном (правка владельца 23.09.2026: экраны входа были
           в старом UI со старыми персонажами). */}
       <PixelField on={on} />
@@ -142,7 +137,7 @@ export function Login({ on }: { on: boolean }) {
           <h1>{t('Вход в Millida')}</h1>
           {/* Одна строка вместо абзаца: остальное показывает сам поток входа —
               код, «Открыть страницу», «Копировать ссылку» (аудит 22.09.2026). */}
-          <p className="sub">{t('Нет аккаунта — создастся при входе')}</p>
+          <p className="sub">{why === 'hosting' ? t('Свой сервер') : why === 'party' ? t('Играть с людьми — после входа') : t('Нет аккаунта — создастся при входе')}</p>
 
           <button
             className="btn lg primary lg2-main"
@@ -150,9 +145,22 @@ export function Login({ on }: { on: boolean }) {
             disabled={login.webBusy}
             onClick={() => void startWebLogin()}
           >
-            <Icon id="i-shield" />
-            {login.webLabel}
+            <Icon id={why && !login.webBusy ? 'i-send' : 'i-shield'} />
+            {why && !login.webBusy ? t('Войти через Telegram') : login.webLabel}
           </button>
+          {why && !login.webBusy ? (
+            // Пришёл из лаунчера за сервером, а не выкинут сессией: можно вернуться, ничего не теряя.
+            <button
+              className="btn md secondary"
+              data-track="login_hosting_back"
+              onClick={() => {
+                useLoginWhy.setState({ why: null })
+                useUi.getState().setLogged(true)
+              }}
+            >
+              {t('Назад')}
+            </button>
+          ) : null}
           {login.webBusy ? (
             <div className="login-code-box">
               <button
@@ -205,7 +213,8 @@ export function Login({ on }: { on: boolean }) {
         </div>
         )}
         <div className="login-art lg2-art">
-          <img ref={artRef} src="/plus/hero-gold.webp" alt="" />
+          {/* Персонаж с копьём заменён большим Милли (владелец 06.12, третий круг). */}
+          <LoginMilli />
           <span className="lg2-shadow" aria-hidden="true" />
         </div>
       </div>

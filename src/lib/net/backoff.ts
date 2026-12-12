@@ -171,9 +171,6 @@ const BACKGROUND_ROUTES: readonly BackgroundRoute[] = [
   route('GET', '/hosting/servers/me', 20_000),
   route('GET', '/hosting/played-servers', 30_000),
   route('GET', /^\/hosting\/servers\/[^/]+(?:\/stats|\/online)?$/, 10_000),
-  route('GET', /^\/tiers\/state\/[^/]+$/, 10_000),
-  route('GET', '/tiers/stats', 30_000),
-  route('GET', '/tiers/recent', 30_000),
 ]
 
 const routeKey = (pathname: string): string => pathname.split('?')[0]!
