@@ -372,10 +372,14 @@ pub(crate) fn pick_update(
         .map(channel_rank)
         .unwrap_or(2);
     let allowed = |v: &Value, list: &[String]| channel_rank(v) <= roughest && version_fits(v, game_version, list);
+    // A project with any file for the build's own loader is never «updated» to a bridged one:
+    // Moonlight's NeoForge release turned into its Fabric jar under Sinytra Connector, which
+    // Connector cannot load, and amendments/supplementaries fell with it (SpikedbouseR, 07.12.2026).
+    let own_exists = versions.iter().any(|v| version_fits(v, game_version, loaders));
     versions
         .iter()
         .find(|v| allowed(v, loaders))
-        .or_else(|| if bridge.is_empty() { None } else { versions.iter().find(|v| allowed(v, bridge)) })
+        .or_else(|| if bridge.is_empty() || own_exists { None } else { versions.iter().find(|v| allowed(v, bridge)) })
         .cloned()
 }
 
@@ -805,6 +809,23 @@ mod tests {
         let untyped = vec![json!({ "id": "x", "game_versions": ["1.21.11"], "loaders": ["fabric"] })];
         assert_eq!(picked(pick_version(&untyped, "1.21.11", &fabric, &[])), "x", "a file without a channel is a release");
         assert_eq!(picked(pick_version(&sodium(), "26.2", &fabric, &[])), "", "another game version is never picked");
+    }
+
+    #[test]
+    fn an_update_never_swaps_the_own_loader_file_for_a_bridged_one() {
+        let v = |id: &str, loader: &str, kind: &str| serde_json::json!({"id": id, "game_versions": ["1.21.1"], "loaders": [loader], "version_type": kind});
+        // Newest first, as Modrinth lists them. The build runs a NeoForge release the project lists
+        // for another game version; only NeoForge betas and a Fabric release fit 1.21.1.
+        let mut installed = v("neo-rel", "neoforge", "release");
+        installed["game_versions"] = serde_json::json!(["1.21"]);
+        let list = vec![v("fabric-new", "fabric", "release"), v("neo-beta", "neoforge", "beta"), installed];
+        let neo = vec!["neoforge".to_string()];
+        let bridged = vec!["fabric".to_string()];
+        let got = pick_update(&list, "neo-rel", "1.21.1", &neo, &bridged).map(|x| x["id"].as_str().unwrap_or("").to_string());
+        assert_eq!(got, None, "no NeoForge release to move to: the file stays, the Fabric jar never replaces it");
+        let only_fabric = vec![v("fabric-new", "fabric", "release")];
+        let got = pick_update(&only_fabric, "", "1.21.1", &neo, &bridged).map(|x| x["id"].as_str().unwrap_or("").to_string());
+        assert_eq!(got.as_deref(), Some("fabric-new"), "a Fabric-only project still comes through the bridge");
     }
 
     #[test]

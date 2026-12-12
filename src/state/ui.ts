@@ -21,7 +21,6 @@ export type ScreenId =
   | 'chat'
   | 'hosting'
   | 'playhub'
-  | 'pvp'
   | 'settings'
 export type ModalId =
   | 'nbModal'
@@ -31,6 +30,7 @@ export type ModalId =
   | 'pjModal'
   | 'setModal'
   | 'accModal'
+  | 'amModal'
   | 'shotOverlay'
   | 'mpOverlay'
   | 'mgModal'
@@ -55,7 +55,7 @@ export interface PrelaunchState {
 }
 
 export type ToastKind = 'ok' | 'error'
-export type SettingsTab = 'look' | 'graphics' | 'sound' | 'notify' | 'game' | 'files' | 'window' | 'privacy' | 'about'
+export type SettingsTab = 'look' | 'graphics' | 'sound' | 'notify' | 'game' | 'clips' | 'files' | 'window' | 'privacy' | 'about'
 export type SettingsFocus = 'mic' | null
 
 export interface ToastAction {
@@ -128,6 +128,7 @@ export const useUi = create<UiState>((set, get) => ({
     pjModal: emptyModal(),
     setModal: emptyModal(),
     accModal: emptyModal(),
+    amModal: emptyModal(),
     shotOverlay: emptyModal(),
     mpOverlay: emptyModal(),
     mgModal: emptyModal(),

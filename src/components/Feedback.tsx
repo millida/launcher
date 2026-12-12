@@ -1,3 +1,4 @@
+import { useEscClose } from './ModalX'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
@@ -65,6 +66,7 @@ async function sendFeedback(text: string, stars: number): Promise<FeedbackAnswer
  */
 export function FeedbackModal({ onClose, about, kind: startKind }: { onClose: () => void; about?: string; kind?: string }) {
   const t = useT()
+  useEscClose(onClose)
   const [mode, setMode] = useState<Mode>(about ? 'bug' : 'pick')
   const [stars, setStars] = useState(0)
   const [hover, setHover] = useState(0)

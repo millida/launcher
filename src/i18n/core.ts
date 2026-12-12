@@ -17,12 +17,16 @@ export function placeholdersOf(text: string): string[] {
 /// The Russian source string is the key, so Russian needs no table; its only table holds
 /// fixes from the site (see remote.ts). A missing translation falls back to English before
 /// Russian: a half-translated screen in English is readable for far more players than one in Russian.
+const CONTEXT = /^[a-z][\w-]*\|/
+
+export const withoutContext = (key: string): string => key.replace(CONTEXT, '')
+
 export function lookup(locale: Locale, key: string, own: Table | null | undefined, english: Table | null | undefined): string {
-  if (locale === 'ru') return own?.[key] || key
+  if (locale === 'ru') return own?.[key] || withoutContext(key)
   const hit = own?.[key]
   if (hit) return hit
   const en = english?.[key]
-  return en || key
+  return en || withoutContext(key)
 }
 
 const CORE_SLOT = /\{\d+\}/

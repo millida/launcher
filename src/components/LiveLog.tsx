@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { applyCrashFix, openUrl } from '../ipc/commands'
@@ -56,6 +57,7 @@ export function LiveLog() {
   return (
     <div className="modal-bg open vis" style={{ zIndex: 200 }} {...backdropClose(close)}>
       <div className="modal mw-lg" role="dialog" aria-labelledby="live-log-title">
+        <ModalX onClick={close} />
         <div className="crash-head">
           <div>
             <h3 id="live-log-title">{t('Лог запуска')}</h3>

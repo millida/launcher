@@ -1,5 +1,5 @@
 import { hasTauri } from '../../ipc/tauri'
-import { installCatalogFile } from '../../ipc/commands'
+import { installCatalogFile, listWorlds } from '../../ipc/commands'
 import type { ContentInstall } from '../../ipc/commands'
 import { catalogInstallTracker, resolveTargetBuild } from '../../lib/install'
 import { keyContent } from '../../lib/installKeys'
@@ -15,6 +15,7 @@ import { loadItem } from './site'
 import { paidVerdict, pickFile, verdictText } from './paid'
 import { requireMillida, usePaid } from './paidStore'
 import { t } from '../../i18n'
+import { joinWithAuth, showLaunchError } from '../../lib/launch'
 
 /*
  * Материал каталога Millida, у которого нет источника на Modrinth (его
@@ -48,7 +49,46 @@ export const millidaPid = (slug: string) => 'millida:' + slug
 
 export const millidaKey = (build: string, kind: string, slug: string) => keyContent('millida', build, kind, slug)
 
-export async function installMillidaItem(o: { slug: string; title: string; kind: string; paid: boolean }): Promise<boolean> {
+/*
+ * Карта — «Играть» (приказ владельца через штаб 06.12.2026): скачали мир и
+ * сразу открыли игру в нём, без «заходи в одиночную игру и найди мир».
+ * Папку мира помним по сборке и карте, чтобы второе «Играть» не качало мир заново.
+ */
+const WORLD_KEY = 'millida.mapWorld.'
+export function rememberedWorld(build: string, slug: string): string | null {
+  try {
+    return localStorage.getItem(WORLD_KEY + build + '|' + slug)
+  } catch {
+    return null
+  }
+}
+function rememberWorld(build: string, slug: string, folder: string) {
+  try {
+    localStorage.setItem(WORLD_KEY + build + '|' + slug, folder)
+  } catch {
+    /* без памяти — второе «Играть» поставит мир ещё раз */
+  }
+}
+function forgetWorld(build: string, slug: string) {
+  try {
+    localStorage.removeItem(WORLD_KEY + build + '|' + slug)
+  } catch {}
+}
+export function playWorld(build: string, folder: string) {
+  joinWithAuth(build, folder, null).catch((e) => showLaunchError(e))
+}
+
+export async function playRememberedWorld(build: string, slug: string, folder: string): Promise<boolean> {
+  const worlds = await listWorlds(build).catch(() => null)
+  if (worlds && !worlds.some((w) => w.folder === folder)) {
+    forgetWorld(build, slug)
+    return false
+  }
+  playWorld(build, folder)
+  return true
+}
+
+export async function installMillidaItem(o: { slug: string; title: string; kind: string; paid: boolean; play?: boolean }): Promise<boolean> {
   if (!MILLIDA_KINDS.has(o.kind)) return false
   if (!hasTauri()) {
     showToast(t('Установка доступна в приложении'))
@@ -92,6 +132,11 @@ export async function installMillidaItem(o: { slug: string; title: string; kind:
       trackTimed('content_install', startedAt, { name: o.title, kind: o.kind, mc: build?.version || '', loader: build?.loader || '', source: 'millida' })
       done()
       void useMods.getState().refreshInstalled()
+      if (o.kind === 'world') rememberWorld(prof, o.slug, r.file)
+      if (o.kind === 'world' && o.play) {
+        playWorld(prof, r.file)
+        return
+      }
       showToast(
         o.kind === 'world'
           ? t('Карта «{map}» → «{pack}»: заходи в одиночную игру', { map: r.file, pack: prof })

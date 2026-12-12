@@ -28,7 +28,7 @@ export function RadioCredits() {
       </Row>
       {shown
         ? RADIO.map((track) => (
-            <Row key={track.src} title={track.title} hint={track.author + ' · ' + track.license} keys="музыка авторы лицензия">
+            <Row key={track.src} title={t(track.title)} hint={track.license ? track.author + ' · ' + track.license : track.author} keys="музыка авторы лицензия">
               {track.url ? (
                 <button className="btn sm ghost" aria-label={t('Страница трека {title}', { title: track.title })} onClick={() => open(track.url!)}>
                   <Icon id="i-ext" />

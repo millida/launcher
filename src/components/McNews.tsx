@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { hasTauri } from '../ipc/tauri'
 import { minecraftNews, openUrl, type McNews } from '../ipc/commands'
@@ -52,6 +53,7 @@ export function McNewsModal() {
   return (
     <div className="modal-bg open vis" style={{ zIndex: 960 }} {...backdropClose(close)}>
       <div className="modal mw-md mcnews" role="dialog" aria-modal="true" aria-label={t('Новости Minecraft')}>
+        <ModalX onClick={close} />
         <h3>{t('Новости Minecraft')}</h3>
         {!hasTauri() ? (
           <div className="mcnews-state">{t('Доступно в приложении')}</div>

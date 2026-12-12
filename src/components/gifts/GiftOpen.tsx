@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { ModalX } from '../ModalX'
 import { createPortal } from 'react-dom'
 import { Head } from '../Head'
 import { PxIcon } from '../PxIcon'
@@ -102,6 +103,13 @@ export function GiftOpen() {
         if (phase !== 'open') useGifts.getState().hideGift()
       }}
     >
+      <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
+        <ModalX
+          onClick={() => {
+            if (phase !== 'open') useGifts.getState().hideGift()
+          }}
+        />
+      </div>
       <div className="rw-stage">
         <Rays />
         <button

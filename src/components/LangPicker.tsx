@@ -13,9 +13,23 @@ function gridColumns(grid: HTMLElement): number {
 }
 
 /// The sign-in form is cut by a pixel clip-path, so the list lives in a portal on body.
-export function LangPicker({ className = '', variant = 'corner' }: { className?: string; variant?: 'corner' | 'field' }) {
+/// Without `value`/`onPick` it switches the interface language; with them it is a plain language chooser (room language etc.).
+export function LangPicker({
+  className = '',
+  variant = 'corner',
+  value,
+  onPick,
+  caption,
+}: {
+  className?: string
+  variant?: 'corner' | 'field'
+  value?: string
+  onPick?: (code: Locale) => void
+  caption?: string
+}) {
   const t = useT()
-  const locale = useLocale()
+  const uiLocale = useLocale()
+  const locale = (value ?? uiLocale) as Locale
   const button = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLUListElement>(null)
@@ -49,7 +63,8 @@ export function LangPicker({ className = '', variant = 'corner' }: { className?:
       const up = below < box.height && anchor.top - GAP - EDGE > below
       const top = up ? anchor.top - GAP - box.height : anchor.bottom + GAP
       const rtl = getComputedStyle(button.current ?? document.documentElement).direction === 'rtl'
-      const start = rtl ? anchor.left : anchor.right - box.width
+      const alignLeft = onPick ? !rtl : rtl
+      const start = alignLeft ? anchor.left : anchor.right - box.width
       setPos({
         left: Math.max(EDGE, Math.min(start, window.innerWidth - box.width - EDGE)),
         top: Math.max(EDGE, Math.min(top, window.innerHeight - box.height - EDGE)),
@@ -62,7 +77,7 @@ export function LangPicker({ className = '', variant = 'corner' }: { className?:
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, { capture: true })
     }
-  }, [open])
+  }, [open, onPick])
 
   const placed = pos !== null
   useEffect(() => {
@@ -81,7 +96,8 @@ export function LangPicker({ className = '', variant = 'corner' }: { className?:
 
   const pick = (code: Locale) => {
     close(true)
-    if (code !== locale) void setLocale(code)
+    if (onPick) onPick(code)
+    else if (code !== locale) void setLocale(code)
   }
 
   const onGridKey = (e: ReactKeyboardEvent<HTMLUListElement>) => {
@@ -148,7 +164,7 @@ export function LangPicker({ className = '', variant = 'corner' }: { className?:
     setOpen(true)
   }
 
-  const current = localeInfo(locale)
+  const current = localeInfo(AVAILABLE_LOCALES.some((l) => l.code === locale) ? locale : 'en')
 
   return (
     <>
@@ -160,7 +176,7 @@ export function LangPicker({ className = '', variant = 'corner' }: { className?:
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
-        data-track={variant === 'field' ? 'settings_lang' : 'login_lang'}
+        data-track={onPick ? 'room_lang' : variant === 'field' ? 'settings_lang' : 'login_lang'}
         onClick={() => (open ? close(false) : setOpen(true))}
         onKeyDown={onTriggerKey}
       >
@@ -179,7 +195,7 @@ export function LangPicker({ className = '', variant = 'corner' }: { className?:
               style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
             >
               <div id={headingId} className="lang-pop-cap">
-                {t('Язык интерфейса')}
+                {caption ?? t('Язык интерфейса')}
               </div>
               <ul ref={grid} role="listbox" aria-labelledby={headingId} className="lang-pop-grid" onKeyDown={onGridKey}>
                 {AVAILABLE_LOCALES.map((l, index) => {

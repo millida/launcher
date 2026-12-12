@@ -19,6 +19,7 @@ import { loadMoney, refreshMoney, resetMoney } from './useMoney'
 import { track } from './telemetry'
 import { errorText } from './errorReport'
 import { t } from '../i18n'
+import { useLoginWhy } from '../state/loginWhy'
 
 export interface MillidaProfile {
   nickname?: string
@@ -58,6 +59,12 @@ export function enterApp(again = false) {
   void refreshPlayStats()
   void refreshGameNick()
   if (!again) void maybeStartOnboarding()
+  // Вошёл ради сервера (кнопка из хостинга): сразу обратно в хостинг, без поиска, где он был.
+  if (useLoginWhy.getState().why === 'party') useLoginWhy.setState({ why: null })
+  if (useLoginWhy.getState().why === 'hosting') {
+    useLoginWhy.setState({ why: null })
+    void import('../state/hostingEntry').then((m) => m.resumeHosting('login_hosting'))
+  }
   void import('./appIcon').then((m) => m.syncAppIcon()).catch((e) => console.warn('[appIcon] sync', e))
   if (!again) noteAppRun()
   // Приватность живёт на сервере и общая с сайтом: тянем её сразу после входа,
@@ -100,7 +107,7 @@ function dropMillidaSession() {
 }
 
 /** Почему лаунчер открыл вход сам: по ним в телеметрии видно, откуда «выкидывает». */
-export type LoginReason = 'button' | 'fresh' | 'start-no-session' | 'start-no-account' | 'expired' | 'back-online'
+export type LoginReason = 'button' | 'fresh' | 'start-no-session' | 'start-no-account' | 'expired' | 'back-online' | 'hosting' | 'party'
 
 /**
  * Старт без аккаунта Millida: человек, который входил раньше, потерял вход (`start-no-account`);
@@ -109,7 +116,7 @@ export type LoginReason = 'button' | 'fresh' | 'start-no-session' | 'start-no-ac
  */
 export const noAccountReason = (everSignedIn: boolean): LoginReason => (everSignedIn ? 'start-no-account' : 'fresh')
 
-const UNTRACKED_REASONS: LoginReason[] = ['button', 'fresh']
+const UNTRACKED_REASONS: LoginReason[] = ['button', 'fresh', 'hosting', 'party']
 
 /**
  * Экран входа — и только он (04.11.2026: «разлогинивает», «забывает аккаунт»). Раньше вход и выход
@@ -118,6 +125,7 @@ const UNTRACKED_REASONS: LoginReason[] = ['button', 'fresh']
  * отказ сервера (401 на продлении) ядро уже обработало само, а новый вход займёт ту же строку.
  */
 export function showLogin(reason: LoginReason = 'button') {
+  useLoginWhy.setState({ why: reason === 'hosting' || reason === 'party' ? reason : null })
   if (!UNTRACKED_REASONS.includes(reason)) track('error', { where: 'session_lost', code: reason }, { ok: false })
   // Ядро уже стёрло токены: флаг входа, профиль и кошелёк в вебвью тоже должны это знать, иначе
   // вход игровым аккаунтом поднял бы оболочку с мёртвой сессией Millida.

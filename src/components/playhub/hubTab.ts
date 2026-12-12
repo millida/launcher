@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import { setScreen } from '../../state/ui'
 import { ALL_CATEGORIES, ANY_LOADER, ANY_VERSION, useMods } from '../../state/mods'
-import { openPvp } from '../../state/pvp'
 
 /**
  * Экран «Во что играем», версия 5 (владелец 24.09.2026, 16:09): одна страница
@@ -73,8 +72,3 @@ export function openHubTab(t: HubTab | HubSection) {
   setScreen('playhub')
 }
 
-/** PvP-арена Millida SMP в разделе PvP хаба: из лобби, топа и баннера (11.10.2026). */
-export function openPvpArena() {
-  // PvP — свой раздел, как MCPVP у Dawn (владелец 12.10.2026), а не страница хаба.
-  openPvp('play')
-}

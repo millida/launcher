@@ -135,12 +135,12 @@ function useStepDown(from: number, to: number): number {
 }
 
 /** Цена в рубинах; при скидке старая зачёркнута рядом, новая «щёлкает» вниз. */
-export function Price({ price, base, big }: { price: number; base?: number; big?: boolean }) {
+export function Price({ price, base, big, shards }: { price: number; base?: number; big?: boolean; /** Цена в осколках. */ shards?: boolean }) {
   const off = !!base && base > price
   const shown = useStepDown(off ? base! : price, price)
   return (
     <span className={'sh-pr' + (big ? ' big' : '') + (off ? ' is-off' : '')}>
-      <Ruby size={big ? 20 : 15} />
+      {shards ? <Shard size={big ? 20 : 15} /> : <Ruby size={big ? 20 : 15} />}
       <b>{shown.toLocaleString(intlTag())}</b>
       {off ? <s>{base!.toLocaleString(intlTag())}</s> : null}
     </span>

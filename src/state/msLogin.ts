@@ -20,6 +20,9 @@ interface MsLoginState {
   userCode: string
   verifyUrl: string
   hint: string
+  /** Page that fixes the failure shown in `hint` (profile, family, age check), if there is one. */
+  fixUrl: string
+  fixLabel: string
   /** Grows with every finished sign-in: the same licence again does not change the list. */
   done: number
   set: (patch: Partial<MsLoginState>) => void
@@ -33,6 +36,8 @@ export const useMsLogin = create<MsLoginState>((set) => ({
   userCode: '',
   verifyUrl: '',
   hint: '',
+  fixUrl: '',
+  fixLabel: '',
   done: 0,
   set: (patch) => set(patch as MsLoginState),
 }))
@@ -40,11 +45,29 @@ export const useMsLogin = create<MsLoginState>((set) => ({
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 let flowSeq = 0
 
+/** The page that fixes a refusal, keyed by the opening of the core's text (microsoft.rs). */
+export function msFixFor(text: string): { url: string; label: string } | null {
+  if (text.startsWith('На аккаунте нет профиля Java')) return { url: 'https://www.minecraft.net/msaprofile/mygames/editprofile', label: t('Создать профиль') }
+  if (text.startsWith('На этом аккаунте Microsoft нет Minecraft')) return { url: 'https://www.minecraft.net/store/minecraft-java-bedrock-edition-pc', label: t('Где взять игру') }
+  if (text.startsWith('У этого аккаунта Microsoft нет профиля Xbox')) return { url: 'https://www.minecraft.net/msaprofile/mygames/editprofile', label: t('Создать профиль') }
+  if (text.startsWith('Детский аккаунт Microsoft')) return { url: 'https://account.microsoft.com/family', label: t('Открыть семью') }
+  if (text.startsWith('Аккаунту нужна проверка возраста')) return { url: 'https://www.xbox.com/', label: t('Открыть Xbox') }
+  return null
+}
+
 function reset(hint?: string) {
   flowSeq++
   if (pollTimer) clearTimeout(pollTimer)
   pollTimer = null
-  useMsLogin.getState().set({ busy: false, userCode: '', verifyUrl: '', hint: hint || '' })
+  const fix = hint ? msFixFor(hint) : null
+  useMsLogin.getState().set({ busy: false, userCode: '', verifyUrl: '', hint: hint || '', fixUrl: fix?.url || '', fixLabel: fix?.label || '' })
+}
+
+export function openMsFixPage() {
+  const url = useMsLogin.getState().fixUrl
+  if (!url) return
+  if (hasTauri()) openUrl(url)
+  else window.open(url, '_blank')
 }
 
 export function cancelMsLogin() {

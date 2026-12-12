@@ -300,6 +300,7 @@ export function Friends({ on }: { on: boolean }) {
               <input
                 ref={findRef}
                 id="frQ"
+                dir="auto"
                 placeholder={t('Ник друга')}
                 value={q}
                 spellCheck={false}
@@ -353,6 +354,17 @@ export function Friends({ on }: { on: boolean }) {
             {t('Войти')}
           </button>
         </div>
+      ) : null}
+      {gated ? (
+        // Свой сервер — то, ради чего офлайн-ник зашёл в «Друзья»: бесплатно, после входа (живой тест 06.12.2026).
+        <button className="card fr-gate-host" data-sound="open" data-track="friends_gate_host" onClick={() => showLogin('hosting')}>
+          <img className="fr-gate-host-art" src="/lobby/duo@2x.webp" alt="" draggable={false} />
+          <span className="fr-gate-host-copy">
+            <b>{t('Свой сервер бесплатно')}</b>
+            <span>{t('Позови друзей — запуск за минуту')}</span>
+          </span>
+          <span className="btn md primary">{t('Создать')}</span>
+        </button>
       ) : (
         <>
           <div className="fr-tabbar">
@@ -438,7 +450,7 @@ export function Friends({ on }: { on: boolean }) {
                     <div className="fr-row off" key={b.blockedId}>
                       <Head nick={b.user?.nickname} size={40} style={{ filter: 'grayscale(1)' }} />
                       <span className="fr-body">
-                        <span className="fr-nick">{nick}</span>
+                        <span className="fr-nick"><bdi>{nick}</bdi></span>
                         <span className="fr-status">
                           <Icon id="i-ban" /> {t('Заблокирован')}
                         </span>

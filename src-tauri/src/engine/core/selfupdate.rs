@@ -31,8 +31,19 @@ const RELEASE_MANIFEST: &str = "https://github.com/millida/launcher/releases/lat
 // before it lands on all of them.
 const BETA_PREF: &str = "m-beta";
 
+/// The side-by-side test build (version 99.x, «Millida Test») exists to try what is not out yet:
+/// it always reads the testing channel, the setting or not (09.12.2026: the owner's test build
+/// played a stale mod because the choice rested on a UI preference alone).
+static TEST_BUILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub const TEST_BUILD_MAJOR: u64 = 99;
+
+pub fn note_build_version(major: u64) {
+    TEST_BUILD.store(major == TEST_BUILD_MAJOR, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn beta_channel() -> bool {
-    ui_pref(BETA_PREF).as_deref() == Some("1")
+    TEST_BUILD.load(std::sync::atomic::Ordering::Relaxed) || ui_pref(BETA_PREF).as_deref() == Some("1")
 }
 
 /// The beta manifest sits next to the stable one under the same name, signed by
@@ -577,6 +588,55 @@ pub fn install_staged_on_exit(app: &AppHandle) -> bool {
     }
 }
 
+/// How long the last look at the manifest may take before an install: past it the downloaded file goes in as it is.
+const MANIFEST_LOOK: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What to do with the downloaded update right before it is installed. Pure.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BeforeInstall {
+    /// Install what is on disk (nothing downloaded, the manifest is silent or not newer).
+    Keep,
+    /// The manifest has a newer version than the downloaded one: download it and install that instead.
+    FetchNewer,
+}
+
+pub(crate) fn before_install(staged: Option<&str>, manifest: Option<&str>, current: &str) -> BeforeInstall {
+    match (staged, manifest) {
+        (Some(staged), Some(manifest)) if is_newer(manifest, current) && is_newer(manifest, staged) => BeforeInstall::FetchNewer,
+        _ => BeforeInstall::Keep,
+    }
+}
+
+/// Before any install of a downloaded update (quit from the tray, start, the button): one quick look (3 s) at the
+/// manifest of the channel. A newer release is downloaded in place of the old file, so the player gets the latest in
+/// one step, not two installs in a row. An unreachable manifest or a failed download leaves the old file to install.
+pub async fn refresh_staged(app: &AppHandle) {
+    let Some(staged) = staged_hint_version(app) else { return };
+    let current = app.package_info().version.to_string();
+    let look = tokio::time::timeout(MANIFEST_LOOK, fallback_check(app)).await;
+    let Ok(Ok(Some(upd))) = look else { return };
+    if before_install(Some(&staged), Some(&upd.version), &current) != BeforeInstall::FetchNewer {
+        return;
+    }
+    eprintln!("[update] the manifest has {} while {} waits on disk: downloading the newer one", upd.version, staged);
+    if let Err(e) = fallback_stage_prefer_delta(app, &upd).await {
+        eprintln!("[update] {} was not downloaded, the waiting {} goes in: {e}", upd.version, staged);
+    }
+}
+
+/// The file to start when the player presses the button: `refresh_staged` first, then the newest verified download,
+/// which is the asked file unless a newer one has just replaced it. Blocking part (signature check) is the caller's.
+pub fn newest_install_path(app: &AppHandle, asked: &str) -> String {
+    let Some(best) = staged_update(app) else { return asked.to_string() };
+    let asked_version = std::fs::read_to_string(ver_path(Path::new(asked))).unwrap_or_default();
+    let asked_version = asked_version.trim().trim_start_matches('v');
+    if asked_version.is_empty() || is_newer(&best.version, asked_version) {
+        best.path
+    } else {
+        asked.to_string()
+    }
+}
+
 /// Flatpak mounts /app read-only and updates through its own repository: the
 /// manifest is read only to tell the player a new version exists.
 fn refuse_inside_flatpak() -> Result<(), String> {
@@ -1072,6 +1132,18 @@ mod tests {
         assert_eq!(got, ["newer.exe=2.0.302", "new.exe=2.0.301"]);
         assert!(staged_candidates(staged(&[("a.exe", "2.0.300")]), "2.0.300").is_empty(), "та же версия уже стоит");
         assert!(staged_candidates(Vec::new(), "2.0.300").is_empty());
+    }
+
+    #[test]
+    fn a_newer_manifest_beats_the_downloaded_file() {
+        use BeforeInstall::*;
+        assert_eq!(before_install(Some("2.20.20"), Some("2.20.21"), "2.20.19"), FetchNewer);
+        assert_eq!(before_install(Some("2.20.21"), Some("2.20.21"), "2.20.19"), Keep, "the manifest has what is downloaded");
+        assert_eq!(before_install(Some("2.20.21"), Some("2.20.20"), "2.20.19"), Keep, "an older manifest never wins");
+        assert_eq!(before_install(Some("2.20.20"), None, "2.20.19"), Keep, "manifest unreachable: install what is there");
+        assert_eq!(before_install(None, Some("2.20.21"), "2.20.19"), Keep, "nothing downloaded: nothing to replace");
+        assert_eq!(before_install(Some("2.20.20"), Some("2.20.19"), "2.20.19"), Keep);
+        assert_eq!(before_install(Some("2.20.20"), Some("2.20.20"), "2.20.20"), Keep);
     }
 
     #[test]

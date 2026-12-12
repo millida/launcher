@@ -29,8 +29,24 @@ fn common_dir() -> PathBuf {
     game_root().join("common")
 }
 
+/// The launcher's switch «Синхронизировать настройки между версиями», on until the player turns it off.
+const SYNC_PREF: &str = "m-sync-options";
+
+fn sync_options_everywhere() -> bool {
+    crate::engine::ui_pref(SYNC_PREF).map(|v| v.trim() != "0").unwrap_or(true)
+}
+
+/// A build the player never set up shares its options.txt while the launcher's switch is on;
+/// the build's own switches, once touched, win over it.
+fn state_of(saved: &Value, everywhere: bool) -> CommonShare {
+    if saved.is_null() {
+        return CommonShare { options: everywhere, ..CommonShare::default() };
+    }
+    serde_json::from_value(saved.clone()).unwrap_or_default()
+}
+
 pub fn common_share_state(profile: &str) -> CommonShare {
-    serde_json::from_value(settings_of(profile)[KEY].clone()).unwrap_or_default()
+    state_of(&settings_of(profile)[KEY], sync_options_everywhere())
 }
 
 /// A catalogue pack whose author tuned options and packs keeps its own.
@@ -230,6 +246,52 @@ pub(crate) fn share_common_before_launch(profile: &str) {
     }
 }
 
+/// Language codes were `ru_RU` until 1.11 and `ru_ru` after. A pre-1.11 game reads
+/// `/lang/<code>.lang` as written and a lowercase region finds nothing: 1.3.1 dies on
+/// start with an NPE in StringTranslate (TheAeron, 07.12.2026). The lowercase code
+/// arrives from a newer build through the shared options, a copied options.txt or a
+/// pack. A release older than 1.11 gets the region upper-cased before it starts.
+fn lang_case_matters(game_version: &str) -> bool {
+    let mut parts = game_version.split('.');
+    let major = parts.next().and_then(|m| m.parse::<u32>().ok());
+    // "8-pre1" of a pre-release still names minor 8.
+    let minor = parts.next().and_then(|m| m.split(|c: char| !c.is_ascii_digit()).next()).and_then(|m| m.parse::<u32>().ok());
+    matches!((major, minor), (Some(1), Some(minor)) if minor < 11)
+}
+
+fn legacy_lang(code: &str) -> Option<String> {
+    let (lang, region) = code.split_once('_')?;
+    let fixed = region.to_ascii_uppercase();
+    (fixed != region && !lang.is_empty() && region.chars().all(|c| c.is_ascii_alphanumeric())).then(|| format!("{}_{}", lang, fixed))
+}
+
+fn legacy_lang_in(options: &Path) -> Result<bool, String> {
+    let Some(mut opts) = read_opts(options) else { return Ok(false) };
+    let mut changed = false;
+    for (k, v) in opts.rows.iter_mut() {
+        if k == "lang" {
+            if let Some(fixed) = legacy_lang(v) {
+                *v = fixed;
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        write_bytes_atomic(options, &encode_options(&opts))?;
+    }
+    Ok(changed)
+}
+
+/// Before the game starts, after the shared options came in. Never stops the launch.
+pub(crate) fn fit_lang_to_version(profile: &str, game_version: &str) {
+    if !lang_case_matters(game_version) {
+        return;
+    }
+    if let Err(e) = legacy_lang_in(&profile_dir(profile).join(OPTIONS)) {
+        eprintln!("[lang] {}: {}", profile, e);
+    }
+}
+
 pub(crate) fn share_common_after_exit(profile: &str) {
     if let Some(s) = shares(profile) {
         if let Err(e) = sync(profile, s, false) {
@@ -282,7 +344,42 @@ pub fn set_common_share(profile: &str, next: CommonShare) -> Result<CommonShare,
 
 #[cfg(test)]
 mod tests {
+
+    /// saved switches, launcher switch -> what the build shares.
+    #[test]
+    fn untouched_builds_follow_the_launcher_switch() {
+        let none = serde_json::Value::Null;
+        assert!(super::state_of(&none, true).options, "a build never set up shares options while the switch is on");
+        assert!(!super::state_of(&none, false).options, "the switch off leaves it alone");
+        assert!(!super::state_of(&none, true).servers, "only options follow the switch");
+        let own = serde_json::json!({"options": false, "servers": true});
+        assert!(!super::state_of(&own, true).options, "a build's own choice wins");
+        assert!(super::state_of(&own, true).servers);
+    }
     use super::*;
+
+    /// TheAeron, 07.12.2026: 1.3.1 with `lang:ru_ru` crashed on start, `ru_RU` runs.
+    #[test]
+    fn old_releases_get_the_old_language_code() {
+        for (v, old) in [("1.3.1", true), ("1.10.2", true), ("1.7.10", true), ("1.11", false), ("1.21.4", false), ("26.3", false), ("b1.7.3", false), ("12w30a", false), ("1.8-pre1", true)] {
+            assert_eq!(lang_case_matters(v), old, "{v}");
+        }
+        assert_eq!(legacy_lang("ru_ru").as_deref(), Some("ru_RU"));
+        assert_eq!(legacy_lang("en_us").as_deref(), Some("en_US"));
+        assert_eq!(legacy_lang("ru_RU"), None, "already right");
+        assert_eq!(legacy_lang("lolcat"), None);
+
+        let dir = std::env::temp_dir().join(format!("millida-legacy-lang-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("options.txt");
+        std::fs::write(&f, "music:1.0\nlang:ru_ru\nfov:0.0\n").unwrap();
+        assert!(legacy_lang_in(&f).unwrap());
+        let body = std::fs::read_to_string(&f).unwrap();
+        assert!(body.contains("lang:ru_RU") && body.contains("music:1.0") && body.contains("fov:0.0"), "{body}");
+        assert!(!legacy_lang_in(&f).unwrap(), "a second start changes nothing");
+        assert!(!legacy_lang_in(&dir.join("none.txt")).unwrap(), "no file, nothing to do");
+    }
 
     /// The game closed while the launcher was not watching: its options were not
     /// handed back, and the next start must not put the old shared ones over them.

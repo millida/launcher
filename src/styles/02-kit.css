@@ -330,7 +330,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .msg-act:hover{color:var(--m-accent)}
 .msg-act svg{width:14px;height:14px}
 .msg-reactions{display:flex;flex-wrap:wrap;gap:4px;max-width:82%}
-.msg-reaction{display:flex;align-items:center;gap:3px;padding:2px 7px;border-radius:var(--m-r-pill);border:1px solid var(--m-border);background:var(--m-surface-2);color:var(--m-fg-subtle);font-size:11.5px;line-height:1.5;cursor:pointer;font-variant-numeric:tabular-nums}
+.msg-reaction{min-height:24px;display:flex;align-items:center;gap:3px;padding:2px 7px;border-radius:var(--m-r-pill);border:1px solid var(--m-border);background:var(--m-surface-2);color:var(--m-fg-subtle);font-size:11.5px;line-height:1.5;cursor:pointer;font-variant-numeric:tabular-nums}
 .msg-reaction:hover{border-color:var(--m-border-strong)}
 .msg-reaction.on{border-color:var(--m-accent);background:var(--m-accent-soft);color:var(--m-fg)}
 /* Контекстное меню карточки сборки — та же панель, что у меню сообщения:
@@ -343,7 +343,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .lang-pick[aria-expanded='true'] .lang-pick-chev{transform:rotate(180deg);color:var(--m-accent)}
 .lang-pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:650;color:var(--m-fg)}
 .lang-pick-field .lang-pick-name{flex:1;text-align:start}
-.mk-menu.lang-pop{position:fixed;top:auto;left:auto;z-index:400;width:492px;max-width:calc(100vw - 16px);max-height:none;overflow:visible;display:flex;flex-direction:column;padding:8px}
+.mk-menu.lang-pop{position:fixed;top:auto;left:auto;z-index:980;width:492px;max-width:calc(100vw - 16px);max-height:none;overflow:visible;display:flex;flex-direction:column;padding:8px}
 .lang-pop-cap{padding:2px 4px 8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-fg-subtle)}
 .lang-pop-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .lang-pop-tile{display:flex;align-items:center;gap:9px;min-width:0;height:40px;padding-inline:10px;border-radius:8px;cursor:pointer;outline:none;background:color-mix(in srgb,var(--m-fg) 4%,transparent);transition:background-color var(--m-t-fast) ease,transform var(--m-t-fast) ease}
@@ -724,8 +724,8 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .wp-row{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding:0 2px}
 .wp-row .lab{font-size:13px;font-weight:600}
 /* Toggle */
-.tgl{width:38px;height:22px;border-radius:var(--m-r-pill);background:var(--m-inset);position:relative;cursor:pointer;transition:background var(--m-t-base);flex-shrink:0}
-.tgl::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--m-fg-subtle);transition:all var(--m-t-base) var(--m-ease-move)}
+.tgl{width:38px;height:24px;border-radius:var(--m-r-pill);background:var(--m-inset);position:relative;cursor:pointer;transition:background var(--m-t-base);flex-shrink:0}
+.tgl::after{content:"";position:absolute;top:4px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--m-fg-subtle);transition:all var(--m-t-base) var(--m-ease-move)}
 .tgl.on{background:var(--m-accent)}
 .tgl.on::after{left:19px;background:var(--m-accent-fg)}
 /* Selection checkbox: a distinct shape from the on/off toggle in the same row.
@@ -1150,3 +1150,4 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .pack-drop.busy .pack-drop-card{border-style:solid;border-color:var(--m-border)}
 @keyframes packDropIn{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.pack-drop{animation:none}}
+.lang-pick.rmw-roomlang{width:170px;flex:none}

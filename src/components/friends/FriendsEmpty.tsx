@@ -1,4 +1,5 @@
 import { Icon } from '../Icon'
+import { MilliSays } from '../ogonek/MilliSays'
 import { useT } from '../../i18n'
 
 /**
@@ -10,13 +11,13 @@ export function FriendsEmpty({ myNick, onFind }: { myNick: string; onFind: () =>
   return (
     <>
       <div className="fr-blank">
-        <Icon id="i-users" />
-        <b>{t('Добавь первого друга')}</b>
-        <button className="btn sm primary" data-track="friends_find" onClick={onFind}>
-          <Icon id="i-search" />
-          {t('Ввести ник')}
-        </button>
-        {myNick ? <p className="faint-note">{t('Тебя найдут по нику {nick}', { nick: myNick })}</p> : null}
+        <MilliSays state="wave" text={t('Позовём друга?')}>
+          <button className="btn md primary" data-track="friends_find" onClick={onFind}>
+            <Icon id="i-search" />
+            {t('Найти по нику')}
+          </button>
+          {myNick ? <span className="ms-hint ms-hint-row">{t('Тебя найдут по нику {nick}', { nick: myNick })}</span> : null}
+        </MilliSays>
       </div>
     </>
   )

@@ -25,7 +25,17 @@
   transition: background-color var(--m-t-fast);
 }
 .hp-balance > svg { width: 17px; height: 17px; color: var(--m-accent); }
-.hp-balance b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.hp-balance b { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: clip; max-width: 11ch; }
+/* Точка-индикатор: видна только когда сумма спрятана (узкая шапка), сумма тогда в подсказке. */
+.hp-balance { position: relative; max-width: 190px; }
+.hp-balance-dot { display: none; position: absolute; top: 5px; left: 22px; width: 6px; height: 6px; background: var(--m-accent); box-shadow: 0 0 0 2px var(--m-surface-2); }
+@media (max-width: 960px) {
+  .hp-balance { padding-left: 10px; }
+  .hp-balance b { display: none; }
+  .hp-balance-dot { display: block; }
+}
+/* Остальные кнопки шапки никогда не сжимаются и не заезжают под кошелёк. */
+.tb-actions > * { flex: none; }
 .hp-balance-add {
   display: grid;
   place-items: center;
@@ -85,3 +95,8 @@
 :root:root :is(.hp-ico, .hp-badge) { border-radius: 0; clip-path: var(--px-4); }
 :root:root .hp-ico { clip-path: var(--px-5); }
 :root:root .hp-danger { --px-ft: transparent; --px-fb: rgba(0, 0, 0, 0.26); }
+
+/* Кошелёк: рубины крупно, под ними мелко сумма в валюте пользователя (как на millida.net). */
+.hp-balance-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.hp-balance-txt small { font: 700 11px/1 var(--m-font); color: var(--m-fg-muted); font-variant-numeric: tabular-nums; }
+.hp-balance-txt b { font: 800 15px/1 var(--m-font); font-variant-numeric: tabular-nums; }

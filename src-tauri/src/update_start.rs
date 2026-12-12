@@ -28,6 +28,7 @@ pub fn run(app: &AppHandle, just_updated: bool) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        crate::engine::refresh_staged(&app).await;
         let probe = app.clone();
         // The signature check reads the whole installer: not on the event thread.
         let started = tauri::async_runtime::spawn_blocking(move || crate::engine::install_staged_quietly(&probe, restart)).await;

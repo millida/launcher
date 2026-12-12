@@ -5,7 +5,6 @@
 /* Голова в строке заголовка, ступни на баннере в пустом месте строки Diamond (кадр сверху пустой: 200 px не влезают над кромкой). */
 .shsn-fig { position: absolute; top: -45px; right: 220px; width: 200px; height: 200px; }
 .shsn-l { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
-.shsn-m { will-change: transform; }
 .shsn-jump, .shsn-breath { transform-origin: 50% 91.63%; }
 .shsn-look { transform-origin: 50% 59.14%; }
 .shsn-hat { transform-origin: 50% 38.83%; }

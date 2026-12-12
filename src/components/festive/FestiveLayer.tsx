@@ -63,16 +63,21 @@ function useFrames(draw: (t: number, dt: number) => void, fps: number, deps: unk
       blurred = false
       start()
     }
+    const onResize = () => {
+      if (!raf) draw(performance.now(), 0)
+    }
     draw(performance.now(), 0)
     start()
     const off = onRenderGate(() => (renderLive() ? start() : stop()))
     window.addEventListener('blur', onBlur)
     window.addEventListener('focus', onFocus)
+    window.addEventListener('resize', onResize)
     return () => {
       off()
       stop()
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('focus', onFocus)
+      window.removeEventListener('resize', onResize)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)

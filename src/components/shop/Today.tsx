@@ -10,7 +10,7 @@ import { shopCards } from './wish'
 import { openPackNeed } from './packNeed'
 import { ItemArt, toneStyle } from './parts'
 import { FragBar, RarityChip } from './rarityUi'
-import { DayClock, OffBadge, useRailEdges } from './SetsV2'
+import { DayClock, OffBadge, pageShopRail, useRailEdges } from './SetsV2'
 import { PriceRiseTag } from './priceRise'
 import { SceneBack, ShopStage, usePlayerSkin } from './ShopStage'
 import '../../styles/pixel/shop-motion.css'
@@ -192,7 +192,7 @@ export function CardRail({ cards, acts, label, auto, fair }: { cards: [ShopCard,
       io?.disconnect()
     }
   }, [auto, cards.length])
-  const scroll = (dir: 1 | -1) => rail.current?.scrollBy({ left: dir * (rail.current.clientWidth - 120), behavior: 'smooth' })
+  const scroll = (dir: 1 | -1) => pageShopRail(rail, dir)
   const edge = useRailEdges(rail, cards.length)
   return (
     <div

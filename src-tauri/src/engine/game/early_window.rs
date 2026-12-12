@@ -18,6 +18,15 @@ const SERVICES: [&str; 2] = [
 /// The loader's own loading screen: never in `mods/`, but a jar could list it all the same.
 const LOADER_OWN: &str = "fmlearlywindow";
 
+/// Mods that register a provider only to run early and throw when they are made the loading screen.
+/// FakeDate is one: named in `fml.toml` as the build's only provider, it stopped every start with
+/// «fakedate is not meant to be used as an ImmediateWindowProvider» (48 players a day, 11.12.2026).
+const NOT_A_SCREEN: [&str; 1] = ["fakedate"];
+
+fn not_a_screen(name: &str) -> bool {
+    NOT_A_SCREEN.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 /// One loading-screen provider found in an enabled jar of the build.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Provider {
@@ -40,12 +49,18 @@ pub(crate) enum EarlyWindow {
 
 /// The decision for the providers of the build and the name the config holds now.
 pub(crate) fn decide(found: &[Provider], current: Option<&str>) -> EarlyWindow {
+    // An earlier launch named such a mod: the loader's own screen goes back unless one real
+    // screen is there to take its place.
+    let back_to_own = current.filter(|c| not_a_screen(c)).map(|c| EarlyWindow::Set {
+        name: LOADER_OWN.to_string(),
+        jar: found.iter().find(|p| p.name.as_deref() == Some(c)).map(|p| p.jar.clone()).unwrap_or_default(),
+    });
     let found: Vec<&Provider> = found
         .iter()
-        .filter(|p| p.name.as_deref() != Some(LOADER_OWN))
+        .filter(|p| !p.name.as_deref().is_some_and(|n| n == LOADER_OWN || not_a_screen(n)))
         .collect();
     if found.is_empty() {
-        return EarlyWindow::Keep;
+        return back_to_own.unwrap_or(EarlyWindow::Keep);
     }
     // A choice the player (or an earlier launch) already made stays.
     if let Some(cur) = current {
@@ -67,6 +82,9 @@ pub(crate) fn decide(found: &[Provider], current: Option<&str>) -> EarlyWindow {
             name: names[0].to_string(),
             jar,
         };
+    }
+    if let Some(own) = back_to_own {
+        return own;
     }
     let mut jars: Vec<String> = found.iter().map(|p| p.jar.clone()).collect();
     jars.sort();
@@ -384,6 +402,7 @@ mod tests {
             Some("StargateEarlyLoading"),
         );
         let other = p("FancyScreen-2.0.jar", Some("fancy"));
+        let fakedate = p("fakedate-1.1.1+1.20.1-forge.jar", Some("fakedate"));
         let cases: Vec<(Vec<Provider>, Option<&str>, EarlyWindow, &str)> = vec![
             (vec![], Some("fmlearlywindow"), EarlyWindow::Keep, "no provider in the build: the loader's own screen stays"),
             (
@@ -413,6 +432,26 @@ mod tests {
                 "a name that cannot be read is asked about, not guessed",
             ),
             (vec![p("x.jar", Some("fmlearlywindow"))], Some("fmlearlywindow"), EarlyWindow::Keep, "the loader's own screen is not a third-party one"),
+            (vec![fakedate.clone()], Some("fmlearlywindow"), EarlyWindow::Keep, "11.12: FakeDate registers a provider only to run early and throws when it is the screen"),
+            (vec![fakedate.clone()], None, EarlyWindow::Keep, "nor is it written into a build that never started"),
+            (
+                vec![fakedate.clone()],
+                Some("fakedate"),
+                EarlyWindow::Set { name: "fmlearlywindow".into(), jar: fakedate.jar.clone() },
+                "a launcher before 11.12 wrote it there and the build stopped on every start: the loader's screen comes back",
+            ),
+            (
+                vec![fakedate.clone(), stargate.clone()],
+                Some("fakedate"),
+                EarlyWindow::Set { name: "StargateEarlyLoading".into(), jar: stargate.jar.clone() },
+                "with one real screen next to it, that screen takes its place",
+            ),
+            (
+                vec![fakedate.clone(), stargate.clone(), other.clone()],
+                Some("fakedate"),
+                EarlyWindow::Set { name: "fmlearlywindow".into(), jar: fakedate.jar.clone() },
+                "with two real screens the bad name still goes first; the choice is asked on the next start",
+            ),
         ];
         for (found, current, want, why) in cases {
             assert_eq!(decide(&found, current), want, "{}", why);
