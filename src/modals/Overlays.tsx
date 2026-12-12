@@ -1,3 +1,4 @@
+import { ModalX } from '../components/ModalX'
 import { convertFileSrc, installModpackVersion, openScreenshots, updateModpack } from '../ipc/commands'
 import { keyMrModpack } from '../lib/installKeys'
 import { runInstall } from '../state/installs'
@@ -23,6 +24,7 @@ export function ScreenshotsOverlay() {
         {...backdropClose(close)}
       >
         <div className="modal mw-xl" style={{ maxHeight: '88%' }}>
+          <ModalX onClick={close} />
           <h3>{t('Скриншоты · {n}', { n: paths.length })}</h3>
           <div
             style={{
@@ -78,6 +80,7 @@ export function ModpackVersionsOverlay() {
       {...backdropClose(close)}
     >
       <div className="modal mw-lg" style={{ maxHeight: '88%' }}>
+        <ModalX onClick={close} />
         <h3>{install ? t('Установить «{name}»', { name: title }) : t('Версии сборки')}</h3>
         <div className="sub">
           {install

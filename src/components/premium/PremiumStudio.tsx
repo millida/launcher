@@ -11,6 +11,7 @@ import { GENRES, downloadsShort, genresOf, shortPitch, shortTitle } from './prem
 import { useProfiles } from '../../state/profiles'
 import { intlTag, t, useT } from '../../i18n'
 import { arcania2Live, useArcania2Live, withoutArcaniaLegacy } from '../../lib/arcaniaRelease'
+import { apiFetch } from '../../lib/net/apiOrigins'
 
 /*
  * Студия и эксклюзив премиум-сборки (PremiumPackPage):
@@ -26,7 +27,7 @@ const GIVE_UP_MS = 20_000
 
 /** Открытый список без входа: черновиков для проверяющих в нём нет, студии они и не нужны. */
 function packsFromWeb(): Promise<MillidaPack[]> {
-  return fetch(LAUNCHER_API + '/catalog/packs', { headers: langHeaders() }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('http ' + r.status))))
+  return apiFetch(LAUNCHER_API + '/catalog/packs', { headers: langHeaders() }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('http ' + r.status))))
 }
 
 /**

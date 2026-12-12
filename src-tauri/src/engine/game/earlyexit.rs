@@ -203,10 +203,10 @@ const JDK_CLASS_PREFIXES: [&str; 11] = [
 ];
 
 const CLASS_FORMAT_HEADS: [&str; 4] = [
-    "java.lang.ClassFormatError: Incompatible magic value ",
-    "Caused by: java.lang.ClassFormatError: Incompatible magic value ",
-    "java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: Incompatible magic value ",
-    "Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: Incompatible magic value ",
+    "java.lang.ClassFormatError: ",
+    "Caused by: java.lang.ClassFormatError: ",
+    "java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: ",
+    "Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: ",
 ];
 
 pub(crate) fn corrupted_class_library(log: &str) -> bool {
@@ -219,9 +219,10 @@ pub(crate) fn corrupted_class_library(log: &str) -> bool {
         CLASS_FORMAT_HEADS
             .iter()
             .find_map(|head| thrown.strip_prefix(head))
+            .and_then(|reason| reason.strip_prefix("Incompatible magic value ").or_else(|| reason.strip_prefix("Unknown constant tag ")))
             .and_then(|rest| rest.split_once(" in class file "))
             .is_some_and(|(value, class)| {
-                value.bytes().all(|b| b.is_ascii_digit()) && JDK_CLASS_PREFIXES.iter().any(|p| class.starts_with(p))
+                !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) && JDK_CLASS_PREFIXES.iter().any(|p| class.starts_with(p))
             })
     })
 }
@@ -404,6 +405,8 @@ mod tests {
             ("<griefer> Caused by: java.lang.ClassFormatError: Incompatible magic value 1 in class file java/awt/Toolkit", false),
             ("java.lang.ClassFormatError: Incompatible magic value hello in class file java/awt/Toolkit", false),
             ("Caused by: java.lang.ClassFormatError: Incompatible magic value 4081697695 in class file jdk/nio/zipfs/ZipFileSystemProvider", true),
+            ("java.lang.ClassFormatError: Unknown constant tag 0 in class file jdk/nio/zipfs/ZipFileSystem$Entry", true),
+            ("java.lang.ClassFormatError: Unknown constant tag 0 in class file my/mod/Entry", false),
             ("Caused by: java.lang.ClassFormatError: Incompatible magic value 2735932024 in class file net/gudenau/lib/unsafe/Unsafe", false),
             ("java.lang.ClassFormatError: Incompatible magic value 1 in class file com/sun/jna/Native", false),
             ("java.lang.NoClassDefFoundError: Could not initialize class javax.imageio.ImageIO", false),

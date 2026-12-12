@@ -1028,6 +1028,11 @@ export const msSessionValidate = (accountId: string) => invoke<MsSessionResult>(
 
 export const msSessionForget = (accountId: string) => invoke<void>('ms_session_forget', { accountId })
 
+/// The account list as the core keeps it (no tokens); null until this window has handed its own over once.
+export const accountsLoad = () => invoke<{ accounts: Array<Record<string, unknown>>; active: string } | null>('accounts_load')
+
+export const accountsSync = (accounts: unknown[], active: string) => invoke<void>('accounts_sync', { accounts, active })
+
 export interface MsCape {
   id: string
   alias: string
@@ -1222,6 +1227,7 @@ export interface SkinModState {
   conflict: string | null
   offReason: string | null
   quarantine: string | null
+  millidaOn?: boolean
 }
 
 export const skinModState = (profile: string) => invoke<SkinModState>('skin_mod_state', { profile })
@@ -1988,6 +1994,14 @@ export interface ClipFile {
 }
 export const rewindState = () => invoke<RewindState>('rewind_state')
 export const rewindSetSettings = (settings: RewindSettings) => invoke<RewindState>('rewind_set_settings', { settings })
+export interface MomentFile {
+  bytes: number
+  sha256: string
+}
+/** Размер и sha256 клипа для публикации момента. */
+export const momentPrepare = (name: string) => invoke<MomentFile>('moment_prepare', { name })
+/** Заливка клипа ядром по подписанной ссылке (без CORS окна); ход — событие `moment-upload`. */
+export const momentPut = (name: string, url: string, contentType: string) => invoke<void>('moment_put', { name, url, contentType })
 export const rewindClips = () => invoke<ClipFile[]>('rewind_clips')
 export const rewindDeleteClip = (name: string) => invoke<void>('rewind_delete_clip', { name })
 export const rewindOpenFolder = () => invoke<void>('rewind_open_folder')

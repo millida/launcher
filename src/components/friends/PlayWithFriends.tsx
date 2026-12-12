@@ -7,7 +7,8 @@ import { useFriends } from '../../state/friends'
 import type { Friend } from '../../state/friends'
 import { useFriendHours, loadFriendHours } from '../../state/friendHours'
 import { inviteServer, loadMyServers, serverTitle, usePlayInvite } from '../../state/playInvite'
-import { setScreen, showToast } from '../../state/ui'
+import { showToast } from '../../state/ui'
+import { openHosting } from '../../state/hostingEntry'
 import { loadInvites } from '../../lib/referrals'
 import { useT } from '../../i18n'
 import '../../styles/pixel/play-friends.css'
@@ -18,7 +19,7 @@ const nickOf = (f: Friend) => f.nickname || f.gameNick || ''
 /**
  * «Играй с друзьями» (владелец 29.11.2026: 79 отзывов «не могу сыграть с другом»): один блок вместо
  * поиска и отдельного «Создать сервер». Друзья чипами (в сети и чаще игравшие первыми, онлайн уже
- * выбраны), одна кнопка «Создать сервер и позвать»: бесплатный сервер заводится без выбора тарифа,
+ * выбраны), одна кнопка «Создать сервер и позвать»: без сервера открывается выбор тарифа (платные первыми, бесплатный внизу),
  * приглашения уходят в чат сами. Друга нет в списке — «Ник» ведёт в поиск в шапке, «Ссылка» зовёт
  * тех, кого в Millida ещё нет (Telegram, Discord: списка контактов у лаунчера нет).
  */
@@ -61,7 +62,7 @@ export function PlayWithFriends({ onFind }: { onFind: () => void }) {
   const go = async () => {
     if (busy) return
     if (!targets.length) {
-      setScreen('hosting')
+      openHosting('friends_hosting')
       return
     }
     setBusy(true)
@@ -87,7 +88,6 @@ export function PlayWithFriends({ onFind }: { onFind: () => void }) {
       <div className="fr-play-main">
         <div className="fr-play-top">
           <b className="fr-play-title">{t('Играй с друзьями')}</b>
-          <span className="fr-play-free">{t('Бесплатно · 4 ч')}</span>
         </div>
         <div className="fr-play-chips" role="group" aria-label={t('Кого позвать')}>
           {list.map((f) => (

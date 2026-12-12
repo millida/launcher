@@ -1,10 +1,10 @@
 /**
- * Музыка новогоднего лобби: 8-bit попурри «Jingle Bells» + «We Wish You a Merry Christmas» (свой рендер, scripts/render-festive-chip.mjs, docs/FESTIVE-MUSIC.md),
- * OGG в public/music. Обычный <audio> с петлёй — без декодирования в память и без синтеза.
+ * Музыка новогоднего лобби: оригинальный 8-bit трек «Бубенцы» (tools/chiptune), OGG в public/music.
+ * Обычный <audio> с петлёй — без декодирования в память и без синтеза.
  * Файл не грузится, пока музыка не нужна (preload=none); играет только после жеста.
  */
 
-export const MUSIC_SRC = '/music/chip-christmas.ogg'
+export const MUSIC_SRC = '/music/m4-bells.ogg'
 
 export interface MusicPlayer {
   /** Загрузить начало заранее, до первого жеста: музыка вступит сразу. */

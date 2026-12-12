@@ -331,6 +331,7 @@ export function CasesSection({
   refreshAt,
   ofDayPct,
   balance,
+  shards = 0,
   busy,
   sub,
   onOpen,
@@ -340,6 +341,8 @@ export function CasesSection({
   refreshAt?: string
   ofDayPct: number
   balance: number
+  /** Осколки: баланс для ящиков за осколки. */
+  shards?: number
   busy: boolean
   sub?: boolean
   onOpen: (c: CaseView, mode?: CaseMode) => void
@@ -366,7 +369,7 @@ export function CasesSection({
                 key={c.id}
                 at={i}
                 view={c}
-                balance={balance}
+                balance={c.currency === 'shards' ? shards : balance}
                 busy={busy}
                 sub={sub}
                 free={c.id === freeId}
@@ -443,7 +446,7 @@ function GroupTile({ g, big }: { g: Group; big?: boolean }) {
             </button>
           ) : null}
         </span>
-      ) : null}
+      ) : big ? null : <span className="cs4-dots" aria-hidden="true" />}
       {all ? (
         <span className="cs4-own" aria-label={t('Есть')}>
           <Icon id="i-check" />
@@ -457,7 +460,7 @@ function GroupTile({ g, big }: { g: Group; big?: boolean }) {
 function RestGrid({ groups }: { groups: Group[] }) {
   const v = useVirtualRows(groups.length, { minCol: 160, gap: 10 })
   return (
-    <div ref={v.ref} className="cs4-grid" style={{ paddingTop: v.padTop, paddingBottom: v.padBottom }}>
+    <div ref={v.ref} className="cs4-grid cs4-grid-virtual" style={{ paddingTop: v.padTop, paddingBottom: v.padBottom }}>
       {groups.slice(v.from, v.to).map((g) => (
         <GroupTile key={g.base} g={g} />
       ))}

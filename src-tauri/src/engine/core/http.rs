@@ -252,19 +252,28 @@ pub(crate) async fn read_capped(mut resp: reqwest::Response, max: usize) -> Resu
 /// сокету, и каталог «не отвечал», хотя сервер отвечает за 0,3 с (10.10.2026).
 /// PING раз в 15 с и TCP keepalive находят мёртвый сокет за секунды.
 fn base_builder(native_roots: bool) -> reqwest::ClientBuilder {
+    base_builder_in(native_roots, Duration::from_secs(15))
+}
+
+fn base_builder_in(native_roots: bool, connect: Duration) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(UA)
         .redirect(redirect_policy())
         // System lookup first; public DNS over HTTPS only if it fails (doh.rs).
         .dns_resolver(super::doh::resolver())
-        .connect_timeout(Duration::from_secs(15))
+        .connect_timeout(connect)
         .tcp_keepalive(Duration::from_secs(20))
         .tls_built_in_webpki_certs(true)
         .tls_built_in_native_certs(native_roots)
 }
 
+#[cfg(test)]
 fn build_client(native_roots: bool) -> Result<reqwest::Client, reqwest::Error> {
-    base_builder(native_roots)
+    build_client_in(native_roots, Duration::from_secs(15))
+}
+
+fn build_client_in(native_roots: bool, connect: Duration) -> Result<reqwest::Client, reqwest::Error> {
+    base_builder_in(native_roots, connect)
         .read_timeout(Duration::from_secs(60))
         .pool_idle_timeout(Duration::from_secs(90))
         .http2_keep_alive_interval(Duration::from_secs(15))
@@ -305,7 +314,20 @@ fn system_proxy() -> String {
 }
 
 pub(crate) fn client() -> reqwest::Client {
-    shared_client(&CLIENT)
+    shared_client(&CLIENT, Duration::from_secs(15))
+}
+
+/// Pools for calls to our own API: a dead address must give way to the next one in `api_hosts::API_ORIGINS`
+/// within `API_CONNECT` instead of the 15 s the download pools wait.
+static API_POOL: std::sync::Mutex<Option<Shared>> = std::sync::Mutex::new(None);
+static API_SPARE_POOL: std::sync::Mutex<Option<Shared>> = std::sync::Mutex::new(None);
+
+pub(crate) fn api_client() -> reqwest::Client {
+    shared_client(&API_POOL, super::api_hosts::API_CONNECT)
+}
+
+pub(crate) fn api_spare_client() -> reqwest::Client {
+    shared_client(&API_SPARE_POOL, super::api_hosts::API_CONNECT)
 }
 
 /// Второй пул соединений — для дублирующего запроса (hedged request, «The Tail at
@@ -313,10 +335,10 @@ pub(crate) fn client() -> reqwest::Client {
 static SPARE: std::sync::Mutex<Option<Shared>> = std::sync::Mutex::new(None);
 
 pub(crate) fn spare_client() -> reqwest::Client {
-    shared_client(&SPARE)
+    shared_client(&SPARE, Duration::from_secs(15))
 }
 
-fn shared_client(cell: &std::sync::Mutex<Option<Shared>>) -> reqwest::Client {
+fn shared_client(cell: &std::sync::Mutex<Option<Shared>>, connect: Duration) -> reqwest::Client {
     let edges = super::edges::generation();
     let mut slot = cell.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(shared) = slot.as_ref().filter(|s| s.checked.elapsed() < PROXY_RECHECK && s.edges == edges) {
@@ -327,8 +349,8 @@ fn shared_client(cell: &std::sync::Mutex<Option<Shared>>) -> reqwest::Client {
         shared.checked = std::time::Instant::now();
         return shared.client.clone();
     }
-    let client = build_client(true)
-        .or_else(|_| build_client(false))
+    let client = build_client_in(true, connect)
+        .or_else(|_| build_client_in(false, connect))
         .unwrap_or_else(|_| reqwest::Client::new());
     *slot = Some(Shared { client: client.clone(), proxy, edges, checked: std::time::Instant::now() });
     client
@@ -497,7 +519,7 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, Attempt>>,
 {
-    let ours = target.starts_with(crate::engine::MILLIDA_API);
+    let ours = super::api_hosts::is_api_url(target);
     let mut last = String::new();
     for attempt in 1..=TRIES {
         let outcome = once().await;
@@ -638,7 +660,7 @@ pub(crate) const SHARED_ANSWER_ROUTES: [&str; 2] = ["/launcher/mr/", "/launcher/
 pub(crate) const SHARED_SINCE: &str = "Thu, 01 Jan 1970 00:00:00 GMT";
 
 pub(crate) fn shared_answer_url(url: &str) -> bool {
-    url.strip_prefix(crate::engine::MILLIDA_API)
+    super::api_hosts::route_of(url)
         .is_some_and(|route| SHARED_ANSWER_ROUTES.iter().any(|prefix| route.starts_with(prefix)))
 }
 
@@ -658,27 +680,44 @@ where
 {
     let parse = &parse;
     let mut last = String::new();
-    for target in super::mirror::routes(url).await {
-        let attempt = retrying(&target, || {
-            let target = target.clone();
-            async move {
-                let mut req = client().get(&target).timeout(JSON_TIMEOUT);
-                if shared_answer_url(&target) {
-                    req = req.header(reqwest::header::IF_MODIFIED_SINCE, SHARED_SINCE);
+    for route in super::mirror::routes(url).await {
+        // Our own API has several addresses; the others are tried only after a network failure or a shield 5xx.
+        for target in super::api_hosts::alternates(&route) {
+            let attempt = retrying(&target, || {
+                let target = target.clone();
+                async move {
+                    let mut req = api_or_plain(&target).get(&target).timeout(JSON_TIMEOUT);
+                    if shared_answer_url(&target) {
+                        req = req.header(reqwest::header::IF_MODIFIED_SINCE, SHARED_SINCE);
+                    }
+                    match req.send().await {
+                        Ok(r) => parse(target, r).await,
+                        Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+                    }
                 }
-                match req.send().await {
-                    Ok(r) => parse(target, r).await,
-                    Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+            })
+            .await;
+            match attempt {
+                Ok(v) => {
+                    super::api_hosts::note_success(&target);
+                    return Ok(v);
+                }
+                Err(e) => {
+                    let switch = super::api_hosts::failover_error(&e);
+                    keep_route_error(&mut last, e);
+                    if !switch {
+                        break;
+                    }
                 }
             }
-        })
-        .await;
-        match attempt {
-            Ok(v) => return Ok(v),
-            Err(e) => keep_route_error(&mut last, e),
         }
     }
     Err(last)
+}
+
+/// The API pool (5 s to connect) for our own addresses, the usual one for everything else.
+fn api_or_plain(target: &str) -> reqwest::Client {
+    if super::api_hosts::is_api_url(target) { api_client() } else { client() }
 }
 
 pub(crate) async fn get_json_cached(url: &str, cache: &Path) -> Result<Value, String> {
@@ -936,20 +975,31 @@ async fn revalidated_within(url: &str, cache: &Path, budget: Duration) -> Result
 // POST with JSON, needed for Modrinth batch requests. The body is set by the calling code.
 pub(crate) async fn post_json(url: &str, body: &Value) -> Result<Value, String> {
     let mut last = String::new();
-    for target in super::mirror::routes(url).await {
-        let attempt = retrying(&target, || {
-            let target = target.clone();
-            async move {
-                match client().post(&target).json(body).timeout(JSON_TIMEOUT).send().await {
-                    Ok(r) => read_json(&target, r).await,
-                    Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+    for route in super::mirror::routes(url).await {
+        for target in super::api_hosts::alternates(&route) {
+            let attempt = retrying(&target, || {
+                let target = target.clone();
+                async move {
+                    match api_or_plain(&target).post(&target).json(body).timeout(JSON_TIMEOUT).send().await {
+                        Ok(r) => read_json(&target, r).await,
+                        Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+                    }
+                }
+            })
+            .await;
+            match attempt {
+                Ok(v) => {
+                    super::api_hosts::note_success(&target);
+                    return Ok(v);
+                }
+                Err(e) => {
+                    let switch = super::api_hosts::failover_error(&e);
+                    last = e;
+                    if !switch {
+                        break;
+                    }
                 }
             }
-        })
-        .await;
-        match attempt {
-            Ok(v) => return Ok(v),
-            Err(e) => last = e,
         }
     }
     Err(last)
@@ -988,7 +1038,7 @@ fn file_matches(path: &Path, sum: Option<Sum<'_>>, size: Option<u64>) -> bool {
     hash_matches(path, &sum)
 }
 
-fn hash_matches(path: &Path, sum: &Sum<'_>) -> bool {
+pub(crate) fn hash_matches(path: &Path, sum: &Sum<'_>) -> bool {
     let Ok(mut file) = std::fs::File::open(path) else { return false };
     let mut h = Hasher::for_sum(sum);
     let mut buf = vec![0u8; 128 * 1024];
@@ -1476,6 +1526,11 @@ pub(crate) async fn download_new(
 /// (installers, modpack archives).
 pub(crate) async fn download_fresh(url: &str, dest: &Path) -> Result<(), String> {
     fetch(url, dest, None, None).await
+}
+
+/// Replaces a file only after the new copy has passed verification.
+pub(crate) async fn replace_download_checked(url: &str, dest: &Path, sum: Sum<'_>, size: Option<u64>) -> Result<(), String> {
+    fetch(url, dest, Some(sum), size).await
 }
 
 /// Same, for archives an install job downloads: the job's cancel flag stops the
