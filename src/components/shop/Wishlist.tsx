@@ -1,4 +1,5 @@
 import { Icon } from '../Icon'
+import { MilliSays } from '../ogonek/MilliSays'
 import { Ruby } from '../Ruby'
 import { RARITY_NAMES, type ShopCard } from '../../lib/rubies'
 import { useMoney } from '../../lib/useMoney'
@@ -108,13 +109,11 @@ export function Wishlist({
   if (!items.length)
     return (
       <div className="card sh-block sh-wempty">
-        <span className="sh-wempty-art">
-          <Icon id="i-heart-off" />
-        </span>
-        <b>{t('Пока пусто')}</b>
-        <button className="btn md primary" data-track="wish_browse" onClick={onBrowse}>
-          {t('К витрине')}
-        </button>
+        <MilliSays state="love" text={t('Заглянем на витрину?')}>
+          <button className="btn md primary" data-track="wish_browse" onClick={onBrowse}>
+            {t('На витрину')}
+          </button>
+        </MilliSays>
       </div>
     )
   const missing = data.missing

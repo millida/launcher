@@ -91,6 +91,13 @@ pub(crate) const RETRY_AFTER_TIMEOUT: u64 = 120;
 pub(crate) async fn settle_version_demands(profile: &str, demands: Vec<VersionDemand>) -> (Vec<String>, Vec<VersionDemand>, Vec<DepStep>) {
     let (mut moved, mut stuck, mut steps) = (vec![], vec![], vec![]);
     for d in demands.into_iter().take(LAUNCH_DEPS_MAX) {
+        // A version the player locked stays: Moonlight locked under Sinytra Connector was
+        // moved to its Fabric jar on start anyway (SpikedbouseR, 07.12.2026).
+        if is_file_locked(profile, "mod", &d.on_file) {
+            steps.push(DepStep { id: d.on_id.clone(), result: "locked", source: "modrinth", ms: 0 });
+            stuck.push(d);
+            continue;
+        }
         let started = std::time::Instant::now();
         let got = set_content_version_in_range(profile, "mod", &d.on_file, &d.range).await;
         let ms = started.elapsed().as_millis() as u64;

@@ -1,5 +1,6 @@
 import { textureSource } from './textureSource'
 import { t } from '../i18n'
+import { classicArmsMissing } from '../vendor/mine3d/core/skin-legacy'
 
 export function loadImg(url: string): Promise<HTMLImageElement> {
   return textureSource(url).then(
@@ -74,4 +75,18 @@ export function detectSlim(img: HTMLImageElement): boolean {
 
 export function detectSlimFromUrl(url: string): Promise<boolean> {
   return loadImg(url).then(detectSlim)
+}
+
+/// The 3D engine itself puts slim arms on a skin whose wide-only arm faces are empty,
+/// whatever the wardrobe says; this is the same rule, read before the figure is built.
+export function slimDrawnFromUrl(url: string): Promise<boolean> {
+  return loadImg(url).then((img) => {
+    const c = document.createElement('canvas')
+    c.width = img.width
+    c.height = img.height
+    const g = c.getContext('2d', { willReadFrequently: true })
+    if (!g) return false
+    g.drawImage(img, 0, 0)
+    return classicArmsMissing(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height)
+  })
 }

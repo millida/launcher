@@ -104,6 +104,9 @@ const Shadow = memo(function Shadow() {
  * Пустой чат: Милли и мягкая тень под ней, вокруг — несколько медленных
  * частиц. Тык в Милли — частицы разлетаются (реакцию играет маскот).
  */
+/** Милли в пустом чате — крупно, клетка 5 (владелец 06.12: «совсем маленький»). */
+const MLS_SIZE = 210
+
 export function MilliScene({ mode, busy, crown = null }: { mode: MilliMode; busy?: boolean; crown?: 'gold' | 'diamond' | null }) {
   const ref = useRef<HTMLDivElement>(null)
   const raf = useRef(0)
@@ -142,7 +145,7 @@ export function MilliScene({ mode, busy, crown = null }: { mode: MilliMode; busy
         <Shadow />
         <span className="mls-float">
           <span className="mls-hero" onClick={poke}>
-            <Milli size={112} mode={mode} crown={crown ?? sceneCrown} />
+            <Milli size={MLS_SIZE} mode={mode} crown={crown ?? sceneCrown} />
           </span>
           {n ? <MilliBurst k={n} size={84} /> : null}
         </span>

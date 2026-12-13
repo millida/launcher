@@ -1,3 +1,4 @@
+import { ModalX } from '../components/ModalX'
 import { Fragment, useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { hasTauri } from '../ipc/tauri'
@@ -191,6 +192,7 @@ export function ImportModal() {
       {...backdropClose(close)}
     >
       <div className="modal mw-md">
+        <ModalX onClick={close} />
         <h3>{t('Импорт сборок')}</h3>
         <div id="impList" className="imp-list">
           {failed ? (

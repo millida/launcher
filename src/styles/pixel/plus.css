@@ -63,7 +63,7 @@
 .lp-shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-top: 14px; }
 .lp-shop-item { display: flex; flex-direction: column; background: var(--m-surface-2); clip-path: var(--px-5); min-width: 0; }
 .lp-shop-item img { width: 100%; aspect-ratio: 1; object-fit: contain; padding: 8px; }
-.lp-shop-name { padding: 0 8px; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-shop-name { padding: 0 8px; font-size: 12px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .lp-shop-price { display: flex; align-items: center; gap: 4px; padding: 2px 8px 8px; font-size: 12px; font-weight: 800; color: var(--lp-gold); }
 
 /* Милли — плита сборщика в бронзе PLUS */

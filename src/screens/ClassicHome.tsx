@@ -245,7 +245,7 @@ export function ClassicHome({ on }: { on: boolean }) {
               >
                 {c.kind === 'video' ? (
                   <span className="wp-item-ph">
-                    <Icon id="i-play" />
+                    <Icon id="i-play" flat />
                   </span>
                 ) : (
                   <img src={convertFileSrc(c.path)} alt="" style={fill} />

@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { api, hasMillidaAccount } from '../lib/api'
 import { encodeInvite } from '../lib/invite'
 import { openChat, openRoomChat } from './friends'
-import { setScreen, showToast } from './ui'
+import { showToast } from './ui'
+import { openHosting } from './hostingEntry'
 import { t } from '../i18n'
 
 /**
@@ -93,7 +94,7 @@ export async function sendServerInvite(target: InviteTarget, s: MyServer): Promi
 /** Своего сервера нет — в создание, приглашение подождёт. */
 export function inviteViaNewServer(t: InviteTarget) {
   queueInvites([t])
-  setScreen('hosting')
+  openHosting('invite_new_server')
 }
 
 export function queueInvites(targets: InviteTarget[]) {

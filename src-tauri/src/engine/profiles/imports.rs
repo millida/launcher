@@ -289,8 +289,15 @@ fn loader_from_mod_jar(jar: &Path) -> Option<&'static str> {
     if let Ok(mut e) = zip.by_name("META-INF/mods.toml") {
         let mut s = String::new();
         use std::io::Read;
-        let _ = e.read_to_string(&mut s);
-        return Some(if s.to_lowercase().contains("neoforge") { "neoforge" } else { "forge" });
+        // Earlier NeoForge mods still used mods.toml. Match the loader dependency,
+        // since descriptions, URLs and dependency names can also mention NeoForge.
+        let legacy_neo = e.read_to_string(&mut s).ok().and_then(|_| s.parse::<toml::Table>().ok())
+            .and_then(|manifest| manifest.get("dependencies").and_then(toml::Value::as_table).map(|deps| {
+                deps.values().filter_map(toml::Value::as_array).flatten().any(|entry| {
+                    entry.get("modId").and_then(toml::Value::as_str) == Some("neoforge")
+                })
+            })).unwrap_or(false);
+        return Some(if legacy_neo { "neoforge" } else { "forge" });
     }
     if zip.by_name("quilt.mod.json").is_ok() { return Some("quilt") }
     if zip.by_name("fabric.mod.json").is_ok() { return Some("fabric") }
@@ -518,6 +525,13 @@ fn walk_imports() -> Vec<FoundInstance> {
 /// so import_instance accepts them.
 pub fn scan_import_dir(dir: &Path) -> Vec<FoundInstance> {
     let src = "Папка".to_string();
+    if looks_like_game_dir(dir) && version_folder_is_game_dir(dir) {
+        if let Some(found) = read_version_dir(dir, dir, &src) {
+            let out = vec![found];
+            vouch_all(&out);
+            return out;
+        }
+    }
     let mut out = walk_roots(vec![(src.clone(), dir.to_path_buf())], vec![(src.clone(), dir.to_path_buf())]);
     if let Some(parent) = dir.parent() {
         for f in walk_roots(vec![], vec![(src.clone(), parent.to_path_buf())]) {
@@ -541,37 +555,12 @@ fn walk_roots(dots: SourceRoots, insts: SourceRoots) -> Vec<FoundInstance> {
         for e in rd.flatten() {
             let dir = e.path();
             if !dir.is_dir() { continue }
-            let id = dir.file_name().unwrap().to_string_lossy().to_string();
-            let json = dir.join(format!("{}.json", id));
-            if !json.exists() { continue }
-            let meta = std::fs::read_to_string(&json).ok()
-                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                .unwrap_or(Value::Null);
-            let inherits = meta["inheritsFrom"].as_str().unwrap_or("").to_string();
-            let version = game_version_of(&id, &meta);
-            if version.is_empty() { continue }
-            let mut loader = loader_from_id(&id);
-            if loader == "vanilla" {
-                if let Some(l) = loader_from_version_json(&meta) { loader = l }
-            }
             // a version that runs in its own folder keeps its mods, configs and
             // packs there: the shared root holds another build's files, or none
             let home = if version_folder_is_game_dir(&dir) { &dir } else { &root };
-            // in a shared .minecraft mods/ belongs to every version at once, so only
-            // modded versions (those with inheritsFrom) may be judged by it
-            if loader == "vanilla" && !inherits.is_empty() {
-                if let Some(l) = loader_from_mods_dir(home) { loader = l }
-            }
-            let path = home.to_string_lossy().to_string();
-            if out.iter().any(|x: &FoundInstance| x.name == id && x.path == path) { continue }
-            out.push(FoundInstance {
-                name: id.clone(),
-                version,
-                loader,
-                path,
-                source: src.clone(),
-                movable: false,
-            });
+            let Some(found) = read_version_dir(&dir, home, &src) else { continue };
+            if out.iter().any(|x: &FoundInstance| x.name == found.name && x.path == found.path) { continue }
+            out.push(found);
         }
     }
     for (src, root) in insts.into_iter().chain(homes) {
@@ -585,6 +574,26 @@ fn walk_roots(dots: SourceRoots, insts: SourceRoots) -> Vec<FoundInstance> {
         }
     }
     out
+}
+
+fn read_version_dir(dir: &Path, home: &Path, source: &str) -> Option<FoundInstance> {
+    let id = dir.file_name()?.to_string_lossy().into_owned();
+    let json = dir.join(format!("{id}.json"));
+    if !json.is_file() { return None }
+    let meta = std::fs::read_to_string(&json).ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
+    let version = game_version_of(&id, &meta);
+    if version.is_empty() { return None }
+    let mut loader = loader_from_id(&id);
+    if loader == "vanilla" {
+        if let Some(detected) = loader_from_version_json(&meta) {
+            loader = detected;
+        } else if meta["inheritsFrom"].as_str().is_some_and(|parent| !parent.is_empty()) {
+            // A shared .minecraft can hold mods for a different version.
+            loader = loader_from_mods_dir(home).unwrap_or(loader);
+        }
+    }
+    Some(FoundInstance { name: id, version, loader, path: home.to_string_lossy().into_owned(), source: source.into(), movable: false })
 }
 
 fn looks_like_game_dir(dir: &Path) -> bool {
@@ -1534,6 +1543,10 @@ mod tests {
         let path_of = |name: &str| found.iter().find(|f| f.name == name).map(|f| PathBuf::from(&f.path));
         assert_eq!(path_of("Pack"), Some(pack.clone()), "сборка со своими файлами импортируется из своей папки");
         assert_eq!(path_of("1.20.1"), Some(root.clone()), "версия без своих файлов по-прежнему берёт общую папку");
+        let direct = scan_import_dir(&pack);
+        assert_eq!(direct.len(), 1);
+        assert_eq!((&direct[0].name[..], &direct[0].version[..]), ("Pack", "1.20.1"));
+        assert_eq!(Path::new(&direct[0].path), pack);
 
         let dst = tmp("tl-pack-dst");
         copy_game_files(&pack, &dst, &[]).unwrap();
@@ -1666,8 +1679,10 @@ mod tests {
         let dir = tmp("mods-neoforge");
         let mods = dir.join("mods");
         std::fs::create_dir_all(&mods).unwrap();
-        jar_with(&mods, "jei.jar", "META-INF/mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"jei\"");
+        jar_with(&mods, "jei.jar", "META-INF/mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"jei\"\ndescription=\"Also available for NeoForge\"\n[[dependencies.jei]]\nmodId=\"forge\"");
         assert_eq!(loader_from_mods_dir(&dir).as_deref(), Some("forge"));
+        jar_with(&mods, "legacy-neo.jar", "META-INF/mods.toml", "modLoader=\"javafml\"\n[[dependencies.example]]\nmodId=\"neoforge\"");
+        assert_eq!(loader_from_mod_jar(&mods.join("legacy-neo.jar")), Some("neoforge"));
 
         let dir = tmp("mods-empty");
         std::fs::create_dir_all(dir.join("mods")).unwrap();

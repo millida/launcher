@@ -6,6 +6,7 @@ import { launchPartyTarget, prepareTarget, toggleReady } from '../lib/partyPlay'
 import { playSound } from '../lib/sound'
 import { joinPartyVoice, useCall } from './call'
 import { useGame } from './game'
+import { useFriends } from './friends'
 import { useMateSearch } from './mateSearch'
 import { isLeader, partyWithOthers, takeOwnLeave, usePartyStore } from './party'
 import { showToast } from './ui'
@@ -53,12 +54,25 @@ function say(userId: string, text: string) {
   }, SAY_MS + 50)
 }
 
+/**
+ * В пати есть чужие — кто-то не из друзей (комната, поиск). Возраст больше не спрашиваем
+ * (владелец 06.12.2026), поэтому со чужими любой, кто не отметился взрослым, — только готовые
+ * фразы, без голоса и без чужого свободного текста.
+ */
+export function partyHasStrangers(party: Party | null, me: string): boolean {
+  if (!party) return false
+  const friends = new Set(useFriends.getState().friends.map((f) => f.userId))
+  return party.members.some((m) => m.userId !== me && !friends.has(m.userId))
+}
+export const quickPhrases = (): string[] => [t('Го PvP'), t('Го выживание'), t('Я готов'), t('Минуту'), t('Не могу')]
+export const guarded = (): boolean => usePartyStore.getState().safety.ageBracket !== 'adult'
+
 function autoVoice(party: Party, strangers: boolean) {
   // В витрине (dev) пати ненастоящая: голосу подключаться некуда.
   if (PARTY_SHOWCASE) return
   if (!hasTauri() || useCall.getState().status !== 'idle' || useGame.getState().list.length) return
   // До 13 с незнакомцами голоса нет: остаются чат и готовые ответы.
-  if (strangers && usePartyStore.getState().safety.ageBracket === 'u13') return
+  if (strangers && guarded()) return
   void joinPartyVoice(party.id, true)
 }
 
@@ -139,12 +153,19 @@ export function initPartyFlow(): () => void {
       return
     }
 
+    const strangers = useMateSearch.getState().searching || partyHasStrangers(party, s.me)
+    if (strangers !== flow().strangers) usePartyFlow.setState({ strangers })
     if (partyWithOthers(party) && !partyWithOthers(was)) {
-      const strangers = useMateSearch.getState().searching
-      usePartyFlow.setState({ strangers })
       playSound('success')
       autoVoice(party, strangers)
+      // Вошёл в комнату или по ссылке — уже согласился играть: готовность ставится сама,
+      // и через пять секунд отсчёта все в игре (владелец 06.12.2026: «нажал — через секунды в игре»).
+      if (!isLeader(party, s.me) && party.target && !party.members.find((m) => m.userId === s.me)?.ready) void toggleReady()
     }
+
+    // Лидер выбрал сервер — участник готов сам: он уже в группе, значит согласен идти с ней.
+    if (was && was.targetRev !== party.targetRev && party.target && !isLeader(party, s.me) && !party.members.find((m) => m.userId === s.me)?.ready)
+      void toggleReady()
 
     const fresh = (party.chat || []).filter((l) => !seen.has(l.id))
     for (const l of fresh) seen.add(l.id)
@@ -152,6 +173,7 @@ export function initPartyFlow(): () => void {
     if (was) {
       for (const l of fresh) {
         if (l.system || l.userId === s.me) continue
+        if (strangers && guarded() && !quickPhrases().includes(l.text)) continue
         say(l.userId, l.text)
         playSound('notify')
       }

@@ -421,8 +421,26 @@ fn free_bytes_at(_dir: &std::path::Path) -> Option<u64> {
     None
 }
 
-/// Uses the system API rather than spawning a shell.
+/// «Show in folder». The opener plugin reveals through D-Bus and, failing that, runs
+/// xdg-open with the AppImage's LD_LIBRARY_PATH and its bundled readline: «/bin/sh:
+/// undefined symbol: rl_trim_arg_from_keyseq» (07.12.2026). In the AppImage the
+/// folder opens through the host's opener instead, without selecting the file.
+pub fn reveal_in_folder(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPDIR").is_some() {
+        let folder = path.parent().unwrap_or(path);
+        return super::external::open_with_host_opener(&folder.to_string_lossy()).map_err(|e| format!("Не удалось открыть папку: {}", e));
+    }
+    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| format!("Не удалось открыть папку: {}", e))
+}
+
+/// Uses the system API rather than spawning a shell. Linux goes through the host's
+/// opener outside the AppImage environment (external.rs).
 pub fn open_path(path: &str) {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPDIR").is_some() && super::external::open_with_host_opener(path).is_ok() {
+        return;
+    }
     let _ = tauri_plugin_opener::open_path(path, None::<&str>);
 }
 

@@ -63,6 +63,12 @@ explain them:
   [skin3d](https://github.com/cosmic-fi/skin3d) and
   [skinview-utils](https://github.com/bs-community/skinview-utils). All are under **MIT**.
 
+- `src/lib/qrcodegen.ts` is the TypeScript version of
+  [QR-Code-generator](https://github.com/nayuki/QR-Code-generator) (Project Nayuki),
+  license **MIT**. The license text is kept in the file header. It draws the SBP payment QR code.
+  Differences from upstream: namespaces are converted to an ES module (`QrCode.Ecc` and
+  `QrSegment.Mode` became the top-level `Ecc` and `Mode`), the logic is unchanged.
+
 ## Fonts
 
 All three fonts in `public/fonts/` are under the **SIL Open Font License 1.1**. The full text

@@ -476,10 +476,10 @@
 
 /* Поле ввода — как было (тёмное поле кита, зелёная рамка в фокусе); кнопка «отправить» вдавливается */
 .mlc { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 14px; border-top: 2px solid rgba(0, 0, 0, 0.28); }
-.mlc-row { position: relative; display: flex; align-items: stretch; gap: 8px; min-width: 0; }
-.mlc-input { flex: 1 1 auto; min-width: 0; height: auto; min-height: 44px; padding: 0 12px; }
+.mlc-row { position: relative; display: flex; align-items: stretch; gap: 8px; width: 100%; min-width: 0; }
+.mlc-row > .input.mlc-input { flex: 1 1 0%; width: 100%; min-width: 0; height: auto; min-height: 44px; padding: 0 12px; }
 .mlc-input textarea {
-  flex: 1; min-width: 0; height: 22px; max-height: 88px; margin: 11px 0; padding: 0; resize: none;
+  flex: 1 1 0%; width: 100%; min-width: 0; height: 22px; max-height: 88px; margin: 11px 0; padding: 0; resize: none;
   border: 0; outline: 0; background: transparent; color: var(--m-fg);
   font: 600 14px/22px var(--m-font); field-sizing: content;
 }

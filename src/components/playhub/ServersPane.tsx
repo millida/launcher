@@ -13,6 +13,7 @@ import { blockArt } from './data'
 import { trackFailure } from '../../lib/telemetry'
 import { t, useT } from '../../i18n'
 import { LoadFail } from '../loadfail/LoadFail'
+import { openHosting } from '../../state/hostingEntry'
 
 /**
  * Вкладка «Мои серверы» хаба: свои серверы хостинга Millida (статус, «Зайти»,
@@ -80,7 +81,7 @@ function OwnCard({ s, onJoin, onStart }: { s: HostServer; onJoin: () => void; on
         <button className="btn md secondary" data-sound="open" data-track="invite_friends" onClick={() => setScreen('friends')}>
           <Icon id="i-users" /> {t('Позвать друзей')}
         </button>
-        <button className="btn md secondary" data-sound="open" data-track="server_manage" onClick={() => setScreen('hosting')}>
+        <button className="btn md secondary" data-sound="open" data-track="server_manage" onClick={() => openHosting('server_manage')}>
           <Icon id="i-server-cog" /> {t('Управлять')}
         </button>
       </span>
@@ -96,7 +97,7 @@ function OwnCard({ s, onJoin, onStart }: { s: HostServer; onJoin: () => void; on
 export function ServersPane({ on, onPlay, part }: { on: boolean; onPlay: (m: LobbyMode) => void; part?: 'own' | 'find' }) {
   const t = useT()
   const [list, setList] = useState<Load>(null)
-  const [picker, setPicker] = useState(false)
+  const [picker, setPicker] = useState<false | 'paid' | 'free'>(false)
 
   const load = async () => {
     if (!hasMillidaAccount()) {
@@ -134,7 +135,7 @@ export function ServersPane({ on, onPlay, part }: { on: boolean; onPlay: (m: Lob
 
   // Создание: без аккаунта Millida — в «Хостинг», там вход; с аккаунтом —
   // сразу выбор тарифа на бесплатном.
-  const create = () => (hasMillidaAccount() ? setPicker(true) : setScreen('hosting'))
+  const create = () => (hasMillidaAccount() ? setPicker('paid') : openHosting('servers_create'))
 
   const ownPart = !own ? null : (
     <>
@@ -153,7 +154,10 @@ export function ServersPane({ on, onPlay, part }: { on: boolean; onPlay: (m: Lob
           <span className="hsv-new-body">
             <b>{t('Свой сервер для друзей')}</b>
             <button className="btn lg primary" data-sound="open" data-track="server_create" onClick={create}>
-              <Icon id="i-plus" /> {t('Создать · бесплатно')}
+              <Icon id="i-plus" /> {t('Выбрать тариф')}
+            </button>
+            <button type="button" className="btn sm ghost" data-track="server_create_free" onClick={() => (hasMillidaAccount() ? setPicker('free') : openHosting('servers_create'))}>
+              {t('Попробовать бесплатно')}
             </button>
           </span>
         </div>
@@ -176,9 +180,9 @@ export function ServersPane({ on, onPlay, part }: { on: boolean; onPlay: (m: Lob
       {picker ? (
         <HostPlanPicker
           mode="create"
-          focus="free"
+          focus={picker}
           freeServer={null}
-          onOpenServer={() => setScreen('hosting')}
+          onOpenServer={() => openHosting('servers_open')}
           onClose={() => setPicker(false)}
           onDone={() => setTimeout(() => void load(), 1500)}
         />

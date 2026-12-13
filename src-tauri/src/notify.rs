@@ -28,9 +28,11 @@ fn escape(text: &str) -> String {
 }
 
 #[cfg(any(target_os = "windows", test))]
-fn toast_xml(title: &str, body: &str) -> String {
+fn toast_xml(title: &str, body: &str, link: Option<&str>) -> String {
+    // A protocol launch starts a second copy with the link, which single-instance hands to this one.
+    let open = link.map(|l| format!(" launch=\"{}\" activationType=\"protocol\"", escape(l))).unwrap_or_default();
     format!(
-        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        "<toast{open}><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
         escape(title),
         escape(body)
     )
@@ -38,7 +40,17 @@ fn toast_xml(title: &str, body: &str) -> String {
 
 #[cfg(target_os = "windows")]
 pub fn show(title: &str, body: &str) {
-    let xml = toast_xml(title, body);
+    toast(toast_xml(title, body, None));
+}
+
+/// A click on the notification opens `link` (a `millida://` address) in the launcher.
+#[cfg(target_os = "windows")]
+pub fn show_opening(title: &str, body: &str, link: &str) {
+    toast(toast_xml(title, body, Some(link)));
+}
+
+#[cfg(target_os = "windows")]
+fn toast(xml: String) {
     register_aumid();
     // WinRT needs an initialized apartment; a short-lived thread of its own keeps
     // the async runtime's threads untouched.
@@ -64,14 +76,24 @@ pub fn show(title: &str, body: &str) {
 #[cfg(not(target_os = "windows"))]
 pub fn show(_title: &str, _body: &str) {}
 
+#[cfg(not(target_os = "windows"))]
+pub fn show_opening(_title: &str, _body: &str, _link: &str) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn toast_text_cannot_break_the_xml() {
-        let xml = toast_xml("Версия <2.0> & «новая»", "a\"b'c");
+        let xml = toast_xml("Версия <2.0> & «новая»", "a\"b'c", None);
         assert!(xml.contains("Версия &lt;2.0&gt; &amp; «новая»"), "текст из сети не должен ломать разметку уведомления");
         assert!(xml.contains("a&quot;b&apos;c"));
+        assert!(xml.starts_with("<toast><visual>"), "a plain notification opens nothing");
+    }
+
+    #[test]
+    fn a_click_opens_the_link_and_the_link_cannot_break_the_xml() {
+        let xml = toast_xml("Steve", "call", Some("millida://friends?a=1&b=\"2\""));
+        assert!(xml.starts_with("<toast launch=\"millida://friends?a=1&amp;b=&quot;2&quot;\" activationType=\"protocol\">"), "{xml}");
     }
 }

@@ -6,7 +6,7 @@ import { SECTION_VISUAL } from '../catalog/sections'
 import { api, hasMillidaAccount } from '../../lib/api'
 import { fmtN } from '../../lib/format'
 import { priceLabel } from '../../lib/premium'
-import { setScreen } from '../../state/ui'
+import { openHosting } from '../../state/hostingEntry'
 import { noteMyServers } from '../../state/playInvite'
 import type { LobbyMode } from '../../state/lobbyMode'
 import type { HostServer } from '../../screens/Hosting'
@@ -251,7 +251,7 @@ export function ForYou({
   const fyHead = usePromo((s) => s.promo.forYou)
   const an = useAnarchy()
   const [list, setList] = useState<HostServer[] | 'none' | null>(null)
-  const [picker, setPicker] = useState(false)
+  const [picker, setPicker] = useState<false | 'paid' | 'free'>(false)
   // Колонок в сетке сейчас: ряды «Рекомендаций» заполняются целиком вместе с «Ещё».
   const gridRef = useRef<HTMLDivElement>(null)
   const [cols, setCols] = useState(6)
@@ -320,7 +320,7 @@ export function ForYou({
   // (владелец 24.09.2026, 17:47). Нажатие — в хостинг, там все свои серверы.
   const nServers = Array.isArray(list) ? list.length : 0
   const own: ReactNode = (
-    <button
+    <div
       key="own"
       className="ph-card fy-wide fy-host"
       data-sound="open"
@@ -329,15 +329,30 @@ export function ForYou({
       data-id={nServers ? 'my_servers' : 'create_server'}
       data-pos={0}
       data-src="foryou"
-      onClick={() => setScreen('hosting')}
+      onClick={() => (nServers ? openHosting('foryou_hosting') : setPicker('paid'))}
     >
       <img className="fy-host-art" src="/lobby/duo@2x.webp" alt="" draggable={false} />
       <span className="fy-host-body">
         <span className="ph-card-tag">{t('Хостинг Millida')}</span>
         <b>{t('Играть по сети с другом')}</b>
-        <span className="btn md primary fy-host-cta">{nServers ? t('Мои серверы · {n}', { n: nServers }) : t('Создать бесплатно')}</span>
+        <button type="button" className="btn md primary fy-host-cta" data-track="foryou_hosting_cta">
+          {nServers ? t('Мои серверы · {n}', { n: nServers }) : t('Выбрать тариф')}
+        </button>
+        {nServers ? null : (
+          <button
+            type="button"
+            className="btn sm ghost fy-host-free"
+            data-track="foryou_hosting_free"
+            onClick={(e) => {
+              e.stopPropagation()
+              setPicker('free')
+            }}
+          >
+            {t('Попробовать бесплатно')}
+          </button>
+        )}
       </span>
-    </button>
+    </div>
   )
 
   // б) Эксклюзивы: Arcania Labs первой, сразу за ней закреплённые сборки, дальше ещё платные.
@@ -652,9 +667,9 @@ export function ForYou({
       {picker ? (
         <HostPlanPicker
           mode="create"
-          focus="free"
+          focus={picker}
           freeServer={null}
-          onOpenServer={() => setScreen('hosting')}
+          onOpenServer={() => openHosting('foryou_picker')}
           onClose={() => setPicker(false)}
           onDone={() => setTimeout(() => void load(), 1500)}
         />

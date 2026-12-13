@@ -1,3 +1,4 @@
+import { useEscClose } from '../ModalX'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { create } from 'zustand'
 import { Milli } from './Milli'
@@ -108,6 +109,7 @@ const planLabel = (tier: PlusTier, price = plusPrice(tier)): string => {
 export function MilliPlusSheet() {
   const t = useT()
   const season = useSeasonTotals()
+  useEscClose(closeSheet, useMilliPlusSheet((s) => s.open))
   useMoney()
   const open = useMilliPlusSheet((s) => s.open)
   const src = useMilliPlusSheet((s) => s.src)
@@ -132,7 +134,7 @@ export function MilliPlusSheet() {
     setDia(diamond)
     resetPlusTerm()
   }
-  const buy = () => void useDaily.getState().startPlus(tier, undefined, plusTermMonths(tier))
+  const buy = () => void useDaily.getState().startPlus(tier, plusTermMonths(tier))
   return (
     <div className={'mps lp' + (dia ? ' is-diamond' : '')} role="dialog" aria-label={t('Милли с PLUS')} data-src={src}>
       <button type="button" className="mps-x" aria-label={t('Закрыть')} onClick={closeSheet}>

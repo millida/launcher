@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { MilliSays } from './ogonek/MilliSays'
 import { Icon } from './Icon'
 import { agoText, fmtSize } from '../lib/format'
 import { hasTauri, tauri } from '../ipc/tauri'
@@ -132,11 +133,7 @@ export function ScreenshotGallery({ profile }: Props) {
         </div>
       ) : shots.length === 0 ? (
         <div className="bx-mini-empty">
-          <Icon id="i-cam" />
-          <b>{t('Скриншотов пока нет')}</b>
-          <span>
-            {t('В игре жми')} <kbd className="bx-kbd">F2</kbd>
-          </span>
+          <MilliSays state="cool" cell={4} text={t('Жми F2 прямо в игре')} />
         </div>
       ) : shown.length === 0 ? (
         <div className="bx-mini-empty">

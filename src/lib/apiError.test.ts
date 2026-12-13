@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { apiErrorText, isTransientApiError } from './apiError'
+import { apiErrorStatus, apiErrorText, isTransientApiError } from './apiError'
 
 // Вход → вердикт. Закреплено потому, что «Друзья» показывали «войди в аккаунт»
 // на любую неудачу: игрок с живой сессией шёл чинить вход вместо ника.
@@ -64,5 +64,17 @@ const transient: Array<[string, unknown, boolean]> = [
 for (const [name, error, want] of transient) {
   test(name, () => {
     expect(isTransientApiError(error)).toBe(want)
+  })
+}
+
+const statuses: Array<[string, unknown, number]> = [
+  ['отказ службы со словами на языке игрока сохраняет код: кнопка «К рубинам» не зависит от перевода', new Error('http 400: Not enough rubies'), 400],
+  ['голый код из браузера читается так же', new Error('http 400'), 400],
+  ['ошибка без кода не притворяется отказом службы', new Error('Не хватает рубинов'), 0],
+]
+
+for (const [name, error, want] of statuses) {
+  test(name, () => {
+    expect(apiErrorStatus(error), name).toBe(want)
   })
 }

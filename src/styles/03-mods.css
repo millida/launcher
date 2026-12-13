@@ -15,7 +15,7 @@
         .facet-count{margin-left:6px;padding:1px 6px;border-radius:var(--m-r-pill);background:var(--m-accent-soft);color:var(--m-accent);font-size:10.5px}
         .facet-check{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--m-fg-muted);cursor:pointer}
         .tgl.sm{width:34px;height:20px}
-        .tgl.sm::after{width:14px;height:14px}
+        .tgl.sm::after{top:3px;width:14px;height:14px}
         .tgl.sm.on::after{left:17px}
         .facet-title{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-fg-faint);font-weight:700}
         .facet-seg{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px}

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { ModalX } from '../ModalX'
+import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
 import type { ShopDay } from '../../lib/rubies'
 import { rubyPackPrice, useMoney } from '../../lib/useMoney'
@@ -10,16 +10,11 @@ import { PackArt, PctBadge } from './Packs'
 import { Timer } from './parts'
 import { word } from './rarity'
 import {
-  barDismissed,
-  dismissBar,
   leftAfter,
   nextUnaffordable,
-  openPackNeed,
   pickOptions,
   recommendPack,
-  shortfallItem,
   usePackNeed,
-  SHORTFALL_MAX,
   type PickOption,
   type PackNeed,
 } from './packNeed'
@@ -27,7 +22,7 @@ import {
 const nf = (n: number) => n.toLocaleString(intlTag())
 
 /**
- * Окно выбора пакета при любой нехватке (полоска, «Пополнить» в «Хочу»,
+ * Окно выбора пакета при любой нехватке («Пополнить» в «Хочу»,
  * карточка вещи). Рекомендуемый — самый дешёвый, которого хватает на цель,
  * подсвечен и первым; под ним «После покупки останется N» и, если остатка не
  * хватит на следующую вещь, «до „X" не хватит M». Подтверждение покупки — в
@@ -70,14 +65,12 @@ export function PackPicker({ day, busy, onBuy }: { day: ShopDay; busy: string; o
   return createPortal(
     <div className="modal-bg open vis pp-bg" onClick={close}>
       <div className="modal pp" role="dialog" aria-label={t('Выбор пакета')} onClick={(e) => e.stopPropagation()}>
+        <ModalX onClick={close} />
         <div className="pp-head">
           <b className="pp-title">{t('Сколько рубинов взять')}</b>
           <span className="pp-sub">
             {t('Нужно')} <Ruby size={15} /> <b>{nf(need.target)}</b> {title}
           </span>
-          <button className="pp-x" aria-label={t('Закрыть')} data-track="pack_picker_close" onClick={close}>
-            <Icon id="i-x" />
-          </button>
         </div>
         <div className="pp-list">
           {ordered.map((o) => {
@@ -120,54 +113,5 @@ export function PackPicker({ day, busy, onBuy }: { day: ShopDay; busy: string; o
       </div>
     </div>,
     document.body,
-  )
-}
-
-/**
- * Полоска «не хватает» над витриной: баланс < цены нужной вещи, но не хватает
- * ≤ 400 рубинов. Не чаще раза в день на аккаунт; крестик скрывает до завтра.
- * Кнопка открывает окно выбора пакета с уже выбранной вещью.
- */
-export function ShortfallBar({ day }: { day: ShopDay }) {
-  const t = useT()
-  const dayKey = day.day.refreshAt
-  const [hidden, setHidden] = useState(() => barDismissed(dayKey))
-  const target = shortfallItem(day)
-  const miss = target ? target.card.price - day.balance : 0
-  const show = !hidden && !!target && miss > 0 && miss <= SHORTFALL_MAX
-
-  useEffect(() => {
-    if (show && target) track('shortfall_shown', { item: target.card.item.code, miss, place: 'storefront' })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, target?.card.item.code])
-
-  if (!show || !target) return null
-  return (
-    <div className="sf-bar" data-section="shortfall">
-      <span className="sf-text">
-        <b className="sf-miss">{t('Не хватает {n} {word}', { n: nf(miss), word: word(miss) })}</b>
-        <span className="sf-name">«{target.card.item.name}»</span>
-      </span>
-      <span className="sf-acts">
-        <button
-          className="btn sm primary"
-          data-track="shortfall_click"
-          onClick={() => openPackNeed({ target: target.card.price, item: target, from: 'bar' })}
-        >
-          {t('Пополнить')}
-        </button>
-        <button
-          className="sf-x"
-          aria-label={t('Скрыть до завтра')}
-          data-track="shortfall_hide"
-          onClick={() => {
-            dismissBar(dayKey)
-            setHidden(true)
-          }}
-        >
-          <Icon id="i-x" />
-        </button>
-      </span>
-    </div>
   )
 }

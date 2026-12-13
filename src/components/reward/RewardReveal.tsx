@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ModalX } from '../ModalX'
+import { MilliBubble, RewardMilli } from '../ogonek/MilliSays'
 import { RarityChip } from '../shop/rarityUi'
 import { normRarity } from '../shop/rarity'
 import { createPortal } from 'react-dom'
@@ -202,12 +204,17 @@ function BigReveal({ r, onClose }: { r: RewardShown; onClose: () => void }) {
         } else done()
       }}
     >
+      <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
+        <ModalX onClick={done} />
+      </div>
       {hit ? <span className="rw-flash" aria-hidden="true" /> : null}
       {hit && !reduced ? <Confetti /> : null}
 
       <div className="rw-stage">
         <Rays />
         <div className="rw-cards">
+          {/* Милли выглядывает из-за награды справа сверху (владелец 06.12). */}
+          {finished ? <RewardMilli /> : null}
           {cards.slice(0, shown).map((it, i) => {
             const off = i - mid
             const st = {
@@ -247,17 +254,26 @@ function BigReveal({ r, onClose }: { r: RewardShown; onClose: () => void }) {
         </div>
       ) : null}
       {finished ? (
-        <div className="rw-acts" onClick={(e) => e.stopPropagation()}>
-          {r.onWear ? (
-            <button className="btn md secondary" onClick={wear}>
-              <Icon id="i-shirt" />
-              {r.wearLabel || t('Надеть')}
+        r.onWear ? (
+          // Вещь можно надеть — Милли зовёт сразу (МИЛЛИ-ГОЛОС: кнопка повторяет глагол реплики).
+          <div className="rw-acts rw-say" onClick={(e) => e.stopPropagation()}>
+            <MilliBubble text={t('Наденем сразу?')}>
+              <button className="btn md primary" autoFocus onClick={wear}>
+                <Icon id="i-shirt" />
+                {r.wearLabel || t('Надеть')}
+              </button>
+              <button className="btn md secondary" onClick={done}>
+                {t('Потом')}
+              </button>
+            </MilliBubble>
+          </div>
+        ) : (
+          <div className="rw-acts" onClick={(e) => e.stopPropagation()}>
+            <button className="btn md primary" autoFocus onClick={done}>
+              {r.doneLabel || t('Круто')}
             </button>
-          ) : null}
-          <button className="btn md primary" autoFocus onClick={done}>
-            {r.doneLabel || t('Круто')}
-          </button>
-        </div>
+          </div>
+        )
       ) : null}
     </div>,
     document.body,

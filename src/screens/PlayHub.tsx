@@ -10,7 +10,7 @@ import { sectionBySlug } from '../components/catalog/site'
 import { openItem } from '../components/catalog/itemStore'
 import { HubFind } from '../components/playhub/HubFind'
 import { fmtN, plural } from '../lib/format'
-import { setScreen, showToast } from '../state/ui'
+import { setScreen } from '../state/ui'
 import { useProfiles } from '../state/profiles'
 import { premiumMode, sameMode, serverMode, useLobby } from '../state/lobbyMode'
 import type { LobbyMode } from '../state/lobbyMode'
@@ -26,8 +26,6 @@ import {
   loadModrinthPacks,
   loadOwnOnline,
   loadPackServer,
-  playVersions,
-  versionCover,
 } from '../components/playhub/data'
 import type { FeedSort, HubPack, LiveMode, ModeStats, ServerModeDef } from '../components/playhub/data'
 import { HeroSkel } from '../components/playhub/HubTop'
@@ -36,6 +34,7 @@ import { diskGet, diskSet } from '../lib/diskCache'
 import { backfillPackIcons } from '../lib/packIcons'
 import { setPackPrefetcher } from '../components/catalog/packPrefetch'
 import { MyBuildCard, useMyBuilds } from '../components/playhub/MyBuilds'
+import { VersionsView } from '../components/versions/VersionsView'
 import { ServerFeed } from '../components/playhub/ServerFeed'
 import { ServerTile, ServerTileSkel } from '../components/playhub/ServerTile'
 import { ModeTile } from '../components/playhub/ModeTile'
@@ -57,14 +56,9 @@ import { HostTile, OwnModeTile, heroSlides } from '../components/playhub/HubHero
 import { useSite } from '../components/catalog/siteStore'
 import { useAnarchy } from '../lib/anarchy'
 import { openBuildSettings } from '../state/instance'
-import { PvpPage } from '../components/playhub/PvpPage'
-import { openPvp } from '../state/pvp'
-import { ensurePvpBuild, pvpBuildName } from '../lib/versionBuild'
-import { hasTauri } from '../ipc/tauri'
 import { langKey } from '../lib/langKey'
 import { t, useLocale, useMarketOffers, useT } from '../i18n'
 import { LoadFail } from '../components/loadfail/LoadFail'
-import { TIERS_SECTION_PUBLIC } from '../lib/tiersSection'
 import { ARCANIA2_SLUG, ARCANIA_SLUG, isArcania2, useArcania2Live, withoutArcaniaLegacy } from '../lib/arcaniaRelease'
 import { enterArcania } from '../components/arcania/transition'
 import { BEDROCK_PLATFORM, useEdition } from '../state/edition'
@@ -98,19 +92,6 @@ function CardSkel({ n }: { n: number }) {
     </>
   )
 }
-
-const img = (src: string | null | undefined) =>
-  src ? (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      draggable={false}
-      onError={(e) => {
-        e.currentTarget.style.visibility = 'hidden'
-      }}
-    />
-  ) : null
 
 function Players({ n, approx }: { n: number; approx?: boolean }) {
   return (
@@ -348,8 +329,6 @@ export function PlayHub({ on }: { on?: boolean }) {
   /** Сборка на своей странице. */
   const [pageId, setPageId] = useState<string | null>(null)
   const [packServer, setPackServer] = useState<SnapshotServer | null>(null)
-  const [pvpOpen, setPvpOpen] = useState(false)
-  const [pvpBusy, setPvpBusy] = useState(false)
   /** Страница «Все сборки» (полный каталог) поверх хаба. */
   const all = useHubTab((s) => s.all)
   const setAll = useHubTab((s) => s.setAll)
@@ -436,17 +415,16 @@ export function PlayHub({ on }: { on?: boolean }) {
   useEffect(() => {
     // «Каталог Millida» — вкладка переключателя, а не подстраница: наверху
     // остаётся «Лобби» (владелец 24.09.2026, 16:52).
-    if (on === false || !(openCat || pageId || pvpOpen)) {
+    if (on === false || !(openCat || pageId)) {
       setBack(null)
       return
     }
     setBack(() => {
       if (openCat) setOpenCat(null)
       else if (pageId) setPageId(null)
-      else if (pvpOpen) setPvpOpen(false)
     })
     return () => setBack(null)
-  }, [on, openCat, pageId, pvpOpen])
+  }, [on, openCat, pageId])
 
   /** «Играть» на этом экране — сразу запуск, как и ждёт человек от этой кнопки. */
   const launch = (m: LobbyMode) => {
@@ -527,13 +505,6 @@ export function PlayHub({ on }: { on?: boolean }) {
   const hubTarget = useLobby((s) => s.hubTarget)
   useEffect(() => {
     if (!hubTarget) return
-    // PvP-арена: из лобби, топа и баннера Millida SMP (11.10.2026).
-    if (hubTarget.pvp) {
-      track('pvp_client_open', { source: 'target' })
-      useLobby.setState({ hubTarget: null })
-      openPvp('play')
-      return
-    }
     if (hubTarget.mode) {
       setAll(false)
       setOpenCat(hubTarget.mode)
@@ -561,21 +532,6 @@ export function PlayHub({ on }: { on?: boolean }) {
     useHubTab.setState({ section: null })
   }, [section, all, openCat, pageId, edition])
 
-  const playPvp = async (version: string) => {
-    if (!hasTauri()) {
-      showToast(t('Установка сборок — в приложении'), 'error')
-      return
-    }
-    setPvpBusy(true)
-    try {
-      const name = await ensurePvpBuild(version)
-      if (name) launch({ kind: 'build', name })
-      else showToast(t('PvP-сборка не собралась. Нажми «Играть» ещё раз.'), 'error')
-    } finally {
-      setPvpBusy(false)
-    }
-  }
-
   // Режим из лобби, а режимы ещё грузятся — заглушка, а не мелькание «Каталога».
   if (openCat && modes === null) return wrap(<HeroSkel />)
   if (openMode)
@@ -601,7 +557,6 @@ export function PlayHub({ on }: { on?: boolean }) {
       />,
     )
 
-  if (pvpOpen) return wrap(<PvpPage busy={pvpBusy} onPlay={(v) => void playPvp(v)} />)
 
   const openPack = (p: HubPack) => {
     const open = () => {
@@ -700,21 +655,6 @@ export function PlayHub({ on }: { on?: boolean }) {
           {ownSlides.map((sl, i) => (
             <OwnModeTile key={sl.key} slide={sl} index={i} />
           ))}
-          {TIERS_SECTION_PUBLIC ? (
-            <ModeTile
-              cat="PVP"
-              kind="pvp_client"
-              title="PvP"
-              online={0}
-              index={ownSlides.length}
-              on={!!current && current.kind === 'build' && current.name.startsWith(pvpBuildName(''))}
-              onClick={() => {
-                // PvP — свой раздел лаунчера (12.10.2026), плитка ведёт туда.
-                track('pvp_client_open', { source: 'hub' })
-                openPvp('play')
-              }}
-            />
-          ) : null}
           {shownModes.map((m, i) =>
             'pack' in m ? <PrisonTile key={PRISON_SLUG} cell index={i} pack={m.pack} onClick={() => openPack(m.pack)} /> : modeTile(m, i),
           )}
@@ -837,31 +777,7 @@ export function PlayHub({ on }: { on?: boolean }) {
         : head(
             'builds',
             'Minecraft',
-            <div className="hub-grid one" data-section="versions" data-src="hub_card">
-              {playVersions().map((v, i) => (
-                <button
-                  key={v}
-                  className={'ph-card' + (sameMode(current, { kind: 'version', version: v }) ? ' on' : '')}
-                  data-sound="nav"
-                  data-kind="version"
-                  data-id={v}
-                  data-pos={i}
-                  onClick={() => {
-                    pick({ kind: 'version', version: v })
-                    setScreen('play')
-                  }}
-                >
-                  <span className="ph-card-art">
-                    {img(versionCover(v, i))}
-                    <span className="ph-ver">{v}</span>
-                  </span>
-                  <span className="ph-card-body">
-                    <b>{'Minecraft ' + v}</b>
-                    <span className="ph-card-meta">Fabric + Boost FPS</span>
-                  </span>
-                </button>
-              ))}
-            </div>,
+            <VersionsView />,
           )}
       <HubFind onSearch={(q) => openSection('modpack', q)} />
       {/* 3. Рекомендуем: хостинг, эксклюзивы, OneBlock, дальше лента в четыре ряда. */}

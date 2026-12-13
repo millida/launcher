@@ -10,6 +10,7 @@ import { SetShot, ShopStage } from './ShopStage'
 import { warmOutfitShots } from '../../lib/outfitShotLazy'
 import { Countdown, Head } from './parts'
 import { PriceRiseTag, setPriceRise } from './priceRise'
+import { pageRail, railEdges, type RailEdge } from '../daily/railScroll'
 import { intlTag, useT } from '../../i18n'
 
 /**
@@ -58,13 +59,12 @@ function ItemToggle({ x, off, last, onToggle }: { x: WayItem; off: boolean; last
 
 /** Стрелки ленты видны, только когда туда есть что листать. */
 export function useRailEdges(rail: React.RefObject<HTMLDivElement | null>, dep: unknown) {
-  const [edge, setEdge] = useState({ l: false, r: false })
+  const [edge, setEdge] = useState<RailEdge>({ l: false, r: false })
   useEffect(() => {
     const el = rail.current
     if (!el) return
     const upd = () => {
-      const l = el.scrollLeft > 4
-      const r = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+      const { l, r } = railEdges(el, 4)
       setEdge((prev) => (prev.l === l && prev.r === r ? prev : { l, r }))
     }
     upd()
@@ -77,6 +77,11 @@ export function useRailEdges(rail: React.RefObject<HTMLDivElement | null>, dep: 
     }
   }, [rail, dep])
   return edge
+}
+
+export function pageShopRail(rail: React.RefObject<HTMLDivElement | null>, dir: 1 | -1) {
+  const el = rail.current
+  if (el) pageRail(el, dir, el.clientWidth - 120)
 }
 
 /** «−40%» в углу картинки. */
@@ -249,7 +254,7 @@ export function SetsSection({ sets, refreshAt, onEnd, on, acts }: { sets: SetVie
   const rail = useRef<HTMLDivElement>(null)
   const wayOf = (set: SetView) => set.colorways.find((c) => c.name === pick[set.id]) ?? defaultWay(set)
   const open = sets?.find((s) => s.id === openId) ?? null
-  const scroll = (dir: 1 | -1) => rail.current?.scrollBy({ left: dir * (rail.current.clientWidth - 120), behavior: 'smooth' })
+  const scroll = (dir: 1 | -1) => pageShopRail(rail, dir)
   const edge = useRailEdges(rail, sets?.length)
   // Снимки «ты в наборе»: 3D-модуль и каталог — заранее, пока игрок листает верх.
   useEffect(() => {

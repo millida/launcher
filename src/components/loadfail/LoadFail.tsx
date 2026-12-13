@@ -66,12 +66,12 @@ export function LoadFail({ onRetry, shape = 'page', retryKey, track, manual = tr
     <div className={'lf lf-' + shape + (className ? ' ' + className : '')} role="status">
       <div className="lf-stage" aria-hidden="true" style={{ '--lf-milli': size + 'px' } as CSSProperties}>
         <Suspense fallback={<span className="lf-milli-wait" />}>
-          <Milli size={size} mode={r.busy ? 'search' : 'ponder'} className="lf-milli" />
+          <Milli size={size} mode={r.busy ? 'search' : 'sad'} className="lf-milli" />
         </Suspense>
         {shape === 'inline' ? null : <Ground />}
       </div>
       <div className="lf-text">
-        {shape === 'page' ? <h3 className="lf-title">{t('Не получилось загрузить')}</h3> : <b className="lf-title">{t('Не получилось загрузить')}</b>}
+        {shape === 'page' ? <h3 className="lf-title">{t('Ой, не загрузилось. Ещё раз?')}</h3> : <b className="lf-title">{t('Ой, не загрузилось. Ещё раз?')}</b>}
         <span className="lf-when" aria-live="off">
           {r.busy ? t('Пробуем ещё раз…') : t('Попробуем ещё раз через {n} с', { n: r.left })}
         </span>
