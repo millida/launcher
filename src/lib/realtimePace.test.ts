@@ -1,12 +1,20 @@
 import { expect, test } from 'bun:test'
 import { POLL_AFTER_WAIT_MS, POLL_BASE_MS, pollDelayMs } from './pollPace'
 import {
+  BEAT_FALLBACK_FLOOR_MS,
+  BEAT_FALLBACK_SPREAD_MS,
+  CALL_FALLBACK_SPREAD_MS,
   CATCH_UP_SPREAD_MS,
+  FALLBACK_FLOOR_MS,
   FALLBACK_SPREAD_MS,
+  RECONNECT_FLOOR_MAX_MS,
+  RECONNECT_FLOOR_MIN_MS,
   LOGIN_SAFETY_POLL_MS,
   PURCHASE_LIVE_SAFETY_MS,
   REALTIME_SOCKET_URL,
   carriesData,
+  beatFallbackDelayMs,
+  callFallbackDelayMs,
   catchUpDelayMs,
   catchUpListeners,
   fallbackDelayMs,
@@ -28,6 +36,7 @@ import {
   purchaseWaitMs,
   readLoginChannel,
   readRealtimeGrant,
+  reconnectFloorMs,
   readRelayMessage,
   realtimePaceMs,
   realtimeTokenPath,
@@ -296,10 +305,20 @@ test('ошибка при живом realtime повторяется с нара
 
 // roll -> wait. Every launcher loses the socket at the same moment when the realtime server restarts.
 const spreads: Array<[(r: () => number) => number, number, number, string]> = [
-  [fallbackDelayMs, 0, 0, 'the luckiest launcher falls back to HTTP at once'],
-  [fallbackDelayMs, 1, FALLBACK_SPREAD_MS, 'the last one a whole spread later'],
+  [fallbackDelayMs, 0, FALLBACK_FLOOR_MS, 'the first minute is left to the socket coming back'],
+  [fallbackDelayMs, 1, FALLBACK_FLOOR_MS + FALLBACK_SPREAD_MS, 'the last launcher falls back a whole spread later'],
+  [callFallbackDelayMs, 0, 0, 'a ringing call falls back at once for the luckiest launcher'],
+  [callFallbackDelayMs, 1, CALL_FALLBACK_SPREAD_MS, 'and within ten seconds for the last one'],
+  [beatFallbackDelayMs, 0, BEAT_FALLBACK_FLOOR_MS, 'the HTTP beat takes over no sooner than ten seconds'],
+  [beatFallbackDelayMs, 1, BEAT_FALLBACK_FLOOR_MS + BEAT_FALLBACK_SPREAD_MS, 'and before the minute-old presence mark drops the player'],
+  [reconnectFloorMs, 0, RECONNECT_FLOOR_MIN_MS, 'the quickest launcher reconnects after a second or two'],
+  [reconnectFloorMs, 1, RECONNECT_FLOOR_MAX_MS, 'the slowest one after 15–30 s'],
   [catchUpDelayMs, 0.5, CATCH_UP_SPREAD_MS / 2, 'the catch-up after a reconnect is spread the same way'],
 ]
+
+test('HTTP beat lands before the server forgets the player', () => {
+  expect(BEAT_FALLBACK_FLOOR_MS + BEAT_FALLBACK_SPREAD_MS).toBeLessThan(60_000)
+})
 
 for (const [fn, roll, want, why] of spreads) {
   test(`разброс: ${why}`, () => {

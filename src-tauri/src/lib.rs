@@ -885,6 +885,8 @@ mod tests {
         "core:window:allow-close",
         "core:window:allow-destroy",
         "core:window:allow-start-dragging",
+        // Linux draws resize cursors on the frameless window edges only while it is not maximized.
+        "core:window:allow-is-maximized",
         // Interface size in Settings: zooming the webview reflows the layout, CSS zoom on the root did not.
         "core:webview:allow-set-webview-zoom",
         "updater:allow-check",

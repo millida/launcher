@@ -4,7 +4,8 @@
 .pb2 .pb-ribbon { padding: 5px 16px; font-size: 14px; }
 .pb2 .pb-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px 0; }
 .pb2 .pb-head { flex-direction: row; }
-.pb2 .pb-when { flex: 1 1 auto; }
+.pb2 .pb-when { flex: 0 1 auto; }
+.pb2 .pb-snow { flex: 1 1 0; min-width: 0; align-self: stretch; }
 
 .pb-seg { display: inline-flex; gap: 4px; padding: 4px; background: rgba(0, 0, 0, .35); --px-n: 5px; clip-path: var(--px-5); }
 .pb-seg-btn {

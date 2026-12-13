@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { useT } from '../../i18n'
+import { planTitle } from '../../lib/planTitle'
 import { marketFit, meterFor, planTopOf, PLAYER_STEPS, PLAYERS_TOP, type MeterUse, type PlanMode, type PlanTop } from '../../lib/hostingPlanNorms'
 import { fromPrice, type PlanView } from '../../lib/hostingPlans'
 import { PlanIcon, type PlanIconName } from './PlanIcon'
@@ -83,6 +84,7 @@ export function PlanFit({
   const t = useT()
   const strip = useRef<HTMLDivElement | null>(null)
   const [page, setPage] = useState(0)
+  const [atEnd, setAtEnd] = useState(false)
   const m = lockedMode ?? mode
   const advised = plans?.length ? marketFit(plans, players, m, crossplay) : null
   const advisedCode = advised?.code ?? ''
@@ -99,9 +101,16 @@ export function PlanFit({
     const onScroll = () => {
       const first = box.firstElementChild as HTMLElement | null
       setPage(Math.round(box.scrollLeft / (first ? first.offsetWidth + 12 : box.clientWidth)))
+      setAtEnd(Math.abs(box.scrollLeft) + box.clientWidth >= box.scrollWidth - 2)
     }
+    onScroll()
     box.addEventListener('scroll', onScroll, { passive: true })
-    return () => box.removeEventListener('scroll', onScroll)
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onScroll)
+    resize?.observe(box)
+    return () => {
+      box.removeEventListener('scroll', onScroll)
+      resize?.disconnect()
+    }
   }, [plans])
   const slide = (dir: 1 | -1) => {
     const box = strip.current
@@ -224,7 +233,7 @@ export function PlanFit({
                       ) : null}
                       <span className="pf-head">
                         <img src={planBlockSrc(p.code)} alt="" width={40} height={40} draggable={false} />
-                        <span className="pf-ram">{p.name}</span>
+                        <span className="pf-ram">{planTitle(p.name, t)}</span>
                         <FromPrice p={p} />
                       </span>
                       <span className="pf-rows">
@@ -246,7 +255,7 @@ export function PlanFit({
                 )
               })}
         </div>
-        <button type="button" className="pf-arrow is-next" aria-label={t('Дальше')} disabled={!plans || page >= plans.length - 1} onClick={() => slide(1)}>
+        <button type="button" className="pf-arrow is-next" aria-label={t('Дальше')} disabled={!plans || atEnd} onClick={() => slide(1)}>
           <Icon id="i-chev-r" />
         </button>
       </div>
