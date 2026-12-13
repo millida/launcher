@@ -623,6 +623,6 @@
 .ch-grid-items { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px }
 /* «Открыть» рядом с ценой на карточке ящика; ящики в ленте — цена и ×10 в столбик, ничего не режется. */
 .cs3-open { margin-inline-end: 4px }
-#ch-feed-cases .cs3-foot { grid-template-columns: minmax(0, 1fr) }
+#ch-feed-cases .cs3-foot { flex-direction: column }
 #ch-feed-cases .cs3-foot > .btn { justify-content: center }
 #ch-feed-cases .cs2-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) }
