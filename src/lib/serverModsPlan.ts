@@ -158,6 +158,34 @@ export function planMods(input: {
   }
 }
 
+/** Any file of the same project counts as present: a second version of one mod keeps the game from starting. */
+export function planTopUp(input: {
+  answer: ServerModsAnswer
+  server: string
+  icon: string | null
+  profile: string
+  have: ReadonlyArray<{ name: string; project_id?: string }>
+}): ModsPlan | null {
+  const { answer } = input
+  if (!answer.game.loader || !answer.game.version) return null
+  const files = new Set(input.have.map((f) => f.name.toLowerCase().replace(/\.disabled$/, '')))
+  const projects = new Set(input.have.map((f) => f.project_id).filter((p): p is string => !!p))
+  const missing = answer.mods.filter((m) => !files.has(m.file.toLowerCase()) && !(m.projectId && projects.has(m.projectId)))
+  return {
+    server: input.server,
+    serverId: answer.serverId,
+    icon: input.icon,
+    version: answer.game.version,
+    loader: answer.game.loader,
+    profile: input.profile,
+    add: missing.filter((m) => m.source !== 'custom'),
+    custom: missing.filter((m) => m.source === 'custom'),
+    remove: [],
+    have: answer.mods.length - missing.length,
+    customHidden: answer.customHidden,
+  }
+}
+
 /** Nothing to download, nothing to clear away: the build already matches. */
 export const planIsEmpty = (p: ModsPlan): boolean => !p.add.length && !p.custom.length && !p.remove.length
 

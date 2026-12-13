@@ -106,7 +106,7 @@ export function EffectsSection({
 
   const open = (card: EffectCard) => {
     const kindNow = shelf.kind
-    const base = { name: card.name, tone: RARITY_TONE[card.rarity], art: <EffectStage kind={kindNow} card={card} />, note: <EffectNote card={card} /> }
+    const base = { name: t(card.name), tone: RARITY_TONE[card.rarity], art: <EffectStage kind={kindNow} card={card} />, note: <EffectNote card={card} /> }
     if (card.owned)
       return openSheet({
         ...base,
@@ -123,7 +123,7 @@ export function EffectsSection({
       confirm: <BuyLabel price={card.price} />,
       run: async () => {
         if (card.price > balance) {
-          openPackNeed({ target: card.price, from: 'effect', title: card.name })
+          openPackNeed({ target: card.price, from: 'effect', title: t(card.name) })
           return null
         }
         try {
@@ -174,7 +174,7 @@ export function EffectsSection({
       <div className="fx-grid" role="list" aria-label={KIND_NAME[shelf.kind]()}>
         {items.map((c) => (
           <div key={c.code} role="listitem" className={'sh-card sv-card fx-card' + (c.equipped ? ' on' : '')} {...rarityProps(c.rarity)} data-kind="effect" data-id={c.code} data-fx-hover>
-            <button className="sv-card-pick fx-pick" aria-label={c.name} disabled={busy === c.code} data-track="shop_fx_pick" onClick={() => open(c)}>
+            <button className="sv-card-pick fx-pick" aria-label={t(c.name)} disabled={busy === c.code} data-track="shop_fx_pick" onClick={() => open(c)}>
               <FxCanvas kind={shelf.kind} style={c.style} />
               <span className="rar-chip fx-chip" data-rar={c.rarity}>
                 {RARITY_SHORT[c.rarity]}
@@ -185,7 +185,7 @@ export function EffectsSection({
                 </span>
               ) : null}
             </button>
-            <b className="sv-card-name">{c.name}</b>
+            <b className="sv-card-name">{t(c.name)}</b>
             {c.owned ? (
               <button className={'btn md sv-pbtn ' + (c.equipped ? 'primary' : 'secondary')} disabled={busy === c.code} data-track="shop_fx_wear" onClick={() => void wear(c, !c.equipped)}>
                 {c.equipped ? t('Снять') : t('Надеть')}

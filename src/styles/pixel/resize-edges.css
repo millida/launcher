@@ -1,0 +1,10 @@
+.win-edges { position: fixed; inset: 0; z-index: 10000; pointer-events: none; }
+.win-edges > i { position: absolute; pointer-events: auto; }
+.win-edges > [data-edge='n'] { top: 0; left: 5px; right: 5px; height: 5px; cursor: ns-resize; }
+.win-edges > [data-edge='s'] { bottom: 0; left: 5px; right: 5px; height: 5px; cursor: ns-resize; }
+.win-edges > [data-edge='e'] { right: 0; top: 5px; bottom: 5px; width: 5px; cursor: ew-resize; }
+.win-edges > [data-edge='w'] { left: 0; top: 5px; bottom: 5px; width: 5px; cursor: ew-resize; }
+.win-edges > [data-edge='ne'] { top: 0; right: 0; width: 5px; height: 5px; cursor: nesw-resize; }
+.win-edges > [data-edge='sw'] { bottom: 0; left: 0; width: 5px; height: 5px; cursor: nesw-resize; }
+.win-edges > [data-edge='nw'] { top: 0; left: 0; width: 5px; height: 5px; cursor: nwse-resize; }
+.win-edges > [data-edge='se'] { bottom: 0; right: 0; width: 5px; height: 5px; cursor: nwse-resize; }
