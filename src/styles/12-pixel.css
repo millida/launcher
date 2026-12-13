@@ -155,7 +155,7 @@
   .chat-emoji-btn, .wp-item.wp-item-add, .m-slider-thumb,
   .gf,
   /* pass.css, daily.css */
-  .bp-mark, .bp-take, .bp-plus, .plus-badge,
+  .bp-mark, .bp-take, .bp-plus, .plus-badge, .bp-tier,
   /* builds.css */
   .bx-kbd, .nb-loader, .nb-loader.on, .imp-way, .inst-tab.on, .bx-audit,
   /* catalog.css */
@@ -179,15 +179,18 @@
   /* party.css */
   .party-slot-empty, .party-plate, .party-invite, .party-card, .party-menu, .pty, .pty-offer, .pty-send, .pty-chip, .lobby-row .play-col .party-leave,
   /* retention.css */
-  .lchip, .play-chest.go, .tb-block, .tb-none, .tb-row, .tr-mine, .tr-banner, .tl-kit-art, .tl-card, .tl-pod-plate, .tl-rc, .tl-search, .ar-card, .ar-panel, .ar-status,
-  /* pvp.css */
-  .pv-card-face, .pv-car-arrow, .pv-m, .pv-found, .pv-result, .pv-me-card, .pv-me-none, .pv-me-kit,
+  .lchip, .play-chest.go, .tb-block, .tb-none, .tb-row,
   /* lobby-bubble.css */
   .eb-body,
+  /* ogonek.css */
+  .ogk-bubble,
+  .ms-bubble,
   /* milli.css */
   .mlf, .ml-panel, .ml-menu, .ml-limit, .ml-hist-row, .mpk, .mpk-up, .mpk-srv,
   /* play.css */
   .pl-prem,
+  /* rooms-v4.css */
+  .rc-part,
   /* playhub.css */
   .ph-card, .pp-play, .pp-fact, .pp-buy, .pp-buy.gold, .hi-srv.on, .ph-mine-menu,
   .ph-chip, .ip, .ip-color, .ip-color.on, .ip-block, .ip-block.on, .nb2-lt, .nb2-lt.on, .nb2-ver, .nb2-ver.on,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { currentDeviceTier, deviceTier, liteVerdict, weakVerdict, type HardwareHint, maxCanvasPixelRatio, perfOverride, sceneFpsCap, tierWithGpu } from './deviceTier'
+import { currentDeviceTier, deviceTier, liteVerdict, weakVerdict, type HardwareHint, maxCanvasPixelRatio, fieldPixelRatio, FIELD_MAX_PIXELS, perfOverride, sceneFpsCap, tierWithGpu } from './deviceTier'
 
 // Вход → вердикт. Тир решает, резать ли плотность рендера: ошибка в одну
 // сторону мылит картинку на мощной машине, в другую — не спасает слабую.
@@ -188,5 +188,24 @@ describe('weakVerdict', () => {
     expect(weakVerdict({ ...base, hw: xeon })).toBe(false)
     expect(weakVerdict({ ...base, hw: xeon, slowLite: true })).toBe(true)
     expect(weakVerdict({ ...base, forced: 'high', hw: xeon, slowLite: true })).toBe(false)
+  })
+})
+
+describe('fieldPixelRatio', () => {
+  it('a normal window keeps the usual ratio', () => {
+    expect(fieldPixelRatio(1200, 760, 1.5, 'high')).toBe(1.5)
+    expect(fieldPixelRatio(1200, 760, 2, 'high')).toBe(1.5)
+  })
+  it('a 4K window at 1.5x is held to the pixel budget', () => {
+    const r = fieldPixelRatio(3840, 2160, 1.5, 'high')
+    expect(r).toBeLessThan(1)
+    expect(3840 * r * 2160 * r).toBeLessThanOrEqual(FIELD_MAX_PIXELS * 1.001)
+  })
+  it('a weak device and light graphics stay at their lower ratio', () => {
+    expect(fieldPixelRatio(1200, 760, 2, 'low')).toBe(1)
+    expect(fieldPixelRatio(1200, 760, 2, 'high', true)).toBe(1)
+  })
+  it('never below half, even for a huge window', () => {
+    expect(fieldPixelRatio(15360, 8640, 2, 'high')).toBe(0.5)
   })
 })

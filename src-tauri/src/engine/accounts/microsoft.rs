@@ -167,7 +167,7 @@ pub(crate) async fn xbox_chain(ms_token: &str) -> Result<Value, String> {
     }
     let nick = match prof["name"].as_str() {
         Some(n) => n.to_string(),
-        None if prof_status == 404 => return Err("Нет лицензии Minecraft Java Edition на этом аккаунте Microsoft. Если она есть (в том числе по Game Pass), войди тем же аккаунтом на minecraft.net и создай профиль игрока".into()),
+        None if prof_status == 404 => return Err(no_profile_text(owns_minecraft(&mc_token).await)),
         None if prof_status == 429 => return Err("Minecraft временно ограничил запросы (HTTP 429) — подожди минуту и повтори".into()),
         None if prof_status >= 500 => return Err(format!("Серверы Minecraft сейчас недоступны (HTTP {}) — повтори позже", prof_status)),
         None => return Err(format!("Профиль Minecraft не получен (HTTP {})", prof_status)),
@@ -245,6 +245,26 @@ pub(crate) async fn ms_refresh_token(refresh_token: &str) -> Result<(String, Str
     };
     let new_refresh = j["refresh_token"].as_str().filter(|t| !t.is_empty()).unwrap_or(refresh_token).to_string();
     Ok((ms_token.to_string(), new_refresh))
+}
+
+/// Does the account hold any Minecraft entitlement (a purchase or Game Pass)? Unknown (network or
+/// a throttled answer) counts as "has one", so a transient failure never tells an owner to buy the game.
+async fn owns_minecraft(mc_token: &str) -> bool {
+    let Ok(r) = client().get("https://api.minecraftservices.com/entitlements/mcstore").bearer_auth(mc_token).send().await else { return true };
+    if !r.status().is_success() { return true; }
+    let j: Value = r.json().await.unwrap_or(Value::Null);
+    j["items"].as_array().is_none_or(|a| !a.is_empty())
+}
+
+/// Profile 404 means one of two different things: the game is not on the account at all, or it is
+/// (bought or Game Pass) but the Java profile with a nickname was never created. The fixes differ,
+/// and the frontend puts a button on each text (`msFixFor` in state/msLogin.ts keys off the opening).
+pub(crate) fn no_profile_text(owns: bool) -> String {
+    if owns {
+        "На аккаунте нет профиля Java: создай ник на minecraft.net (раздел «Профиль») и повтори вход".into()
+    } else {
+        "На этом аккаунте Microsoft нет Minecraft Java Edition. Game Pass: активируй Minecraft в приложении Xbox, затем создай профиль на minecraft.net".into()
+    }
 }
 
 /// XSTS answers refusals with an XErr code; each has a different fix for the user.

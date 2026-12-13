@@ -109,6 +109,8 @@
 .cs3-foot.is-one { grid-template-columns: minmax(0, 1fr); }
 .cs3-foot > .btn { width: 100%; gap: 6px; padding: 0 8px; }
 .cs3-x10-n { margin-right: 2px; font-weight: 900; }
+/* «×10 цена зачёркнутая»: в узкой плитке ящика (2560) без обрезки. */
+:root:root .btn.md.cs3-x10 { padding-inline: 10px; gap: 4px; }
 .cs3-x10 .sv-was { white-space: nowrap; }
 
 /* Гарантия в каждом ящике: чип цвета редкости на сцене сундука, внизу слева. */

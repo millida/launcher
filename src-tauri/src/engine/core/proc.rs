@@ -37,9 +37,20 @@ fn appimage_leftovers(appdir: &str, vars: impl IntoIterator<Item = (String, Stri
         .collect()
 }
 
+static HOST_GTK_MODULES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The desktop's GTK_MODULES, taken away from the AppImage's own GTK at start (lib.rs).
+#[cfg(target_os = "linux")]
+pub(crate) fn keep_host_gtk_modules(list: String) {
+    let _ = HOST_GTK_MODULES.set(list);
+}
+
 pub(crate) fn outside_appimage(cmd: &mut Command) -> &mut Command {
     if !cfg!(target_os = "linux") {
         return cmd;
+    }
+    if let Some(list) = HOST_GTK_MODULES.get() {
+        cmd.env("GTK_MODULES", list);
     }
     let Ok(appdir) = std::env::var("APPDIR") else { return cmd };
     let vars = std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));

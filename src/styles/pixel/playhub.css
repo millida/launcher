@@ -1594,7 +1594,10 @@ button.ph-hs:hover > .ph-hs-img { transform: scale(1.03); }
 .fy-host-body .ph-card-tag { position: static; align-self: flex-start; }
 .fy-host-body b { font: 900 22px/1.1 var(--m-font); color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,0.35); }
 .fy-host-line { font: 700 13px/1.3 var(--m-font); color: rgba(255,255,255,0.78); }
-.fy-host-cta { align-self: flex-start; margin-top: 4px; pointer-events: none; }
+.ph-card.fy-host { cursor: pointer; }
+.fy-host-cta { align-self: flex-start; margin-top: 4px; }
+.fy-host-free { align-self: flex-start; height: 28px; padding: 0 8px; color: rgba(255,255,255,0.8); }
+.fy-host-free:hover { color: #fff; background: rgba(255,255,255,0.12); }
 @media (max-width: 1040px) { .fy-host-body b { font-size: 18px; } .fy-host-line { display: none; } }
 /* Персонажи баннера целиком, руки не обрезаются (17:50). */
 .ph-card.fy-host .fy-host-art { object-fit: contain; object-position: center bottom; padding: 10px 0 0 8px; }

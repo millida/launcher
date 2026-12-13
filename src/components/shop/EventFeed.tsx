@@ -4,10 +4,10 @@ import { showReward, type RewardEntry } from '../reward/RewardReveal'
 import { EventAchievements, ParcelBlock, WeeklyPathBlock } from './Earn'
 import { openGiftPicker } from './giftPick'
 import { HeroSet } from './SetsV2'
-import { boostWeekly, loadWeeklyAny, type WeeklyPath } from './weekly'
+import { boostWeekly, type WeeklyPath } from './weekly'
 import { api } from '../../lib/api'
 import { apiErrorText } from '../../lib/apiError'
-import { claimWeekly, FRAGMENTS_CHANGED, loadEconomyProgress, type Achievement, type ItemRef, type WeeklyParcel } from '../../lib/rubies'
+import { claimWeekly, FRAGMENTS_CHANGED, loadEconomyProgress, type Achievement, type ItemRef } from '../../lib/rubies'
 import { trackFailure } from '../../lib/telemetry'
 import { uiConfirm } from '../../state/confirm'
 import { openGiftFor } from '../../state/giftFor'
@@ -31,17 +31,13 @@ const wear = (it: ItemRef) => wearNow([{ code: it.code, variant: it.variant }])
  */
 export default function EventFeed({ s }: { s: Shop }) {
   const t = useT()
-  const { on, signedIn, weekly, setWeekly, setDay, doWeekly, sets, setsAt, setActs, reloadSets } = s
+  const { on, signedIn, weekly, setWeekly, parcel, setParcel, setDay, doWeekly, sets, setsAt, setActs, reloadSets } = s
   const bundles = sets?.filter((x) => x.bundle) ?? []
-  const [parcel, setParcel] = useState<WeeklyParcel | null>(null)
   const [ach, setAch] = useState<Achievement[]>([])
   const [busy, setBusy] = useState('')
 
   useEffect(() => {
     if (!on || !signedIn) return
-    loadWeeklyAny()
-      .then((w) => setParcel(w?.parcel ?? null))
-      .catch(() => setParcel(null))
     loadEconomyProgress()
       .then((p) => setAch((p.achievements ?? []).filter((a) => a.group === 'newyear')))
       .catch(() => setAch([]))

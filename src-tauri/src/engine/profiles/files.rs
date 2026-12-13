@@ -75,7 +75,7 @@ pub fn reveal_build_file(profile: &str, rel: &str) -> Result<(), String> {
         open_path(&path.to_string_lossy());
         return Ok(());
     }
-    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| format!("Не удалось открыть папку: {}", e))
+    crate::engine::reveal_in_folder(&path)
 }
 
 fn delete_path(path: &Path) -> std::io::Result<()> {

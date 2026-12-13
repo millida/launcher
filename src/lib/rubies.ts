@@ -63,6 +63,17 @@ export interface DailyStatus {
   chests?: PendingChest[] | null
   /** Новогодний календарь v3 (01.12.2026): огонёк — дни декабря подряд, награды на вехах огонька. */
   ladder?: DailyLadder | null
+  /** Пропуск сезона (служба с SEASON_PASS=1): строка PLUS открыта подписчику и купившему пропуск. Нет поля - пропуска нет. */
+  pass?: DailyPass | null
+}
+
+export interface DailyPass {
+  owned: boolean
+  /** Цена в рубинах (A/B: 1 990 или 2 490). */
+  price: number
+  arm: 'a' | 'b'
+  includedInPlus: boolean
+  via?: 'plus' | 'pass' | null
 }
 
 export interface LadderStep {
@@ -428,6 +439,8 @@ export const claimDaily = (cell?: { day: number; row: 'free' | 'plus' }) =>
 /** Забрать все открытые клетки сезона разом. */
 export const claimAllDaily = () => api<DailyClaim>('/rubies/daily/claim-all', { method: 'POST' })
 /** Вернуть сгоревший огонёк календаря за рубины (1 раз за сезон). */
+/** Купить пропуск сезона за рубины; нехватка - тот же отказ, что в магазине. */
+export const buyPass = () => api<{ owned: boolean; price: number; arm: 'a' | 'b'; balance: number }>('/rubies/pass/buy', { method: 'POST' })
 export const restoreFire = () => api<DailyStatus & { balance: number }>('/rubies/daily/restore', { method: 'POST' })
 export const loadChests = () => api<{ pending: PendingChest[]; opened: OpenedChest[] }>('/rubies/chests')
 export const loadShop = (slot?: string) =>
@@ -689,7 +702,8 @@ export interface Workshop {
   today?: { earned: number; limit: number; resetsAt: string }
   /** Начатые вещи: из сундуков фрагменты копятся до need - 1, остаток докупается за рубины (topUp). Вещи сезона потолка не имеют: клетка сборки собирает их целиком. */
   fragments?: FragmentCard[]
-  workshop: { items: { item: ItemRef; cost: number; owned: boolean }[]; rotatesAt: string }
+  /** Осколочная линия: вещи только за осколки, целиком (09.12.2026). Рубинами их не докупить; линия не вращается (rotatesAt нет). */
+  workshop: { items: { item: ItemRef; cost: number; owned: boolean }[]; rotatesAt?: string | null }
 }
 
 export interface WeeklyParcel {
@@ -820,7 +834,7 @@ export const FRAGMENTS_CHANGED = 'm-fragments-changed'
 
 export const loadWorkshop = () => api<Workshop>('/rubies/shards')
 export const craftItem = (code: string) =>
-  api<{ shards: number; item: ItemRef; fragments?: FragmentProgress & { amount: number } }>('/rubies/shards/craft', post({ code }))
+  api<{ shards: number; item: ItemRef; owned?: boolean; fragments?: FragmentProgress & { amount: number } }>('/rubies/shards/craft', post({ code }))
 export const loadWeekly = () => api<WeeklyParcel>('/rubies/weekly')
 export const claimWeekly = (code: string) =>
   api<{ item: ItemRef; fragments?: FragmentProgress & { amount: number } }>('/rubies/weekly/claim', post({ code }))

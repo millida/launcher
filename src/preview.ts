@@ -98,6 +98,30 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
   // `&toast=folder|undo` shows a toast with an action: «Открыть папку» after a save, «Откатить» after «Обновить всё».
   const toastDemo = new URLSearchParams(location.search).get('toast')
   if (toastDemo) setTimeout(() => void import('./lib/demoSnapshots').then((m) => m.showToastDemo(toastDemo)), 900)
+
+  // Снимки компаньона: `&onb=1` — первый вход, `&reward=big` — большая награда, `&ai=1` — ИИ-сборщик,
+  // `&empty=friends|builds` — пустые списки (стор держится пустым).
+  const q = new URLSearchParams(location.search)
+  if (q.get('onb') === '1') setTimeout(() => void import('./state/onboarding').then((m) => m.useOnboarding.setState({ open: true, step: Number(q.get('onbstep') || 0) })), 1200)
+  if (q.get('reward') === 'big')
+    setTimeout(
+      () =>
+        void import('./components/reward/rewardBus').then((m) =>
+          m.showReward({ level: 'big', title: 'Плащ «Пламя»', items: [{ name: 'Плащ «Пламя»', icon: 'cape' }], onWear: () => {} }),
+        ),
+      1500,
+    )
+  // ИИ-сборщик живёт только в каталоге сборок (lib/milliScreens.ts): открываем экран «Сборки», потом панель.
+  if (q.get('ai') === '1') {
+    setTimeout(() => void import('./state/ui').then((m) => m.useUi.getState().setScreen('mods' as never)), 900)
+    setTimeout(() => void import('./state/milli').then((m) => m.openMilli()), 3000)
+  }
+  const empty = q.get('empty')
+  if (empty === 'friends') void import('./state/friends').then((m) => setInterval(() => m.useFriends.setState({ friends: [] }), 200))
+  // `&login=1` — экран входа поверх засеянного аккаунта (снимок «Вход»).
+  if (q.get('login') === '1') setTimeout(() => void import('./lib/session').then((m) => m.showLogin('button')), 1500)
+  if (empty === 'chat') void import('./state/friends').then((m) => setInterval(() => m.useFriends.setState({ chatWith: '', chatRoom: '' } as never), 200))
+  if (empty === 'builds') void import('./state/profiles').then((m) => setInterval(() => m.useProfiles.setState({ profiles: [] }), 200))
 }
 
 // Тишина при разработке: VITE_NO_MUSIC=1 в .env.local выключает автозапуск

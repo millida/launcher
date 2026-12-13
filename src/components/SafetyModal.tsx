@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { fmtSize } from '../lib/format'
@@ -117,6 +118,7 @@ export function SafetyModal({ profile, onClose, onChanged, scope = 'mods' }: Pro
   return (
     <div className="modal-bg open vis" style={{ zIndex: 215 }} {...backdropClose(onClose)}>
       <div className="modal mw-md safety-modal">
+        <ModalX onClick={onClose} />
         <div className="crash-head">
           <span className="crash-ic ok">
             <Icon id="i-shield" />

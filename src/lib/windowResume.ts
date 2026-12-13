@@ -11,7 +11,7 @@ const initDeepLinks = (pending?: string[]) =>
 
 const SCREENS: readonly ScreenId[] = [
   'play', 'premium', 'plus', 'builds', 'servers', 'mods', 'skins', 'rubies',
-  'friends', 'top', 'chat', 'hosting', 'playhub', 'pvp', 'settings',
+  'friends', 'top', 'chat', 'hosting', 'playhub', 'settings',
 ]
 
 export const resumeScreen = (s: string | null | undefined): ScreenId | null =>

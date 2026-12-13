@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MilliSays } from '../ogonek/MilliSays'
 import { apiErrorText } from '../../lib/apiError'
 import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot, type MilliSnap } from '../../lib/buildSnapshots'
 import { plural } from '../../lib/format'
@@ -107,9 +108,11 @@ export function SnapshotsTab({ profile, active, running, onRestored }: { profile
         </div>
       ) : !list.length && !error ? (
         <div className="bx-mini-empty">
-          <Icon id="i-clock" />
-          <b>{t('Снимков пока нет')}</b>
-          <span>{t('Сделай снимок перед тем, как менять моды — вернуть всё можно в один клик')}</span>
+          <MilliSays state="wave" cell={4} text={t('Сделаем снимок сборки?')}>
+            <button type="button" className="btn md primary" disabled={!!busy} onClick={take}>
+              {t('Сделать снимок')}
+            </button>
+          </MilliSays>
         </div>
       ) : (
         <div className="bx-files-list">

@@ -2,6 +2,7 @@ import { splitVariantCode, variantCode, variantTitles } from './variantNames'
 import { idbGet, idbSet } from './idbCache'
 import { api, hasMillidaAccount } from './api'
 import type { Quote } from './money'
+import { siteUrl } from './siteUrl'
 import { getAccount, lookOwner } from '../state/accounts'
 import { forgetWorn, noteTexture, noteWorn } from './lookHint'
 import { getLocale } from '../i18n'
@@ -542,18 +543,19 @@ export function loadPlus(): Promise<PlusStatus> {
   return api<PlusStatus>('/launcher/plus')
 }
 
-/// A month of PLUS from the wallet in the buyer's own currency (dollars abroad), no renewal.
-export function buyPlusMonth(tier: PlusTier, requestId: string): Promise<{ paidUntil: string; priceKopecks: number; currency?: 'RUB' | 'USD' | 'INR' }> {
-  return api('/launcher/plus/wallet/buy', { method: 'POST', body: JSON.stringify({ tier, requestId }) })
-}
-
 export type PlusTier = 'PLUS' | 'DIAMOND'
 
-export function subscribePlus(tier: PlusTier = 'PLUS', gateway?: 'stripe', months: PlusTermMonths = 1): Promise<{ subscriptionId: string; paymentUrl: string }> {
-  return api<{ subscriptionId: string; paymentUrl: string }>('/launcher/plus/subscribe', {
+const PLUS_CHECKOUT_PATH = /^\/checkout\/subscription\/[A-Za-z0-9_.%-]+$/
+
+/// PLUS is paid on the site checkout: it offers only the methods that renew the subscription by themselves.
+export async function startPlusCheckout(tier: PlusTier = 'PLUS', months: PlusTermMonths = 1): Promise<{ url: string }> {
+  const res = await api<{ checkoutPath?: unknown }>('/launcher/plus/checkout', {
     method: 'POST',
-    body: JSON.stringify(gateway ? { tier, gateway } : months > 1 ? { tier, months } : { tier }),
+    body: JSON.stringify(months > 1 ? { tier, months } : { tier }),
   })
+  const path = res?.checkoutPath
+  if (typeof path !== 'string' || !PLUS_CHECKOUT_PATH.test(path)) throw new Error('plus checkout: unexpected answer')
+  return { url: siteUrl(path) }
 }
 
 /// Геометрия вещи: отдаётся только вошедшему и под потолок на сутки, поэтому

@@ -23,6 +23,15 @@ export function listenLaunchWarning(handler: (msg: string) => void): Promise<Unl
   return on<string>('launch-warning', handler)
 }
 
+export interface OwnModOffNotice {
+  profile: string
+  message: string
+}
+
+export function listenOwnModOff(handler: (n: OwnModOffNotice) => void): Promise<UnlistenFn | null> {
+  return on<OwnModOffNotice>('launch-own-mod-off', handler)
+}
+
 /// The build has several mods with their own loading screen (or one the core could not name), and
 /// only one may be set in its fml.toml: the player has to choose. `mods` are jar file names.
 export interface EarlyWindowNotice {
@@ -284,4 +293,32 @@ export interface ClipSaved {
 
 export function listenRewindClip(handler: (c: ClipSaved) => void): Promise<UnlistenFn | null> {
   return on<ClipSaved>('rewind-clip', handler)
+}
+
+export function listenMomentUpload(handler: (p: { loaded: number; total: number }) => void): Promise<UnlistenFn | null> {
+  return on<{ loaded: number; total: number }>('moment-upload', handler)
+}
+
+/// The core changed the account list (the game's account menu added, removed or switched one). `accounts` are rows without tokens.
+export interface AccountsChanged {
+  accounts: Array<Record<string, unknown>>
+  active: string
+}
+
+export function listenAccountsChanged(handler: (book: AccountsChanged) => void): Promise<UnlistenFn | null> {
+  return on<AccountsChanged>('accounts:changed', handler)
+}
+
+/// The game asked for the sign-in screen.
+export function listenAccountsAdd(handler: () => void): Promise<UnlistenFn | null> {
+  return on('accounts:add', () => handler())
+}
+
+/// The game was closed and started again under another account (profile: the build).
+export function listenAccountsSwitched(handler: (p: { profile: string; id: string }) => void): Promise<UnlistenFn | null> {
+  return on('accounts:switched', handler)
+}
+
+export function listenAccountsSwitchFailed(handler: (p: { profile: string; error: string }) => void): Promise<UnlistenFn | null> {
+  return on('accounts:switch-failed', handler)
 }

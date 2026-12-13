@@ -363,7 +363,7 @@
 /* Вкладки прилипают к верху: при прокрутке длинного «Вида» не уезжают,
    переключение не дёргает страницу (правка владельца 23.09.2026). */
 #s-settings .s2-tabs {
-  position: sticky; top: 0; z-index: 6;
+  position: sticky; top: -14px; z-index: 6;
   background: var(--m-bg);
   padding-top: 8px; margin-top: -8px;
 }
@@ -412,3 +412,8 @@
   line-height: 1.45;
   color: var(--m-fg-faint);
 }
+
+/* Значки разделов — белые, одним тоном, как в меню мода (серверы, создание мира):
+   цветной рисунок сводится в силуэт. Неактивная вкладка — приглушённая. */
+.set-tab svg, .s2-found-sec svg { filter: brightness(0) invert(1); opacity: .72; }
+.set-tab:hover svg, .set-tab.on svg { opacity: 1; }

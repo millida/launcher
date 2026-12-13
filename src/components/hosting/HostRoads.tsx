@@ -3,8 +3,7 @@ import { Icon } from '../Icon'
 import { api } from '../../lib/api'
 import { HostStat } from './HostScene'
 import { formatFixed, useT } from '../../i18n'
-import { plural } from '../../lib/format'
-import { hostingPlanPrice, moneyText, useMoney } from '../../lib/useMoney'
+import { hostingPlanPrice, useMoney } from '../../lib/useMoney'
 
 // Первый экран хостинга — две дороги: платный сервер (главная кнопка)
 // и бесплатный (вторая). Все числа живые из /hosting/plans: цена, память,
@@ -84,9 +83,8 @@ export function HostRoads({
   // «Не засыпает» — только если это правда для всех платных тарифов из базы.
   const paidAwake = f.paid.length > 0 && f.paid.every((p) => !p.sleeps)
 
-  // Две половины, как первый экран millida.net/hosting: зелёная — платный
-  // сервер (целевое действие — покупка, приказ 22.09.2026), тёмно-синяя —
-  // бесплатный. Факты — белые плашки с блоками, как чипы на сайте.
+  // Платный сервер — единственная заметная дорога (приказ 09.12.2026); бесплатный —
+  // мелкая текстовая ссылка под ней, как на millida.net/hosting.
   return (
     <div className="hsx-roads">
       <section className="hsx-road is-green">
@@ -116,33 +114,9 @@ export function HostRoads({
           <Icon id="i-server-cog" /> {t('Выбрать тариф')}
         </button>
       </section>
-
-      <section className="hsx-road is-navy">
-        <header className="hsx-road-head">
-          <h2>{t('Бесплатно')}</h2>
-          <div className="hsx-price">
-            <b>{moneyText(0, null)}</b>
-          </div>
-        </header>
-        {loading ? (
-          <StatSkel n={3} />
-        ) : f.free ? (
-          <div className="hsx-road-stats">
-            {f.free.ramMb ? <HostStat block={5} big={t('{n} ГБ', { n: gb(f.free.ramMb) })} small={t('памяти')} /> : null}
-            {f.free.maxPlayers ? <HostStat block={51} big={String(f.free.maxPlayers)} small={t('друзей')} /> : null}
-            {f.free.worldKeepDays ? (
-              <HostStat
-                block={12}
-                big={plural(f.free.worldKeepDays, t('{n} день', { n: f.free.worldKeepDays }), t('{n} дня', { n: f.free.worldKeepDays }), t('{n} дней', { n: f.free.worldKeepDays }))}
-                small={t('хранится мир')}
-              />
-            ) : null}
-          </div>
-        ) : null}
-        <button className="btn lg secondary hsx-cta" id={freeId} onClick={onFree}>
-          <Icon id="i-play" /> {t('Начать бесплатно')}
-        </button>
-      </section>
+      <button type="button" className="hsx-free-link" id={freeId} onClick={onFree}>
+        {t('Попробовать бесплатно')}
+      </button>
     </div>
   )
 }

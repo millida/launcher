@@ -156,6 +156,17 @@ export function AccountMenu({
           Millida Plus
         </button>
         <button
+          className="acc-add-btn"
+          data-track="account_manage"
+          onClick={() => {
+            onClose()
+            openModal('amModal')
+          }}
+        >
+          <Icon id="i-user" />
+          {t('Менеджер аккаунтов')}
+        </button>
+        <button
           id="accAddBtn"
           className="acc-add-btn"
           data-track="account_add"

@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect } from 'react'
 import { Icon } from './Icon'
 import { LOADER_NAME } from '../lib/format'
@@ -35,6 +36,7 @@ export function BuildPicker() {
       {...backdropClose(() => choose(null))}
     >
       <div className="modal mw-xs">
+        <ModalX onClick={() => choose(null)} />
         <h3>{title || t('Куда добавить {kind}?', { kind: kindLabel })}</h3>
         {sub ? <div className="sub">{sub}</div> : null}
 

@@ -30,6 +30,8 @@ export interface Friend {
   gameNick?: string | null
   lastSeen?: number | null
   unread?: number
+  /// Комната, в которой друг играет сейчас (`GET /v2/friends`); null — не в комнате.
+  room?: { id: string; name: string } | null
 }
 
 export interface FriendRequest {

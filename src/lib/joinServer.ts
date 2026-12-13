@@ -208,7 +208,7 @@ export async function quickJoin(ip: string, name: string, licensed?: boolean, ve
   if (own === SKIP_JOIN) return
   let wanted = versions && versions.length ? serverVersions(versions) : versionsForAddr(ip)
   if (!wanted.length && !own) wanted = await versionsFromPing(ip)
-  // Millida SMP — тир-лист: только своя чистая сборка «Millida PvP 26.2».
+  // Millida SMP: только своя чистая сборка «Millida PvP 26.2».
   // Владелец 12.10.2026: поиск пати зашёл туда его сборкой с Essential и
   // Meteor — «чистой» она считалась лишь потому, что на Fabric.
   const prof = own

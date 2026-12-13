@@ -1,3 +1,4 @@
+import { ModalX } from '../ModalX'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { UpdateInfo } from '../../ipc/commands'
@@ -34,6 +35,7 @@ export function UpdateAllModal({
   return createPortal(
     <div className="modal-bg open vis" style={{ zIndex: 970 }} {...backdropClose(onClose)}>
       <div className="modal mw-md bx-upd">
+        <ModalX onClick={onClose} />
         <h3>{t('Что изменится · {n}', { n: updates.length })}</h3>
         <div className="bx-upd-list">
           {updates.map((u) => {

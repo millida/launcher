@@ -1,3 +1,4 @@
+import { ModalX } from '../components/ModalX'
 import { ModDownloader } from '../components/build/ModDownloader'
 import { UpdateAllModal } from '../components/build/UpdateAllModal'
 import { TagEditor } from '../components/build/TagEditor'
@@ -44,6 +45,7 @@ import { uiConfirm } from '../state/confirm'
 import { isOwnModFile, keepAfterOwnModConfirm, skinModOff } from '../lib/millidaModGuard'
 import { copyText } from '../lib/clipboard'
 import { hasTauri } from '../ipc/tauri'
+import { MillidaModCard } from '../components/MillidaModCard'
 import { horizonFits } from '../lib/horizon'
 import { listenDragDrop, listenDragState } from '../ipc/events'
 import { followGameLog } from '../lib/gameLogFeed'
@@ -1275,10 +1277,14 @@ export function InstancePage() {
 
 
   const cq = contentQuery.trim().toLowerCase()
-  const updCount = items.filter((i) => upd[i.name]).length
-  const offCount = items.filter((i) => !i.enabled).length
+  const ownRow = kind === 'mod' && !!profile && hasTauri()
+  const ownJars = ownRow ? items.filter((i) => isOwnModFile(i.name)) : []
+  const listed = ownJars.length ? items.filter((i) => !isOwnModFile(i.name)) : items
+  const ownCard = ownRow && !cq && !filter && !tagFilter ? <MillidaModCard profile={profile!} jars={ownJars} onChanged={() => loadMods('mod')} /> : null
+  const updCount = listed.filter((i) => upd[i.name]).length
+  const offCount = listed.filter((i) => !i.enabled).length
   const titleOf = (i: ModFile) => i.title || prettyFile(i.name)
-  const shownItems = items
+  const shownItems = listed
     .filter((i) => !cq || (titleOf(i) + ' ' + (i.author || '') + ' ' + i.name).toLowerCase().includes(cq))
     .filter((i) => (filter === 'updates' ? !!upd[i.name] : filter === 'off' ? !i.enabled : true))
     .filter((i) => (tagFilter === MANUAL_FILTER ? i.origin === 'manual' : !tagFilter || (i.tags || []).includes(tagFilter)))
@@ -1506,6 +1512,7 @@ export function InstancePage() {
       }}
     >
       <div className="instance-shell">
+        <ModalX onClick={close} />
         <div className="inst-head">
           <button className="inst-back" id="bsClose" data-sound="close" onClick={close}>
             <Icon id="i-chev-l" /> {t('К сборкам')}
@@ -2054,6 +2061,7 @@ export function InstancePage() {
               ) : null}
               {thisRunning && items.length ? <p className="faint-note bx-running">{t('Игра запущена — изменения вступят после перезапуска')}</p> : null}
               <div className="bpg-list mod-list-wrap" id="bsMods">
+                {ownCard && (noticeList || emptyList || !listed.length) ? ownCard : null}
                 {dropActive ? (
                   <div className="mod-drop">
                     <Icon id="i-upload" />
@@ -2063,7 +2071,7 @@ export function InstancePage() {
                 ) : null}
                 {noticeList ? (
                   <p className="faint-note">{noticeList}</p>
-                ) : emptyList || !items.length ? (
+                ) : emptyList || !listed.length ? (
                   <div className="bpg-empty">
                     <span className="bpg-empty-ic">
                       <Icon id={KIND_ICON[kind]} />
@@ -2108,6 +2116,7 @@ export function InstancePage() {
                       <span className="bpg-head-ver">{t('Версия')}</span>
                       <span className="bpg-head-acts">{t('Вкл')}</span>
                     </div>
+                    {ownCard}
                     {mains.map(row)}
                     {libs.length ? (
                       <div className={'bpg-libs' + (libsOpen ? ' open' : '')}>

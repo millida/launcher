@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { MilliSays } from '../components/ogonek/MilliSays'
 import { Icon } from '../components/Icon'
 import { RatingRow, RatingRowSkel } from '../components/RatingRow'
 import { RemoteScreen } from '../components/RemoteScreen'
@@ -19,6 +20,7 @@ import { t, useT } from '../i18n'
 import { LoadFail } from '../components/loadfail/LoadFail'
 import { toRatingCard } from '../state/ratingCard'
 import type { RatingServer } from '../state/servers'
+import { openHosting } from '../state/hostingEntry'
 
 const SORTS = (): [FeedSortId, string][] => [
   ['rating', t('По рейтингу')],
@@ -96,7 +98,7 @@ export function openRatingPath(path: string): boolean {
     return true
   }
   if (HOSTING.test(route)) {
-    setScreen('hosting')
+    openHosting('servers_screen')
     return true
   }
   return false
@@ -202,10 +204,22 @@ function NativeServers({ on }: { on: boolean }) {
         </>
       ) : (
         <div className="cat-empty">
-          <span className="cat-empty-ic">
-            <Icon id="i-search" />
-          </span>
-          <b>{t('Ничего не нашли')}</b>
+          {q || sort !== 'rating' ? (
+            <MilliSays state="surprise" text={t('Сбросим фильтры?')}>
+              <button
+                className="btn md primary"
+                data-track="servers_reset"
+                onClick={() => {
+                  setQ('')
+                  setSort('rating')
+                }}
+              >
+                {t('Сбросить')}
+              </button>
+            </MilliSays>
+          ) : (
+            <MilliSays state="surprise" caption={t('Ничего не нашли')} />
+          )}
         </div>
       )}
     </section>

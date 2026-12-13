@@ -40,6 +40,8 @@ mock.module('../ipc/commands', () => ({
   msDevicePoll: (code: string) => pollImpl(code),
   msSessionCommit: async () => {},
   msSessionForget: async () => void vault.delete('a1'),
+  accountsLoad: async () => null,
+  accountsSync: async () => {},
   openUrl() {},
   msSessionRefresh: async () => {
     calls.refresh += 1

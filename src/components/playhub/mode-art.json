@@ -367,5 +367,107 @@
       "w": 281,
       "h": 400
     }
+  },
+  "DUELS": {
+    "title": "Дуэли",
+    "color": "#e0452b",
+    "w": 16,
+    "h": 16
+  },
+  "MAPS": {
+    "title": "Карты",
+    "color": "#d9902b",
+    "w": 16,
+    "h": 16
+  },
+  "ADVENTURE": {
+    "title": "Приключения",
+    "color": "#2d9be0",
+    "w": 16,
+    "h": 16
+  },
+  "HORROR": {
+    "title": "Хоррор",
+    "color": "#6a2a8c",
+    "w": 16,
+    "h": 16
+  },
+  "QUICK": {
+    "title": "Быстрая игра",
+    "color": "#f5b800",
+    "w": 16,
+    "h": 16
+  },
+  "PACK": {
+    "title": "Своя сборка",
+    "color": "#c9732b",
+    "w": 16,
+    "h": 16
+  },
+  "MODPACK": {
+    "title": "Моды",
+    "color": "#e0752b",
+    "w": 16,
+    "h": 16
+  },
+  "PUZZLE": {
+    "title": "Головоломки",
+    "color": "#7a4ad8",
+    "w": 16,
+    "h": 16
+  },
+  "ESCAPE": {
+    "title": "Квесты",
+    "color": "#d9a21b",
+    "w": 16,
+    "h": 16
+  },
+  "ZOMBIES": {
+    "title": "Зомби",
+    "color": "#3f8f3a",
+    "w": 16,
+    "h": 16
+  },
+  "TOWER": {
+    "title": "Оборона",
+    "color": "#8a6bd0",
+    "w": 16,
+    "h": 16
+  },
+  "RACING": {
+    "title": "Гонки",
+    "color": "#d93a3a",
+    "w": 16,
+    "h": 16
+  },
+  "STORY": {
+    "title": "Сюжет",
+    "color": "#b8452b",
+    "w": 16,
+    "h": 16
+  },
+  "SHOOTER": {
+    "title": "Стрельба",
+    "color": "#e04a2b",
+    "w": 16,
+    "h": 16
+  },
+  "EXPERIENCE": {
+    "title": "Опыт",
+    "color": "#7ad03a",
+    "w": 16,
+    "h": 16
+  },
+  "EMERALD": {
+    "title": "Экономика",
+    "color": "#1fa85a",
+    "w": 16,
+    "h": 16
+  },
+  "BOSS": {
+    "title": "Боссы",
+    "color": "#5a2ab8",
+    "w": 16,
+    "h": 16
   }
 }

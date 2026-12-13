@@ -1,39 +1,33 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { hasTauri } from '../../ipc/tauri'
 import { PARTY_SHOWCASE } from '../../lib/demo'
-import { anarchyMode } from '../../lib/ownServer'
-import { partyFull, sameIdentity, type Party, type PartyMember, type PartyProposal } from '../../lib/party'
-import { targetForMode } from '../../lib/partyPlay'
+import { partyFull, sameIdentity, type Party, type PartyMember } from '../../lib/party'
+import { partyPlayPressed } from '../../lib/partyPlay'
+import { isTargetServer, serverTarget, usePartyServers, type PartyServer } from '../../lib/partyServers'
 import { joinPartyVoice, setPeerVolume, toggleDeafen, toggleMute, useCall } from '../../state/call'
 import { Slider } from '../Slider'
 import { uiConfirm } from '../../state/confirm'
 import type { LobbyMode } from '../../state/lobbyMode'
-import { useLobby } from '../../state/lobbyMode'
 import { stopMateSearch, useMateSearch } from '../../state/mateSearch'
 import {
-  answerPartyProposal,
   isLeader,
   closeRoom,
+  copyPartyLink,
   kickFromParty,
-  openRoom,
   partyWithOthers,
-  proposeToParty,
-  sendPartyChat,
+  setPartyCapacity,
+  setPartyTarget,
   usePartyStore,
 } from '../../state/party'
-import { cancelGo, usePartyFlow } from '../../state/partyFlow'
-import { TIER_SERVER } from '../../state/tiers'
-import { setScreen, showToast } from '../../state/ui'
+import { usePartyFlow } from '../../state/partyFlow'
+import { showToast } from '../../state/ui'
+import { openHosting } from '../../state/hostingEntry'
 import '../../styles/pixel/party-panel.css'
-import { t, useMarketOffers, useT } from '../../i18n'
-import { TIERS_SECTION_PUBLIC } from '../../lib/tiersSection'
+import { useT } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
 
-const CHAT_MAX = 300
-/** Быстрые фразы: договориться в один клик, без набора текста (как командный чат в Brawl Stars). */
-const quickPhrases = () => [t('Го PvP'), t('Го выживание'), t('Я готов'), t('Минуту'), t('Не могу')]
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -48,102 +42,6 @@ function useNow(live: boolean, fast = false) {
     return liveInterval(() => setNow(Date.now()), fast ? 250 : 1000)
   }, [live, fast])
   return now
-}
-
-export interface Where {
-  key: string
-  title: string
-  mode: LobbyMode
-  hot?: boolean
-}
-
-const PVP_MODE: LobbyMode = {
-  kind: 'server',
-  slug: 'millida-pvp',
-  get name() {
-    return t('PvP-дуэли')
-  },
-  ip: TIER_SERVER.ip,
-  logo: null,
-  banner: null,
-  versions: TIER_SERVER.versions,
-  licensed: false,
-}
-
-/**
- * «Куда идём»: то, что стоит у меня в «Сегодня играем», наши PvP и анархия, первые
- * серверы рейтинга. Остальное выбирается в каталоге и возвращается сюда первой плашкой.
- */
-export function useWhere(mode: LobbyMode | null, modeTitle: string): Where[] {
-  const t = useT()
-  const partners = useMarketOffers('partners')
-  const servers = useLobby((s) => s.servers)
-  const list: Where[] = []
-  const seen = new Set<string>()
-  const add = (w: Where) => {
-    const id = w.mode.kind === 'server' ? 'ip:' + w.mode.ip.toLowerCase() : w.key
-    if (seen.has(id)) return
-    seen.add(id)
-    list.push(w)
-  }
-  if (mode) add({ key: 'mine', title: modeTitle, mode, hot: true })
-  if (TIERS_SECTION_PUBLIC) add({ key: 'pvp', title: t('PvP-дуэли'), mode: PVP_MODE })
-  if (partners) add({ key: 'anarchy', title: t('Анархия'), mode: anarchyMode() })
-  for (const s of servers.filter((x) => x.isOnline).slice(0, 2)) {
-    add({
-      key: 'srv:' + s.slug,
-      title: s.name,
-      mode: { kind: 'server', slug: s.slug, name: s.name, ip: s.ip, logo: s.logo || null, banner: s.banner || null, versions: s.versions, licensed: s.lic === 'licensed' },
-    })
-  }
-  return list
-}
-
-function Offer({ party, me, offer, now }: { party: Party; me: string; offer: PartyProposal; now: number }) {
-  const t = useT()
-  const [busy, setBusy] = useState(false)
-  const by = party.members.find((m) => m.userId === offer.byId)
-  const mine = offer.byId === me
-  const said = offer.answers[me] === true
-  const left = Math.max(0, offer.expiresAt - now)
-  const share = Math.max(0, Math.min(1, left / Math.max(1, offer.expiresAt - offer.at)))
-  const answer = async (yes: boolean) => {
-    if (busy) return
-    setBusy(true)
-    await answerPartyProposal(offer.id, yes)
-    setBusy(false)
-  }
-  return (
-    <div className={'pty-offer' + (said ? ' wait' : '')} role="group" aria-label={t('Предложение')}>
-      <span className="pty-offer-who">{mine ? t('Ты зовёшь') : t('{nick} зовёт', { nick: by?.nickname || t('Игрок') })}</span>
-      <b className="pty-offer-title">{offer.target.title}</b>
-      <span className="pty-offer-votes">
-        {party.members.map((m) => (
-          <span key={m.userId} className={'pty-vote' + (offer.answers[m.userId] === true ? ' yes' : '')}>
-            <Head nick={m.nickname || 'MHF_Steve'} src={m.avatarUrl} size={24} />
-            {offer.answers[m.userId] === true ? <Icon id="i-check" /> : null}
-          </span>
-        ))}
-      </span>
-      {said ? (
-        <button className="btn sm secondary pty-offer-no" disabled={busy} onClick={() => void answer(false)}>
-          {mine ? t('Отменить') : t('Передумал')}
-        </button>
-      ) : (
-        <span className="pty-offer-acts">
-          <button className="btn sm primary" data-track="party_offer_yes" disabled={busy} onClick={() => void answer(true)}>
-            {t('Идём')}
-          </button>
-          <button className="btn sm secondary" data-track="party_offer_no" disabled={busy} onClick={() => void answer(false)}>
-            {t('Нет')}
-          </button>
-        </span>
-      )}
-      <span className="pty-offer-bar" aria-hidden="true">
-        <span style={{ width: Math.round(share * 100) + '%' }} />
-      </span>
-    </div>
-  )
 }
 
 function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me: string; leader: boolean }) {
@@ -211,7 +109,7 @@ function MemberRow({ party, m, me, leader }: { party: Party; m: PartyMember; me:
                 aria-label={t('Исключить {nick}', { nick })}
                 data-track="party_kick"
                 onClick={() =>
-                  void uiConfirm(t('Исключить {nick} из пати?', { nick }), { confirmLabel: t('Исключить'), danger: true }).then((ok) => {
+                  void uiConfirm(t('Убрать {nick} из компании?', { nick }), { confirmLabel: t('Исключить'), danger: true }).then((ok) => {
                     if (ok) void kickFromParty(m.userId)
                   })
                 }
@@ -242,7 +140,7 @@ function MyVoice({ party }: { party: Party }) {
   const deafened = useCall((s) => s.deafened)
   const strangers = usePartyFlow((s) => s.strangers)
   const age = usePartyStore((s) => s.safety.ageBracket)
-  if (strangers && age === 'u13') return null
+  if (strangers && age !== 'adult') return null
   const inVoice = room === party.id && status !== 'idle'
   if (!inVoice) {
     return (
@@ -285,110 +183,16 @@ function MyVoice({ party }: { party: Party }) {
   )
 }
 
-function Chat({ party, me }: { party: Party; me: string }) {
-  const t = useT()
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const strangers = usePartyFlow((s) => s.strangers)
-  const age = usePartyStore((s) => s.safety.ageBracket)
-  // До 13 лет со случайными напарниками — только готовые фразы.
-  const phrasesOnly = strangers && age === 'u13'
-  const box = useRef<HTMLDivElement>(null)
-  const lines = party.chat || []
-  const last = lines.length ? lines[lines.length - 1].id : ''
-
-  useEffect(() => {
-    const el = box.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [last])
-
-  const send = async () => {
-    const t = text.trim()
-    if (!t || busy) return
-    setBusy(true)
-    const ok = await sendPartyChat(t)
-    setBusy(false)
-    if (ok !== null) setText('')
-  }
-  const quick = async (phrase: string) => {
-    if (busy) return
-    setBusy(true)
-    await sendPartyChat(phrase)
-    // Сервер пускает одно сообщение в секунду.
-    window.setTimeout(() => setBusy(false), 1000)
-  }
-
-  return (
-    <>
-      <div className="pty-chat" ref={box} role="log" aria-label={t('Чат пати')}>
-        {lines.map((l) =>
-          l.system ? (
-            <span key={l.id} className="pty-line sys">
-              {l.text}
-            </span>
-          ) : (
-            <span key={l.id} className={'pty-line' + (l.userId === me ? ' mine' : '')}>
-              <b>{l.nickname || t('Игрок')}</b>
-              {l.text}
-            </span>
-          ),
-        )}
-      </div>
-      <div className="pty-quick" role="group" aria-label={t('Быстрые фразы')}>
-        {quickPhrases().map((q) => (
-          <button key={q} className="pty-q" data-track="party_quick" disabled={busy} onClick={() => void quick(q)}>
-            {q}
-          </button>
-        ))}
-      </div>
-      {phrasesOnly ? null : (
-      <form
-        className="pty-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void send()
-        }}
-      >
-        <input
-          className="pty-input"
-          value={text}
-          maxLength={CHAT_MAX}
-          placeholder={t('Сообщение')}
-          aria-label={t('Сообщение в чат пати')}
-          data-private
-          onChange={(e) => setText(e.target.value)}
-        />
-        <button className="pty-send" type="submit" aria-label={t('Отправить')} disabled={busy || !text.trim()}>
-          <Icon id="i-send" />
-        </button>
-      </form>
-      )}
-    </>
-  )
-}
-
-/**
- * Лобби в режиме пати (владелец 12.10.2026: «нажимаешь поиск пати — убирается
- * баннер, появляется кнопка отмены и чат; обсуждаете, куда пойти, и идёте
- * вместе»). Стоит на месте рекламного баннера: поиск → состав и голос →
- * предложение «куда идём» → чат.
- */
-export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMode | null; modeTitle: string }) {
+export function PartyPanel({ on }: { on: boolean; mode: LobbyMode | null; modeTitle: string }) {
   const t = useT()
   const party = usePartyStore((s) => s.party)
   const me = usePartyStore((s) => s.me)
   const searching = useMateSearch((s) => s.searching)
   const since = useMateSearch((s) => s.since)
   const together = partyWithOthers(party)
-  const proposal = party?.proposal || null
-  const launchAt = usePartyFlow((s) => s.launchAt)
   // Своя открытая комната, в которую ещё никто не зашёл: ждём игроков.
   const waiting = !!party?.room?.open && !together
-  const now = useNow(on && (searching || waiting || !!proposal || !!launchAt), !!launchAt)
-  // Срок предложения вышел — карточка уходит сразу, не дожидаясь ответа службы.
-  const offer = proposal && proposal.expiresAt > now ? proposal : null
-  const where = useWhere(mode, modeTitle)
-  const [asking, setAsking] = useState('')
+  const now = useNow(on && (searching || waiting))
 
   if (!on || (!together && !searching && !waiting)) return null
 
@@ -401,10 +205,18 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
           <i />
         </span>
         <b className="pty-search-title">{party.target?.title || t('Комната')}</b>
-        <span className="pty-search-time">{t('Ждём игроков · {time}', { time: clock(now - (party.room?.since || now)) })}</span>
+        <span className="pty-search-time">{t('Ждём ещё одного · {time}', { time: clock(now - (party.room?.since || now)) })}</span>
+        <button className="btn sm secondary pty-link" data-sound="open" data-track="party_link_copy" onClick={() => void copyPartyLink()}>
+          <Icon id="i-link" />
+          {t('Ссылка')}
+        </button>
+        <button className="btn sm secondary pty-host" data-sound="open" data-track="party_wait_host" onClick={() => openHosting('party_wait_host')}>
+          <Icon id="i-plus" />
+          {t('Свой сервер')}
+        </button>
         <button className="btn sm secondary pty-cancel" data-sound="close" data-track="party_room_close" onClick={() => void closeRoom()}>
           <Icon id="i-x" />
-          {t('Закрыть комнату')}
+          {t('Отмена')}
         </button>
       </aside>
     )
@@ -412,13 +224,13 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
 
   if (!party || !together) {
     return (
-      <aside className="pty pty-search" aria-label={t('Поиск пати')}>
+      <aside className="pty pty-search" aria-label={t('Ищем компанию')}>
         <span className="party-dots pty-dots" aria-hidden="true">
           <i />
           <i />
           <i />
         </span>
-        <b className="pty-search-title">{t('Ищем пати')}</b>
+        <b className="pty-search-title">{t('Ищем компанию')}</b>
         <span className="pty-search-time">{clock(now - since)}</span>
         <button className="btn sm secondary pty-cancel" data-sound="close" data-track="party_search_cancel" onClick={() => void stopMateSearch()}>
           <Icon id="i-x" />
@@ -428,42 +240,50 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
     )
   }
 
-  const leader = isLeader(party, me)
-  const chatOn = Array.isArray(party.chat)
-  const others = party.members.filter((m) => m.role !== 'leader')
-  const stepReady = leader ? !!party.target && others.every((m) => m.ready) : !!party.members.find((m) => m.userId === me)?.ready
-  const full = partyFull(party)
+  return <PartyGroup party={party} me={me} searching={searching} />
+}
 
-  const propose = async (w: Where) => {
-    if (asking) return
-    setAsking(w.key)
-    try {
-      const target = await targetForMode(w.mode)
-      if (target) await proposeToParty(target)
-    } catch (e) {
-      console.error('[party] propose', e)
-      showToast(t('Не удалось предложить'), 'error')
-    } finally {
-      setAsking('')
-    }
+/**
+ * Пати — это люди и сервер: список собравшихся, ниже серверы (наши и серверы клиентов хостинга),
+ * лидер выбирает один, «Играть вместе» — и вся группа в игре на нём. Без чата, голосований
+ * и отсчётов (владелец 08.12.2026: «как Goose Goose Duck — зашёл и ты сразу в игре»).
+ */
+function PartyGroup({ party, me, searching }: { party: Party; me: string; searching: boolean }) {
+  const t = useT()
+  const leader = isLeader(party, me)
+  const full = partyFull(party)
+  const servers = usePartyServers()
+  const [going, setGoing] = useState(false)
+  const [picking, setPicking] = useState('')
+  const leaderNick = party.members.find((m) => m.role === 'leader')?.nickname || t('Лидер')
+  const waitFor = party.target ? party.members.filter((m) => m.role !== 'leader' && !m.ready).map((m) => m.nickname || t('Игрок')) : []
+
+  const pick = async (s: PartyServer) => {
+    if (!leader || picking || isTargetServer(party.target, s)) return
+    setPicking(s.id)
+    await setPartyTarget(serverTarget(s))
+    setPicking('')
+  }
+  const play = async () => {
+    if (!party.target) return showToast(t('Выбери сервер'), 'error')
+    if (waitFor.length) return showToast(t('Ждём: {nicks}', { nicks: waitFor.join(', ') }), 'error')
+    // В браузерном показе игры нет: показываем, что группа ушла на сервер.
+    if (!hasTauri()) return setGoing(true)
+    await partyPlayPressed(null)
   }
 
   return (
-    <aside className="pty" aria-label={t('Пати')}>
+    <aside className="pty pty-group" aria-label={t('Группа')}>
       <div className="pty-head">
-        <b>{t('Пати')}</b>
+        <b>{t('Группа')}</b>
         <span className="pty-count">
           {party.members.length}/{party.capacity}
         </span>
-        {leader && party.room && party.target && !full ? (
-          <button
-            className={'pty-door' + (party.room.open ? ' on' : '')}
-            aria-pressed={party.room.open}
-            data-track={party.room.open ? 'party_room_lock' : 'party_room_unlock'}
-            onClick={() => void (party.room!.open ? closeRoom() : openRoom(party.target!, true))}
-          >
-            <Icon id={party.room.open ? 'i-users' : 'i-lock'} />
-            {party.room.open ? t('Открытая') : t('Закрытая')}
+        {leader ? <Slots party={party} /> : null}
+        {leader && !full ? (
+          <button className="pty-door pty-link" data-sound="open" data-track="party_link_copy" onClick={() => void copyPartyLink()}>
+            <Icon id="i-link" />
+            {t('Ссылка')}
           </button>
         ) : null}
         {searching && !full ? (
@@ -478,60 +298,82 @@ export function PartyPanel({ on, mode, modeTitle }: { on: boolean; mode: LobbyMo
         ) : null}
       </div>
 
-      {/* Что будет дальше — тремя шагами: зашёл, отметился, общий старт. */}
-      <ol className="pty-steps" aria-label={t('Что дальше')}>
-        <li className="done">{t('Зашёл')}</li>
-        <li className={stepReady ? 'done' : 'now'}>{leader ? t('Все готовы') : t('Жми «Готов»')}</li>
-        <li className={launchAt ? 'now' : ''}>{t('Старт')}</li>
-      </ol>
-
       <div className="pty-mates">
         {party.members.map((m) => (
           <MemberRow key={m.userId} party={party} m={m} me={me} leader={leader} />
         ))}
       </div>
 
-      {offer ? (
-        <Offer party={party} me={me} offer={offer} now={now} />
-      ) : party.target ? (
-        <div className={'pty-going' + (launchAt ? ' count' : '')}>
-          <span>{launchAt ? (launchAt > now ? t('Старт через {n}', { n: Math.max(1, Math.ceil((launchAt - now) / 1000)) }) : leader ? t('Запускаем') : t('Ждём лидера')) : t('Идём')}</span>
+      <div className="pty-servers" role="radiogroup" aria-label={t('Сервер')}>
+        <span className="pty-servers-cap">{leader ? t('Куда заходим') : t('Сервер выбирает {nick}', { nick: leaderNick })}</span>
+        {servers.map((s) => {
+          const on = isTargetServer(party.target, s)
+          return (
+            <button
+              key={s.id}
+              role="radio"
+              aria-checked={on}
+              className={'btn secondary pty-srv' + (on ? ' on' : '')}
+              data-track="party_server_pick"
+              data-kind={s.source}
+              disabled={!leader || !!picking}
+              onClick={() => void pick(s)}
+            >
+              <span className="pty-srv-ico">{s.icon ? <img src={s.icon} alt="" /> : <Icon id={s.source === 'hosting' ? 'i-server' : 'i-play'} />}</span>
+              <span className="pty-srv-text">
+                <b>{s.name}</b>
+                <i>{[s.source === 'hosting' ? t('Сервер игрока') : 'Millida', s.mode, s.version].filter(Boolean).join(' · ')}</i>
+              </span>
+              <span className="pty-srv-online">
+                <Icon id="i-users" />
+                {s.online}
+              </span>
+              {on ? <Icon id="i-check" className="icon pty-srv-check" /> : null}
+            </button>
+          )
+        })}
+      </div>
+
+      {going && party.target ? (
+        <div className="pty-going" role="status">
+          <span>{t('Вся группа заходит')}</span>
           <b>{party.target.title}</b>
-          {launchAt ? (
-            <button className="pty-mini" data-sound="close" data-track="party_launch_cancel" onClick={cancelGo}>
-              {t('Отмена')}
-            </button>
-          ) : null}
         </div>
-      ) : null}
-
-      {chatOn ? <Chat party={party} me={me} /> : null}
-
-      {chatOn && !offer && (leader || !party.room?.open) ? (
-        <div className="pty-where" role="group" aria-label={t('Куда идём')}>
-          <span className="pty-where-cap">
-            {t('Куда идём?')}
-            <button className="pty-other" data-sound="open" data-track="party_propose_other" onClick={() => setScreen('playhub')}>
-              {t('Другое')}
-              <Icon id="i-chev-r" />
-            </button>
-          </span>
-          <div className="pty-where-list">
-            {where.map((w) => (
-              <button
-                key={w.key}
-                className={'pty-chip' + (w.hot ? ' hot' : '')}
-                data-track="party_propose"
-                data-kind={w.key.split(':')[0]}
-                disabled={!!asking}
-                onClick={() => void propose(w)}
-              >
-                {w.title}
-              </button>
-            ))}
-          </div>
+      ) : leader ? (
+        <button className="btn primary pty-go" data-sound="open" data-track="party_play_together" disabled={!party.target} onClick={() => void play()}>
+          <Icon id="i-play" />
+          {waitFor.length ? t('Ждём: {nicks}', { nicks: waitFor.join(', ') }) : t('Играть вместе')}
+        </button>
+      ) : (
+        <div className="pty-going" role="status">
+          <span>{party.target ? t('Ждём лидера') : t('Лидер выбирает сервер')}</span>
+          {party.target ? <b>{party.target.title}</b> : null}
         </div>
-      ) : null}
+      )}
     </aside>
+  )
+}
+
+/** Сколько мест в группе: лидер ставит под себя, от числа уже собравшихся до потолка службы. */
+function Slots({ party }: { party: Party }) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const min = Math.max(2, party.members.length)
+  const max = Math.max(min, party.maxCapacity || party.capacity)
+  const change = async (n: number) => {
+    if (busy || n < min || n > max) return
+    setBusy(true)
+    await setPartyCapacity(n)
+    setBusy(false)
+  }
+  return (
+    <span className="pty-slots" role="group" aria-label={t('Мест в группе')}>
+      <button className="pty-ico" aria-label={t('Меньше мест')} disabled={busy || party.capacity <= min} onClick={() => void change(party.capacity - 1)}>
+        <Icon id="i-minus" />
+      </button>
+      <button className="pty-ico" aria-label={t('Больше мест')} disabled={busy || party.capacity >= max} onClick={() => void change(party.capacity + 1)}>
+        <Icon id="i-plus" />
+      </button>
+    </span>
   )
 }

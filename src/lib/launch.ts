@@ -3,6 +3,7 @@
 import { hasTauri } from '../ipc/tauri'
 import { PACK_ACCESS_PREFIX, cancelLaunch, launchGame, launchProfile, loadProfileSettings, quickPlay, pinServerDat, raiseRunning, runningGames, rememberBeat, setTrayLastBuild, discordPresence as ipcDiscordPresence, openAntivirusSettings, openGameFolder } from '../ipc/commands'
 import { usePackKey } from '../state/packKey'
+import { partySizeNow } from '../state/party'
 import { listenLaunchProgress } from '../ipc/events'
 import type { UnlistenFn } from '../ipc/tauri'
 import type { LaunchAuth } from '../ipc/commands'
@@ -723,6 +724,8 @@ function doLaunch(name: string) {
     mc: (launched && launched.version) || 'latest',
     loader: (launched && (launched.loader || (launched.fabric ? 'fabric' : 'vanilla'))) || 'vanilla',
     ...launchAttribution('other'),
+    // Сколько человек в пати (0 — играем один): по этому полю меряем, кто и как пользуется пати.
+    party: String(partySizeNow()),
   }
   // Read when reported, not up front: the update before the launch changes the pack version.
   const packInfo = (): Promise<Record<string, string>> => prof

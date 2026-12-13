@@ -395,3 +395,34 @@ export function voiceOnlyRefusal(e: unknown): boolean {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '').trim()
   return /голосов|voice/i.test(raw) && !/^http \d{3}$/i.test(raw)
 }
+
+/** Фильтр списка комнат: «Режимы · Серверы · Сборки · Minecraft» (premium = сборки). */
+export type RoomFilter = 'all' | 'modes' | 'servers' | 'builds' | 'vanilla'
+
+/** Раздел комнаты по цели; `ours` — адреса режимов Millida (они тоже серверы, но идут отдельным разделом). */
+export function roomFilterOf(r: { target: { kind: PartyTargetKind; ref: string } }, ours: ReadonlySet<string>): Exclude<RoomFilter, 'all'> {
+  const { kind, ref } = r.target
+  if (kind === 'server') return ours.has(ref) ? 'modes' : 'servers'
+  return kind === 'version' ? 'vanilla' : 'builds'
+}
+
+export const filterRooms = <T extends { target: { kind: PartyTargetKind; ref: string } }>(rooms: T[], f: RoomFilter, ours: ReadonlySet<string>): T[] =>
+  f === 'all' ? rooms : rooms.filter((r) => roomFilterOf(r, ours) === f)
+
+/**
+ * Ключ цели для `GET /party/seeking?target=`: `вид|ссылка|версия`. Сервер — по адресу, чистая версия — по номеру,
+ * сборка каталога — по slug. Своя сборка — по коду, который появляется только при публикации: ключа нет.
+ */
+export function lobbyTargetKey(
+  mode: { kind: 'build' } | { kind: 'version'; version: string } | { kind: 'premium'; id: string; slug: string | null } | { kind: 'server'; ip: string } | null,
+): string | null {
+  if (!mode) return null
+  if (mode.kind === 'version') return 'version|' + mode.version.toLowerCase() + '|'
+  if (mode.kind === 'server') return mode.ip ? 'server|' + mode.ip + '|' : null
+  if (mode.kind === 'premium') return 'premium|' + (mode.slug || mode.id) + '|'
+  return null
+}
+
+/** Кто появился в пати с прошлого раза (себя не считаем): им шлём «зашёл». */
+export const newcomers = (prev: readonly string[] | null, next: readonly string[], me: string): string[] =>
+  prev ? next.filter((id) => id !== me && !prev.includes(id)) : []

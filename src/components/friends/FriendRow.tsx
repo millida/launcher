@@ -6,6 +6,8 @@ import { quickJoin } from '../../lib/joinServer'
 import { rememberServerName } from '../../state/playStats'
 import { openChat, openFriendProfile } from '../../state/friends'
 import { callFriend, callSupported } from '../../state/call'
+import { joinFriendRoom } from '../../lib/roomJoin'
+import { showToast } from '../../state/ui'
 import { invitePlay } from '../../state/playInvite'
 import { openGiftFor } from '../../state/giftFor'
 import type { Friend } from '../../state/friends'
@@ -83,6 +85,12 @@ export function FriendRow({
     rememberServerName(addr, name)
     void quickJoin(addr, name).catch(() => {})
   }
+  const inRoom = !!f.room?.id
+  const joinRoom = () => {
+    if (!f.room) return
+    showToast(t('Место за тобой на 5 минут'))
+    void joinFriendRoom(f.room.id, () => {})
+  }
   const write = () => void openChat(f.userId, nick)
   const invite = () => void invitePlay({ id: f.userId, nick })
   const profile = () => void openFriendProfile(f.userId, nick)
@@ -115,14 +123,14 @@ export function FriendRow({
       </span>
       <span className="fr-body">
         <span className="fr-nick">
-          {nick}
+          <bdi>{nick}</bdi>
           <StreakFire n={streak} />
-          {f.gameNick ? <span className="fr-gamenick">{' · ' + f.gameNick}</span> : null}
+          {f.gameNick ? <span className="fr-gamenick"> · <bdi>{f.gameNick}</bdi></span> : null}
         </span>
         <span className={'fr-status' + (f.online ? ' on' : '') + (f.place === 'web' ? ' web' : '')}>
           {f.online ? <span className="dot"></span> : null}
           {statusText(f)}
-          {f.playing && f.build ? <span className="fr-build">{f.build}</span> : null}
+          {f.playing && f.build ? <span className="fr-build"><bdi>{f.build}</bdi></span> : null}
         </span>
       </span>
       {hours ? (
@@ -132,7 +140,12 @@ export function FriendRow({
         </span>
       ) : null}
       <span className="fr-acts">
-        {canJoin ? (
+        {inRoom ? (
+          <button className="btn md primary fr-join" data-track="friend_join_room" data-src="friend" onClick={joinRoom}>
+            <Icon id="i-login" />
+            {t('Присоединиться')}
+          </button>
+        ) : canJoin ? (
           <button className="btn md primary fr-join" data-track="friend_join" data-src="friend" onClick={join}>
             <Icon id="i-login" />
             {t('Зайти')}

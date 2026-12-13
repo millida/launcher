@@ -2,7 +2,7 @@ import { nickSkinUrl } from './characterStage'
 import { loadWardrobe, textureVersion } from './gameProfile'
 import { lookHint } from './lookHint'
 import { lookOwner } from '../state/accounts'
-import { detectSlimFromUrl } from './skinArms'
+import { detectSlimFromUrl, slimDrawnFromUrl } from './skinArms'
 import { answerOr, type Wait } from './lobbyLook'
 import { MANNEQUIN_URL, noteBareSkin } from '../state/bareSkin'
 
@@ -18,6 +18,21 @@ export interface LookSkin {
  * no limit, and while it waited the home figure had no look at all and the stage stayed empty.
  */
 export const SLIM_DETECT_WAIT_MS = 2500
+
+/**
+ * The arms the figure really wears. The engine narrows the arms of a slim-drawn skin the wardrobe
+ * calls classic, so cosmetics and skin masks must follow the same answer or wide sleeves hang off
+ * thin arms.
+ */
+export async function wornSlim(skin: string, slim: boolean, wait?: Wait): Promise<boolean> {
+  if (slim) return true
+  return answerOr(
+    slimDrawnFromUrl(skin).catch(() => false),
+    SLIM_DETECT_WAIT_MS,
+    () => false,
+    wait,
+  )
+}
 
 export async function nickLookSkin(nick: string, wait?: Wait): Promise<LookSkin> {
   const skin = nickSkinUrl(nick)
@@ -48,6 +63,9 @@ export async function loadLookSkin(nick: string, signedIn: boolean): Promise<Loo
     return { skin: MANNEQUIN_URL, slim: false, cape }
   }
   if (active?.skinUrl) noteBareSkin(false)
-  if (active?.skinUrl) return { skin: fresh(active.skinUrl), slim: active.model === 'slim', cape }
+  if (active?.skinUrl) {
+    const skin = fresh(active.skinUrl)
+    return { skin, slim: await wornSlim(skin, active.model === 'slim'), cape }
+  }
   return { ...(await nickLookSkin(nick)), cape }
 }
