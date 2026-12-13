@@ -22,6 +22,7 @@ export interface TauriGlobal {
     getCurrentWindow(): {
       minimize(): Promise<void>
       toggleMaximize(): Promise<void>
+      isMaximized(): Promise<boolean>
       close(): Promise<void>
       destroy?(): Promise<void>
       onCloseRequested?(handler: (e: CloseRequestedEvent) => void | Promise<void>): Promise<UnlistenFn>

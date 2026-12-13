@@ -339,11 +339,12 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .ctx-menu .msg-menu-item.ctx-sep{margin-top:5px;padding-top:9px;border-top:1px solid var(--m-border);border-radius:9px}
 .lang-pick{display:inline-flex;align-items:center;gap:7px;min-width:0;white-space:nowrap}
 .lang-pick .icon{width:16px;height:16px;flex:none;color:var(--m-fg-subtle)}
+.lang-pick .lang-pick-flag{width:18px;height:14px;flex:none;display:block}
 .lang-pick .lang-pick-chev{width:12px;height:12px;margin-inline-start:2px;transition:transform var(--m-t-fast) ease}
 .lang-pick[aria-expanded='true'] .lang-pick-chev{transform:rotate(180deg);color:var(--m-accent)}
 .lang-pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:650;color:var(--m-fg)}
 .lang-pick-field .lang-pick-name{flex:1;text-align:start}
-.mk-menu.lang-pop{position:fixed;top:auto;left:auto;z-index:400;width:492px;max-width:calc(100vw - 16px);max-height:none;overflow:visible;display:flex;flex-direction:column;padding:8px}
+.mk-menu.lang-pop{position:fixed;top:auto;left:auto;z-index:980;width:492px;max-width:calc(100vw - 16px);max-height:none;overflow:visible;display:flex;flex-direction:column;padding:8px}
 .lang-pop-cap{padding:2px 4px 8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-fg-subtle)}
 .lang-pop-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .lang-pop-tile{display:flex;align-items:center;gap:9px;min-width:0;height:40px;padding-inline:10px;border-radius:8px;cursor:pointer;outline:none;background:color-mix(in srgb,var(--m-fg) 4%,transparent);transition:background-color var(--m-t-fast) ease,transform var(--m-t-fast) ease}
@@ -1150,3 +1151,4 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .pack-drop.busy .pack-drop-card{border-style:solid;border-color:var(--m-border)}
 @keyframes packDropIn{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.pack-drop{animation:none}}
+.lang-pick.rmw-roomlang{width:170px;flex:none}

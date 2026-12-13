@@ -5,6 +5,7 @@
 use super::deps::{manifest_on, shown_title};
 use super::game_range::game_range_allows;
 use super::localmeta::LocalMeta;
+use crate::engine::game::legacy_forge;
 use std::collections::HashSet;
 
 /// A mod whose manifest does not accept the game of the build.
@@ -45,7 +46,16 @@ pub(crate) struct ModProblemsNotice {
 
 /// The enabled mods whose manifest, for the loader the build runs, asks for another game. A mod that
 /// names no game, or one the range reader cannot judge, is never listed.
+///
+/// Forge before 1.13 reads `mcmod.info` and never `mods.toml`, and the game range of a mod lives in
+/// its code there (`acceptedMinecraftVersions`), not in any file: a 1.12.2 build has nothing to judge.
+/// EntityCulling for 1.12.2 (put in by the FPS boost) carries the `mods.toml` of its 1.17+ builds,
+/// `[1.17.1,)`: every 1.12.2 Forge launch stopped on it once per run, and the stop looked like a
+/// launch that never ended (QA 13.12.2026).
 pub(crate) fn wrong_game_mods(locals: &[LocalMeta], runs: &[String], game: &str) -> Vec<GameMismatch> {
+    if legacy_forge(game) && runs.iter().all(|r| r == "forge") {
+        return vec![];
+    }
     locals
         .iter()
         .filter(|m| m.kind == "mod" || m.kind.is_empty())
@@ -106,6 +116,17 @@ mod tests {
         let locals = vec![jar("forge-only.jar", "forge", "[1.20.1]")];
         assert!(wrong_game_mods(&locals, &["fabric".to_string()], "1.21.1").is_empty());
         assert_eq!(wrong_game_mods(&locals, &["forge".to_string()], "1.21.1").len(), 1);
+    }
+
+    /// The jar of EntityCulling for 1.12.2 as it is published: mcmod.info for 1.12.2 next to the
+    /// mods.toml of its 1.17+ builds. Forge 1.12.2 never reads that file.
+    #[test]
+    fn a_legacy_forge_build_is_not_judged_by_a_stray_mods_toml() {
+        let locals = vec![jar("entityculling-1.12.2-1.6.3.jar", "forge", "[1.17.1,)")];
+        let forge = ["forge".to_string()];
+        assert!(wrong_game_mods(&locals, &forge, "1.12.2").is_empty(), "FML 1.12 reads mcmod.info only");
+        assert!(wrong_game_mods(&locals, &forge, "1.7.10").is_empty());
+        assert_eq!(wrong_game_mods(&locals, &forge, "1.16.5").len(), 1, "Forge 1.13+ reads mods.toml, and 1.16.5 is out of [1.17.1,)");
     }
 
     #[test]

@@ -71,30 +71,82 @@ enum Source {
     Assets,
 }
 
+/// How long a call waits for another call's probe of the same source before it decides without
+/// it: the probe itself is over in `PROBE_TIMEOUT`, a longer wait means its turn is stuck.
+const PROBE_TURN_WAIT: Duration = Duration::from_secs(8);
+
 /// The answer of one availability probe. A working road is remembered for the run (a later
 /// block demotes it, see `abandon_direct`); a failed one only for `PROBE_RECHECK`.
+///
+/// Every download of the source asks here first. The answer used to sit behind an async mutex
+/// held across the probe: a known answer still queued every caller on it, and a turn that never
+/// came back held each Mojang file, the asset index and the client of a launch with no request
+/// sent and no error, for as long as the launch lived (1.12.2 Forge, QA 13.12.2026). A known
+/// answer is now read without waiting, and the turn to probe is waited for a bounded time.
 struct Probe {
     url: &'static str,
-    last: tokio::sync::Mutex<Option<(bool, std::time::Instant)>>,
+    last: std::sync::Mutex<Option<(bool, std::time::Instant)>>,
+    turn: tokio::sync::Mutex<()>,
 }
 
 impl Probe {
     const fn new(url: &'static str) -> Self {
-        Probe { url, last: tokio::sync::Mutex::const_new(None) }
+        Probe { url, last: std::sync::Mutex::new(None), turn: tokio::sync::Mutex::const_new(()) }
+    }
+
+    fn last(&self) -> Option<(bool, std::time::Instant)> {
+        *self.last.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The remembered answer while it holds.
+    fn known(&self) -> Option<bool> {
+        self.last().filter(|(ok, at)| !needs_recheck(*ok, at.elapsed())).map(|(ok, _)| ok)
     }
 
     async fn works(&self) -> bool {
-        // Held across the probe: calls that arrive meanwhile wait for its answer instead of probing too.
-        let mut last = self.last.lock().await;
-        if let Some((ok, at)) = *last {
-            if !needs_recheck(ok, at.elapsed()) {
-                return ok;
-            }
+        self.works_within(PROBE_TURN_WAIT).await
+    }
+
+    async fn works_within(&self, turn_wait: Duration) -> bool {
+        if let Some(ok) = self.known() {
+            return ok;
+        }
+        // One probe at a time: calls that arrive meanwhile wait for its answer instead of probing too.
+        let Ok(_turn) = tokio::time::timeout(turn_wait, self.turn.lock()).await else {
+            // Both routes stay in the list either way; only their order is guessed.
+            let guess = self.last().map(|(ok, _)| ok).unwrap_or(true);
+            eprintln!("[mirror] probe {} gave no answer in {:?}, going {} first", self.url, turn_wait, if guess { "direct" } else { "via the mirror" });
+            return guess;
+        };
+        if let Some(ok) = self.known() {
+            return ok;
         }
         let ok = direct_works(self.url).await;
-        *last = Some((ok, std::time::Instant::now()));
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((ok, std::time::Instant::now()));
         ok
     }
+
+    /// The probe of this source is under way right now (for the stall report of a launch).
+    fn busy(&self) -> bool {
+        self.turn.try_lock().is_err()
+    }
+}
+
+/// Sources whose probe is running at this moment, by name: one that stays here while a launch
+/// stands still is where its downloads wait.
+pub(crate) fn busy_probes() -> Vec<&'static str> {
+    [
+        ("modrinth", &MODRINTH_DIRECT),
+        ("forge", &FORGE_DIRECT),
+        ("loader", &LOADER_DIRECT),
+        ("java", &JAVA_DIRECT),
+        ("mojang", &MOJANG_DIRECT),
+        ("assets", &ASSETS_DIRECT),
+    ]
+    .into_iter()
+    .filter(|(_, p)| p.busy())
+    .map(|(name, _)| name)
+    .collect()
 }
 
 fn needs_recheck(ok: bool, age: Duration) -> bool {
@@ -407,6 +459,26 @@ mod tests {
         assert!(!needs_recheck(false, Duration::from_secs(5)), "no probe storm right after a failure");
         assert!(needs_recheck(false, PROBE_RECHECK), "one bad moment must not pin the whole run to the mirror");
         assert!(!needs_recheck(true, Duration::from_secs(3600)));
+    }
+
+    /// A probe whose turn never comes back (a holder that stopped being polled) must not hold
+    /// the downloads of its source: a known answer is read past it, an unknown one is guessed.
+    #[tokio::test]
+    async fn a_stuck_probe_turn_holds_no_download() {
+        let probe = Probe::new("http://127.0.0.1:9/never-asked");
+        let held = probe.turn.lock().await;
+        assert!(probe.busy());
+        let started = std::time::Instant::now();
+        assert!(probe.works_within(Duration::from_millis(150)).await, "no answer yet: direct first, as on a fresh start");
+        assert!(started.elapsed() < Duration::from_secs(2), "the wait for the turn is bounded");
+        *probe.last.lock().unwrap() = Some((true, std::time::Instant::now()));
+        let started = std::time::Instant::now();
+        assert!(probe.works_within(Duration::from_secs(30)).await);
+        assert!(started.elapsed() < Duration::from_millis(100), "a known answer is read without waiting for the turn");
+        *probe.last.lock().unwrap() = Some((false, std::time::Instant::now() - PROBE_RECHECK));
+        assert!(!probe.works_within(Duration::from_millis(150)).await, "a stale failure is still the best guess");
+        drop(held);
+        assert!(!probe.busy());
     }
 
     #[test]

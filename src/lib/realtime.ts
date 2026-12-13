@@ -9,6 +9,9 @@ import { api, hasMillidaAccount } from './api'
 import { SECRETS_CHANGED_EVENT } from './secure'
 import { realtimeClientInfo } from './telemetry'
 import {
+  OUTAGE_RETRY_BASE_MS,
+  OUTAGE_RETRY_CAP_MS,
+  RECONNECT_CEILING_MS,
   REALTIME_CLIENT_NAME,
   REALTIME_ERROR_RETRY_MS,
   REALTIME_OFF_RETRY_MS,
@@ -17,11 +20,13 @@ import {
   catchUpDelayMs,
   catchUpListeners,
   needsCatchUp,
+  outlastedPatience,
   pokeTopic,
   presenceModeAfter,
   presenceRollback,
   readRealtimeGrant,
   realtimeTokenPath,
+  reconnectFloorMs,
   type RealtimeGrant,
   type RealtimeTopic,
   type RelayMessage,
@@ -57,6 +62,8 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined
 let catchUpTimer: ReturnType<typeof setTimeout> | undefined
 // Ошибки выдачи токена растут вдвое с разбросом: 28.11.2026 /realtime/token под 503 бил фиксированной минутой от всех сразу.
 const errorBackoff = createBackoff({ baseMs: REALTIME_ERROR_RETRY_MS, capMs: 600_000 })
+const outageBackoff = createBackoff({ baseMs: OUTAGE_RETRY_BASE_MS, capMs: OUTAGE_RETRY_CAP_MS })
+let downSince: number | null = null
 let watching = false
 let relay: RelaySink | null = null
 
@@ -193,6 +200,7 @@ function teardown() {
   retryTimer = undefined
   clearTimeout(catchUpTimer)
   catchUpTimer = undefined
+  downSince = null
   const c = client
   client = null
   owner = ''
@@ -279,16 +287,25 @@ async function open(who: string) {
       if (!next.enabled) throw new UnauthorizedError('realtime disabled')
       return next.token
     },
-    // Every launcher reconnects after a server restart; a wide backoff keeps that from becoming a wave.
-    minReconnectDelay: 2_000,
-    maxReconnectDelay: 300_000,
+    // Every launcher reconnects after a server restart; a floor drawn per launcher keeps that from becoming a wave.
+    minReconnectDelay: reconnectFloorMs(),
+    maxReconnectDelay: RECONNECT_CEILING_MS,
   })
   c.on('connected', () => {
+    downSince = null
+    outageBackoff.ok()
     setLive(true)
     // Server-side subscriptions are reported right after 'connected' in the same call.
     queueMicrotask(() => settle(c))
   })
-  c.on('connecting', () => setLive(false))
+  c.on('connecting', () => {
+    downSince ??= Date.now()
+    setLive(false)
+  })
+  // Every failed attempt reports an error, so this is where a drop that has turned into an outage is noticed.
+  c.on('error', () => {
+    if (client === c && !live && outlastedPatience(downSince, Date.now())) stepBack(c)
+  })
   c.on('subscribed', (ctx) => {
     subs = subs.filter((s) => s.channel !== ctx.channel).concat({ channel: ctx.channel, recovered: ctx.recovered })
   })
@@ -313,6 +330,14 @@ async function open(who: string) {
   })
   client = c
   c.connect()
+}
+
+function stepBack(c: Centrifuge) {
+  client = null
+  downSince = null
+  c.removeAllListeners()
+  c.disconnect()
+  retryLater(outageBackoff.fail())
 }
 
 function sync() {

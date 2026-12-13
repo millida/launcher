@@ -9,6 +9,7 @@ import { shortfallMarker } from './money'
 import { webviewTimeZone } from './timeZone'
 import { DEMO_USER, ECONOMY_SHOWCASE, demoAnswer } from './demo'
 import { apiGate, backoffError, isPolledRoute } from './net/backoff'
+import { apiFetch } from './net/apiOrigins'
 
 // Dev-приложение открыто с http://localhost:5173, а прод по CORS пускает только
 // tauri://localhost — прямые запросы (каталог Modrinth, скины в WebGL) падали.
@@ -187,7 +188,7 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
   const market = marketFor(pathname)
   const lang = getLocale()
   const run = async (): Promise<T> => {
-    const r = await fetch(LAUNCHER_API + pathname, {
+    const r = await apiFetch(LAUNCHER_API + pathname, {
       ...opts,
       headers: {
         ...apiHeaders(),

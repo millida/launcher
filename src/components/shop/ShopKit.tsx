@@ -82,7 +82,7 @@ import { questsToShow } from './packQuests'
 import { SocialTasks } from './SocialTasks'
 import { claimFailure, type TaskFailure, type TaskKind } from './taskRules'
 import { SetsSection, type SetActs } from './SetsV2'
-import { fitSlots } from './setFit'
+import { wornOf } from './setFit'
 import { ShopStage } from './ShopStage'
 import { CaseArt, CaseOpening, CasesSection, caseHex, casePriceOf, type CaseMode, type CaseRun } from './Cases'
 import { BonusesSection, TasksSection } from './TasksSection'
@@ -555,7 +555,7 @@ export function useShop(on: boolean) {
     const result = purchaseFlow('bundle', set.id + (way.name ? '~' + way.name : ''), way.price, 'rubies')
     if (short(way.price, result, { from: 'set', title: set.title })) return
     // «Новогодний набор»: на фигуре из каждого места одна вещь, купить и получить — все.
-    const all = set.bundle ? fitSlots(way) : way.items.map((x) => x.item)
+    const all = wornOf(set, way)
     openSheet({
       kind: 'set',
       name: set.title,
@@ -583,7 +583,7 @@ export function useShop(on: boolean) {
       },
     })
   }
-  const doWearSet = (set: SetView, way: SetColorwayView) => wearItems(set.bundle ? fitSlots(way) : way.items.map((x) => x.item))
+  const doWearSet = (set: SetView, way: SetColorwayView) => wearItems(wornOf(set, way))
 
   /**
    * Ящик: окно с сундуком, потом оверлей открытия сам шлёт запрос. ×10 — цена
