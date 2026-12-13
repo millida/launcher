@@ -90,10 +90,10 @@ interface UiState {
 
 const emptyModal = (): ModalState => ({ open: false, vis: false })
 
-function hasStoredAccount(): boolean {
+function hasStoredMillidaAccount(): boolean {
   try {
     const list = JSON.parse(localStorage.getItem('m-accounts') || 'null')
-    if (Array.isArray(list) && list.length) return true
+    if (Array.isArray(list) && list.length) return list.some((a: { kind?: string } | null) => a?.kind === 'millida' || a?.kind === 'tg')
     const legacy = JSON.parse(localStorage.getItem('m-account') || 'null')
     return !!(legacy && legacy.nick)
   } catch {
@@ -111,7 +111,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 const closeTimers: Partial<Record<ModalId, ReturnType<typeof setTimeout>>> = {}
 
 export const useUi = create<UiState>((set, get) => ({
-  logged: hasStoredAccount(),
+  logged: hasStoredMillidaAccount(),
   screen: 'play',
   navPending: false,
   toastMsg: 'Скопировано',

@@ -584,7 +584,7 @@ export function WeeklyPathBlock({
               title={task.title}
               hint={taskHint(task.code, t)}
               pct={task.target ? (task.progress / task.target) * 100 : 0}
-              count={full ? '' : hrs(task.progress) + '/' + task.target + (task.unit ? ' ' + task.unit : '')}
+              count={full ? '' : hrs(task.progress) + '/' + task.target + (task.unit ? ' ' + t(task.unit) : '')}
               reward={
                 <span className={'sh-wp-stars' + (full ? ' done' : '')} data-tip={task.earned > 0 && !full ? t('Уже {n}', { n: task.earned }) : undefined}>
                   +{task.stars}

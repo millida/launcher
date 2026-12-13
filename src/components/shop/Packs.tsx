@@ -17,15 +17,16 @@ import { requestTry } from '../../lib/shopTry'
 import { openItemPreview } from './itemPreview'
 import { FragmentIcon } from './rarityUi'
 import { useOffscreenPause } from './useOffscreen'
+import { holdSnowSlot } from './snowSlot'
 import '../../styles/pixel/plus-bundle.css'
 import { formatNumber, intlTag, t, useT } from '../../i18n'
 
 /** Значок «+N%» в углу карточки; 0 — значка нет. */
 export function PctBadge({ pct, best }: { pct: number; best?: boolean }) {
   const t = useT()
-  if (best) return <span className="pk-best">{t('Выгоднее всего')}{pct > 0 ? ' +' + pct + '%' : ''}</span>
+  if (best) return <span className="pk-best">{t('Выгоднее всего')}{pct > 0 ? <> <bdi dir="ltr">+{pct}%</bdi></> : null}</span>
   if (pct <= 0) return null
-  return <span className="pk-pct">+{pct}%</span>
+  return <span className="pk-pct" dir="ltr">+{pct}%</span>
 }
 
 export interface PlusTile {
@@ -171,6 +172,7 @@ function PlusBundle({ tile }: { tile: PlusTile }) {
             <>{t('по дням, {days}', { days: daysWord(pass.days) })}</>
           )}
         </span>
+        <span className="pb-snow" aria-hidden="true" ref={holdSnowSlot} />
         <NickFlip />
       </div>
       <div className="pb-body">
@@ -185,7 +187,7 @@ function PlusBundle({ tile }: { tile: PlusTile }) {
                 {chests.map(({ tier: t, n }) => (
                   <span key={t} className={'pb-chest tier-' + t.toLowerCase()}>
                     <ChestArt ready={false} tier={t} size={t === 'LEGEND' ? 72 : 62} />
-                    <b>×{n}</b>
+                    <b dir="ltr">×{n}</b>
                   </span>
                 ))}
               </span>
@@ -203,7 +205,7 @@ function PlusBundle({ tile }: { tile: PlusTile }) {
             tone="#5bd16b"
             art={
               <span className="pb-sale">
-                <b className="pb-off">−{pct}%</b>
+                <b className="pb-off" dir="ltr">−{pct}%</b>
                 <span className="pb-was">
                   <s>{nf(EXAMPLE_PRICE)}</s>
                   <Ruby size={16} />
@@ -214,7 +216,7 @@ function PlusBundle({ tile }: { tile: PlusTile }) {
             n={t('на всё')}
             cap={t('в магазине')}
           />
-          <Part art={<Shard size={60} />} n={'×' + formatNumber(PLUS_PASS.shardBoost)} cap={t('осколки')} tone="#36b3ff" />
+          <Part art={<Shard size={60} />} n={<bdi dir="ltr">{'×' + formatNumber(PLUS_PASS.shardBoost)}</bdi>} cap={t('осколки')} tone="#36b3ff" />
           <Part art={<FragmentIcon rarity="EPIC" size={60} />} n={t('фрагменты')} cap={t('вещей')} tone="#f5b301" />
         </div>
         <div className="pb-buy">
@@ -274,7 +276,7 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
       <div className="mo-mid">
         <span className="mo-tags">
           <b className="mo-once">{t('Один раз')}</b>
-          {pct > 0 ? <span className="pk-pct is-inline">+{pct}%</span> : null}
+          {pct > 0 ? <span className="pk-pct is-inline" dir="ltr">+{pct}%</span> : null}
           <Timer to={offer.endsAt} onEnd={onEnd} />
         </span>
         <b className="mo-n">
@@ -338,7 +340,7 @@ export function SecondCard({ offer, packs, busy, onBuy, onEnd }: { offer: Second
       </button>
       <PackCount n={offer.rubies} />
       <span className="pk-second-meta">
-        {pct > 0 ? <span className="pk-pct is-inline">+{pct}%</span> : null}
+        {pct > 0 ? <span className="pk-pct is-inline" dir="ltr">+{pct}%</span> : null}
         <Timer to={offer.endsAt} onEnd={onEnd} />
       </span>
       <button className="btn md primary pk-btn pk-buy" disabled={busy} data-track="buy_second" onClick={onBuy}>
@@ -389,7 +391,7 @@ export function Packs<P extends ShopPack>({
           </button>
           <button className="btn md primary pk-btn pk-topup" disabled={busy === starter.code} data-track="buy_starter" onClick={() => onBuy(starter, '/packs/starter.png')}>
             <b>
-              +{starter.rubies.toLocaleString(intlTag())}
+              <bdi dir="ltr">+{starter.rubies.toLocaleString(intlTag())}</bdi>
               <Ruby size={16} />
             </b>
             <small>

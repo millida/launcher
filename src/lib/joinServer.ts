@@ -204,7 +204,8 @@ export async function quickJoin(ip: string, name: string, licensed?: boolean, ve
   })
   const pack = await serverPackBuild(ip, name)
   if (pack === SKIP_JOIN) return
-  const own = pack ?? (await (await import('./serverMods')).serverModsBuild(ip, name))
+  const mods = await import('./serverMods')
+  const own = pack ? await mods.serverModsTopUp(ip, name, pack) : await mods.serverModsBuild(ip, name)
   if (own === SKIP_JOIN) return
   let wanted = versions && versions.length ? serverVersions(versions) : versionsForAddr(ip)
   if (!wanted.length && !own) wanted = await versionsFromPing(ip)

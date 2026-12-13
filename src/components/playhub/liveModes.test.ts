@@ -6,7 +6,8 @@ let modesStatus = 200
 const realFetch = globalThis.fetch
 globalThis.fetch = (async (input: string | URL | Request) => {
   const path = String(input).replace(/^.*?\/v2/, '')
-  asked.push(path)
+  // The second API address answers the same way; only requests to the first one count as "asked".
+  if (!String(input).startsWith('https://api.millida.trade')) asked.push(path)
   if (path === '/rating/modes') return new Response(JSON.stringify({ modes: [] }), { status: modesStatus })
   return new Response('{}', { status: 503 })
 }) as unknown as typeof fetch

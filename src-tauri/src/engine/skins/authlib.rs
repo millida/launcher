@@ -92,6 +92,23 @@ pub fn agent_for_game(jar: &Path) -> Result<GameAgent, String> {
     private_copy(jar).map_err(unreadable_agent_path)
 }
 
+/// Java 8 attaches the agent, reads Premain-Class from its manifest and then
+/// cannot load that class when the jar path has any non-ASCII character, even
+/// one that fits the ANSI code page (a Cyrillic user folder under cp1251):
+/// «ClassNotFoundException: moe.yushi.authlibinjector.Premain … processing of
+/// -javaagent failed». Java 9 and newer load it. Such a launch runs the private
+/// copy, whose folder name is ASCII (ProgramData + the user's SID). The fault
+/// is the Windows ANSI path API; Linux and macOS take UTF-8 paths and have no
+/// private copy folder, so they keep the agent in place.
+pub fn needs_ascii_agent(path: &Path, java_major: Option<u32>) -> bool {
+    cfg!(windows) && matches!(java_major, Some(m) if m <= 8) && !path.to_string_lossy().is_ascii()
+}
+
+/// The agent for a Java 8 launch whose jar path is not plain ASCII, see [`needs_ascii_agent`].
+pub fn ascii_agent_for_java8(jar: &Path) -> Result<GameAgent, String> {
+    private_copy(jar).map_err(unreadable_agent_path)
+}
+
 /// The JVM canonicalizes its own home back to the long folder name even when
 /// java.exe was started through the 8.3 one, so a home outside the code page
 /// reads as `C:\Users\?\...`. A plain start survives on the CDS archive, but
@@ -413,6 +430,20 @@ mod pin_tests {
         std::fs::write(home.join("lib").join("modules"), vec![0u8; modules]).unwrap();
         std::fs::write(home.join("bin").join("java.exe"), b"x").unwrap();
         home
+    }
+
+    #[test]
+    fn only_java_8_with_a_non_ascii_agent_path_needs_the_ascii_copy() {
+        let cyrillic = Path::new("C:/Users/Пётр/AppData/Roaming/net.millida.launcher/agents/authlib-injector.jar");
+        let latin = Path::new("C:/Users/Petr/AppData/Roaming/net.millida.launcher/agents/authlib-injector.jar");
+        assert_eq!(
+            needs_ascii_agent(cyrillic, Some(8)),
+            cfg!(windows),
+            "Java 8 on Windows cannot load Premain from a Cyrillic path; elsewhere the private copy does not exist"
+        );
+        assert!(!needs_ascii_agent(cyrillic, Some(17)), "Java 9+ loads it, no copy needed");
+        assert!(!needs_ascii_agent(latin, Some(8)), "a plain path stays in place");
+        assert!(!needs_ascii_agent(cyrillic, None), "an unknown Java is left as before");
     }
 
     #[test]

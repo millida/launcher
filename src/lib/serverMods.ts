@@ -5,7 +5,7 @@ import { useServerMods, type ModsDecision } from '../state/serverMods'
 import { showToast } from '../state/ui'
 import { api } from './api'
 import { inTime } from './deadline'
-import { planIsEmpty, planIsSilent, planMods, serverModsAnswer, type ModsBinding, type ModsPlan, type ServerMod, type ServerModsAnswer } from './serverModsPlan'
+import { planIsEmpty, planIsSilent, planMods, planTopUp, serverModsAnswer, type ModsBinding, type ModsPlan, type ServerMod, type ServerModsAnswer } from './serverModsPlan'
 import { SKIP_JOIN } from './serverPack'
 import { t, tx } from '../i18n'
 
@@ -156,4 +156,24 @@ export async function serverModsBuild(addr: string, server: string, icon: string
   if (decision.action === 'cancel') return SKIP_JOIN
   if (decision.action === 'without') return null
   return apply(plan, decision, binding)
+}
+
+export async function serverModsTopUp(addr: string, server: string, profile: string): Promise<string | typeof SKIP_JOIN> {
+  if (!hasTauri()) return profile
+  const answer = await readyAnswer(addr, server)
+  if (!answer || !answer.mods.length) return profile
+  let have: Awaited<ReturnType<typeof listContent>>
+  try {
+    have = await listContent(profile, 'mod')
+  } catch (e) {
+    console.warn('[server-mods] list', e)
+    return profile
+  }
+  const plan = planTopUp({ answer, server, icon: null, profile, have })
+  if (!plan || planIsEmpty(plan)) return profile
+  const decision: ModsDecision = planIsSilent(plan) ? { action: 'install', optional: [], custom: [] } : await useServerMods.getState().ask(plan)
+  if (decision.action === 'cancel') return SKIP_JOIN
+  if (decision.action === 'without') return profile
+  const bound = readBinding(answer.serverId)
+  return apply(plan, decision, bound && bound.profile === profile ? bound : null)
 }

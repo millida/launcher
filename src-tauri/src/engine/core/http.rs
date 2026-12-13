@@ -243,6 +243,7 @@ pub(crate) async fn read_capped(mut resp: reqwest::Response, max: usize) -> Resu
             return Err(too_big(max));
         }
         out.extend_from_slice(&chunk);
+        super::jobs::count_into_step(chunk.len());
     }
     Ok(out)
 }
@@ -252,19 +253,28 @@ pub(crate) async fn read_capped(mut resp: reqwest::Response, max: usize) -> Resu
 /// сокету, и каталог «не отвечал», хотя сервер отвечает за 0,3 с (10.10.2026).
 /// PING раз в 15 с и TCP keepalive находят мёртвый сокет за секунды.
 fn base_builder(native_roots: bool) -> reqwest::ClientBuilder {
+    base_builder_in(native_roots, Duration::from_secs(15))
+}
+
+fn base_builder_in(native_roots: bool, connect: Duration) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(UA)
         .redirect(redirect_policy())
         // System lookup first; public DNS over HTTPS only if it fails (doh.rs).
         .dns_resolver(super::doh::resolver())
-        .connect_timeout(Duration::from_secs(15))
+        .connect_timeout(connect)
         .tcp_keepalive(Duration::from_secs(20))
         .tls_built_in_webpki_certs(true)
         .tls_built_in_native_certs(native_roots)
 }
 
+#[cfg(test)]
 fn build_client(native_roots: bool) -> Result<reqwest::Client, reqwest::Error> {
-    base_builder(native_roots)
+    build_client_in(native_roots, Duration::from_secs(15))
+}
+
+fn build_client_in(native_roots: bool, connect: Duration) -> Result<reqwest::Client, reqwest::Error> {
+    base_builder_in(native_roots, connect)
         .read_timeout(Duration::from_secs(60))
         .pool_idle_timeout(Duration::from_secs(90))
         .http2_keep_alive_interval(Duration::from_secs(15))
@@ -305,7 +315,20 @@ fn system_proxy() -> String {
 }
 
 pub(crate) fn client() -> reqwest::Client {
-    shared_client(&CLIENT)
+    shared_client(&CLIENT, Duration::from_secs(15))
+}
+
+/// Pools for calls to our own API: a dead address must give way to the next one in `api_hosts::API_ORIGINS`
+/// within `API_CONNECT` instead of the 15 s the download pools wait.
+static API_POOL: std::sync::Mutex<Option<Shared>> = std::sync::Mutex::new(None);
+static API_SPARE_POOL: std::sync::Mutex<Option<Shared>> = std::sync::Mutex::new(None);
+
+pub(crate) fn api_client() -> reqwest::Client {
+    shared_client(&API_POOL, super::api_hosts::API_CONNECT)
+}
+
+pub(crate) fn api_spare_client() -> reqwest::Client {
+    shared_client(&API_SPARE_POOL, super::api_hosts::API_CONNECT)
 }
 
 /// Второй пул соединений — для дублирующего запроса (hedged request, «The Tail at
@@ -313,10 +336,10 @@ pub(crate) fn client() -> reqwest::Client {
 static SPARE: std::sync::Mutex<Option<Shared>> = std::sync::Mutex::new(None);
 
 pub(crate) fn spare_client() -> reqwest::Client {
-    shared_client(&SPARE)
+    shared_client(&SPARE, Duration::from_secs(15))
 }
 
-fn shared_client(cell: &std::sync::Mutex<Option<Shared>>) -> reqwest::Client {
+fn shared_client(cell: &std::sync::Mutex<Option<Shared>>, connect: Duration) -> reqwest::Client {
     let edges = super::edges::generation();
     let mut slot = cell.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(shared) = slot.as_ref().filter(|s| s.checked.elapsed() < PROXY_RECHECK && s.edges == edges) {
@@ -327,8 +350,8 @@ fn shared_client(cell: &std::sync::Mutex<Option<Shared>>) -> reqwest::Client {
         shared.checked = std::time::Instant::now();
         return shared.client.clone();
     }
-    let client = build_client(true)
-        .or_else(|_| build_client(false))
+    let client = build_client_in(true, connect)
+        .or_else(|_| build_client_in(false, connect))
         .unwrap_or_else(|_| reqwest::Client::new());
     *slot = Some(Shared { client: client.clone(), proxy, edges, checked: std::time::Instant::now() });
     client
@@ -497,7 +520,7 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, Attempt>>,
 {
-    let ours = target.starts_with(crate::engine::MILLIDA_API);
+    let ours = super::api_hosts::is_api_url(target);
     let mut last = String::new();
     for attempt in 1..=TRIES {
         let outcome = once().await;
@@ -638,7 +661,7 @@ pub(crate) const SHARED_ANSWER_ROUTES: [&str; 2] = ["/launcher/mr/", "/launcher/
 pub(crate) const SHARED_SINCE: &str = "Thu, 01 Jan 1970 00:00:00 GMT";
 
 pub(crate) fn shared_answer_url(url: &str) -> bool {
-    url.strip_prefix(crate::engine::MILLIDA_API)
+    super::api_hosts::route_of(url)
         .is_some_and(|route| SHARED_ANSWER_ROUTES.iter().any(|prefix| route.starts_with(prefix)))
 }
 
@@ -658,27 +681,46 @@ where
 {
     let parse = &parse;
     let mut last = String::new();
-    for target in super::mirror::routes(url).await {
-        let attempt = retrying(&target, || {
-            let target = target.clone();
-            async move {
-                let mut req = client().get(&target).timeout(JSON_TIMEOUT);
-                if shared_answer_url(&target) {
-                    req = req.header(reqwest::header::IF_MODIFIED_SINCE, SHARED_SINCE);
+    let flight = InFlight::begin(url, "route");
+    for route in super::mirror::routes(url).await {
+        // Our own API has several addresses; the others are tried only after a network failure or a shield 5xx.
+        for target in super::api_hosts::alternates(&route) {
+            flight.phase(if target == url { "request" } else { "request via mirror" });
+            let attempt = retrying(&target, || {
+                let target = target.clone();
+                async move {
+                    let mut req = api_or_plain(&target).get(&target).timeout(JSON_TIMEOUT);
+                    if shared_answer_url(&target) {
+                        req = req.header(reqwest::header::IF_MODIFIED_SINCE, SHARED_SINCE);
+                    }
+                    match req.send().await {
+                        Ok(r) => parse(target, r).await,
+                        Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+                    }
                 }
-                match req.send().await {
-                    Ok(r) => parse(target, r).await,
-                    Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+            })
+            .await;
+            match attempt {
+                Ok(v) => {
+                    super::api_hosts::note_success(&target);
+                    return Ok(v);
+                }
+                Err(e) => {
+                    let switch = super::api_hosts::failover_error(&e);
+                    keep_route_error(&mut last, e);
+                    if !switch {
+                        break;
+                    }
                 }
             }
-        })
-        .await;
-        match attempt {
-            Ok(v) => return Ok(v),
-            Err(e) => keep_route_error(&mut last, e),
         }
     }
     Err(last)
+}
+
+/// The API pool (5 s to connect) for our own addresses, the usual one for everything else.
+fn api_or_plain(target: &str) -> reqwest::Client {
+    if super::api_hosts::is_api_url(target) { api_client() } else { client() }
 }
 
 pub(crate) async fn get_json_cached(url: &str, cache: &Path) -> Result<Value, String> {
@@ -936,23 +978,84 @@ async fn revalidated_within(url: &str, cache: &Path, budget: Duration) -> Result
 // POST with JSON, needed for Modrinth batch requests. The body is set by the calling code.
 pub(crate) async fn post_json(url: &str, body: &Value) -> Result<Value, String> {
     let mut last = String::new();
-    for target in super::mirror::routes(url).await {
-        let attempt = retrying(&target, || {
-            let target = target.clone();
-            async move {
-                match client().post(&target).json(body).timeout(JSON_TIMEOUT).send().await {
-                    Ok(r) => read_json(&target, r).await,
-                    Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+    for route in super::mirror::routes(url).await {
+        for target in super::api_hosts::alternates(&route) {
+            let attempt = retrying(&target, || {
+                let target = target.clone();
+                async move {
+                    match api_or_plain(&target).post(&target).json(body).timeout(JSON_TIMEOUT).send().await {
+                        Ok(r) => read_json(&target, r).await,
+                        Err(e) => Err(Attempt::Retry(format!("{} — {}", net_err(&e), target))),
+                    }
+                }
+            })
+            .await;
+            match attempt {
+                Ok(v) => {
+                    super::api_hosts::note_success(&target);
+                    return Ok(v);
+                }
+                Err(e) => {
+                    let switch = super::api_hosts::failover_error(&e);
+                    last = e;
+                    if !switch {
+                        break;
+                    }
                 }
             }
-        })
-        .await;
-        match attempt {
-            Ok(v) => return Ok(v),
-            Err(e) => last = e,
         }
     }
     Err(last)
+}
+
+/// Requests under way: the address, what each is doing now and since when. A launch step that
+/// stands still names them in its report, so the log says which wait never ended (the choice of
+/// route, the answer, the disk) instead of a frozen bar with nothing behind it.
+static IN_FLIGHT: std::sync::Mutex<Option<Flights>> = std::sync::Mutex::new(None);
+
+/// Request id → (address, phase, since when).
+type Flights = std::collections::HashMap<u64, (String, &'static str, std::time::Instant)>;
+
+struct InFlight(u64);
+
+impl InFlight {
+    fn begin(url: &str, phase: &'static str) -> InFlight {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut all = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        all.get_or_insert_with(Default::default).insert(id, (shown_url(url).to_string(), phase, std::time::Instant::now()));
+        InFlight(id)
+    }
+
+    fn phase(&self, phase: &'static str) {
+        let mut all = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = all.as_mut().and_then(|m| m.get_mut(&self.0)) {
+            entry.1 = phase;
+            entry.2 = std::time::Instant::now();
+        }
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        if let Some(all) = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            all.remove(&self.0);
+        }
+    }
+}
+
+/// The longest waits among the requests under way, one per line: «phase N s address».
+pub(crate) fn in_flight_report(limit: usize) -> String {
+    let all = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut rows: Vec<(u64, &'static str, &String)> =
+        all.iter().flat_map(|m| m.values()).map(|(url, phase, at)| (at.elapsed().as_secs(), *phase, url)).collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let total = rows.len();
+    let mut out: Vec<String> = rows.into_iter().take(limit).map(|(secs, phase, url)| format!("{} {} s {}", phase, secs, url)).collect();
+    if total > limit {
+        out.push(format!("… and {} more", total - limit));
+    }
+    if out.is_empty() { "no requests".into() } else { out.join("; ") }
 }
 
 /// Unique per call: two downloads of the same destination — a duplicated library
@@ -1114,6 +1217,7 @@ async fn fetch_via(
     let _cleanup = PartGuard(part.clone());
     let mut last = String::new();
     let mut resume_from: u64 = 0;
+    let flight = InFlight::begin(url, "route");
     let mut routes = super::mirror::routes(url).await;
     if via.swap && routes.len() > 1 {
         routes.rotate_left(1);
@@ -1124,6 +1228,7 @@ async fn fetch_via(
             if !worth_another_round(&last) {
                 break;
             }
+            flight.phase("pause between rounds");
             tokio::time::sleep(round_pause(round)).await;
             if cancelled(cancel) {
                 return Err(CANCELLED.into());
@@ -1138,7 +1243,7 @@ async fn fetch_via(
             } else {
                 route.clone()
             };
-            match fetch_once(&target, &part, sum, size, cancel, resume_from, on, via.spare).await {
+            match fetch_once(&target, &part, sum, size, cancel, resume_from, on, via.spare, &flight).await {
                 Ok(()) => return publish(&part, dest, sum, size),
                 // A pause is not a failed attempt: everything that landed stays,
                 // whatever its size, and the same attempt picks up from there.
@@ -1185,6 +1290,7 @@ async fn fetch_via(
                 break;
             }
             if attempt < TRIES {
+                flight.phase("pause before retry");
                 tokio::time::sleep(retry_pause(attempt, &last)).await;
             }
             attempt += 1;
@@ -1338,10 +1444,12 @@ async fn fetch_once(
     resume_from: u64,
     on: Option<&Progress<'_>>,
     spare: bool,
+    flight: &InFlight,
 ) -> Result<(), String> {
     if cancelled(cancel) {
         return Err(CANCELLED.into());
     }
+    flight.phase(if spare { "response (spare pool)" } else { "response" });
     let mut req = if spare { spare_client() } else { client() }.get(url);
     if resume_from > 0 {
         req = req.header("Range", format!("bytes={}-", resume_from));
@@ -1367,7 +1475,9 @@ async fn fetch_once(
     // On a spinning disk only a few files are written at once, the connections stay as they were.
     // A small body is read first, so the wait for a place to write does not hold a connection
     // idle; a large one takes its place before the file is opened.
+    flight.phase("disk");
     let limited = diskgate::limited().await;
+    flight.phase("body");
     let mut early = Vec::new();
     if diskgate::buffers_body(limited, resp_len, resumed) {
         let mut drip = Drip::new();
@@ -1384,7 +1494,9 @@ async fn fetch_once(
             early.push(chunk);
         }
     }
+    flight.phase("write queue");
     let _writing = or_pause(diskgate::write_permit(), cancel).await?;
+    flight.phase("body");
     let mut file = if resumed {
         // Хеш считается по ходу закачки, поэтому уже лежащий кусок нужно
         // прогнать через него заново — это чтение с диска против повторной
