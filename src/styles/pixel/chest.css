@@ -105,9 +105,8 @@
 @media (prefers-reduced-motion: reduce) { .cs-miss-burst, .cs-miss-art { animation: none; } }
 
 /* Карточка ящика: цена и ×10 — две кнопки одной высоты; ×10 шире (там две цены). */
-.cs3-foot { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 8px; }
-.cs3-foot.is-one { grid-template-columns: minmax(0, 1fr); }
-.cs3-foot > .btn { width: 100%; gap: 6px; padding: 0 8px; }
+.cs3-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.cs3-foot > .btn { flex: 1 1 auto; gap: 6px; padding: 0 8px; }
 .cs3-x10-n { margin-right: 2px; font-weight: 900; }
 /* «×10 цена зачёркнутая»: в узкой плитке ящика (2560) без обрезки. */
 :root:root .btn.md.cs3-x10 { padding-inline: 10px; gap: 4px; }
@@ -134,7 +133,7 @@
 
 /* Бесплатный первый ящик: кнопка светится пиксельной каймой, сцена в цвет акцента. */
 .cs3.is-free .cs3-stage { background: color-mix(in srgb, var(--m-accent) 26%, var(--m-inset)); }
-.cs3-free { position: relative; isolation: isolate; display: block; }
+.cs3-free { position: relative; isolation: isolate; display: block; flex: 1 1 auto; }
 .cs3-free > .btn { width: 100%; gap: 8px; }
 .cs3-free::before {
   content: ''; position: absolute; inset: -4px; z-index: -1; background: var(--m-accent); opacity: 0.35;
@@ -160,4 +159,4 @@
 
 /* 07.10.2026: гарантия — не поверх сундука, а под ним по центру; цены ×10 на узких карточках — второй строкой. */
 .cs3-guar { position: relative; top: auto; left: auto; align-self: center; margin: -4px auto 2px; max-width: calc(100% - 16px); }
-@media (max-width: 1240px) { .cs3-foot { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1240px) { .cs3-foot { flex-direction: column; } }

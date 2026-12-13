@@ -19,6 +19,7 @@ import { useGifts } from '../state/gifts'
 import { useGiftFor } from '../state/giftFor'
 import { usePayQr } from '../lib/payQr'
 import { lateMount, lazyHost, lazyHostWith } from '../lib/lateMount'
+import { isLinuxDesktop } from '../lib/renderGate'
 
 /*
  * Окна и подвалы, которые открываются не в каждом сеансе. Их код — отдельные
@@ -110,3 +111,5 @@ export const LobbyKeeper = lazyHost(
   () => import('./lobby/LobbyKeeper').then((m) => ({ default: m.LobbyKeeper })),
   () => useUi((s) => s.screen === 'play'),
 )
+
+export const ResizeEdges = lazyHost(() => import('./ResizeEdges').then((m) => ({ default: m.ResizeEdges })), isLinuxDesktop)

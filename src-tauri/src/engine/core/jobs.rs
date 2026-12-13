@@ -19,6 +19,12 @@ const RATE_WINDOW: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub(crate) fn count_downloaded(bytes: usize) {
     DOWNLOADED.fetch_add(bytes as u64, Ordering::Relaxed);
+    count_into_step(bytes);
+}
+
+/// Bytes of an answer read into memory (a version description, an asset index): the step that asked
+/// for them is moving, but they are not a file download the speed next to the installs shows.
+pub(crate) fn count_into_step(bytes: usize) {
     let _ = METER.try_with(|m| m.fetch_add(bytes as u64, Ordering::Relaxed));
 }
 
