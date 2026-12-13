@@ -33,6 +33,18 @@ export function deviceTier(p: DeviceProfile): DeviceTier {
  * honour on this tier. Infinity means no extra cap, so high-end rendering keeps
  * its native density and looks byte-identical to before.
  */
+/// A full-window canvas is repainted 30–60 times a second while the lobby animates, and the window can be a 4K screen at 1.5x:
+/// 5760x3240 is 18.7 M pixels, twice (the field and its sparks). Past this many pixels per canvas the scale goes down instead of the cost up
+/// (pixel art is drawn on a grid and stretched by CSS, so the picture does not change, only the buffer does).
+export const FIELD_MAX_PIXELS = 4_200_000
+
+/** The pixel ratio of a full-window canvas: the screen's, capped by tier and by the pixel budget. Never below 0.5. */
+export function fieldPixelRatio(cssW: number, cssH: number, screenRatio: number, tier: DeviceTier, lite = false): number {
+  const wanted = lite ? 1 : Math.min(screenRatio || 1, 1.5, maxCanvasPixelRatio(tier))
+  const budget = Math.sqrt(FIELD_MAX_PIXELS / Math.max(1, cssW * cssH))
+  return Math.max(0.5, Math.min(wanted, budget))
+}
+
 export function maxCanvasPixelRatio(tier: DeviceTier): number {
   if (tier === 'low') return 1
   if (tier === 'mid') return 1.5

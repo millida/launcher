@@ -3,7 +3,6 @@ import { api } from '../lib/api'
 import { setScreen } from './ui'
 import { plural } from '../lib/format'
 import { formatFixed, t } from '../i18n'
-import { TIERS_SECTION_PUBLIC } from '../lib/tiersSection'
 
 export type Board = 'week' | 'month' | 'all' | 'streak'
 export const BOARDS: { key: Board; readonly name: string }[] = [
@@ -40,9 +39,6 @@ const FRESH_MS = 5 * 60_000
 
 interface State {
   board: Board
-  /** Вкладка «PvP-тир» поверх досок: свои данные, не /launcher/top (11.10.2026). */
-  tiers: boolean
-  setTiers: (on: boolean) => void
   views: Partial<Record<Board, BoardView>>
   at: Partial<Record<Board, number>>
   loading: Partial<Record<Board, boolean>>
@@ -55,15 +51,12 @@ interface State {
 
 export const useBoards = create<State>((set, get) => ({
   board: 'week',
-  // Тир-лист — главный топ (владелец 11.10.2026), часы и огоньки — фоном.
-  tiers: TIERS_SECTION_PUBLIC,
-  setTiers: (tiers) => set({ tiers }),
   views: {},
   at: {},
   loading: {},
   failed: {},
   setBoard: (board) => {
-    set({ board, tiers: false })
+    set({ board })
     void get().load(board)
   },
   load: async (b, force = false) => {
@@ -88,10 +81,9 @@ export const useBoards = create<State>((set, get) => ({
     }),
 }))
 
-/** Открыть экран досок на нужной (огонь серии → «Огоньки», место недели → «Неделя», тир → «PvP-тир»). */
-export function openTop(board: Board | 'tiers') {
-  if (board === 'tiers') useBoards.getState().setTiers(TIERS_SECTION_PUBLIC)
-  else useBoards.getState().setBoard(board)
+/** Открыть экран досок на нужной (огонь серии → «Огоньки», место недели → «Неделя»). */
+export function openTop(board: Board) {
+  useBoards.getState().setBoard(board)
   setScreen('top')
 }
 

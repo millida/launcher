@@ -64,6 +64,12 @@ Millida Launcher распространяется под [GPL-3.0-only](LICENSE)
   [skin3d](https://github.com/cosmic-fi/skin3d) и
   [skinview-utils](https://github.com/bs-community/skinview-utils) — все под **MIT**.
 
+- `src/lib/qrcodegen.ts` — TypeScript-версия
+  [QR-Code-generator](https://github.com/nayuki/QR-Code-generator) (Project Nayuki),
+  лицензия **MIT**, текст лицензии сохранён в шапке файла. Рисует QR-код оплаты СБП.
+  Отличия от upstream: пространства имён переделаны в ES-модуль (`QrCode.Ecc` и
+  `QrSegment.Mode` стали верхнеуровневыми `Ecc` и `Mode`), логика не менялась.
+
 ## Шрифты
 
 Все три шрифта в `public/fonts/` — под **SIL Open Font License 1.1**, полный текст

@@ -134,12 +134,25 @@ pub(crate) fn exit_of(status: &std::process::ExitStatus) -> String {
 
 /// Сводка первой строкой, полный хвост лога — ниже. Сводка: код и одна-две
 /// строки с ошибкой; домашняя папка свёрнута в `~`.
+/// Java 8 не нашла класс агента скинов: путь к нему с нелатинскими буквами (authlib.rs, needs_ascii_agent).
+pub(crate) const JAVA8_AGENT_PATH: &str =
+    "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки";
+
+pub(crate) fn java8_agent_path_failed(log: &str) -> bool {
+    log.contains("authlibinjector.Premain") && log.to_ascii_lowercase().contains("processing of -javaagent failed")
+}
+
 pub(crate) fn early_exit_message(code: Option<i32>, log: &str) -> String {
     let lines: Vec<&str> = log.lines().filter(|l| !is_noise(l)).collect();
     let tail: Vec<&str> = lines.iter().rev().take(TAIL_LINES).rev().copied().collect();
     let mut key: Vec<&str> = vec![];
+    // Причина известна — одна понятная строка вместо стектрейса.
+    let java8_agent = java8_agent_path_failed(log);
+    if java8_agent {
+        key.push(JAVA8_AGENT_PATH);
+    }
     for (i, l) in lines.iter().enumerate() {
-        if key.len() >= KEY_LINES {
+        if java8_agent || key.len() >= KEY_LINES {
             break;
         }
         if !is_key(l) {
@@ -203,10 +216,10 @@ const JDK_CLASS_PREFIXES: [&str; 11] = [
 ];
 
 const CLASS_FORMAT_HEADS: [&str; 4] = [
-    "java.lang.ClassFormatError: Incompatible magic value ",
-    "Caused by: java.lang.ClassFormatError: Incompatible magic value ",
-    "java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: Incompatible magic value ",
-    "Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: Incompatible magic value ",
+    "java.lang.ClassFormatError: ",
+    "Caused by: java.lang.ClassFormatError: ",
+    "java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: ",
+    "Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ClassFormatError: ",
 ];
 
 pub(crate) fn corrupted_class_library(log: &str) -> bool {
@@ -219,9 +232,10 @@ pub(crate) fn corrupted_class_library(log: &str) -> bool {
         CLASS_FORMAT_HEADS
             .iter()
             .find_map(|head| thrown.strip_prefix(head))
+            .and_then(|reason| reason.strip_prefix("Incompatible magic value ").or_else(|| reason.strip_prefix("Unknown constant tag ")))
             .and_then(|rest| rest.split_once(" in class file "))
             .is_some_and(|(value, class)| {
-                value.bytes().all(|b| b.is_ascii_digit()) && JDK_CLASS_PREFIXES.iter().any(|p| class.starts_with(p))
+                !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) && JDK_CLASS_PREFIXES.iter().any(|p| class.starts_with(p))
             })
     })
 }
@@ -329,6 +343,16 @@ mod tests {
     }
 
     #[test]
+    fn java_8_failing_the_agent_on_a_non_latin_path_is_named() {
+        let log = "Exception in thread \"main\" java.lang.ClassNotFoundException: moe.yushi.authlibinjector.Premain\n\
+                   \tat java.net.URLClassLoader.findClass(URLClassLoader.java:387)\n\
+                   FATAL ERROR in native method: processing of -javaagent failed\n";
+        let msg = early_exit_message(Some(1), log);
+        assert_eq!(msg.lines().next().unwrap(), format!("Игра не запустилась (код 1): {}", JAVA8_AGENT_PATH), "{msg}");
+        assert!(!java8_agent_path_failed("FATAL ERROR in native method: processing of -javaagent failed"), "another agent is not ours");
+    }
+
+    #[test]
     fn windows_status_is_shown_in_hex_with_advice() {
         let msg = early_exit_message(Some(-1073741819), "");
         assert!(msg.starts_with("Игра не запустилась (код 0xC0000005 — нарушение доступа к памяти"), "{msg}");
@@ -404,6 +428,8 @@ mod tests {
             ("<griefer> Caused by: java.lang.ClassFormatError: Incompatible magic value 1 in class file java/awt/Toolkit", false),
             ("java.lang.ClassFormatError: Incompatible magic value hello in class file java/awt/Toolkit", false),
             ("Caused by: java.lang.ClassFormatError: Incompatible magic value 4081697695 in class file jdk/nio/zipfs/ZipFileSystemProvider", true),
+            ("java.lang.ClassFormatError: Unknown constant tag 0 in class file jdk/nio/zipfs/ZipFileSystem$Entry", true),
+            ("java.lang.ClassFormatError: Unknown constant tag 0 in class file my/mod/Entry", false),
             ("Caused by: java.lang.ClassFormatError: Incompatible magic value 2735932024 in class file net/gudenau/lib/unsafe/Unsafe", false),
             ("java.lang.ClassFormatError: Incompatible magic value 1 in class file com/sun/jna/Native", false),
             ("java.lang.NoClassDefFoundError: Could not initialize class javax.imageio.ImageIO", false),

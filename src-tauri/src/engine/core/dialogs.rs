@@ -95,7 +95,7 @@ pub fn reveal_saved_file(path: &str) -> Result<(), String> {
     if !file.is_file() {
         return Err("Файл удалён или перемещён".into());
     }
-    tauri_plugin_opener::reveal_item_in_dir(&file).map_err(|e| format!("Не удалось открыть папку: {}", e))
+    super::paths::reveal_in_folder(&file)
 }
 
 #[cfg(test)]

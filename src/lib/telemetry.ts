@@ -10,6 +10,7 @@ import { errorCode, scrubText } from './telemetryPrivacy'
 import { classifyError, type ErrorKind } from './errorKind'
 import { readPref, writePref } from './prefs'
 import { noted } from './noted'
+import { apiFetch } from './net/apiOrigins'
 
 export type TelemetryEventType =
   | 'app_start'
@@ -28,17 +29,19 @@ export type TelemetryEventType =
   | 'skin_apply'
   | 'account_link'
   | 'hosting_open'
+  | 'hosting_create'
   | 'pvp_client_open'
   | 'hosting_action'
   | 'rating_open'
   | 'store_open'
   | 'pack_buy_click'
-  | 'shortfall_shown'
-  | 'shortfall_click'
   | 'pack_picker_open'
   | 'pack_bought'
   | 'pay_step_open'
   | 'pay_step_done'
+  | 'pay_item_open'
+  | 'pay_item_done'
+  | 'pay_qr_open'
   | 'afford_notice_shown'
   | 'afford_notice_click'
   | 'ui_click'
@@ -193,7 +196,7 @@ async function postForget(body: { installId: string }): Promise<void> {
     await millidaApi('/launcher/telemetry/forget', 'POST', body)
     return
   }
-  const res = await fetch(LAUNCHER_API + '/launcher/telemetry/forget', {
+  const res = await apiFetch(LAUNCHER_API + '/launcher/telemetry/forget', {
     method: 'POST',
     headers: apiHeaders(),
     body: JSON.stringify(body),
@@ -314,7 +317,7 @@ async function send(events: QueuedEvent[]): Promise<void> {
     await millidaApi(TELEMETRY_PATH, 'POST', payload)
     return
   }
-  const res = await fetch(LAUNCHER_API + TELEMETRY_PATH, {
+  const res = await apiFetch(LAUNCHER_API + TELEMETRY_PATH, {
     method: 'POST',
     headers: apiHeaders(),
     body: JSON.stringify(payload),
@@ -464,7 +467,7 @@ export async function liveBeat(
     return
   }
   try {
-    await fetch(LAUNCHER_API + '/launcher/heartbeat', {
+    await apiFetch(LAUNCHER_API + '/launcher/heartbeat', {
       method: 'POST',
       headers: apiHeaders(),
       body: JSON.stringify(payload),

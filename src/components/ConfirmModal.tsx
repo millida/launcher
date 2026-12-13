@@ -1,3 +1,4 @@
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { useConfirm } from '../state/confirm'
 import { backdropClose } from '../lib/dismiss'
@@ -39,6 +40,7 @@ export function ConfirmModal() {
       {...backdropClose(() => close('dismiss'))}
     >
       <div className="modal mw-xs">
+        <ModalX onClick={() => close('dismiss')} />
         <h3>{title}</h3>
         <div className="sub" style={{ marginTop: '6px' }}>
           {message}

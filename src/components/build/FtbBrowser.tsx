@@ -1,3 +1,4 @@
+import { ModalX } from '../ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ftbInstall, ftbSearch } from '../../ipc/commands'
@@ -60,6 +61,7 @@ export function FtbBrowser({ onClose, onInstalled }: { onClose: () => void; onIn
   return createPortal(
     <div className="modal-bg open vis" style={{ zIndex: 960 }} {...backdropClose(() => !busy && onClose())}>
       <div className="modal mw-md">
+        <ModalX onClick={onClose} disabled={!!busy} />
         <h3>Feed The Beast</h3>
         <label className="input bpg-search">
           <Icon id="i-search" />

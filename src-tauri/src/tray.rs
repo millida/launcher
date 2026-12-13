@@ -186,6 +186,7 @@ fn quit(app: &AppHandle) {
         crate::mark_exiting();
         let h = app.clone();
         tauri::async_runtime::spawn(async move {
+            crate::engine::refresh_staged(&h).await;
             let probe = h.clone();
             // Checking the file's signature reads the whole installer: not on the event thread.
             let started = tauri::async_runtime::spawn_blocking(move || crate::engine::install_staged_on_exit(&probe)).await;

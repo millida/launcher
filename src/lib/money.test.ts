@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { useI18n, type Locale } from '../i18n'
 import {
   canAfford,
+  formatCompactRub,
   formatMoney,
   goodsQuote,
   isMoneyView,
@@ -272,4 +273,17 @@ test('a rupee view tops up in dollars: the account holds rubles or dollars only'
   const view: MoneyView = { ...account('USD', 0), displayCurrency: 'INR' }
   expect(topupFor(45000, view)).toEqual({ currency: 'USD', amountMinor: 500 })
   expect(shortfallOf(PLUS_INR, view)).toEqual({ displayCurrency: 'USD', missingMinor: 234, missingKopecks: 21000, topup: { currency: 'USD', amountMinor: 234 } })
+})
+
+test('formatCompactRub keeps the header wallet short', () => {
+  const n = (s: string) => s.replace(/\u00a0|\u202f/g, ' ')
+  expect(n(formatCompactRub(870, 'ru'))).toBe('870 ₽')
+  expect(n(formatCompactRub(9870, 'ru'))).toBe('9 870 ₽')
+  expect(n(formatCompactRub(10000, 'ru'))).toBe('10 тыс ₽')
+  expect(n(formatCompactRub(12345, 'ru'))).toBe('12,3 тыс ₽')
+  expect(n(formatCompactRub(154000, 'ru'))).toBe('154 тыс ₽')
+  expect(n(formatCompactRub(999999, 'ru'))).toBe('999 тыс ₽')
+  expect(n(formatCompactRub(1000000, 'ru'))).toBe('1 млн ₽')
+  expect(n(formatCompactRub(1234567, 'ru'))).toBe('1,2 млн ₽')
+  expect(n(formatCompactRub(250000000, 'ru'))).toBe('250 млн ₽')
 })

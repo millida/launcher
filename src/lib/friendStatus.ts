@@ -18,6 +18,7 @@ export const seenAgo = (lastSeen?: number | null, now?: number): string =>
   lastSeen ? formatRelative(lastSeen > 1e12 ? lastSeen : lastSeen * 1000, undefined, now) : ''
 
 export function statusText(f: Friend, now?: number): string {
+  if (f.room?.name) return t('В комнате {name}', { name: f.room.name })
   if (f.playing) {
     const where = shownServerName(f.serverName, friendServer(f))
     if (where) return t('В игре · {where}', { where })

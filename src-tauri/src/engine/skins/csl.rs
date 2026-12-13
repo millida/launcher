@@ -196,6 +196,27 @@ fn absent_action(switch_on: bool, disabled_copy: bool, installed_before: bool) -
     }
 }
 
+/// The pinned CustomSkinLoader 15.0.1 patches SkinManager by bytecode protocol, and the
+/// game reworked it in 26.3: «Patch 'customskinloader:skin-manager-patch…' matched protocol
+/// 777 but did not modify any bytecode», a crash on every start (TheVazik, 07.12.2026).
+/// Such a game gets no CustomSkinLoader from the launcher; the Millida mod shows the skin.
+pub fn csl_fits_game(game_version: &str) -> bool {
+    let mut parts = game_version.split(['.', '-']);
+    let major = parts.next().and_then(|p| p.parse::<u32>().ok());
+    let minor = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+    match major {
+        Some(1) | None => true,
+        Some(26) => minor < 3,
+        Some(_) => false,
+    }
+}
+
+/// A launcher copy left in a build of such a game from before: it would crash the start.
+pub fn drop_unfit_csl(profile: &str) -> bool {
+    let jar = profile_dir(profile).join("mods").join(CSL_JAR);
+    jar.exists() && std::fs::remove_file(&jar).is_ok()
+}
+
 /// Modded profiles only: vanilla has nowhere to load a mod from.
 /// `licensed` means the launch runs on a Mojang account: only then may Mojang
 /// answer for this nickname — for a Millida or offline account the same name
@@ -390,8 +411,14 @@ pub(crate) fn millida_mod_on(profile: &str) -> bool {
     millida_mod_on_in(&profile_dir(profile))
 }
 
+/// Only the launcher writes the marker, and always with the reason (`off` or `removed`). An empty
+/// or unknown one was left by hand while testing a build (09.12.2026: an empty marker from 30.11 kept
+/// the mod out of the owner's build for good, and a stale hand-dropped jar loaded instead).
 fn millida_mod_on_in(dir: &std::path::Path) -> bool {
-    !dir.join(MILLIDA_OPTOUT).exists()
+    match std::fs::read(dir.join(MILLIDA_OPTOUT)) {
+        Ok(why) => !matches!(why.trim_ascii(), b"off" | b"removed"),
+        Err(_) => true,
+    }
 }
 
 fn player_opt_out(profile: &str, why: &[u8]) {
@@ -440,7 +467,8 @@ pub fn skin_mod_state(profile: &str) -> Value {
         "present": mods.join(CSL_JAR).exists(),
         "conflict": skin_owning_mod(&mods),
         "offReason": skin_mod_off_reason(profile),
-        "quarantine": quarantined_mod_version(profile)
+        "quarantine": quarantined_mod_version(profile),
+        "millidaOn": millida_mod_on(profile)
     })
 }
 
@@ -494,6 +522,13 @@ pub fn in_game_skin_blocker(loader: &str, online: bool, want_skin: bool) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pinned_csl_is_not_put_into_games_it_cannot_patch() {
+        for (v, fits) in [("1.21.11", true), ("1.20.1", true), ("26.1.1", true), ("26.2", true), ("26.3", false), ("26.3.1", false), ("27.1", false), ("b1.7.3", true)] {
+            assert_eq!(csl_fits_game(v), fits, "{v}");
+        }
+    }
 
     /// A pack's own CustomSkinLoader switched off or deleted by the player is a
     /// «no» like the launcher's copy, whatever the file is called.
@@ -750,13 +785,14 @@ mod tests {
         let root = std::env::temp_dir().join(format!("millida-mod-switch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         type Case = (&'static str, Option<&'static str>, Option<&'static str>, Option<&'static str>, bool, &'static str);
-        let cases: [Case; 6] = [
+        let cases: [Case; 7] = [
             ("fresh", None, None, None, true, "an untouched build gets the mod"),
             ("csl-removed", Some(r#"{"skinMod":"off","skinModInstalled":false}"#), Some("removed"), None, true, "18.10: the launcher wrote this itself when the Millida mod had replaced its CustomSkinLoader copy; after 2.0.232 such builds lost Millida skins on every server"),
             ("csl-crash", Some(r#"{"skinMod":"off"}"#), Some("crash"), None, true, "CustomSkinLoader crashing the game says nothing about the Millida mod"),
             ("csl-off-legacy", Some(r#"{"skinMod":"off"}"#), Some("off"), None, true, "an old switch that only ever controlled CustomSkinLoader"),
             ("player-off", Some(r#"{"skinMod":"off"}"#), Some("off"), Some("off"), false, "17.10: switched off by the player in the build settings or the mods list stays off"),
             ("player-removed", None, None, Some("removed"), false, "the player deleted the Millida jar from the mods list, even if an older build rewrote the settings"),
+            ("hand-empty", None, None, Some(""), true, "09.12: an empty marker left by hand while testing is not the player's refusal"),
         ];
         for (name, settings, csl_marker, mod_marker, want, why) in cases {
             let dir = root.join(name);

@@ -205,7 +205,7 @@ export function WorkshopBlock({
   return (
     <div className="card sh-block sh-work" id="shop-work" data-section="workshop">
       <Head title={t('Осколки')}>
-        <Timer to={data.workshop.rotatesAt} label={t('Новые через')} />
+        {data.workshop.rotatesAt ? <Timer to={data.workshop.rotatesAt} label={t('Новые через')} /> : null}
       </Head>
       <div className="sh-work-how">
         <span className="sh-work-eq" aria-label={t('Осколки меняются на фрагменты вещей')}>

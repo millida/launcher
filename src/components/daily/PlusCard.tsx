@@ -1,3 +1,4 @@
+import { ModalX } from '../ModalX'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
@@ -58,14 +59,12 @@ export function PlusCard({ cols }: { cols: TrackCol[] }) {
   return createPortal(
     <div className={'modal-bg open pc-bg' + (vis ? ' vis' : '')} {...backdropClose(close)}>
       <div className="modal pc" role="dialog" aria-modal="true" aria-label={t('Подписка PLUS')}>
+        <ModalX onClick={close} />
         <div className="pc-head">
           <span className="pc-tag">
             <Icon id="i-crown" />
             PLUS
           </span>
-          <button className="icon-btn pc-x" aria-label={t('Закрыть')} data-track="close" onClick={close}>
-            <Icon id="i-x" />
-          </button>
         </div>
 
         <div className="pc-price">

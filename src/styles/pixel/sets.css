@@ -153,3 +153,5 @@
 :root:root .sl-cell { --px-n: 4px; clip-path: var(--px-4); }
 .sl-cell.is-miss { opacity: 0.4; }
 .ch-sub { margin: 4px 0 10px; }
+.sv-guest { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; background-color: var(--m-surface-2); }
+.sv-guest h2 { margin: 0; font: 900 22px/1.15 var(--m-font); }

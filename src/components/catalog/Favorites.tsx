@@ -17,7 +17,7 @@ export function FavoritesPane({ onOpenPack, onBrowse }: { onOpenPack?: (slug: st
   const active = only && groups.some((g) => g.slug === only) ? only : null
   const shown = active ? items.filter((e) => e.section === active) : items
   if (!items.length)
-    return <CatalogNotice note={{ icon: 'i-star', title: t('В избранном пусто'), action: { label: t('Открыть моды'), primary: true, onClick: onBrowse } }} />
+    return <CatalogNotice note={{ icon: 'i-star', title: t('Поищем моды?'), action: { label: t('Найти моды'), primary: true, onClick: onBrowse } }} />
   return (
     <div className="mr-main cat-favorites">
       <header className="mr-head">

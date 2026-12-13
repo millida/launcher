@@ -3,7 +3,7 @@ import { useUi } from '../state/ui'
 import type { ScreenId } from '../state/ui'
 import { ACCENT_EVENT, accentBase, shade, type AccentChange } from '../lib/accent'
 import { gpuLite } from '../lib/gpuLite'
-import { currentDeviceTier, maxCanvasPixelRatio } from '../lib/deviceTier'
+import { currentDeviceTier, fieldPixelRatio } from '../lib/deviceTier'
 import { TAB_WAVE_FLASH_MS, tabTransitionMs, waveFrontMs } from '../state/viewPrefs'
 
 /**
@@ -32,7 +32,6 @@ const TONE: Record<ScreenId, [string, string]> = {
   skins: ['#1c5a8f', '#4cb8f5'],
   friends: ['#2d2f6b', '#7b82ff'],
   top: ['#7a4a06', '#f2b23a'],
-  pvp: ['#7a1f12', '#ff6b3d'],
   chat: ['#2d2f6b', '#7b82ff'],
   hosting: ['#0f5a3a', '#35d49a'],
   settings: ['#23272b', '#5d6670'],
@@ -52,9 +51,9 @@ export function ScreenWave() {
     const dissolveMs = waveFrontMs(tabTransitionMs())
     if (!cv || !ctx || dissolveMs <= 0 || gpuLite() || matchMedia('(prefers-reduced-motion: reduce)').matches) return
     // Full-screen transition canvas: weak devices cap dpr, high-end unchanged.
-    const dpr = Math.min(window.devicePixelRatio || 1, maxCanvasPixelRatio(currentDeviceTier()))
     const w = window.innerWidth
     const h = window.innerHeight
+    const dpr = fieldPixelRatio(w, h, window.devicePixelRatio || 1, currentDeviceTier())
     cv.width = Math.round(w * dpr)
     cv.height = Math.round(h * dpr)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
