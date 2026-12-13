@@ -134,12 +134,25 @@ pub(crate) fn exit_of(status: &std::process::ExitStatus) -> String {
 
 /// Сводка первой строкой, полный хвост лога — ниже. Сводка: код и одна-две
 /// строки с ошибкой; домашняя папка свёрнута в `~`.
+/// Java 8 не нашла класс агента скинов: путь к нему с нелатинскими буквами (authlib.rs, needs_ascii_agent).
+pub(crate) const JAVA8_AGENT_PATH: &str =
+    "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки";
+
+pub(crate) fn java8_agent_path_failed(log: &str) -> bool {
+    log.contains("authlibinjector.Premain") && log.to_ascii_lowercase().contains("processing of -javaagent failed")
+}
+
 pub(crate) fn early_exit_message(code: Option<i32>, log: &str) -> String {
     let lines: Vec<&str> = log.lines().filter(|l| !is_noise(l)).collect();
     let tail: Vec<&str> = lines.iter().rev().take(TAIL_LINES).rev().copied().collect();
     let mut key: Vec<&str> = vec![];
+    // Причина известна — одна понятная строка вместо стектрейса.
+    let java8_agent = java8_agent_path_failed(log);
+    if java8_agent {
+        key.push(JAVA8_AGENT_PATH);
+    }
     for (i, l) in lines.iter().enumerate() {
-        if key.len() >= KEY_LINES {
+        if java8_agent || key.len() >= KEY_LINES {
             break;
         }
         if !is_key(l) {
@@ -327,6 +340,16 @@ mod tests {
         assert_eq!(first, "Игра не запустилась (код 1): Unrecognized option: -p", "{msg}");
         assert!(!msg.contains("[authlib-injector] [INFO]"), "шум агента не уезжает даже в хвост: {msg}");
         assert!(msg.contains("Could not create the Java Virtual Machine"), "полный хвост остаётся для экрана");
+    }
+
+    #[test]
+    fn java_8_failing_the_agent_on_a_non_latin_path_is_named() {
+        let log = "Exception in thread \"main\" java.lang.ClassNotFoundException: moe.yushi.authlibinjector.Premain\n\
+                   \tat java.net.URLClassLoader.findClass(URLClassLoader.java:387)\n\
+                   FATAL ERROR in native method: processing of -javaagent failed\n";
+        let msg = early_exit_message(Some(1), log);
+        assert_eq!(msg.lines().next().unwrap(), format!("Игра не запустилась (код 1): {}", JAVA8_AGENT_PATH), "{msg}");
+        assert!(!java8_agent_path_failed("FATAL ERROR in native method: processing of -javaagent failed"), "another agent is not ours");
     }
 
     #[test]

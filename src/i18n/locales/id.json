@@ -7480,5 +7480,7 @@
   "Создать профиль": "Buat profil",
   "Где взять игру": "Dapatkan game",
   "Открыть семью": "Buka keluarga",
-  "Открыть Xbox": "Buka Xbox"
+  "Открыть Xbox": "Buka Xbox",
+  "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки": "Java 8 tidak dapat memuat agen skin dari folder yang namanya berisi huruf non-Latin. Pilih Java 17 di pengaturan modpack",
+  "Загрузка стоит {0} мин — время ожидания истекло. Нажми «Играть» ещё раз": "Unduhan macet selama {0} menit — waktu tunggu habis. Tekan “Main” sekali lagi"
 }

@@ -7476,5 +7476,7 @@
   "Создать профиль": "Profil oluştur",
   "Где взять игру": "Oyunu edin",
   "Открыть семью": "Aileyi aç",
-  "Открыть Xbox": "Xbox'ı aç"
+  "Открыть Xbox": "Xbox'ı aç",
+  "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки": "Java 8, adında Latin olmayan harfler bulunan bir klasörden skin ajanını yükleyemedi. Mod paketi ayarlarında Java 17'yi seç",
+  "Загрузка стоит {0} мин — время ожидания истекло. Нажми «Играть» ещё раз": "İndirme {0} dakikadır duruyor — bekleme süresi doldu. “Oyna”ya tekrar bas"
 }

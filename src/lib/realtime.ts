@@ -22,6 +22,7 @@ import {
   presenceRollback,
   readRealtimeGrant,
   realtimeTokenPath,
+  reconnectFloorMs,
   type RealtimeGrant,
   type RealtimeTopic,
   type RelayMessage,
@@ -279,8 +280,8 @@ async function open(who: string) {
       if (!next.enabled) throw new UnauthorizedError('realtime disabled')
       return next.token
     },
-    // Every launcher reconnects after a server restart; a wide backoff keeps that from becoming a wave.
-    minReconnectDelay: 2_000,
+    // Every launcher reconnects after a server restart; a floor drawn per launcher and a wide backoff keep that from becoming a wave.
+    minReconnectDelay: reconnectFloorMs(),
     maxReconnectDelay: 300_000,
   })
   c.on('connected', () => {

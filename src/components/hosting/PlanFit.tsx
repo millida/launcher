@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { useT } from '../../i18n'
+import { planTitle } from '../../lib/planTitle'
 import { marketFit, meterFor, planTopOf, PLAYER_STEPS, PLAYERS_TOP, type MeterUse, type PlanMode, type PlanTop } from '../../lib/hostingPlanNorms'
 import { fromPrice, type PlanView } from '../../lib/hostingPlans'
 import { PlanIcon, type PlanIconName } from './PlanIcon'
@@ -224,7 +225,7 @@ export function PlanFit({
                       ) : null}
                       <span className="pf-head">
                         <img src={planBlockSrc(p.code)} alt="" width={40} height={40} draggable={false} />
-                        <span className="pf-ram">{p.name}</span>
+                        <span className="pf-ram">{planTitle(p.name, t)}</span>
                         <FromPrice p={p} />
                       </span>
                       <span className="pf-rows">

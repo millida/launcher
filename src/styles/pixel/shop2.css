@@ -592,6 +592,8 @@
 }
 
 .bs-art .rar-chip { z-index: 2; left: 12px; bottom: 12px; height: 26px; font-size: 14px; padding: 0 10px; }
+/* Крестик и меню окна стоят справа сверху: значок загрузки модели — в свободный правый нижний угол (portal 3efdea30). */
+.bs-art .sv-stage-load { top: auto; bottom: 18px; right: 18px; }
 
 .bs-art[hidden] { display: none; }
 

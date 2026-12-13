@@ -326,7 +326,7 @@ import { useSlidingSegs } from './lib/slidingSegs'
 import { adoptRunningGame, beatAfterReconnect, gameSession, gameWindowNever, gameWindowShown, heartbeat, launchInProgress, ramMbFor, reconcileGameSession, setGameSession, updateSessionServer } from './lib/launch'
 import { POLL_BASE_MS, pollIntervalFrom } from './lib/pollPace'
 import { retryAfterFrom } from './lib/net/backoff'
-import { catchUpDelayMs, fallbackDelayMs, friendsPollDelayMs, friendsPollWait, pokeGate, safetyRefresh } from './lib/realtimePace'
+import { beatFallbackDelayMs, catchUpDelayMs, fallbackDelayMs, friendsPollDelayMs, friendsPollWait, pokeGate, safetyRefresh } from './lib/realtimePace'
 import {
   isPresenceTracked,
   isRealtimeLive,
@@ -794,7 +794,7 @@ export function App() {
         if (isPresenceTracked()) return
         lastBeat = Date.now()
         void reconcileGameSession().then(() => heartbeat('lobby'))
-      }, 10_000 + fallbackDelayMs())
+      }, beatFallbackDelayMs())
     })
     void syncRunningGame().then(adoptRunningGame)
     let unlisten: (() => void) | null = null

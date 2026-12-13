@@ -7476,5 +7476,7 @@
   "Создать профиль": "Vytvoriť profil",
   "Где взять игру": "Zohnať hru",
   "Открыть семью": "Otvoriť rodinu",
-  "Открыть Xbox": "Otvoriť Xbox"
+  "Открыть Xbox": "Otvoriť Xbox",
+  "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки": "Java 8 nenačítala agenta skinov z priečinka s nelatinskými písmenami v názve. Vyber Java 17 v nastaveniach balíka",
+  "Загрузка стоит {0} мин — время ожидания истекло. Нажми «Играть» ещё раз": "Sťahovanie stojí {0} min — čas čakania vypršal. Stlač znova „Hrať“"
 }

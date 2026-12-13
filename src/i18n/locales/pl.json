@@ -7476,5 +7476,7 @@
   "Создать профиль": "Utwórz profil",
   "Где взять игру": "Zdobądź grę",
   "Открыть семью": "Otwórz rodzinę",
-  "Открыть Xbox": "Otwórz Xbox"
+  "Открыть Xbox": "Otwórz Xbox",
+  "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки": "Java 8 nie wczytała agenta skinów z folderu z nielacińskimi literami w nazwie. Wybierz Java 17 w ustawieniach paczki",
+  "Загрузка стоит {0} мин — время ожидания истекло. Нажми «Играть» ещё раз": "Pobieranie stoi od {0} min — przekroczono czas oczekiwania. Naciśnij „Graj” ponownie"
 }

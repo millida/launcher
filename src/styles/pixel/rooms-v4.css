@@ -121,6 +121,7 @@
 .rmw .rooms-field .input { height: 44px; }
 .rmw-nav { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; }
 .rmw-next { margin-inline-start: auto; }
+.rmw-nav-end { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 .rmw-mine { margin-inline-start: 8px; }
 .rmw-done { align-items: center; justify-content: center; text-align: center; }
 .rmw-done svg.rmw-done-ico { width: 64px; height: 64px; color: var(--m-accent); }

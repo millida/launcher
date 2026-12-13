@@ -5,6 +5,7 @@ import { Icon } from './Icon'
 import { deviceFingerprint } from '../lib/deviceFingerprint'
 import { api } from '../lib/api'
 import { track } from '../lib/telemetry'
+import { planTitle } from '../lib/planTitle'
 import { getMillidaAccount } from '../state/accounts'
 import { showToast } from '../state/ui'
 import { uiConfirm } from '../state/confirm'
@@ -327,7 +328,7 @@ export function HostPlanPicker({
       !isFree &&
       !short &&
       !(await uiConfirm(sum ? t('{price} спишем с кошелька Millida.', { price: sum }) : t('{price} в месяц спишем с кошелька Millida.', { price: hostingPlanPrice(p.code) ?? '' }), {
-        title: t('Тариф «{name}»', { name: p.name }),
+        title: t('Тариф «{name}»', { name: planTitle(p.name, t) }),
         confirmLabel: t('Оплатить {price}', { price: sum ?? hostingPlanPrice(p.code) ?? '' }),
         danger: false,
       }))
@@ -690,7 +691,7 @@ export function HostPlanPicker({
               return (
                 <div className={'plan-card' + (isCur ? ' cur' : '')} key={p.code}>
                   <div className="plan-head">
-                    <span className="plan-name">{p.name}</span>
+                    <span className="plan-name">{planTitle(p.name, t)}</span>
                     {free && /бесплат/i.test(p.name) ? null : (
                       <span className="plan-price">{free ? t('Бесплатно') : t('{price}/мес', { price: hostingPlanPrice(p.code) ?? '' })}</span>
                     )}

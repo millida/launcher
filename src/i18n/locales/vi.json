@@ -7479,5 +7479,7 @@
   "Создать профиль": "Tạo hồ sơ",
   "Где взять игру": "Lấy game",
   "Открыть семью": "Mở gia đình",
-  "Открыть Xbox": "Mở Xbox"
+  "Открыть Xbox": "Mở Xbox",
+  "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки": "Java 8 không tải được tác nhân skin từ thư mục có chữ cái không phải Latinh trong tên. Hãy chọn Java 17 trong cài đặt modpack",
+  "Загрузка стоит {0} мин — время ожидания истекло. Нажми «Играть» ещё раз": "Tải xuống đã đứng yên {0} phút — hết thời gian chờ. Nhấn “Chơi” lần nữa"
 }

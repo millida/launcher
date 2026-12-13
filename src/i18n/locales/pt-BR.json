@@ -7476,5 +7476,7 @@
   "Создать профиль": "Criar perfil",
   "Где взять игру": "Obter o jogo",
   "Открыть семью": "Abrir família",
-  "Открыть Xbox": "Abrir Xbox"
+  "Открыть Xbox": "Abrir Xbox",
+  "Java 8 не загрузила агент скинов из папки с нелатинскими буквами в имени. Выбери Java 17 в параметрах сборки": "O Java 8 não carregou o agente de skins de uma pasta com letras não latinas no nome. Escolha o Java 17 nas configurações do modpack",
+  "Загрузка стоит {0} мин — время ожидания истекло. Нажми «Играть» ещё раз": "O download está parado há {0} min — tempo esgotado. Pressione “Jogar” de novo"
 }

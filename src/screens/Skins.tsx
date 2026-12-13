@@ -111,6 +111,7 @@ import type { Section } from '../components/character/Sections'
 import { ItemGrid, ItemTile } from '../components/character/ItemTile'
 import { onTryRequest } from '../lib/shopTry'
 import { CasesSection } from '../components/shop/Cases'
+import { wornOf } from '../components/shop/setFit'
 import { FeedSection } from '../components/character/FeedSection'
 import { FittingBar } from '../components/character/FittingBar'
 import { nametagSpot } from '../components/character/Nametag'
@@ -3104,15 +3105,14 @@ export function Skins({ on }: { on: boolean }) {
    * вместо надетого в тех же местах, ничего не покупается и не надевается по-настоящему.
    * Недостающее докупается из примерки.
    */
-  const setFigure = (way: SetColorwayView) =>
-    [...way.items]
-      .sort((a, b) => Number(b.owned) - Number(a.owned))
-      .map((x) => cosmetics.find((c) => c.id === x.item.code))
+  // Сезонный набор («Вся зима», 49 вещей) — по одной вещи на место, свои первыми; костюм закрывает верх и штаны.
+  const setFigure = (set: SetView | undefined, way: SetColorwayView) =>
+    wornOf(set, way, { ownedFirst: true })
+      .map((x) => cosmetics.find((c) => c.id === x.code))
       .filter((c): c is CosmeticItem => !!c)
-      .filter((c, i, all) => all.findIndex((o) => o.slot === c.slot) === i)
 
   const trySet = (set: SetView, way: SetColorwayView) => {
-    const items = setFigure(way)
+    const items = setFigure(set, way)
     if (!items.length) return
     setFitting((now) => now.filter((c) => !items.some((i) => i.slot === c.slot)).concat(items))
     setSetOffer(way.items.some((x) => !x.owned) && way.price > 0 ? { setId: set.id, colorway: way.name, title: set.title, price: way.price } : null)
@@ -3160,7 +3160,7 @@ export function Skins({ on }: { on: boolean }) {
       const owned = await loadCosmeticOwned().catch(() => null)
       if (owned) setCosmeticOwned(Array.from(new Set(owned.items.concat(got))))
       setRubies(res.balance)
-      const all = way ? setFigure(way) : []
+      const all = way ? setFigure(set, way) : []
       const next = worn
         .filter((w) => !all.some((c) => c.slot === w.slot))
         .concat(all.map((c) => ({ id: c.id, slot: c.slot, variant: variantOf(c)?.name })))
