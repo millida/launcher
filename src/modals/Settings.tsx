@@ -184,7 +184,7 @@ type SecId = 'look' | 'graphics' | 'sound' | 'game' | 'clips' | 'files' | 'accou
 const NewYearLab = lazy(() => import('../components/staff/NewYearLab'))
 
 const sections = (): { id: SecId; label: string; icon: string }[] => [
-  { id: 'look', label: t('Вид'), icon: 'i-brush' },
+  { id: 'look', label: t('Вид'), icon: 'i-image' },
   ...(GRAPHICS_PRESETS_PUBLIC ? [{ id: 'graphics' as const, label: t('Графика'), icon: 'i-monitor' }] : []),
   { id: 'sound', label: t('Звук'), icon: 'i-volume' },
   { id: 'game', label: t('Игра'), icon: 'i-play' },

@@ -1,12 +1,23 @@
 import { expect, test } from 'bun:test'
 import { POLL_AFTER_WAIT_MS, POLL_BASE_MS, pollDelayMs } from './pollPace'
 import {
+  BEAT_FALLBACK_FLOOR_MS,
+  BEAT_FALLBACK_SPREAD_MS,
+  CALL_FALLBACK_SPREAD_MS,
   CATCH_UP_SPREAD_MS,
+  FALLBACK_FLOOR_MS,
   FALLBACK_SPREAD_MS,
+  OUTAGE_RETRY_BASE_MS,
+  RECONNECT_CEILING_MS,
+  RECONNECT_FLOOR_MAX_MS,
+  RECONNECT_FLOOR_MIN_MS,
+  SOCKET_PATIENCE_MS,
   LOGIN_SAFETY_POLL_MS,
   PURCHASE_LIVE_SAFETY_MS,
   REALTIME_SOCKET_URL,
   carriesData,
+  beatFallbackDelayMs,
+  callFallbackDelayMs,
   catchUpDelayMs,
   catchUpListeners,
   fallbackDelayMs,
@@ -15,6 +26,7 @@ import {
   loginPollDelayMs,
   loginPushed,
   needsCatchUp,
+  outlastedPatience,
   ownSocketUrl,
   partyPollEveryMs,
   safetyDue,
@@ -28,10 +40,13 @@ import {
   purchaseWaitMs,
   readLoginChannel,
   readRealtimeGrant,
+  reconnectFloorMs,
   readRelayMessage,
   realtimePaceMs,
   realtimeTokenPath,
   refreshDue,
+  roomInvitesLive,
+  ROOM_INVITES_POLL_MS,
   socketPresence,
   type RealtimeTopic,
   type ServerSub,
@@ -103,6 +118,7 @@ const pokes: Array<[string, unknown, unknown, ReturnType<typeof pokeTopic>]> = [
   ['рубины, PLUS или купленная косметика', 'personal:#42', { t: 'account' }, 'account'],
   ['«печатает» в группе — новая тема контракта', 'personal:#42', { t: 'rooms', typing: { roomId: 'g1', from: 'u1', until: 5 } }, 'rooms'],
   ['пати', 'personal:#42', { t: 'party', partyId: 'p1', rev: 3 }, 'party'],
+  ['приглашение в комнату: без этой темы баннер ждёт страховочного опроса', 'personal:#42', { t: 'roomInvites' }, 'roomInvites'],
   ['неизвестная тема', 'personal:#42', { t: 'wallet' }, null],
   ['чужой канал', 'news', { t: 'friends' }, null],
   ['канал присутствия не пинает темы', 'lp:3', { t: 'presence' }, null],
@@ -296,10 +312,39 @@ test('ошибка при живом realtime повторяется с нара
 
 // roll -> wait. Every launcher loses the socket at the same moment when the realtime server restarts.
 const spreads: Array<[(r: () => number) => number, number, number, string]> = [
-  [fallbackDelayMs, 0, 0, 'the luckiest launcher falls back to HTTP at once'],
-  [fallbackDelayMs, 1, FALLBACK_SPREAD_MS, 'the last one a whole spread later'],
+  [fallbackDelayMs, 0, FALLBACK_FLOOR_MS, 'the first minute is left to the socket coming back'],
+  [fallbackDelayMs, 1, FALLBACK_FLOOR_MS + FALLBACK_SPREAD_MS, 'the last launcher falls back a whole spread later'],
+  [callFallbackDelayMs, 0, 0, 'a ringing call falls back at once for the luckiest launcher'],
+  [callFallbackDelayMs, 1, CALL_FALLBACK_SPREAD_MS, 'and within ten seconds for the last one'],
+  [beatFallbackDelayMs, 0, BEAT_FALLBACK_FLOOR_MS, 'the HTTP beat takes over no sooner than ten seconds'],
+  [beatFallbackDelayMs, 1, BEAT_FALLBACK_FLOOR_MS + BEAT_FALLBACK_SPREAD_MS, 'and before the minute-old presence mark drops the player'],
+  [reconnectFloorMs, 0, RECONNECT_FLOOR_MIN_MS, 'the quickest launcher reconnects after a second or two'],
+  [reconnectFloorMs, 1, RECONNECT_FLOOR_MAX_MS, 'the slowest one after 15–30 s'],
   [catchUpDelayMs, 0.5, CATCH_UP_SPREAD_MS / 2, 'the catch-up after a reconnect is spread the same way'],
 ]
+
+test('reconnect ceiling: back within half a minute of the network, the first window never clipped', () => {
+  expect(RECONNECT_CEILING_MS, 'a five-minute ceiling keeps launchers offline for minutes after a short drop').toBeLessThanOrEqual(30_000)
+  expect(RECONNECT_CEILING_MS, 'the first reconnect window [floor, 2 floor] must fit under the ceiling').toBeGreaterThanOrEqual(2 * RECONNECT_FLOOR_MAX_MS)
+  expect(OUTAGE_RETRY_BASE_MS, 'an outage is retried more rarely than a drop').toBeGreaterThan(RECONNECT_CEILING_MS)
+})
+
+const patience: Array<[string, number | null, number, boolean]> = [
+  ['the socket is up: nothing to step back from', null, 10_000_000, false],
+  ['a fresh drop keeps the quick reconnects', 1_000_000, 1_000_000 + 30_000, false],
+  ['just before the patience runs out', 1_000_000, 1_000_000 + SOCKET_PATIENCE_MS - 1, false],
+  ['a drop this long is an outage', 1_000_000, 1_000_000 + SOCKET_PATIENCE_MS, true],
+]
+
+for (const [name, since, now, expected] of patience) {
+  test(`терпение сокета: ${name}`, () => {
+    expect(outlastedPatience(since, now), name).toBe(expected)
+  })
+}
+
+test('HTTP beat lands before the server forgets the player', () => {
+  expect(BEAT_FALLBACK_FLOOR_MS + BEAT_FALLBACK_SPREAD_MS).toBeLessThan(60_000)
+})
 
 for (const [fn, roll, want, why] of spreads) {
   test(`разброс: ${why}`, () => {
@@ -626,4 +671,36 @@ test('упавший запрос не запирает обновление: с
   await flush()
   refresh.poke()
   expect(calls).toBe(2)
+})
+
+// Вход → вердикт: приглашения в комнату опрашиваются раз в 6 с только без сокета. Сокет, упавший только что,
+// ещё считается живым: иначе общий разрыв разом переводит все лаунчеры на частый опрос.
+const invitesLive: Array<[string, boolean, number | null, number, boolean]> = [
+  ['сокет жив: опрос только страховочный', true, null, 0, true],
+  ['сокета не было вовсе: прежний частый опрос', false, null, 0, false],
+  ['разрыв 10 с назад, окно 60 с: ещё ждём сокет', false, 990_000, 60_000, true],
+  ['разрыв дольше окна: частый опрос подменяет сокет', false, 900_000, 60_000, false],
+]
+
+for (const [name, live, droppedAt, fallbackMs, verdict] of invitesLive) {
+  test(`приглашения в комнату: ${name}`, () => {
+    expect(roomInvitesLive(live, droppedAt, fallbackMs, 1_000_000)).toBe(verdict)
+  })
+}
+
+test('приглашения в комнату: при живом сокете таймер в 6 с не опрашивает до страховочного срока', () => {
+  let now = 0
+  let calls = 0
+  const refresh = safetyRefresh({
+    load: async () => void calls++,
+    allowed: () => true,
+    live: () => true,
+    hidden: () => false,
+    now: () => now,
+  })
+  for (now = ROOM_INVITES_POLL_MS; now < safetyPollMs(false); now += ROOM_INVITES_POLL_MS) refresh.tick()
+  expect(calls).toBe(0)
+  now = safetyPollMs(false)
+  refresh.tick()
+  expect(calls).toBe(1)
 })

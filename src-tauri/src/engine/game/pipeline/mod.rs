@@ -13,7 +13,7 @@ pub(crate) mod plan;
 pub(crate) mod progress;
 pub(crate) mod warm;
 
-use self::graph::{work_begins, Graph, Node};
+use self::graph::{work_begins, Graph, Node, Standstill};
 use self::plan::*;
 use super::launch::{offline_keeping_uuid, server_join_target, start_game, QuickTarget, StartSpec};
 use super::launch_perf::{GraphFacts, LaunchPerf};
@@ -333,6 +333,13 @@ async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) ->
             let problems = found.problems();
             if !problems.is_empty() && problems_first_time(&profile, &problems) {
                 let game_version = load_profiles().into_iter().find(|p| p.name == profile).map(|p| p.version).unwrap_or_default();
+                // The window asks, the launch card closes without a word: in a log this stop looked like a
+                // launch that never ended.
+                eprintln!(
+                    "[launch] {} stopped before the start, the window asks about: {}",
+                    profile,
+                    problems.iter().map(|p| format!("{} {} ({})", p.kind, p.file, p.need)).collect::<Vec<_>>().join("; ")
+                );
                 warn_mod_problems(&app, &ModProblemsNotice { profile: profile.clone(), game_version, problems });
                 return Err("Запуск отменён: в сборке есть моды, с которыми игра не запустится".into());
             }
@@ -487,7 +494,7 @@ fn prepare_pack(
         Node::ready((game_dir.join(&spec.assets_dir), None, None))
     } else {
         let (app, vanilla, keyed) = (app.clone(), spec.vanilla_assets.clone(), keyed.clone());
-        g.spawn("assets", "assets", Some((55.0, 86.0)), async move {
+        g.spawn_watched("assets", "assets", Some((55.0, 86.0)), Standstill::of("assets"), async move {
             keyed.get().await?;
             work_begins();
             let root = game_root_ready()?;
@@ -748,8 +755,31 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     } else {
         Ok(ready.java.clone())
     };
+    let java_major = java_major_of_bin(&ready.java);
+    // Java 8 takes the agent only from a plain ASCII path (authlib.rs, needs_ascii_agent).
+    let java8_copy = match skin.held.as_ref().filter(|h| skin.agent.is_some() && needs_ascii_agent(&h.path, java_major)) {
+        Some(h) => {
+            let jar = h.path.clone();
+            Some(tokio::task::spawn_blocking(move || ascii_agent_for_java8(&jar)).await.map_err(|e| e.to_string()).and_then(|made| made))
+        }
+        None => None,
+    };
+    let mut held = skin.held.clone();
+    let (java8_agent, java8_failed) = match java8_copy {
+        Some(Ok(copy)) => {
+            let arg = format!("-javaagent:{}={}", copy.path.to_string_lossy(), skin.auth.yggdrasil);
+            held = Some(Arc::new(copy));
+            (Some(arg), None)
+        }
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, None),
+    };
+    let runtime = match java8_failed {
+        Some(e) => Err(e),
+        None => runtime,
+    };
     let (java, auth, agent, prefetched) = match runtime {
-        Ok(java) => (java, skin.auth.clone(), skin.agent.as_deref(), skin.prefetched.as_deref()),
+        Ok(java) => (java, skin.auth.clone(), java8_agent.as_deref().or(skin.agent.as_deref()), skin.prefetched.as_deref()),
         Err(e) => {
             warn(&app, &format!("Скины Millida недоступны ({}) — запускаем в офлайн-режиме", e));
             (ready.java.clone(), offline_keeping_uuid(&skin.auth), None, None)
@@ -759,7 +789,6 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         Some(sv) => Some(server_join_target(&game_version, sv).await),
         None => None,
     };
-    let java_major = java_major_of_bin(&ready.java);
     let mut args = jvm_args(&ArgsInput {
         v: &ready.v,
         main_class: &ready.main_class,
@@ -824,7 +853,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
             own_mod_jar: mods.own_mod_jar.clone(),
             quick_server,
             pack_watch: pack.filter(|s| s.needs_token && !s.slug.is_empty()).map(|s| s.slug),
-            agent: skin.held.clone(),
+            agent: held,
             bridge,
         },
         &perf,

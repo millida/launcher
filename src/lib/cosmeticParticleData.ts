@@ -9,6 +9,9 @@ const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMe
 // A lite PC keeps the aura but not its per-frame simulation: up to thousands of CPU-built quads every frame is the cost it opted out of.
 export const particlesStill = (lite: boolean): boolean => lite || reducedMotion()
 
+// The wardrobe is where an effect is tried on before buying: a frozen aura there reads as a broken item, so only reduced motion stills it.
+export const fittingParticlesStill = (): boolean => reducedMotion()
+
 export const hasParticles =(slot: string | undefined): boolean => slot === 'EFFECT'
 
 export const particleKey = (model: string): string => model.replace(/^geometry\./, '')

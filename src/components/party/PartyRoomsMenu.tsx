@@ -19,6 +19,7 @@ import { fmtN } from '../../lib/format'
 import { joinRoom, loadRooms, openRoom, usePartyStore } from '../../state/party'
 import { PartyInviteList } from './PartyInviteMenu'
 import { showToast } from '../../state/ui'
+import { backdropClose } from '../../lib/dismiss'
 import '../../styles/pixel/party-invite.css'
 import { t, useMarketOffers, useT } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
@@ -261,7 +262,7 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
   const shown = places.filter((p) => (needle ? p.title.toLowerCase().includes(needle) : p.cat === cat))
 
   return (
-    <div className="prm-back" onPointerDown={close}>
+    <div className="prm-back" {...backdropClose(close)}>
       <div className="prm-win" role="dialog" aria-modal="true" aria-label={t('party|Компания')} data-private data-section="party_rooms" onPointerDown={(e) => e.stopPropagation()}>
         <aside className="prm-side">
           <b className="prm-title">{t('party|Компания')}</b>

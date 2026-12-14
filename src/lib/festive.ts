@@ -154,8 +154,12 @@ function paint() {
     else delete root.dataset.festive
   }
   const fade = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition
-  if (fade && !document.hidden && !calmMotion()) fade.call(document, apply)
-  else apply()
+  if (fade && !document.hidden && !calmMotion()) {
+    // A transition skipped by the page (hidden window, a newer transition) rejects its promises:
+    // the theme is applied either way, so the rejection is not an error worth a crash report.
+    const vt = fade.call(document, apply) as { ready?: Promise<unknown>; finished?: Promise<unknown>; updateCallbackDone?: Promise<unknown> } | undefined
+    for (const p of [vt?.ready, vt?.finished, vt?.updateCallbackDone]) p?.catch(() => {})
+  } else apply()
 }
 
 function calmMotion(): boolean {
