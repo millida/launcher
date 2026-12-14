@@ -1,19 +1,28 @@
 import { hasTauri } from '../ipc/tauri'
 import { pinServerDat, unpinServerDat } from '../ipc/commands'
+import { getMarket } from '../i18n'
+import type { Market } from '../i18n/locales'
 import { api } from './api'
 
 type AutoAddEntry = { name: string; ip: string }
 
 const TTL_MS = 10 * 60_000
-const RU_LANG = /^(ru|uk|be|kk)\b/i
-let cache: { at: number; list: AutoAddEntry[] } | null = null
+let cache: { at: number; path: string; list: AutoAddEntry[] } | null = null
 
-async function loadAutoAdd(): Promise<AutoAddEntry[]> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.list
-  const r = await api<AutoAddEntry[] | { servers?: AutoAddEntry[] }>('/launcher/autoadd')
+/**
+ * The paid places come in two markets with places of their own (13.12.2026): players who read the
+ * launcher in Russian or another CIS language get the RU list, everyone else the global one. The
+ * market is the launcher's own split by interface language (getMarket), the one that decides the
+ * rest of the Russian-only offers.
+ */
+export const autoaddPath = (market: Market): string => (market === 'INTL' ? '/launcher/autoadd/global' : '/launcher/autoadd')
+
+async function loadAutoAdd(path: string): Promise<AutoAddEntry[]> {
+  if (cache && cache.path === path && Date.now() - cache.at < TTL_MS) return cache.list
+  const r = await api<AutoAddEntry[] | { servers?: AutoAddEntry[] }>(path)
   const raw = Array.isArray(r) ? r : r?.servers ?? []
   const list = raw.filter((e) => e && typeof e.ip === 'string' && e.ip.trim()).slice(0, 3)
-  cache = { at: Date.now(), list }
+  cache = { at: Date.now(), path, list }
   return list
 }
 
@@ -46,13 +55,14 @@ function rememberPinned(profile: string, ips: string[]): void {
 }
 
 /**
- * Paid «Автодобавление»: up to 3 servers go to the top of the in-game list, in a random order per launch.
- * Servers we pinned earlier whose paid term ended are taken back out of servers.dat.
+ * Paid «Автодобавление»: up to 3 servers of the player's market go to the top of the in-game list,
+ * in a random order per launch (the server shuffles too). Servers we pinned earlier that are no
+ * longer on the list (the paid day ended, or the player's market changed) are taken back out.
  */
 export async function pinAutoAdd(profile: string): Promise<void> {
-  if (!hasTauri() || !profile || !RU_LANG.test(navigator.language || '')) return
+  if (!hasTauri() || !profile) return
   try {
-    const list = await loadAutoAdd()
+    const list = await loadAutoAdd(autoaddPath(getMarket()))
     const now = list.map((e) => e.ip)
     const expired = pinnedBefore(profile).filter((ip) => !now.includes(ip))
     if (expired.length) await unpinServerDat(profile, expired)

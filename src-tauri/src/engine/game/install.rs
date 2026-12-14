@@ -2,7 +2,7 @@
 // Connects to Mojang (piston-meta and assets), meta.fabricmc.net, meta.quiltmc.org and the maven servers of the loaders
 // (fallback through the Millida mirror, see core/mirror.rs). Every file is checked against the hash from their own lists.
 // The Forge and NeoForge installers run under Java, so their hash is checked before they start. Writes to the game folder and to data/tmp of the launcher.
-use super::pipeline::graph::{work_begins, Graph, Node};
+use super::pipeline::graph::{work_begins, Graph, Node, Standstill};
 use super::pipeline::plan::{fabric_natives, fabric_plan, forge_plan, merge, version_plan, LibJob, LoaderPart, Merged, VersionPlan};
 #[cfg(test)]
 use super::pipeline::plan::maven_base;
@@ -1114,7 +1114,7 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
     let mode = ask.mode;
     let meta: Node<std::sync::Arc<Meta>> = {
         let (app, ask) = (app.clone(), ask.clone());
-        graph.spawn("meta", "client", None, async move {
+        graph.spawn_watched("meta", "client", None, Standstill::of("version meta"), async move {
             // Both values come from profiles the webview, share codes and pack indexes
             // write, and both become folder and file names under versions/.
             if ask.version_id != "latest" {
@@ -1155,7 +1155,7 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
 
     let client: Node<()> = {
         let (app, meta) = (app.clone(), meta.clone());
-        graph.spawn("client", "client", Some((12.0, 15.0)), async move {
+        graph.spawn_watched("client", "client", Some((12.0, 15.0)), Standstill::of("client jar"), async move {
             let m = meta.get().await?;
             work_begins();
             let c = &m.plan.client;
@@ -1169,7 +1169,7 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
 
     let libs: Node<()> = {
         let (app, meta) = (app.clone(), meta.clone());
-        graph.spawn("libs", "libs", Some((15.0, 45.0)), async move {
+        graph.spawn_watched("libs", "libs", Some((15.0, 45.0)), Standstill::of("libraries"), async move {
             let m = meta.get().await?;
             work_begins();
             if mode == Mode::Check {
@@ -1183,7 +1183,7 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
 
     let natives: Node<()> = {
         let (app, meta) = (app.clone(), meta.clone());
-        graph.spawn("natives", "natives", Some((45.0, 48.0)), async move {
+        graph.spawn_watched("natives", "natives", Some((45.0, 48.0)), Standstill::of("natives"), async move {
             let m = meta.get().await?;
             work_begins();
             let plan = &m.plan;
@@ -1223,7 +1223,7 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
 
     let assets: Node<Option<PathBuf>> = {
         let (app, meta) = (app.clone(), meta.clone());
-        graph.spawn("assets", "assets", Some((55.0, 86.0)), async move {
+        graph.spawn_watched("assets", "assets", Some((55.0, 86.0)), Standstill::of("assets"), async move {
             let m = meta.get().await?;
             work_begins();
             match mode {
@@ -1235,7 +1235,7 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
 
     let log4j: Node<Option<String>> = {
         let meta = meta.clone();
-        graph.spawn("log4j", "assets", None, async move {
+        graph.spawn_watched("log4j", "assets", None, Standstill::of("log config"), async move {
             let m = meta.get().await?;
             work_begins();
             let Some(l) = &m.plan.log4j else { return Ok(None) };

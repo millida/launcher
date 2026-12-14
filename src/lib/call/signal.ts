@@ -1,7 +1,7 @@
 // Call signals (invite, reply, offer/answer/ice) go to api.millida.net /friends/call/signal and come back over the realtime.ts socket. The sound itself does not go here.
 import { api, hasMillidaAccount } from '../api'
 import { isRealtimeLive, onRealtimeCatchUp, onRealtimeData, onRealtimeLiveChange } from '../realtime'
-import { fallbackDelayMs } from '../realtimePace'
+import { callFallbackDelayMs } from '../realtimePace'
 import { createBackoff } from '../net/backoff'
 import { createEnvelopeLog, pushedEnvelope } from './envelopes'
 
@@ -123,7 +123,7 @@ export function startSignalPump(onEvent: (e: CallEvent) => void): Pump {
     fallback = setTimeout(() => {
       catchUp = true
       nudge()
-    }, fallbackDelayMs())
+    }, callFallbackDelayMs())
   })
   const offCatchUp = onRealtimeCatchUp(() => {
     catchUp = true
