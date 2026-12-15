@@ -1,14 +1,13 @@
 // Whether this launcher sends its API calls to the captcha-gated /v3 instead of /v2. The server decides
-// (GET /v2/launcher/api-route): only the testing channel asks, and only a share of accounts or named ones
-// are answered "v3". Anything else (stable channel, no session, a refusal, no answer) keeps /v2, exactly
-// as before; a change on the server reaches the launcher within one check, without a release.
+// (GET /v2/launcher/api-route): the launcher names its channel, and the server keeps a separate share of
+// accounts for each channel plus named accounts. Anything else (no session, a refusal, no answer) keeps
+// /v2, exactly as before; a change on the server reaches the launcher within one check, without a release.
 use std::time::Duration;
 
 use serde_json::Value;
 use tokio::sync::watch;
 
 pub const API_ROUTE_PATH: &str = "/launcher/api-route";
-const ROUTE_QUERY: &str = "?channel=beta";
 const FIRST_CHECK: Duration = Duration::from_secs(20);
 const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 const CHECK_SPREAD: Duration = Duration::from_secs(60);
@@ -46,11 +45,15 @@ pub fn v3_in_answer(answer: &Value) -> bool {
     answer.get("api").and_then(Value::as_str) == Some("v3")
 }
 
+fn channel_query(beta: bool) -> &'static str {
+    if beta { "?channel=beta" } else { "?channel=stable" }
+}
+
 async fn check() -> bool {
-    if !crate::engine::beta_channel() || super::millida_token().is_none() {
+    if super::millida_token().is_none() {
         return false;
     }
-    let path = format!("{API_ROUTE_PATH}{ROUTE_QUERY}");
+    let path = format!("{API_ROUTE_PATH}{}", channel_query(crate::engine::beta_channel()));
     match super::millida_api_auth_within(&path, "GET", None, CHECK_BUDGET).await {
         Ok(answer) => v3_in_answer(&answer),
         Err(_) => false,
@@ -73,6 +76,12 @@ pub fn start_api_route() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn each_channel_names_itself_so_the_server_keeps_their_shares_apart() {
+        assert_eq!(channel_query(true), "?channel=beta");
+        assert_eq!(channel_query(false), "?channel=stable");
+    }
 
     #[test]
     fn only_an_exact_v3_answer_moves_the_launcher() {

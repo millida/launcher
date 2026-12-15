@@ -208,11 +208,18 @@ pub fn load_profiles() -> Vec<Profile> {
 pub fn save_profiles(p: &[Profile]) -> Result<(), String> {
     for x in p { remember_profile(x); }
     let path = profiles_path();
+    #[cfg(not(test))]
+    let fresh: Vec<String> = {
+        let before: std::collections::HashSet<String> = read_profiles_file().into_iter().map(|x| x.name).collect();
+        p.iter().filter(|x| !before.contains(&x.name)).map(|x| x.name.clone()).collect()
+    };
     if let Err(first) = write_json_atomic(&path, &p) {
         let bytes = serde_json::to_vec_pretty(&p).map_err(|e| e.to_string())?;
         std::fs::write(&path, &bytes)
             .map_err(|e| format!("Не удалось сохранить список сборок: {} / {}", first, e))?;
     }
+    #[cfg(not(test))]
+    crate::engine::prefetch_for_new_builds(fresh);
     Ok(())
 }
 

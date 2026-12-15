@@ -150,6 +150,13 @@ pub async fn restore_removed_deps(app: tauri::AppHandle, profile: String) -> boo
     engine::restore_removed_deps(&app, &profile).await
 }
 
+/// The look over the builds after the launcher opens: one build made ready for Play the way a launch
+/// does it (dependencies in, mods moved to the version they need), without starting the game.
+#[tauri::command]
+pub async fn settle_build_deps(app: tauri::AppHandle, profile: String) -> serde_json::Value {
+    serde_json::to_value(engine::settle_build(&app, &profile).await).unwrap_or_default()
+}
+
 #[tauri::command(async)]
 pub fn delete_mod(profile: String, name: String) -> Result<(), String> {
     engine::delete_content_user(&profile, "mod", &name)

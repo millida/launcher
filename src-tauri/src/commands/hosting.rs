@@ -21,11 +21,15 @@ pub async fn host_console_start(app: AppHandle, id: String) -> Result<(), String
     let generation = CONSOLE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let url = format!("{}/hosting/servers/{}/console/stream", engine::MILLIDA_API, id);
     tauri::async_runtime::spawn(async move {
-        let req = engine::client()
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", token))
-            .header("Accept", "text/event-stream");
-        let mut res = match req.send().await {
+        // The address list of the API: a dead first address gives way to the next one (engine/core/api_hosts.rs).
+        let sent = engine::send_failover(&url, |u| {
+            engine::api_client()
+                .get(u)
+                .header("Authorization", format!("Bearer {}", token))
+                .header("Accept", "text/event-stream")
+        })
+        .await;
+        let mut res = match sent {
             Ok(r) => r,
             Err(e) => {
                 let _ = app.emit("host-console", format!("⚠ соединение: {}", e));
@@ -146,11 +150,8 @@ pub async fn host_download(app: AppHandle, id: String, path: Option<String>) -> 
     let dest = engine::save_file(engine::dialog().set_file_name(&title).set_title(crate::engine::ui("Куда сохранить"))).await;
     let Some(dest) = dest else { return Ok(None) };
 
-    let mut res = engine::client()
-        // Downloads a server file from Millida hosting (api.millida.net, with the token) to the place the user picked.
-        .get(&url)
-        .header("Authorization", format!("Bearer {}", token))
-        .send()
+    // Downloads a server file from Millida hosting (an address of the API list, with the token) to the place the user picked.
+    let mut res = engine::send_failover(&url, |u| engine::api_client().get(u).header("Authorization", format!("Bearer {}", token)))
         .await
         .map_err(|e| e.to_string())?;
     if !res.status().is_success() {
@@ -212,14 +213,15 @@ async fn download_world(app: &AppHandle, id: &str, token: &str) -> Result<Option
     let base = format!("{}/hosting/servers/{}/world", engine::MILLIDA_API, id);
 
     world_progress(app, "archiving", 0, 0);
-    let res = engine::client()
-        // Asks Millida hosting (api.millida.net, with the token) to pack the server world into an archive on the node.
-        .post(format!("{}/export", base))
-        .header("Authorization", format!("Bearer {}", token))
-        .json(&serde_json::json!({}))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    // Asks Millida hosting (api.millida.net or the next address of the list, with the token) to pack the server world.
+    let res = engine::send_failover(&format!("{}/export", base), |u| {
+        engine::api_client()
+            .post(u)
+            .header("Authorization", format!("Bearer {}", token))
+            .json(&serde_json::json!({}))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if !res.status().is_success() {
         return Err(refusal(res).await);
     }
@@ -238,11 +240,8 @@ async fn download_world(app: &AppHandle, id: &str, token: &str) -> Result<Option
 async fn wait_world_export(url: &str, token: &str) -> Result<(), String> {
     loop {
         tokio::time::sleep(EXPORT_POLL).await;
-        let res = engine::client()
-            // Polls Millida hosting (api.millida.net, with the token) for the world archive build state.
-            .get(url)
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
+        // Polls Millida hosting (an address of the list, with the token) for the world archive build state.
+        let res = engine::send_failover(url, |u| engine::api_client().get(u).header("Authorization", format!("Bearer {}", token)))
             .await
             .map_err(|e| e.to_string())?;
         if !res.status().is_success() {
@@ -337,14 +336,15 @@ async fn fetch_range(url: &str, token: &str, offset: u64, size: u64) -> Result<(
             tokio::time::sleep(RETRY_DELAYS[(attempt - 1).min(RETRY_DELAYS.len() - 1)]).await;
             piece = (piece / 2).max(CHUNK_MIN);
         }
-        let sent = engine::client()
-            // Downloads the packed world archive from Millida hosting (api.millida.net, with the token) one byte range at a time.
-            .get(url)
-            .header("Authorization", format!("Bearer {}", token))
-            .header(reqwest::header::RANGE, format!("bytes={}-{}", offset, offset + piece - 1))
-            .header(reqwest::header::ACCEPT_ENCODING, "identity")
-            .send()
-            .await;
+        // Downloads the packed world archive from Millida hosting (an address of the list, with the token) one byte range at a time.
+        let sent = engine::send_failover(url, |u| {
+            engine::api_client()
+                .get(u)
+                .header("Authorization", format!("Bearer {}", token))
+                .header(reqwest::header::RANGE, format!("bytes={}-{}", offset, offset + piece - 1))
+                .header(reqwest::header::ACCEPT_ENCODING, "identity")
+        })
+        .await;
         let res = match sent {
             Ok(res) => res,
             Err(e) => {

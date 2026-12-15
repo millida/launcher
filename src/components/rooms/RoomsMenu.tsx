@@ -9,6 +9,9 @@ import { useRoomsIntent } from '../../state/roomsIntent'
 import { RoomWizard, type WizardPick, type WizardRoom } from './RoomWizard'
 import { openHosting } from '../../state/hostingEntry'
 import { showToast } from '../../state/ui'
+import { useConfirm } from '../../state/confirm'
+import { useEscClose } from '../ModalX'
+import { backdropClose } from '../../lib/dismiss'
 import { useT } from '../../i18n'
 import '../../styles/pixel/party-invite.css'
 import '../../styles/pixel/rooms.css'
@@ -67,6 +70,9 @@ export function RoomsMenu({ close }: { close: () => void }) {
   const [manage, setManage] = useState<Room | null>(null)
   const [wizard, setWizard] = useState(false)
   const [busy, setBusy] = useState('')
+  useEscClose(() => {
+    if (!useConfirm.getState().open) close()
+  }, wizard && !manage)
 
   useEffect(() => {
     if (!useRoomsIntent.getState().wizard) return
@@ -172,7 +178,7 @@ export function RoomsMenu({ close }: { close: () => void }) {
   }
 
   return (
-    <div className="prm-back" onPointerDown={close}>
+    <div className="prm-back" {...backdropClose(close)}>
       <div className="prm-win rooms-win" role="dialog" aria-modal="true" aria-label={t('Комнаты')} data-section="rooms" onPointerDown={(e) => e.stopPropagation()}>
         <section className="prm-main rooms-main">
           <div className="rooms-head">

@@ -3,6 +3,7 @@
 import { showToast } from '../state/ui'
 import { tauri } from './tauri'
 import { getLocale, t, tx } from '../i18n'
+import type { BuildHealed } from './events'
 
 export interface Profile {
   name: string
@@ -2134,6 +2135,8 @@ export const setPackVisibility = (code: string, visibility: PackVisibility) => i
 
 /// Launch error «X нужен моду Y»: the removed mod comes back; true when nothing required is missing now.
 export const restoreRemovedDeps = (profile: string) => invoke<boolean>('restore_removed_deps', { profile })
+/** Обход сборок после старта: та же подготовка, что у запуска (зависимости, версии модов), без игры. */
+export const settleBuildDeps = (profile: string) => invoke<BuildHealed>('settle_build_deps', { profile })
 /// Launch error «X нужен моду Y»: switches off the enabled mods with these titles, file names or ids.
 export const disableModsNamed = (profile: string, names: string[]) => invoke<number>('disable_mods_named', { profile, names })
 /// Free bytes on the disk of the game folder; null when the system does not say.

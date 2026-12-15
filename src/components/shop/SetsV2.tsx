@@ -5,7 +5,7 @@ import { Ruby } from '../Ruby'
 import type { ItemRef, SetColorwayView, SetView } from '../../lib/rubies'
 import { payablePrice } from '../../lib/rubies'
 import { Dots, PxThumb, THEME_TONE, defaultWay } from './Sets'
-import { fitSlots } from './setFit'
+import { wornOf } from './setFit'
 import { SetShot, ShopStage } from './ShopStage'
 import { warmOutfitShots } from '../../lib/outfitShotLazy'
 import { Countdown, Head } from './parts'
@@ -34,7 +34,7 @@ export interface SetActs {
   onTry?: (set: SetView, way: SetColorwayView) => void
 }
 
-const items = (way: SetColorwayView, set?: SetView) => (set?.bundle ? fitSlots(way) : way.items.map((x) => x.item))
+const items = (way: SetColorwayView, set?: SetView) => wornOf(set, way)
 const full = (way: SetColorwayView) => way.have >= way.items.length
 const shownOf = (way: SetColorwayView, off: readonly string[], set?: SetView) => items(way, set).filter((it) => !off.includes(it.code))
 

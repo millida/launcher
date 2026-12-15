@@ -4,6 +4,8 @@ import { Icon } from '../Icon'
 import { api } from '../../lib/api'
 import { hasTauri } from '../../ipc/tauri'
 import { pingServer } from '../../ipc/commands'
+import { track } from '../../lib/telemetry'
+import { roomPingStats } from '../../lib/roomPingStats'
 import { playRoom } from '../../lib/roomJoin'
 import { Head } from '../Head'
 import { useFriends } from '../../state/friends'
@@ -116,12 +118,23 @@ function usePings(rooms: Room[]): Record<string, Live> {
     const todo = rooms.filter((r) => r.address && !asked.current.has(r.address)).slice(0, 24)
     let live = true
     void (async () => {
+      const got: { address: string; ms: number }[] = []
       for (const r of todo) {
         asked.current.add(r.address)
         const res = await pingServer(r.address).catch(() => null)
         if (!live) return
-        if (res && res.ms > 0) setPings((p) => ({ ...p, [r.address]: { ms: Math.round(res.ms), online: res.online, max: res.max, icon: res.favicon || '' } }))
+        if (res && res.ms > 0) {
+          got.push({ address: r.address, ms: res.ms })
+          setPings((p) => ({ ...p, [r.address]: { ms: Math.round(res.ms), online: res.online, max: res.max, icon: res.favicon || '' } }))
+        }
       }
+      // Один раз на открытие списка: медиана пинга у игрока и по трём верхним комнатам, регион — часовой пояс, без IP.
+      let tz = ''
+      try {
+        tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+      } catch {}
+      const stats = roomPingStats(got, tz, todo.map((r) => r.address))
+      if (stats) track('perf', { ...stats })
     })()
     return () => {
       live = false

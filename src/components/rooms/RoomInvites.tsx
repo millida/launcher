@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { api } from '../../lib/api'
+import { isRealtimeLive, onRealtime, onRealtimeLiveChange } from '../../lib/realtime'
+import { ROOM_INVITES_POLL_MS, fallbackDelayMs, roomInvitesLive, safetyRefresh } from '../../lib/realtimePace'
 import { joinFriendRoom } from '../../lib/roomJoin'
 import { showToast } from '../../state/ui'
 import { useT } from '../../i18n'
@@ -14,8 +16,6 @@ interface Invite {
   roomName: string
 }
 
-const POLL_MS = 6000
-
 const parse = (raw: unknown): Invite[] =>
   (Array.isArray((raw as { invites?: unknown })?.invites) ? (raw as { invites: unknown[] }).invites : [])
     .map((x) => (x || {}) as Record<string, unknown>)
@@ -23,7 +23,8 @@ const parse = (raw: unknown): Invite[] =>
     .map((o) => ({ id: String(o.id), from: String(o.from ?? o.nick ?? ''), roomId: String(o.roomId), roomName: String(o.roomName ?? '') }))
 
 /**
- * Приглашение «Позвать в комнату»: раз в несколько секунд читаем `GET /v2/rooms/invites`;
+ * Приглашение «Позвать в комнату»: при живом сокете `GET /v2/rooms/invites` читается по пинку `roomInvites`
+ * и раз в пару минут для страховки, без сокета — раз в несколько секунд;
  * баннер «Kirpich зовёт в SkyFarm» — «Войти» сразу ведёт в комнату (бронь, загрузка, вход), «Нет» убирает приглашение.
  */
 export function RoomInvites() {
@@ -32,16 +33,32 @@ export function RoomInvites() {
   const [gone, setGone] = useState<Set<string>>(new Set())
 
   useEffect(() => {
-    let live = true
-    const pull = () =>
-      api<unknown>('/rooms/invites')
-        .then((r) => live && setList(parse(r)))
-        .catch(() => {})
-    void pull()
-    const id = setInterval(pull, POLL_MS)
+    let mounted = true
+    let droppedAt: number | null = null
+    let fallbackMs = 0
+    const refresh = safetyRefresh({
+      load: () =>
+        api<unknown>('/rooms/invites')
+          .then((r) => {
+            if (mounted) setList(parse(r))
+          })
+          .catch(() => {}),
+      allowed: () => mounted,
+      live: () => roomInvitesLive(isRealtimeLive(), droppedAt, fallbackMs, Date.now()),
+      hidden: () => document.hidden,
+    })
+    refresh.poke()
+    const id = setInterval(refresh.tick, ROOM_INVITES_POLL_MS)
+    const offPoke = onRealtime('roomInvites', refresh.poke)
+    const offLive = onRealtimeLiveChange((up) => {
+      droppedAt = up ? null : Date.now()
+      fallbackMs = up ? 0 : fallbackDelayMs()
+    })
     return () => {
-      live = false
+      mounted = false
       clearInterval(id)
+      offPoke()
+      offLive()
     }
   }, [])
 

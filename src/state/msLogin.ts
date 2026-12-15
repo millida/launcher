@@ -14,6 +14,7 @@ import { apiErrorText } from '../lib/apiError'
 import { track, trackFailure } from '../lib/telemetry'
 import { t } from '../i18n'
 import { CORE_NO_CONNECTION } from '../lib/coreErrors'
+import { msErrorFor, type MsError } from './msErrors'
 
 interface MsLoginState {
   busy: boolean
@@ -23,6 +24,8 @@ interface MsLoginState {
   /** Page that fixes the failure shown in `hint` (profile, family, age check), if there is one. */
   fixUrl: string
   fixLabel: string
+  /** What went wrong, in words: title, one line and the way out. Null while the text is unknown or there is no error. */
+  err: MsError | null
   /** Grows with every finished sign-in: the same licence again does not change the list. */
   done: number
   set: (patch: Partial<MsLoginState>) => void
@@ -38,6 +41,7 @@ export const useMsLogin = create<MsLoginState>((set) => ({
   hint: '',
   fixUrl: '',
   fixLabel: '',
+  err: null,
   done: 0,
   set: (patch) => set(patch as MsLoginState),
 }))
@@ -47,20 +51,16 @@ let flowSeq = 0
 
 /** The page that fixes a refusal, keyed by the opening of the core's text (microsoft.rs). */
 export function msFixFor(text: string): { url: string; label: string } | null {
-  if (text.startsWith('На аккаунте нет профиля Java')) return { url: 'https://www.minecraft.net/msaprofile/mygames/editprofile', label: t('Создать профиль') }
-  if (text.startsWith('На этом аккаунте Microsoft нет Minecraft')) return { url: 'https://www.minecraft.net/store/minecraft-java-bedrock-edition-pc', label: t('Где взять игру') }
-  if (text.startsWith('У этого аккаунта Microsoft нет профиля Xbox')) return { url: 'https://www.minecraft.net/msaprofile/mygames/editprofile', label: t('Создать профиль') }
-  if (text.startsWith('Детский аккаунт Microsoft')) return { url: 'https://account.microsoft.com/family', label: t('Открыть семью') }
-  if (text.startsWith('Аккаунту нужна проверка возраста')) return { url: 'https://www.xbox.com/', label: t('Открыть Xbox') }
-  return null
+  return msErrorFor(text)?.fix ?? null
 }
 
 function reset(hint?: string) {
   flowSeq++
   if (pollTimer) clearTimeout(pollTimer)
   pollTimer = null
-  const fix = hint ? msFixFor(hint) : null
-  useMsLogin.getState().set({ busy: false, userCode: '', verifyUrl: '', hint: hint || '', fixUrl: fix?.url || '', fixLabel: fix?.label || '' })
+  const err = hint ? msErrorFor(hint) : null
+  const fix = err?.fix ?? null
+  useMsLogin.getState().set({ busy: false, userCode: '', verifyUrl: '', hint: hint || '', fixUrl: fix?.url || '', fixLabel: fix?.label || '', err })
 }
 
 export function openMsFixPage() {

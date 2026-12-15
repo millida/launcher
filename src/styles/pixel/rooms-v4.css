@@ -88,7 +88,7 @@
 
 
 /* v6: мастер в стиле экранов «Серверы» и создания мира — .btn.md, .seg, .card, .input. */
-.rmw { display: flex; flex-direction: column; gap: 16px; min-height: 0; flex: 1 1 0; width: min(920px, 100%); margin: 0 auto; overflow-y: auto; scrollbar-width: thin; }
+.rmw { display: flex; flex-direction: column; gap: 16px; min-height: 0; flex: 1 1 0; width: min(920px, 100%); margin: 0 auto; padding-inline: 14px; overflow-y: auto; scrollbar-width: thin; }
 .rmw-steps { display: flex; gap: 6px; }
 .rmw-steps i { width: 36px; height: 8px; background-color: rgba(255, 255, 255, 0.14); }
 .rmw-steps i.done { background-color: rgba(89, 217, 107, 0.5); }
@@ -121,6 +121,7 @@
 .rmw .rooms-field .input { height: 44px; }
 .rmw-nav { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; }
 .rmw-next { margin-inline-start: auto; }
+.rmw-nav-end { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 .rmw-mine { margin-inline-start: 8px; }
 .rmw-done { align-items: center; justify-content: center; text-align: center; }
 .rmw-done svg.rmw-done-ico { width: 64px; height: 64px; color: var(--m-accent); }
@@ -180,7 +181,7 @@
 .rmw-gain { margin: 0; font: 800 15px/1.2 var(--m-font); color: var(--m-accent); }
 .rmw-total { display: flex; align-items: baseline; justify-content: space-between; padding-top: 12px; font: 800 16px/1 var(--m-font); color: var(--m-fg-muted); }
 .rmw-total b { display: flex; align-items: baseline; gap: 10px; font: 900 32px/1 var(--m-font); color: var(--m-fg); font-variant-numeric: tabular-nums; }
-:root .rmw-pay { align-self: stretch; width: auto; height: 56px; font-size: 18px; justify-content: center; }
+:root .rmw-pay { flex: none; align-self: stretch; width: auto; height: 56px; font-size: 18px; justify-content: center; }
 
 /* v9: строка комнаты — строка ванильного списка серверов Minecraft: иконка 64, название, MOTD, игроки и связь справа, белая рамка. */
 .rooms-tbody.rt-list { gap: 0; padding: 6px; background-color: rgba(0, 0, 0, 0.55); }

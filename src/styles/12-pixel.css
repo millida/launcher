@@ -151,7 +151,7 @@
   .btn, .wp-btn, .hero-gear, .seg, .mk-pill, .set-tab, .tgl, .nav-item, .build-new,
   .input, .m-select-btn, .login-code, .px-tip,
   .card, .sidebar, .modal, .srv-row, .mod-row, .plan-card, .kpi, .fr-row,
-  .host-cat-card, .srv-feature, .shot-card, .wm-card, .toast, .mk-menu, .tour-card, .wp-pop,
+  .host-cat-card, .srv-feature, .shot-card, .wm-card, .toast, .toast-act, .mk-menu, .tour-card, .wp-pop,
   .chat-emoji-btn, .wp-item.wp-item-add, .m-slider-thumb,
   .gf,
   /* pass.css, daily.css */
@@ -444,6 +444,19 @@
   --px-ft: var(--px-plate-t); --px-fb: var(--px-plate-b);
 }
 :root:root .toast.error { --px-fl: var(--m-danger); --px-fl-w: 4px; }
+/* Кнопка в уведомлении («Вернуть»): плотный акцент, тёмный текст, подошва. Рамка — слоями:
+   border на срезе рвался на ступеньке. */
+:root:root .toast-act {
+  border: 0;
+  height: 28px;
+  padding: 0 12px 2px;
+  background-color: var(--m-accent);
+  color: var(--px-on-accent);
+  font-weight: 800;
+  box-shadow: none;
+  --px-ol: var(--px-btn-ol); --px-ft: var(--px-btn-t); --px-ft-w: 2px; --px-fb: var(--px-btn-b); --px-fb-w: 3px; --px-fl: var(--px-btn-l); --px-fr: var(--px-btn-r);
+}
+:root:root .toast-act:hover { background-color: var(--m-accent); color: var(--px-on-accent); filter: brightness(1.07); }
 /* Выбранная карточка темы — кайма акцентом через inset (border срезался бы). */
 /* Меньшие подложки — меньший уступ, иначе срез съедает контент. */
 :root:root :is(.dl-card, .account, .kpi, .bp-item, .room-member, .room-pick-row, .mod-card) {

@@ -1,5 +1,5 @@
 // Builds the game_crash event for statistics: crash class and reason (up to 300 characters), suspicious mods, game version. The nickname and the modpack name are masked.
-import type { Profile } from '../ipc/commands'
+import { ramCheck, type Profile, type RamCheck } from '../ipc/commands'
 import type { CrashInfo } from '../ipc/events'
 import { maskValues } from './errorReport'
 import { buildTag } from './telemetryPrivacy'
@@ -58,3 +58,15 @@ export function gameCrashData(
   if (build) data.build = build
   return data
 }
+
+/// Только числа: сколько модов в сборке и сколько памяти ей выделено (МБ). Нужны, чтобы по вылетам
+/// «нехватка памяти» видеть, на каких сборках и с какой кучей они случаются. Нет данных — пусто.
+export function heapFields(rc: Pick<RamCheck, 'mods' | 'heapMb'> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (rc && Number.isFinite(rc.mods) && rc.mods >= 0) out.mods = String(Math.round(rc.mods))
+  if (rc && Number.isFinite(rc.heapMb) && rc.heapMb > 0) out.heapMb = String(Math.round(rc.heapMb))
+  return out
+}
+
+export const heapFacts = (profile: string): Promise<Record<string, string>> =>
+  ramCheck(profile, 0).then(heapFields).catch(() => ({}))

@@ -20,6 +20,8 @@ struct LaneState {
     msg: String,
     /// When it last spoke, to break a tie between two lanes equally far behind.
     said_at: u64,
+    /// When it last spoke, by the clock: a lane silent for minutes is a step that stands still.
+    heard: Option<std::time::Instant>,
 }
 
 #[derive(Default)]
@@ -54,7 +56,7 @@ impl Board {
     /// A lane for work that used to report from `range.0` to `range.1` percent.
     pub(crate) fn lane(self: &Arc<Self>, range: (f32, f32)) -> Lane {
         let mut st = locked(&self.state);
-        st.lanes.push(LaneState { from: range.0, to: range.1, share: 0.0, done: false, worked: false, stage: String::new(), msg: String::new(), said_at: 0 });
+        st.lanes.push(LaneState { from: range.0, to: range.1, share: 0.0, done: false, worked: false, stage: String::new(), msg: String::new(), said_at: 0, heard: None });
         Lane { board: self.clone(), idx: st.lanes.len() - 1 }
     }
 
@@ -71,6 +73,7 @@ impl Board {
                 l.msg = msg.to_string();
             }
             l.said_at = clock;
+            l.heard = Some(std::time::Instant::now());
         }
         self.show(&mut st);
     }
@@ -153,6 +156,16 @@ impl Lane {
 
     pub(crate) fn finish(&self) {
         self.board.finished(self.idx);
+    }
+
+    /// When the work of this lane last reported progress.
+    pub(crate) fn heard(&self) -> Option<std::time::Instant> {
+        locked(&self.board.state).lanes.get(self.idx).and_then(|l| l.heard)
+    }
+
+    /// The words this lane last said.
+    pub(crate) fn last_words(&self) -> String {
+        locked(&self.board.state).lanes.get(self.idx).map(|l| l.msg.clone()).unwrap_or_default()
     }
 }
 

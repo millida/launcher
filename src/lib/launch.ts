@@ -26,6 +26,7 @@ import { liveBeat, liveBeatPayload, rememberLiveBeat, trackFailure, trackTimed }
 import { launchAttribution } from './uiTrack'
 import { failedHost } from './userEnvError'
 import { buildTag } from './telemetryPrivacy'
+import { heapFacts } from './crashEvent'
 import { launchFailure } from './launchFailure'
 import { packStepForLaunch, runPackUpdateForLaunch } from './packLaunch'
 import { afterRaise, notLaunched, notLaunchedNotice, prepareLaunch } from './launchPlan'
@@ -610,6 +611,9 @@ export function stopWaitingGame(profile: string) {
 
 
 export function realLaunch(name: string) {
+  // Окно вылета этой сборки закрыли без починки — запуск как есть идёт в телеметрию crash_guard (force).
+  const crashed = name || useProfiles.getState().selected || 'default'
+  void import('./crashGuard').then((g) => g.guardLaunch(crashed)).catch(() => {})
   if (launching) {
     showToast(t('Игра уже запускается'))
     return
@@ -729,10 +733,10 @@ function doLaunch(name: string) {
   }
   // Read when reported, not up front: the update before the launch changes the pack version.
   const packInfo = (): Promise<Record<string, string>> => prof
-    ? loadProfileSettings(prof)
-        .then((s) => {
+    ? Promise.all([loadProfileSettings(prof), heapFacts(prof)])
+        .then(([s, heap]) => {
           const pack = (s?.catalogPackSlug || '').trim()
-          const out: Record<string, string> = {}
+          const out: Record<string, string> = { ...heap }
           if (pack) out.pack = pack
           if (pack) out.build = buildTag(prof, pack) || 'default'
           if (pack && s?.catalogPackVersion) out.packVersion = s.catalogPackVersion
