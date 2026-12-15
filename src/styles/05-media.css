@@ -735,6 +735,11 @@
 .acc-opt-ic{width:38px;height:38px;border-radius:10px;background:var(--m-surface-2);display:grid;place-items:center;flex:none}
 .acc-opt-ic svg{width:18px;height:18px;color:var(--m-accent)}
 .acc-code{display:flex;align-items:center;gap:10px;justify-content:center;width:100%;font-size:22px;font-weight:700;letter-spacing:.14em;padding:14px;border-radius:12px;background:var(--m-inset);border:1px dashed var(--m-border);color:var(--m-fg);cursor:pointer}
+.acc-err{display:flex;flex-direction:column;gap:4px;margin-top:12px;padding:12px 14px;background:var(--m-inset);clip-path:polygon(0 10px,10px 10px,10px 0,calc(100% - 10px) 0,calc(100% - 10px) 10px,100% 10px,100% calc(100% - 10px),calc(100% - 10px) calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,10px calc(100% - 10px),0 calc(100% - 10px))}
+.acc-err b{font-size:13.5px;font-weight:650;color:var(--m-fg)}
+.acc-err span{font-size:12.5px;color:var(--m-fg-subtle);line-height:1.4}
+.acc-err-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.acc-err-acts .btn{flex:1 1 auto}
 
 /* ---- Incoming message popup ---- */
 .chat-notify-stack{position:absolute;top:52px;right:16px;z-index:400;display:flex;flex-direction:column;gap:10px;width:392px;max-width:calc(100% - 32px)}

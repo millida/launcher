@@ -35,9 +35,8 @@
 .pf-card.rooms-skel { min-height: 300px; }
 @media (hover: hover) and (pointer: fine) { .pf-card:hover { background-color: var(--m-raised); } }
 .pf-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; clip-path: var(--px-ring-10); background-color: transparent; }
-.pf-card[data-hint] { background-color: rgba(89, 217, 107, 0.12); }
 .pf-card[data-on] { background-color: rgba(89, 217, 107, 0.14); }
-.pf-card[data-on]::after, .pf-card[data-hint]::after { background-color: var(--m-accent); }
+.pf-card[data-on]::after { background-color: var(--m-accent); }
 .pf-card:focus-visible::after { background-color: var(--m-fg); }
 .pf-hint { position: absolute; top: -12px; inset-inline-start: 50%; z-index: 2; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; white-space: nowrap; pointer-events: none; font: 800 11px/1 var(--m-font); color: var(--px-on-accent); background-color: var(--m-accent); clip-path: var(--px-4); }
 .pf-hint svg { width: 14px; height: 14px; }

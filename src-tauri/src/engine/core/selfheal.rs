@@ -16,6 +16,8 @@ use super::selfupdate::{fallback_latest, fallback_stage, is_newer, run_installer
 // Must exceed the slowest frontend boot: firing on a healthy launcher is worse
 // than a missed recovery.
 const BOOT_GRACE: Duration = Duration::from_secs(60);
+/// Time for the blank-window event to leave before a heal step may end the process.
+const BLANK_SEND: Duration = Duration::from_millis(800);
 const UNOPENED_LOOKUP: Duration = Duration::from_secs(10);
 const MAX_ATTEMPTS: u32 = 3;
 const DOWNLOAD_PAGE: &str = "https://millida.net/launcher";
@@ -68,6 +70,11 @@ fn frontend_ready() -> bool {
     FRONTEND_UP.load(Ordering::SeqCst)
 }
 
+/// A white or black window that never ran the page (15.12.2026: 67 players reported one, telemetry had no trace of it).
+fn blank_event(unopened: bool, steps_spent: bool) -> serde_json::Value {
+    serde_json::json!({ "data": { "what": "webview_blank", "unopened": unopened, "stepsSpent": steps_spent, "graceS": BOOT_GRACE.as_secs() } })
+}
+
 pub fn arm_selfheal(app: &AppHandle) {
     // Flatpak updates itself; in dev the frontend is served by Vite; autotests
     // never open the frontend at all.
@@ -89,6 +96,9 @@ pub fn arm_selfheal(app: &AppHandle) {
                 return;
             }
         }
+        // Counted, not guessed from missing screen views: one event per start whose page never came up.
+        crate::background::send_perf(&app, vec![blank_event(unopened.is_some(), crate::webview_health::page_steps_spent())]);
+        tokio::time::sleep(BLANK_SEND).await;
         match heal(&app, unopened.is_some()).await {
             // The installer needs this process gone: otherwise it hits locked
             // files and on unix the new copy never starts.
@@ -213,5 +223,20 @@ async fn offer_manual_download(reason: &str) {
     };
     if go {
         let _ = crate::engine::open_external(DOWNLOAD_PAGE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_blank_event_says_what_happened() {
+        let e = blank_event(true, false);
+        assert_eq!(e["data"]["what"], "webview_blank");
+        assert_eq!(e["data"]["unopened"], true);
+        assert_eq!(e["data"]["stepsSpent"], false);
+        assert_eq!(e["data"]["graceS"], BOOT_GRACE.as_secs());
+        assert!(BLANK_SEND < Duration::from_secs(2), "the event must not hold a heal for long");
     }
 }

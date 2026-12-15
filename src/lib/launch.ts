@@ -610,6 +610,9 @@ export function stopWaitingGame(profile: string) {
 
 
 export function realLaunch(name: string) {
+  // Окно вылета этой сборки закрыли без починки — запуск как есть идёт в телеметрию crash_guard (force).
+  const crashed = name || useProfiles.getState().selected || 'default'
+  void import('./crashGuard').then((g) => g.guardLaunch(crashed)).catch(() => {})
   if (launching) {
     showToast(t('Игра уже запускается'))
     return

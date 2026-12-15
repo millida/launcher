@@ -76,6 +76,11 @@ fn warn_mod_problems(app: &AppHandle, notice: &ModProblemsNotice) {
     let _ = app.emit("launch-mod-problems", notice.clone());
 }
 
+/// The launch put the build right by itself (a dependency in, a mod moved to its version): one notice.
+fn tell_build_healed(app: &AppHandle, healed: &BuildHealed) {
+    let _ = app.emit("launch-build-healed", healed.clone());
+}
+
 pub mod core;
 pub mod game;
 pub mod profiles;

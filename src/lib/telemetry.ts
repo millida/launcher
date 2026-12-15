@@ -10,6 +10,7 @@ import { errorCode, scrubText } from './telemetryPrivacy'
 import { classifyError, type ErrorKind } from './errorKind'
 import { readPref, writePref } from './prefs'
 import { noted } from './noted'
+import { apiFetch } from './net/apiOrigins'
 
 export type TelemetryEventType =
   | 'app_start'
@@ -56,6 +57,7 @@ export type TelemetryEventType =
   | 'perf'
   | 'lag_detected'
   | 'lag_fixed'
+  | 'crash_guard'
 
 interface QueuedEvent {
   type: TelemetryEventType
@@ -195,7 +197,7 @@ async function postForget(body: { installId: string }): Promise<void> {
     await millidaApi('/launcher/telemetry/forget', 'POST', body)
     return
   }
-  const res = await fetch(LAUNCHER_API + '/launcher/telemetry/forget', {
+  const res = await apiFetch(LAUNCHER_API + '/launcher/telemetry/forget', {
     method: 'POST',
     headers: apiHeaders(),
     body: JSON.stringify(body),
@@ -316,7 +318,7 @@ async function send(events: QueuedEvent[]): Promise<void> {
     await millidaApi(TELEMETRY_PATH, 'POST', payload)
     return
   }
-  const res = await fetch(LAUNCHER_API + TELEMETRY_PATH, {
+  const res = await apiFetch(LAUNCHER_API + TELEMETRY_PATH, {
     method: 'POST',
     headers: apiHeaders(),
     body: JSON.stringify(payload),
@@ -466,7 +468,7 @@ export async function liveBeat(
     return
   }
   try {
-    await fetch(LAUNCHER_API + '/launcher/heartbeat', {
+    await apiFetch(LAUNCHER_API + '/launcher/heartbeat', {
       method: 'POST',
       headers: apiHeaders(),
       body: JSON.stringify(payload),

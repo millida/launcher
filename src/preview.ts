@@ -76,7 +76,8 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
   const modsDemo = new URLSearchParams(location.search).get('mods')
   if (modsDemo) setTimeout(() => void import('./lib/demoServerMods').then((m) => m.showServerModsDemo(modsDemo)), 900)
 
-  // `&crash=dup|culprit|added` opens the crash dialog with a repair (demoCrashInfo in src/lib/demo.ts).
+  // `&crash=dup|culprit|added|unknown` opens the crash dialog with a repair (demoCrashInfo in src/lib/demo.ts);
+  // `&crash=guard-plan|guard-off|guard-sweep` — уведомления самопочинки сборки (demoCrashGuard там же).
   const crashDemo = new URLSearchParams(location.search).get('crash')
   if (crashDemo)
     setTimeout(
@@ -84,6 +85,7 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
         void Promise.all([import('./lib/demo'), import('./state/crash')]).then(([d, c]) => {
           const info = d.demoCrashInfo(crashDemo)
           if (info) c.useCrash.getState().show(info)
+          else if (crashDemo.startsWith('guard-')) void d.demoCrashGuard(crashDemo.slice(6))
         }),
       900,
     )

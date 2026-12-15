@@ -2,7 +2,7 @@ import { pollDelayMs } from './pollPace'
 import { backoffDelayMs } from './net/backoff'
 import { readPresencePush, readRoomTypingPush, readTypingPush } from './friendsPush'
 
-export const REALTIME_TOPICS = ['friends', 'presence', 'calls', 'inbox', 'hosting', 'account', 'party', 'rooms'] as const
+export const REALTIME_TOPICS = ['friends', 'presence', 'calls', 'inbox', 'hosting', 'account', 'party', 'rooms', 'roomInvites'] as const
 export type RealtimeTopic = (typeof REALTIME_TOPICS)[number]
 
 export const REALTIME_HOST = 'api.millida.net'
@@ -171,17 +171,63 @@ export function friendsPollDelayMs(
 }
 
 /**
- * When the socket drops for everyone at once (a restart of the realtime server), every launcher falls back to HTTP
- * polling in the same second. Each one waits a random part of this window first.
+ * When the socket drops for everyone at once (a restart of the realtime server, a shield node dropping its sockets),
+ * every launcher used to fall back to HTTP polling within seconds and doubled the API load (12.12.2026). Most drops
+ * end with the socket back inside a minute, so the polls that stand in for it start in a window after that minute.
  */
-export const FALLBACK_SPREAD_MS = 10_000
+export const FALLBACK_FLOOR_MS = 60_000
+export const FALLBACK_SPREAD_MS = 30_000
 
 export function fallbackDelayMs(random: () => number = Math.random): number {
-  return Math.round(random() * FALLBACK_SPREAD_MS)
+  return Math.round(FALLBACK_FLOOR_MS + random() * FALLBACK_SPREAD_MS)
+}
+
+/** A ringing call cannot wait a minute, so the call mailbox falls back within this short window. */
+export const CALL_FALLBACK_SPREAD_MS = 10_000
+
+export function callFallbackDelayMs(random: () => number = Math.random): number {
+  return Math.round(random() * CALL_FALLBACK_SPREAD_MS)
+}
+
+/** The server drops the player once the last presence mark is a minute old, so the HTTP beat lands 10–45 s after the drop. */
+export const BEAT_FALLBACK_FLOOR_MS = 10_000
+export const BEAT_FALLBACK_SPREAD_MS = 35_000
+
+export function beatFallbackDelayMs(random: () => number = Math.random): number {
+  return Math.round(BEAT_FALLBACK_FLOOR_MS + random() * BEAT_FALLBACK_SPREAD_MS)
+}
+
+/**
+ * The socket client waits between its floor and twice the floor before the first reconnect. A floor drawn once per
+ * launcher spreads a mass reconnect over 1–30 s instead of every launcher coming back within the same 2–4 s.
+ */
+export const RECONNECT_FLOOR_MIN_MS = 1_000
+export const RECONNECT_FLOOR_MAX_MS = 15_000
+
+export function reconnectFloorMs(random: () => number = Math.random): number {
+  return Math.round(RECONNECT_FLOOR_MIN_MS + random() * (RECONNECT_FLOOR_MAX_MS - RECONNECT_FLOOR_MIN_MS))
+}
+
+/**
+ * Every failed attempt doubles the socket client's window, so a few failures during a short network drop put the next
+ * try anywhere up to this ceiling: it bounds how long a launcher stays offline after the network is back.
+ */
+export const RECONNECT_CEILING_MS = 30_000
+
+/**
+ * A socket still down this long after the drop is an outage, not a blip: the launcher stops retrying every half minute
+ * and comes back on the outage pace instead, so a long outage does not turn into a reconnect flood.
+ */
+export const SOCKET_PATIENCE_MS = 180_000
+export const OUTAGE_RETRY_BASE_MS = 60_000
+export const OUTAGE_RETRY_CAP_MS = 300_000
+
+export function outlastedPatience(downSince: number | null, now: number): boolean {
+  return downSince !== null && now - downSince >= SOCKET_PATIENCE_MS
 }
 
 /** The same for the catch-up after a reconnect: all sockets come back within seconds of the server, so do their refetches. */
-export const CATCH_UP_SPREAD_MS = 15_000
+export const CATCH_UP_SPREAD_MS = 30_000
 
 export function catchUpDelayMs(random: () => number = Math.random): number {
   return Math.round(random() * CATCH_UP_SPREAD_MS)
@@ -213,6 +259,16 @@ export interface PartyRev {
 export function staleParty(applied: PartyRev | null, incoming: PartyRev | null): boolean {
   if (!applied || !incoming || applied.id !== incoming.id) return false
   return Number.isFinite(incoming.rev) && Number.isFinite(applied.rev) && incoming.rev < applied.rev
+}
+
+export const ROOM_INVITES_POLL_MS = 6_000
+
+/**
+ * The server pokes `roomInvites` on every sent invite, so the safety pace covers a lost poke. A socket that dropped a
+ * moment ago still counts as live until the fallback window ends: a mass drop must not turn every launcher into a 6 s poll at once.
+ */
+export function roomInvitesLive(live: boolean, droppedAt: number | null, fallbackMs: number, now: number): boolean {
+  return live || (droppedAt !== null && now - droppedAt < fallbackMs)
 }
 
 /** Null while the socket is live: the topic's publication is the only trigger. */

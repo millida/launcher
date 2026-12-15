@@ -304,8 +304,8 @@ button.sh-bal { border: 0; font: inherit; color: inherit; cursor: pointer; }
   --px-n: 10px; --px-ol: transparent; --px-ft: var(--sh-tone, var(--m-rarity-common)); --px-ft-w: 4px; --px-fb: var(--px-plate-b); --px-fb-w: 3px; --px-fl: transparent; --px-fr: transparent;
 }
 :root:root .sh-card { --px-n: 10px; clip-path: var(--px-10); }
-.sh-card > .sh-art.md { flex: 1 1 auto; height: auto; min-height: 72px; margin-top: 2px; }
-.sh-card > .sh-art.md img { width: auto; height: auto; max-width: 92%; max-height: 92%; }
+.sh-card > .sh-art.md { position: relative; flex: 1 1 auto; height: auto; min-height: 72px; margin-top: 2px; }
+.sh-card > .sh-art.md img { position: absolute; inset: 0; margin: auto; width: auto; height: auto; max-width: 92%; max-height: 92%; }
 .sh-card.is-owned .sh-art { opacity: 0.5; }
 .sh-card-name {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;

@@ -25,6 +25,11 @@ import { t, tx, useT } from '../i18n'
 
 const SUPPORT_ACT = 'support'
 
+/** Починка из окна вылета — в телеметрию crash_guard (manual): видно, что лаунчер не смог сам. */
+function manual(info: CrashInfo, fix: string, arg: string | undefined, ok: boolean) {
+  void import('../lib/crashGuard').then((g) => g.guardManual(info.profile, info.kind, fix, arg, ok))
+}
+
 /** A fix that switched mods off is a guess the player may disagree with, so the toast offers to undo it. */
 function undoDisable(profile: string, kind: string, arg: string | undefined): ToastAction | undefined {
   const files = filesDisabledBy(kind, arg)
@@ -173,6 +178,7 @@ export function CrashModal() {
                     const main = key === mainFixKey
                     applyCrashFix(info.profile, a.kind, a.arg ?? '')
                       .then((msg) => {
+                        manual(info, a.kind, a.arg, true)
                         done(msg, undoDisable(info.profile, a.kind, a.arg))
                         // The main fix is one action for one button: applied, the game starts again by itself.
                         if (!main) return
@@ -180,7 +186,10 @@ export function CrashModal() {
                         close()
                         void import('../lib/autoHeal').then((h) => h.relaunchAfterFix(info.profile))
                       })
-                      .catch(failed)
+                      .catch((e) => {
+                        manual(info, a.kind, a.arg, false)
+                        failed(e)
+                      })
                   }}
                 >
                   <Icon id={a.kind === 'share-log' ? 'i-link' : a.kind === 'open-url' ? 'i-ext' : 'i-wrench'} />
@@ -207,11 +216,15 @@ export function CrashModal() {
               if (fix) {
                 applyCrashFix(info.profile, fix.kind, fix.arg ?? '')
                   .then((msg) => {
+                    manual(info, fix.kind, fix.arg, true)
                     markFixApplied(info.profile, 'crash:' + fix.kind)
                     showToast(msg, 'ok', undefined, undoDisable(info.profile, fix.kind, fix.arg))
                     close()
                   })
-                  .catch((e) => showToast('' + e, 'error'))
+                  .catch((e) => {
+                    manual(info, fix.kind, fix.arg, false)
+                    showToast('' + e, 'error')
+                  })
                   .finally(() => setRepairing(false))
                 return
               }
@@ -221,6 +234,7 @@ export function CrashModal() {
               // the mod list; a dead-end toast there left the button doing nothing.
               runRepair(info.profile)
                 .then((r) => {
+                  manual(info, 'repair', '', !!r && repairChangedFiles(r))
                   if (!r) return
                   if (repairChangedFiles(r)) close()
                   else if (isModCrash(info.kind)) repairWithMilli()
@@ -245,6 +259,7 @@ export function CrashModal() {
               className="btn lg secondary"
               data-track="crash_bisect"
               onClick={() => {
+                manual(info, 'bisect', '', true)
                 close()
                 openBisect(info.profile)
               }}

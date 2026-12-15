@@ -5,15 +5,15 @@ import { PxIcon } from '../components/PxIcon'
 import { closeModal, showToast, useUi } from '../state/ui'
 import { isOfflineNick, pinnedOfflineNick, useAccounts } from '../state/accounts'
 import { useGameNick } from '../state/gameNick'
-import { hasMillidaAccount } from '../lib/api'
+import { hasMillidaAccount, openExt } from '../lib/api'
 import { useAccountAdd, type AccountAddKind } from '../state/accountAdd'
 import { cancelWebLogin, copyUserCode, copyVerifyLink, startWebLogin, useLogin } from '../state/login'
 import { cancelMsLogin, copyMsCode, copyMsVerifyLink, openMsFixPage, openMsVerifyPage, startMsLogin, useMsLogin } from '../state/msLogin'
 import { enterApp } from '../lib/session'
 import { backdropClose } from '../lib/dismiss'
-import { tx, useT, type Vars } from '../i18n'
+import { tx, useMarket, useT, type Vars } from '../i18n'
 import { SecurityInfo } from './SecurityInfo'
-import { AccountChoice } from '../components/AccountChoice'
+import { AccountChoice, BUY_URL } from '../components/AccountChoice'
 
 type Kind = AccountAddKind
 
@@ -38,8 +38,9 @@ export function cancelKindLogin(kind: Kind) {
   if (kind === 'microsoft') cancelMsLogin()
 }
 
-export function KindPanel({ kind, onBack, onDone, onSafety, backless = false }: { kind: Kind; onBack: () => void; onDone: () => void; onSafety: () => void; backless?: boolean }) {
+export function KindPanel({ kind, onBack, onDone, onSafety, onSwitch, backless = false }: { kind: Kind; onBack: () => void; onDone: () => void; onSafety: () => void; onSwitch?: (kind: 'offline') => void; backless?: boolean }) {
   const t = useT()
+  const market = useMarket()
   const login = useLogin()
   const ms = useMsLogin()
   const profileNick = useGameNick((s) => s.name)
@@ -178,15 +179,40 @@ export function KindPanel({ kind, onBack, onDone, onSafety, backless = false }: 
               </a>
             </div>
           ) : null}
-          {hint ? (
+          {!millida && ms.err && !code ? (
+            <div className="acc-err" role="alert">
+              <b>{ms.err.title}</b>
+              <span>{ms.err.line}</span>
+              <div className="acc-err-acts">
+                {ms.err.retry ? (
+                  <button className="btn sm primary" onClick={() => void startMsLogin()}>
+                    {t('Повторить')}
+                  </button>
+                ) : null}
+                {ms.fixUrl ? (
+                  <button className="btn sm primary" onClick={openMsFixPage}>
+                    {ms.fixLabel}
+                  </button>
+                ) : null}
+                {ms.err.offline ? (
+                  <button className="btn sm primary" data-track="login_err_offline" onClick={() => {
+                      cancelMsLogin()
+                      onSwitch?.('offline')
+                    }}>
+                    {t('Играть без лицензии')}
+                  </button>
+                ) : null}
+                {ms.err.id === 'no-licence' ? (
+                  <button className="btn sm secondary" data-track="login_err_buy" onClick={() => openExt(BUY_URL[market])}>
+                    {t('Купить Minecraft')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : hint ? (
             <p className="faint-note" style={{ marginTop: '12px', lineHeight: 1.5 }}>
               {hint}
             </p>
-          ) : null}
-          {!millida && ms.fixUrl && !code ? (
-            <button className="btn sm secondary" style={{ marginTop: '10px', width: '100%' }} onClick={openMsFixPage}>
-              {t(ms.fixLabel)}
-            </button>
           ) : null}
         </div>
       )}
@@ -249,6 +275,7 @@ export function AccountAddModal() {
               backless
               onDone={close}
               onSafety={() => setSafety(true)}
+              onSwitch={setKind}
             />
           ) : (
             <AccountChoice track="account_add" onPick={setKind} />

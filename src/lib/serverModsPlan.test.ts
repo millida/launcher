@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { planIsEmpty, planIsSilent, planMods, serverMod, serverModsAnswer, type ServerModsAnswer } from './serverModsPlan'
+import { planIsEmpty, planIsSilent, planMods, planTopUp, serverMod, serverModsAnswer, type ServerModsAnswer } from './serverModsPlan'
 
 const sha = (n: number) => String(n).padStart(128, '0')
 const raw = (n: number, over: Record<string, unknown> = {}) => ({
@@ -103,4 +103,28 @@ test('only public required mods on a known build update without a question; the 
   expect(planIsSilent(plan([raw(1)], null))).toBe(false)
   expect(planIsSilent(plan([raw(1, { source: 'custom', projectId: null, versionId: null })], binding))).toBe(false)
   expect(planIsSilent(plan([raw(1, { required: false })], binding))).toBe(false)
+})
+
+test('a pack build gets only the mods the owner added to mods/ on top of the pack', () => {
+  const pack = [{ name: 'createcafe-1.4.3.jar', project_id: 'O3hKBfwC' }, { name: 'Jade-1.21.1.jar.disabled' }, { name: 'sodium-0.6.jar', project_id: 'AANobbMI' }]
+  const cases: Array<[string, Record<string, unknown>, boolean]> = [
+    ['a mod the pack already put in the build', { file: 'createcafe-1.4.3.jar', projectId: 'O3hKBfwC' }, false],
+    ['the same file under another letter case', { file: 'CreateCafe-1.4.3.jar', projectId: 'O3hKBfwC' }, false],
+    ['a pack mod the player switched off stays off', { file: 'Jade-1.21.1.jar', projectId: 'nvQzSEkH' }, false],
+    ['another version of a pack mod would load twice and stop the game', { file: 'sodium-0.7.jar', projectId: 'AANobbMI' }, false],
+    ['a mod the owner added to the server is installed: a gun mod outside the pack kept players out', { file: 'tacz-1.2.0.jar', projectId: 'Ec5H4p1e' }, true],
+  ]
+  for (const [why, over, wanted] of cases) {
+    const p = planTopUp({ answer: answer([raw(1, over)]), server: 'S', icon: null, profile: 'Pack', have: pack })!
+    expect({ why, add: p.add.length === 1 }).toEqual({ why, add: wanted })
+  }
+})
+
+test('a top-up never removes pack files and stays silent for public required mods', () => {
+  const p = planTopUp({ answer: answer([raw(1), raw(2, { file: 'mine.jar' })]), server: 'S', icon: null, profile: 'Pack', have: [{ name: 'mine.jar' }, { name: 'client-only.jar' }] })!
+  expect(p.remove).toEqual([])
+  expect(p.profile).toBe('Pack')
+  expect(p.have).toBe(1)
+  expect(planIsSilent(p)).toBe(true)
+  expect(planIsEmpty(planTopUp({ answer: answer([raw(2, { file: 'mine.jar' })]), server: 'S', icon: null, profile: 'Pack', have: [{ name: 'mine.jar' }] })!)).toBe(true)
 })
