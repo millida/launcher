@@ -2058,6 +2058,26 @@ const DEMO_TAIL = [
  * Crash dialog in the browser preview: `?preview&crash=dup` (a duplicate mod),
  * `crash=culprit` (a mod named by the stack), `crash=added` (broke after new mods).
  */
+/** Уведомления самопочинки сборки, как их видит игрок (держатся, пока не закроют, — для снимков). */
+export async function demoCrashGuard(kind: string): Promise<void> {
+  const [{ healedText, sweepText }, { showToast }, { t }] = await Promise.all([import('./crashGuardPlan'), import('../state/ui'), import('../i18n')])
+  const hold = 600_000
+  if (kind === 'plan') showToast(healedText({ installed: ['Fabric API', 'Cloth Config'], moved: [], off: [] }), 'ok', false, undefined, hold)
+  if (kind === 'off') showToast(healedText({ installed: [], moved: [], off: ['iris'] }), 'ok', false, { label: t('Вернуть'), run: () => {} }, hold)
+  if (kind === 'sweep') showToast(sweepText(3), 'ok', false, undefined, hold)
+  if (kind === 'leaf') {
+    const { disabledText } = await import('./crashCulprit')
+    showToast(disabledText('Iris Shaders'), 'ok', false, { label: t('Вернуть'), run: () => {} }, hold)
+  }
+}
+
+/** Что окно вылета говорит о виновнике: `&crash=lib|none|many` (crashCulprit.ts). */
+export function demoCrashVerdict(kind: string): import('./crashCulprit').CulpritVerdict | null {
+  if (kind === 'lib') return { role: 'library', title: 'Fabric API', dependents: 12 }
+  if (kind === 'none' || kind === 'many') return { role: kind }
+  return null
+}
+
 export function demoCrashInfo(kind: string): CrashInfo | null {
   const common = { profile: 'Выживание с друзьями', tail: DEMO_TAIL, logFile: 'logs/crash-snapshot-demo.log' }
   const fallback = [
@@ -2089,6 +2109,8 @@ export function demoCrashInfo(kind: string): CrashInfo | null {
         ...fallback,
       ],
     }
+  if (kind === 'lib' || kind === 'none' || kind === 'many') return { ...common, kind: 'unknown', reason: 'Игра вылетела. Загляни в лог — там причина.', culprits: kind === 'lib' ? ['fabric-api-0.92.2.jar'] : [], actions: fallback }
+  if (kind === 'unknown') return { ...common, kind: 'unknown', reason: 'Игра вылетела. Загляни в лог — там причина.', culprits: [], actions: fallback }
   if (kind === 'added') {
     const added = ['create-1.20.1-0.5.1.f.jar', 'createaddition-1.20.1-1.2.4.jar', 'jei-1.20.1-forge-15.3.0.4.jar']
     return {

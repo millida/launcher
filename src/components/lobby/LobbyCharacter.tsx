@@ -22,7 +22,7 @@ import { useHasMillida } from '../../state/auth'
 import { getAccount, lookOwner, useAccounts } from '../../state/accounts'
 import { buildCosmetic } from '../../lib/cosmeticModel'
 import { wearParticles, type ParticleShow } from '../../lib/cosmeticParticles'
-import { SHOWCASE_WARM_SECONDS, hasParticles, particlesOf, particlesStill } from '../../lib/cosmeticParticleData'
+import { SHOWCASE_WARM_SECONDS, fittingParticlesStill, hasParticles, particlesOf, particlesStill } from '../../lib/cosmeticParticleData'
 import { turntable } from '../../lib/turntable'
 import { SHOP_YAW } from '../../lib/outfitSnapshot'
 import { hidesRegularCape, maskUrls, pieceCover } from '../../lib/cosmeticCover'
@@ -907,7 +907,7 @@ export function LobbyCharacter({
       if (hasParticles(got.item.slot)) {
         const raw = await particlesOf(got.item.model)
         if (!alive) return
-        const still = particlesStill(liteRef.current)
+        const still = shop ? fittingParticlesStill() : particlesStill(liteRef.current)
         const show = wearParticles(
           raw,
           geometry,

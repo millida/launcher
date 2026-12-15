@@ -331,9 +331,15 @@ pub async fn millida_mod_install(app: AppHandle, profile: String) -> Result<Mill
 }
 
 /// A launch stops waiting for the jar after `LAUNCH_WAIT`: the build starts
-/// without the new version and the download keeps going for the next launch.
-async fn install_for_launch(app: &AppHandle, profile: &str) -> Result<MillidaModState, String> {
-    run_install(app, profile.to_string(), Some(LAUNCH_WAIT)).await
+/// with the version it already has and the download keeps going for the next launch.
+/// A build with no jar of ours at all waits `LAUNCH_WAIT_FIRST`: giving up there
+/// starts the game with no menu, no skin and no cosmetics.
+async fn install_for_launch(app: &AppHandle, profile: &str, first: bool) -> Result<MillidaModState, String> {
+    run_install(app, profile.to_string(), Some(launch_wait(first))).await
+}
+
+fn launch_wait(first: bool) -> Duration {
+    if first { LAUNCH_WAIT_FIRST } else { LAUNCH_WAIT }
 }
 
 async fn run_install(app: &AppHandle, profile: String, wait: Option<Duration>) -> Result<MillidaModState, String> {
@@ -343,6 +349,11 @@ async fn run_install(app: &AppHandle, profile: String, wait: Option<Duration>) -
 }
 
 const LAUNCH_WAIT: Duration = Duration::from_secs(12);
+
+/// The first jar of a build. 15.12.2026: from 12.12 on 2.21.0, 3 355 installs started a build
+/// without the mod after 12 s (84% of them once: the first launch after a release), and a
+/// 14 MB jar needs ~10 Mbit/s to land in 12 s. The countdown stays on screen meanwhile.
+const LAUNCH_WAIT_FIRST: Duration = Duration::from_secs(45);
 
 /// The jar is already on its way (the background prefetch or an earlier launch started it): the
 /// launch joins that download and gives it longer, with a countdown, instead of dropping the mod.
@@ -525,6 +536,33 @@ pub(crate) fn arm_mod_prefetch() {
             let _ = prefetch_mod_jars().await;
             tokio::time::sleep(PREFETCH_EVERY).await;
             warm_lists_if_used().await;
+        }
+    });
+}
+
+/// Builds saved for the first time get their jar fetched right away: a catalog pack takes
+/// minutes to install, so by Play the jar is already in the cache instead of being waited for.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn prefetch_for_new_builds(names: Vec<String>) {
+    if names.is_empty() || !millida_mod_enabled() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let Ok(list) = manifest(ManifestSource::Launch).await else { return };
+        for name in names {
+            if !millida_mod_wanted(&name) || !installed_jar(&name).is_empty() {
+                continue;
+            }
+            let Ok(state) = mod_state(name.clone(), ManifestSource::Launch).await else { continue };
+            if state.available.is_empty() || fetch_running(&state.available) {
+                continue;
+            }
+            if jar_cache(&state.available).map(|p| p.exists()).unwrap_or(false) {
+                continue;
+            }
+            if let Ok(src) = jar_source(&list, &state) {
+                let _started = shared_fetch(src);
+            }
         }
     });
 }
@@ -1750,7 +1788,7 @@ pub(crate) async fn ensure_millida_mod_with(
         if stale {
             let _ = std::fs::remove_file(mods.join(&state.installed));
         }
-        if let Err(e) = install_for_launch(app, profile).await {
+        if let Err(e) = install_for_launch(app, profile, state.installed.is_empty()).await {
             return keep_installed(profile, &dir, nick, licensed).map(ModPlaced::Jar).ok_or(e);
         }
     }
@@ -1999,6 +2037,9 @@ mod tests {
         assert!(total <= Duration::from_secs(15 * 60), "the worst case schedule runs {:?}", total);
         assert!(LAUNCH_WAIT <= Duration::from_secs(15), "a launch must not stand on a cold download longer than a few seconds");
         assert!(LAUNCH_WAIT_ACTIVE <= Duration::from_secs(30) && LAUNCH_WAIT_ACTIVE > LAUNCH_WAIT);
+        assert!(LAUNCH_WAIT_FIRST >= LAUNCH_WAIT_ACTIVE && LAUNCH_WAIT_FIRST <= Duration::from_secs(60), "the first jar waits longer, but not without end");
+        assert_eq!(launch_wait(false), LAUNCH_WAIT, "an update keeps the old jar and does not hold the launch");
+        assert_eq!(launch_wait(true), LAUNCH_WAIT_FIRST);
     }
 
     #[test]

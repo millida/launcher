@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { PayWait } from '../hosting/PayWait'
 import { Icon } from '../Icon'
+import { LangPicker } from '../LangPicker'
 import { hasMillidaAccount, openExt } from '../../lib/api'
 import { SECRETS_CHANGED_EVENT } from '../../lib/secure'
 import { moneyText, refreshMoney, showMoneyError, useMoney } from '../../lib/useMoney'
@@ -15,6 +16,7 @@ import { PlanFit } from '../hosting/PlanFit'
 import { TermPick, termPay } from '../hosting/TermPick'
 import { apiErrorText } from '../../lib/apiError'
 import { track } from '../../lib/telemetry'
+import { planTitle } from '../../lib/planTitle'
 import { quickJoin } from '../../lib/joinServer'
 import { roomNameProfane } from '../../lib/roomName'
 import { orderAfter, orderIntent, orderRoomServer, openRoomWhenUp, siteOrderUrl, type OrderedServer, type RoomOrder } from '../../lib/roomOrder'
@@ -296,7 +298,7 @@ export function RoomWizard({
     const now = walletSplit(termPay(chosen, months), chosen.cur, await refreshMoney().catch(() => null))
     if (now.kind !== 'short') {
       const ok = await uiConfirm(t('{price} спишем с кошелька Millida.', { price: payText }), {
-        title: t('Тариф «{name}»', { name: chosen.name }),
+        title: t('Тариф «{name}»', { name: planTitle(chosen.name, t) }),
         confirmLabel: t('Оплатить {price}', { price: payText }),
         danger: false,
       })
@@ -440,13 +442,7 @@ export function RoomWizard({
               </button>
               {metaOpen ? (
                 <>
-                  <select aria-label={t('Язык')} value={lang} onChange={(e) => setLang(e.target.value)}>
-                    {AVAILABLE_LOCALES.map((l) => (
-                      <option key={l.code} value={l.code}>
-                        {l.native}
-                      </option>
-                    ))}
-                  </select>
+                  <LangPicker variant="field" className="rmw-roomlang" value={lang} onPick={(c) => setLang(c)} caption={t('Язык')} />
                   <select aria-label={t('Версия')} value={version} onChange={(e) => setVersion(e.target.value)}>
                     {versions.map((v) => (
                       <option key={v} value={v}>
@@ -464,9 +460,6 @@ export function RoomWizard({
                 {t('На моём сервере ({n})', { n: own.length })}
               </button>
             ) : null}
-            <button className="rmw-link tiny" data-track="rooms_wizard_free" onClick={toHosting}>
-              {t('Попробовать бесплатно')}
-            </button>
           </div>
         </>
       ) : null}
@@ -519,9 +512,16 @@ export function RoomWizard({
           {t('Назад')}
         </button>
         {step === Step.Kind || step === Step.Plan ? (
-          <button className="btn md primary rmw-next" data-track={step === Step.Plan ? 'rooms_wizard_to_pay' : undefined} disabled={!canNext} onClick={() => setStep(step === Step.Plan ? Step.Term : Step.Plan)}>
-            {t('Дальше')}
-          </button>
+          <div className="rmw-nav-end">
+            {step === Step.Plan ? (
+              <button className="btn md secondary" data-track="rooms_wizard_free" onClick={toHosting}>
+                {t('Попробовать бесплатно')}
+              </button>
+            ) : null}
+            <button className="btn md primary" data-track={step === Step.Plan ? 'rooms_wizard_to_pay' : undefined} disabled={!canNext} onClick={() => setStep(step === Step.Plan ? Step.Term : Step.Plan)}>
+              {t('Дальше')}
+            </button>
+          </div>
         ) : step === Step.Own ? (
           <button className="btn md primary rmw-next" data-track="rooms_wizard_open" disabled={busy} onClick={() => void finish()}>
             {t('Открыть комнату')}

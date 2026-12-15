@@ -1,5 +1,5 @@
 import { hasTauri } from '../../ipc/tauri'
-import { installCatalogFile, listWorlds } from '../../ipc/commands'
+import { addLocalFile, installCatalogFile, listWorlds, pickContentFiles } from '../../ipc/commands'
 import type { ContentInstall } from '../../ipc/commands'
 import { catalogInstallTracker, resolveTargetBuild } from '../../lib/install'
 import { keyContent } from '../../lib/installKeys'
@@ -9,7 +9,9 @@ import { trackTimed } from '../../lib/telemetry'
 import { runInstall } from '../../state/installs'
 import { useMods } from '../../state/mods'
 import { useProfiles } from '../../state/profiles'
-import { uiConfirm } from '../../state/confirm'
+import { uiChoice, uiConfirm } from '../../state/confirm'
+import { openExt } from '../../lib/api'
+import { authorPageUrl, isAuthorOnly } from './authorPage'
 import { showToast } from '../../state/ui'
 import { loadItem } from './site'
 import { paidVerdict, pickFile, verdictText } from './paid'
@@ -88,6 +90,41 @@ export async function playRememberedWorld(build: string, slug: string, folder: s
   return true
 }
 
+/*
+ * Файл есть только на странице автора (сервер ответил 422): вместо ошибки —
+ * кнопка «Открыть страницу», а потом «Выбрать файл»: скачанный файл ложится в сборку
+ * тем же путём, что кнопка «Из файла» на странице сборки (`add_local_file`).
+ */
+export async function offerAuthorPage(build: string, kind: string, title: string, page: string | null) {
+  const first = await uiChoice(t('Автор раздаёт файл только у себя. Скачай его на его странице.'), {
+    title: t('Файл только у автора'),
+    confirmLabel: page ? t('Открыть страницу') : t('Выбрать файл'),
+    altLabel: page ? t('Выбрать файл') : undefined,
+    cancelLabel: t('Закрыть'),
+    danger: false,
+  })
+  if (first === 'dismiss' || first === 'no') return
+  if (first === 'yes' && page) {
+    openExt(page)
+    const next = await uiChoice(t('Скачал файл? Выбери его — он встанет в сборку «{build}».', { build }), {
+      title: t('Файл скачан?'),
+      confirmLabel: t('Выбрать файл'),
+      cancelLabel: t('Закрыть'),
+      danger: false,
+    })
+    if (next !== 'yes') return
+  }
+  try {
+    const paths = await pickContentFiles(kind)
+    if (!paths || !paths.length) return
+    for (const path of paths) await addLocalFile(build, kind, path)
+    void useMods.getState().refreshInstalled()
+    showToast(t('«{title}» добавлен в сборку «{build}»', { title, build }), 'ok', 'install')
+  } catch (e) {
+    showToast(apiErrorText(e, t('Не удалось добавить файл')), 'error')
+  }
+}
+
 export async function installMillidaItem(o: { slug: string; title: string; kind: string; paid: boolean; play?: boolean }): Promise<boolean> {
   if (!MILLIDA_KINDS.has(o.kind)) return false
   if (!hasTauri()) {
@@ -100,9 +137,11 @@ export async function installMillidaItem(o: { slug: string; title: string; kind:
   const pr = useProfiles.getState().profiles.find((p) => p.name === prof)
   const build = pr ? { version: pr.version || '', loader: loaderId(pr) } : null
   let files
+  let item: Awaited<ReturnType<typeof loadItem>> | null = null
   try {
     // После покупки — мимо кэша: до неё сервер мог не показать файлы.
-    files = (await loadItem(o.slug, o.paid)).files
+    item = await loadItem(o.slug, o.paid)
+    files = item.files
   } catch (e) {
     showToast(apiErrorText(e, t('Каталог не ответил — повтори')), 'error')
     return false
@@ -146,6 +185,10 @@ export async function installMillidaItem(o: { slug: string; title: string; kind:
       )
     },
     onError: (e) => {
+      if (isAuthorOnly(e)) {
+        void offerAuthorPage(prof, o.kind, o.title, authorPageUrl(item))
+        return
+      }
       const v = paidVerdict(e)
       if (v.kind === 'no-access') usePaid.setState((s) => ({ access: { ...s.access, [o.slug]: 'locked' } }))
       if (v.kind === 'login') {

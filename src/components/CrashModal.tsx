@@ -21,9 +21,15 @@ import { Milli } from './milli/Milli'
 import { Ogonek } from './ogonek/Ogonek'
 import { crashWhy, isModCrash } from '../lib/crashWhy'
 import { exactCrashFix } from '../lib/liveLog'
+import { crashTones, verdictText } from '../lib/crashCulprit'
 import { t, tx, useT } from '../i18n'
 
 const SUPPORT_ACT = 'support'
+
+/** Починка из окна вылета — в телеметрию crash_guard (manual): видно, что лаунчер не смог сам. */
+function manual(info: CrashInfo, fix: string, arg: string | undefined, ok: boolean) {
+  void import('../lib/crashGuard').then((g) => g.guardManual(info.profile, info.kind, fix, arg, ok))
+}
 
 /** A fix that switched mods off is a guess the player may disagree with, so the toast offers to undo it. */
 function undoDisable(profile: string, kind: string, arg: string | undefined): ToastAction | undefined {
@@ -41,7 +47,7 @@ function undoDisable(profile: string, kind: string, arg: string | undefined): To
 
 export function CrashModal() {
   const t = useT()
-  const { info, close } = useCrash()
+  const { info, close, verdict } = useCrash()
   const [showTail, setShowTail] = useState(false)
   const [repairing, setRepairing] = useState(false)
   const [acting, setActing] = useState('')
@@ -60,11 +66,16 @@ export function CrashModal() {
   // сменить Java), главное действие — её исправление; общая «Починить сборку»
   // тогда вторая. Раньше точный фикс был мелкой серой кнопкой, а зелёной —
   // общая починка, которая эту причину не лечит (аудит 22.09.2026).
-  const fixes = (info.actions ?? []).filter((a) => a.kind !== 'repair' && a.kind !== 'fix-plan')
+  const fixes = (info.actions ?? []).filter((a) => a.kind !== 'repair' && a.kind !== 'fix-plan' && a.kind !== 'share-log')
   const planSteps = (info.actions ?? []).find((a) => a.kind === 'fix-plan')?.steps ?? []
   const addedMods = fixes.find((a) => a.kind === 'disable-added')?.steps ?? []
   const mainFix = exactCrashFix(info.actions)
   const hasMainFix = !!mainFix
+  const lib = verdict?.role === 'library'
+  const noCause = verdict?.role === 'none' || verdict?.role === 'many'
+  const tone = crashTones(verdict, hasMainFix)
+  // Окно про виновника: главная кнопка первой, сразу под строкой про него (штаб 15.12).
+  const lead = (x: string) => (verdict && x === 'primary' ? { order: -1 } : undefined)
   const mainFixKey = mainFix ? mainFix.kind + (mainFix.arg ?? '') : ''
   const repairWithMilli = () => {
     void import('../lib/milliDoctor').then((d) => {
@@ -95,7 +106,7 @@ export function CrashModal() {
             </div>
           </div>
         </div>
-        <p className="crash-reason">{tx(info.reason)}</p>
+        <p className={'crash-reason' + (verdict ? ' verdict' : '')}>{verdict ? verdictText(verdict) : tx(info.reason)}</p>
         {why ? <p className="crash-plan">{why}</p> : null}
         {planSteps.length ? (
           <div className="crash-plan">
@@ -123,6 +134,7 @@ export function CrashModal() {
           <>
             <button className="crash-toggle" onClick={() => setShowTail((v) => !v)}>
               <Icon id={showTail ? 'i-chev-d' : 'i-chev-r'} /> {t('Подробности')}
+              <span className="mk-px-ring" aria-hidden="true" />
             </button>
             {showTail ? <pre className="host-console crash-tail">{info.tail}</pre> : null}
           </>
@@ -173,6 +185,7 @@ export function CrashModal() {
                     const main = key === mainFixKey
                     applyCrashFix(info.profile, a.kind, a.arg ?? '')
                       .then((msg) => {
+                        manual(info, a.kind, a.arg, true)
                         done(msg, undoDisable(info.profile, a.kind, a.arg))
                         // The main fix is one action for one button: applied, the game starts again by itself.
                         if (!main) return
@@ -180,7 +193,10 @@ export function CrashModal() {
                         close()
                         void import('../lib/autoHeal').then((h) => h.relaunchAfterFix(info.profile))
                       })
-                      .catch(failed)
+                      .catch((e) => {
+                        manual(info, a.kind, a.arg, false)
+                        failed(e)
+                      })
                   }}
                 >
                   <Icon id={a.kind === 'share-log' ? 'i-link' : a.kind === 'open-url' ? 'i-ext' : 'i-wrench'} />
@@ -198,7 +214,8 @@ export function CrashModal() {
             never guessed the chat on the site was an option. */}
         <div className="crash-acts">
           <button
-            className={'btn lg ' + (hasMainFix ? 'secondary' : 'primary')}
+            className={'btn lg ' + tone.repair}
+            style={lead(tone.repair)}
             disabled={repairing}
             onClick={() => {
               if (!hasTauri()) return
@@ -207,11 +224,15 @@ export function CrashModal() {
               if (fix) {
                 applyCrashFix(info.profile, fix.kind, fix.arg ?? '')
                   .then((msg) => {
+                    manual(info, fix.kind, fix.arg, true)
                     markFixApplied(info.profile, 'crash:' + fix.kind)
                     showToast(msg, 'ok', undefined, undoDisable(info.profile, fix.kind, fix.arg))
                     close()
                   })
-                  .catch((e) => showToast('' + e, 'error'))
+                  .catch((e) => {
+                    manual(info, fix.kind, fix.arg, false)
+                    showToast('' + e, 'error')
+                  })
                   .finally(() => setRepairing(false))
                 return
               }
@@ -221,6 +242,7 @@ export function CrashModal() {
               // the mod list; a dead-end toast there left the button doing nothing.
               runRepair(info.profile)
                 .then((r) => {
+                  manual(info, 'repair', '', !!r && repairChangedFiles(r))
                   if (!r) return
                   if (repairChangedFiles(r)) close()
                   else if (isModCrash(info.kind)) repairWithMilli()
@@ -233,27 +255,31 @@ export function CrashModal() {
           </button>
           {/* Автопочинка через Милли (09.10.2026): она объясняет причину и сама применяет исправления ядра. */}
           <button
-            className="btn lg primary"
+            className={'btn lg ' + tone.milli}
+            style={lead(tone.milli)}
             data-track="crash_milli"
             onClick={repairWithMilli}
           >
             <Ogonek state="stand" cell={1} className="crash-btn-ogk" /> {t('Починить с Милли')}
           </button>
           {/* Лог не назвал мод: мастер найдёт виновника выключением половин (modals/BisectWizard). */}
-          {(!info.kind || info.kind === 'unknown' || info.kind === 'mod_loading') && !hasMainFix && info.profile ? (
+          {(lib || ((!info.kind || info.kind === 'unknown' || info.kind === 'mod_loading') && !hasMainFix)) && info.profile ? (
             <button
-              className="btn lg secondary"
+              className={'btn lg ' + tone.bisect}
+            style={lead(tone.bisect)}
               data-track="crash_bisect"
               onClick={() => {
+                manual(info, 'bisect', '', true)
                 close()
                 openBisect(info.profile)
               }}
             >
-              <Icon id="i-search" /> {t('Найти мод, из-за которого вылет')}
+              <Icon id="i-search" /> {lib ? t('Найти виновника') : t('Найти мод, из-за которого вылет')}
             </button>
           ) : null}
           <button
-            className="btn lg secondary"
+            className={'btn lg ' + tone.support}
+            style={lead(tone.support)}
             disabled={acting === SUPPORT_ACT}
             onClick={() => {
               if (!hasTauri()) return
@@ -280,7 +306,7 @@ export function CrashModal() {
                 .finally(() => setActing(''))
             }}
           >
-            <Icon id="i-headset" /> {acting === SUPPORT_ACT ? t('Собираем…') : t('Поддержка')}
+            <Icon id="i-headset" /> {acting === SUPPORT_ACT ? t('Собираем…') : noCause ? t('Отправить отчёт') : t('Поддержка')}
           </button>
           <div className="crash-acts-min">
             <button className="btn md ghost" onClick={() => hasTauri() && openProfileFolder(info.profile)}>
@@ -295,9 +321,6 @@ export function CrashModal() {
               }}
             >
               <Icon id="i-terminal" /> {t('Лог')}
-            </button>
-            <button className="btn md ghost" onClick={close}>
-              <Icon id="i-cross" /> {t('Закрыть')}
             </button>
           </div>
         </div>

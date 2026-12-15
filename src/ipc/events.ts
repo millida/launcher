@@ -56,6 +56,19 @@ export function listenModProblems(handler: (n: ModProblemsNotice) => void): Prom
   return on<ModProblemsNotice>('launch-mod-problems', handler)
 }
 
+/// Что сборка получила сама — запуском или обходом сборок после старта лаунчера: поставленные
+/// зависимости, моды, переставленные на нужную версию, и что не вышло. `problems` — что осталось окну.
+export interface BuildHealed {
+  profile: string
+  installed: string[]
+  moved: string[]
+  failed: string[]
+  problems: ModProblem[]
+}
+export function listenBuildHealed(handler: (n: BuildHealed) => void): Promise<UnlistenFn | null> {
+  return on<BuildHealed>('launch-build-healed', handler)
+}
+
 export interface DepStep {
   id: string
   result: 'installed' | 'refitted' | 'not_found' | 'error' | 'timeout'
@@ -245,6 +258,9 @@ export interface CrashInfo {
   ranS?: number
   /// Кадр падения из hs_err (исключение и Problematic frame), без личных путей.
   nativeFrame?: string
+  /// Причину назвал сам загрузчик (отказ, несовместимость, миксин, дубль), а не догадка по стеку:
+  /// только тогда лаунчер сам выключает названные моды после вылета.
+  loaderNamed?: boolean
 }
 export interface PackAccessLost {
   profile: string

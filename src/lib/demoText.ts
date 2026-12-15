@@ -1,6 +1,7 @@
 import economy from './demoEconomyText.json'
 import { getLocale, tx, type Locale } from '../i18n'
 import { LAUNCHER_API } from './api'
+import { apiFetch } from './net/apiOrigins'
 
 type CatalogItem = { id?: string; name?: string; variants?: { name?: string; title?: string }[] }
 
@@ -9,7 +10,7 @@ const dictionaries = new Map<Locale, Promise<Map<string, string>>>()
 
 async function catalog(lang: string): Promise<CatalogItem[]> {
   try {
-    const r = await fetch(LAUNCHER_API + '/cosmetics/catalog' + (lang ? '?lang=' + encodeURIComponent(lang) : ''))
+    const r = await apiFetch(LAUNCHER_API + '/cosmetics/catalog' + (lang ? '?lang=' + encodeURIComponent(lang) : ''))
     if (!r.ok) return []
     const body = (await r.json()) as { items?: CatalogItem[] }
     return Array.isArray(body.items) ? body.items : []

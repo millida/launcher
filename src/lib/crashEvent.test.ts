@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { gameCrashData } from './crashEvent'
+import { gameCrashData, heapFields } from './crashEvent'
 
 test('game_crash несёт класс, причину, моды, mc и загрузчик, но не имя сборки', () => {
   const d = gameCrashData(
@@ -100,4 +100,10 @@ test('game_crash несёт длительность и кадр падения 
   )
   expect(d.ranS).toBe('412')
   expect(d.hs).toContain('nvoglv64.dll')
+})
+
+test('число модов и куча — только числа, нет данных — пусто', () => {
+  expect(heapFields({ mods: 214, heapMb: 6144 })).toEqual({ mods: '214', heapMb: '6144' })
+  expect(heapFields({ mods: 0, heapMb: 0 })).toEqual({ mods: '0' })
+  expect(heapFields(null)).toEqual({})
 })

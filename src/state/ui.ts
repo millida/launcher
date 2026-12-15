@@ -78,7 +78,8 @@ interface UiState {
   prelaunch: PrelaunchState
   setLogged: (v: boolean) => void
   setScreen: (s: ScreenId) => void
-  showToast: (msg: string, kind?: ToastKind, sound?: SoundEvent | false, action?: ToastAction) => void
+  /** `ms` — сколько держать на экране, если по умолчанию мало (уведомление с «Вернуть» перед игрой). */
+  showToast: (msg: string, kind?: ToastKind, sound?: SoundEvent | false, action?: ToastAction, ms?: number) => void
   hideToast: () => void
   openSettings: (tab: SettingsTab, focus?: SettingsFocus) => void
   takeSettingsTab: () => void
@@ -90,10 +91,10 @@ interface UiState {
 
 const emptyModal = (): ModalState => ({ open: false, vis: false })
 
-function hasStoredAccount(): boolean {
+function hasStoredMillidaAccount(): boolean {
   try {
     const list = JSON.parse(localStorage.getItem('m-accounts') || 'null')
-    if (Array.isArray(list) && list.length) return true
+    if (Array.isArray(list) && list.length) return list.some((a: { kind?: string } | null) => a?.kind === 'millida' || a?.kind === 'tg')
     const legacy = JSON.parse(localStorage.getItem('m-account') || 'null')
     return !!(legacy && legacy.nick)
   } catch {
@@ -111,7 +112,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 const closeTimers: Partial<Record<ModalId, ReturnType<typeof setTimeout>>> = {}
 
 export const useUi = create<UiState>((set, get) => ({
-  logged: hasStoredAccount(),
+  logged: hasStoredMillidaAccount(),
   screen: 'play',
   navPending: false,
   toastMsg: 'Скопировано',
@@ -146,14 +147,14 @@ export const useUi = create<UiState>((set, get) => ({
     set({ navPending: true })
     startTransition(() => set({ screen: s, navPending: false }))
   },
-  showToast: (msg, kind, sound, action) => {
+  showToast: (msg, kind, sound, action, ms) => {
     const k = kind || (ERROR_RE.test(msg) ? 'error' : 'ok')
     // A build name or a server answer can be arbitrarily long; the toast is a
     // notice, not a place to read one, so it carries a bounded text.
     set({ toastMsg: clipText(tx(msg), TOAST_TEXT_MAX), toastKind: k, toastShow: true, toastAction: action || null })
     if (sound !== false) playSound(sound || (k === 'error' ? 'error' : 'success'))
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => get().hideToast(), action ? TOAST_ACTION_MS : TOAST_MS)
+    toastTimer = setTimeout(() => get().hideToast(), ms || (action ? TOAST_ACTION_MS : TOAST_MS))
   },
   hideToast: () => set({ toastShow: false, toastAction: null }),
   openSettings: (tab, focus) => {
@@ -190,8 +191,8 @@ export const useUi = create<UiState>((set, get) => ({
   },
 }))
 
-export const showToast = (msg: string, kind?: ToastKind, sound?: SoundEvent | false, action?: ToastAction) =>
-  useUi.getState().showToast(msg, kind, sound, action)
+export const showToast = (msg: string, kind?: ToastKind, sound?: SoundEvent | false, action?: ToastAction, ms?: number) =>
+  useUi.getState().showToast(msg, kind, sound, action, ms)
 export const openSettings = (tab: SettingsTab, focus?: SettingsFocus) =>
   useUi.getState().openSettings(tab, focus)
 export const openModal = (id: ModalId) => useUi.getState().openModal(id)

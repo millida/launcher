@@ -81,6 +81,10 @@ pub struct CrashDiag {
     /// Кадр падения из hs_err_pid*.log (исключение и «Problematic frame»), без личных путей.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub native_frame: String,
+    /// The loader itself named what broke (a refusal, a clash, a failed mixin, a duplicate), not a guess
+    /// from the crash report or the stack. Only then does the launcher switch the named mods off by
+    /// itself after the crash, with «Вернуть» in the notice.
+    pub loader_named: bool,
 }
 
 impl CrashDiag {
@@ -294,6 +298,18 @@ fn sourced_files(profile: &str) -> Vec<String> {
 
 fn is_own(m: &ModRef) -> bool {
     m.id.eq_ignore_ascii_case("millida") || m.name.eq_ignore_ascii_case("millida")
+}
+
+/// Whether the loader named a mod of the player's as the cause. «Suspected Mods» of a crash report is
+/// the game's guess from the stack, and our own mod is left to its quarantine: neither counts.
+fn named_by_loader(findings: &[LoaderFinding]) -> bool {
+    findings.iter().any(|f| match f {
+        LoaderFinding::Suspected { .. } => false,
+        LoaderFinding::Requires { by, dep, .. } => !is_own(by) && dep.id != "java",
+        LoaderFinding::Incompatible { other, .. } => !is_own(other),
+        LoaderFinding::MixinFailed { by } => !is_own(by),
+        LoaderFinding::WrongLoader { .. } | LoaderFinding::WrongGame { .. } | LoaderFinding::Duplicate { .. } => true,
+    })
 }
 
 /// Loaders need a newer build of themselves; no mod download fixes that.
@@ -697,6 +713,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         &|file: &str| metas.get(file).map(|m| m.version.clone()).filter(|v| !v.is_empty()),
     );
     let mut found = finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source);
+    let loader_named = !found.is_empty() && named_by_loader(&findings);
     let java_verdict = low.contains("java") && (low.contains("верси") || low.contains("нужна"));
     let elsewhere = low.contains("оператив")
         || low.contains("памяти")
@@ -833,6 +850,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         exit: String::new(),
         ran_s: 0,
         native_frame: String::new(),
+        loader_named,
     }
 }
 
@@ -1348,6 +1366,26 @@ mod tests {
         for (class, want, why) in cases {
             assert_eq!(class_package(class).as_deref(), want, "{class}: {why}");
         }
+    }
+
+    /// log -> whether the loader named the mod itself. A guess (the crash report's «Suspected Mods»)
+    /// and a complaint about our own mod never let the launcher switch mods off without the player.
+    #[test]
+    fn only_the_loader_naming_a_mod_counts_as_named() {
+        let cases: [(&str, bool, &str); 5] = [
+            ("\t - Mod 'Iris' (iris) 1.7.0 is incompatible with any version of mod 'OptiFabric' (optifabric), yet a conflicting version is present: 1.13.0!", true, "Fabric: явная несовместимость"),
+            ("[main/ERROR]: Mixin apply for mod sodium failed sodium.mixins.json:WorldRendererMixin from mod sodium", true, "миксин назвал мод"),
+            ("\t - Mod 'Mod Menu' (modmenu) 7.2.2 requires version 0.92.0 or later of fabric-api, which is missing!", true, "нехватка зависимости"),
+            ("\t - Mod 'Millida' (millida) 0.1.11 requires any version of fabric-api, which is missing!", false, "наш мод — у него карантин"),
+            ("Игра вылетела без единой строки загрузчика", false, "загрузчик ничего не назвал"),
+        ];
+        for (log, want, why) in cases {
+            assert_eq!(named_by_loader(&loader_findings(log)), want, "{why}");
+        }
+        let guess = [LoaderFinding::Suspected { by: ModRef { name: "Create".into(), id: "create".into() } }];
+        assert!(!named_by_loader(&guess), "«Suspected Mods» — догадка игры, а не слово загрузчика");
+        let diag = diagnose("Test-no-such-profile", "Игра вылетела. Загляни в лог — там причина.", "", "");
+        assert!(!diag.loader_named, "вылет без находок загрузчика ничего не называет");
     }
 
     /// A crash nothing explains, in a build that never ran with this kind of
