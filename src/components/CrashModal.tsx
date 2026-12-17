@@ -23,6 +23,7 @@ import { crashWhy, isModCrash } from '../lib/crashWhy'
 import { exactCrashFix } from '../lib/liveLog'
 import { crashTones, verdictText } from '../lib/crashCulprit'
 import { t, tx, useT } from '../i18n'
+import { explainFolderFailure } from '../lib/folderOpen'
 
 const SUPPORT_ACT = 'support'
 
@@ -169,7 +170,7 @@ export function CrashModal() {
                       return
                     }
                     if (a.kind === 'open-folder') {
-                      openProfileFolder(info.profile)
+                      openProfileFolder(info.profile).catch(explainFolderFailure)
                       setActing('')
                       return
                     }
@@ -309,7 +310,7 @@ export function CrashModal() {
             <Icon id="i-headset" /> {acting === SUPPORT_ACT ? t('Собираем…') : noCause ? t('Отправить отчёт') : t('Поддержка')}
           </button>
           <div className="crash-acts-min">
-            <button className="btn md ghost" onClick={() => hasTauri() && openProfileFolder(info.profile)}>
+            <button className="btn md ghost" onClick={() => hasTauri() && openProfileFolder(info.profile).catch(explainFolderFailure)}>
               <Icon id="i-folder" /> {t('Папка')}
             </button>
             <button

@@ -44,6 +44,17 @@ fn java_root_for(custom: Option<&std::path::Path>) -> PathBuf {
     }
 }
 
+pub fn tmp_root() -> PathBuf {
+    tmp_root_for(configured_root().as_deref())
+}
+
+fn tmp_root_for(custom: Option<&std::path::Path>) -> PathBuf {
+    match custom {
+        Some(root) => root.join(".tmp"),
+        None => data_dir().join("tmp"),
+    }
+}
+
 /// Every folder a managed Java may already live in: `java_root` first, then `data_dir()/java`.
 /// Players who picked their game folder before 27.11.2026 have their Java in AppData; it must
 /// keep being found (and allowed) instead of being downloaded again next to the game.
@@ -324,10 +335,8 @@ pub fn set_game_root(path: String, move_data: bool) -> Result<String, String> {
     Ok(p.to_string_lossy().to_string())
 }
 
-pub fn open_game_folder() {
-    let p = game_root();
-    std::fs::create_dir_all(&p).ok();
-    open_path(&p.to_string_lossy());
+pub fn open_game_folder() -> Result<(), FolderOpenError> {
+    open_folder(&game_root())
 }
 
 /// The target is fixed here so the webview cannot choose what the OS opens.
@@ -358,7 +367,10 @@ pub(crate) fn dir_size(p: &std::path::Path) -> u64 {
 // Only regenerable directories: temp downloads and extracted natives. Versions,
 // libraries, assets, worlds and profiles are never listed here.
 fn cache_dirs() -> Vec<PathBuf> {
-    let mut out = vec![data_dir().join("tmp")];
+    let mut out = vec![tmp_root()];
+    if configured_root().is_some() {
+        out.push(tmp_root_for(None));
+    }
     if let Ok(rd) = std::fs::read_dir(game_root().join("versions")) {
         for e in rd.flatten() {
             let n = e.path().join("natives");
@@ -437,11 +449,40 @@ pub fn reveal_in_folder(path: &std::path::Path) -> Result<(), String> {
 /// Uses the system API rather than spawning a shell. Linux goes through the host's
 /// opener outside the AppImage environment (external.rs).
 pub fn open_path(path: &str) {
+    if let Err(e) = try_open_path(path) {
+        eprintln!("[open] {}", e);
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct FolderOpenError {
+    pub message: String,
+    pub path: String,
+}
+
+pub fn open_folder(dir: &std::path::Path) -> Result<(), FolderOpenError> {
+    let path = dir.to_string_lossy().to_string();
+    std::fs::create_dir_all(dir)
+        .map_err(|e| format!("Не удалось открыть папку: {}", e))
+        .and_then(|()| try_open_path(&path))
+        .map_err(|message| FolderOpenError { message, path })
+}
+
+pub fn try_open_path(path: &str) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if std::env::var_os("APPDIR").is_some() && super::external::open_with_host_opener(path).is_ok() {
-        return;
+        return Ok(());
     }
-    let _ = tauri_plugin_opener::open_path(path, None::<&str>);
+    let opened = tauri_plugin_opener::open_path(path, None::<&str>);
+    #[cfg(windows)]
+    if opened.is_err() && std::path::Path::new(path).is_dir() {
+        return std::process::Command::new("explorer.exe")
+            .arg(path)
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("Не удалось открыть папку: {}", e));
+    }
+    opened.map_err(|e| format!("Не удалось открыть папку: {}", e))
 }
 
 /// Write to a temp file and rename: an interrupted in-place write leaves
@@ -533,6 +574,13 @@ mod tests {
             "откат обязан вернуть сборки в старую папку, на которую лаунчер всё ещё смотрит"
         );
         assert!(!to.join("profiles").exists(), "после отката в новой папке не должно остаться половины");
+    }
+
+    #[test]
+    fn downloads_unpack_on_the_disk_of_the_game_folder() {
+        let custom = tmp("tmp-root");
+        assert_eq!(tmp_root_for(Some(&custom)), custom.join(".tmp"));
+        assert_eq!(tmp_root_for(None), data_dir().join("tmp"));
     }
 
     /// The launcher's Java goes with the game folder and comes back with an undo.

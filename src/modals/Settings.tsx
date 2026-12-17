@@ -112,6 +112,7 @@ import { useWallpaper } from '../state/wallpaper'
 import { openWallpaperLibrary } from '../components/wallpaperLibStore'
 import { TAB_MS_DEFAULT, useViewPrefs } from '../state/viewPrefs'
 import type { PerfMode } from '../state/viewPrefs'
+import { explainFolderFailure } from '../lib/folderOpen'
 
 /* ============================================================
    НАСТРОЙКИ — упрощены 23.09.2026 по правкам владельца:
@@ -1032,7 +1033,7 @@ export function Settings({ on }: { on: boolean }) {
     <>
       <Group title={t('Папка игры')}>
         <Row title={t('Папка игры')} hint={moving ? t('Переносим — не закрывай лаунчер') : undefined} keys="директория путь сменить открыть">
-          <button className="btn sm secondary" onClick={() => openGameFolder()} disabled={moving}>
+          <button className="btn sm secondary" onClick={() => void openGameFolder().catch(explainFolderFailure)} disabled={moving}>
             {t('Открыть')}
           </button>
           <button className="btn sm secondary" onClick={() => void changeDir()} disabled={moving}>

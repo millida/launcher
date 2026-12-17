@@ -179,7 +179,7 @@ pub async fn modpack_contents(slug: String, version_id: Option<String>) -> Resul
         return Err("Сборка слишком большая для предпросмотра — состав видно после установки".into());
     }
     let vid = ver["id"].as_str().unwrap_or("");
-    let tmp = data_dir().join("tmp").join(format!("{}.mrpack", hashed_name(&["contents", &slug, vid])));
+    let tmp = tmp_root().join(format!("{}.mrpack", hashed_name(&["contents", &slug, vid])));
     if let Some(dir) = tmp.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }

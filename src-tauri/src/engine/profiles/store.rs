@@ -404,7 +404,7 @@ async fn install_modpack_job(app: &AppHandle, job: &Job, slug: String, version_i
     // temp names come from a hash: the slug and the id are untrusted, and the
     // extraction folder below is wiped with remove_dir_all
     let tmp_name = hashed_name(&["mrpack", &slug, &vid]);
-    let tmp = data_dir().join("tmp").join(format!("{}.mrpack", tmp_name));
+    let tmp = tmp_root().join(format!("{}.mrpack", tmp_name));
     job.emit(app, 15.0, "Скачиваем сборку…");
     if let Some(p) = tmp.parent() {
         std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
@@ -417,7 +417,7 @@ async fn install_modpack_job(app: &AppHandle, job: &Job, slug: String, version_i
         Some(job.cancel_flag()),
     )
     .await?;
-    let ex = data_dir().join("tmp").join(format!("mrpack-{}", tmp_name));
+    let ex = tmp_root().join(format!("mrpack-{}", tmp_name));
     // Unpacking goes to data/tmp of the launcher. The folder name is a hash, so only our own temporary folder gets deleted.
     let _ = std::fs::remove_dir_all(&ex);
     std::fs::create_dir_all(&ex).map_err(|e| e.to_string())?;

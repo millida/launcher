@@ -6,6 +6,7 @@ import { hasTauri } from '../ipc/tauri'
 import { openProfileFolder } from '../ipc/commands'
 import type { EarlyWindowNotice } from '../ipc/events'
 import { uiChoice } from '../state/confirm'
+import { explainFolderFailure } from './folderOpen'
 
 /// One answer per build and set of mods: a new loading-screen mod in the build asks again.
 export const earlyWindowKey = (n: EarlyWindowNotice) => `early-window:${n.profile}:${[...n.mods].sort().join('|')}`
@@ -26,5 +27,5 @@ export async function explainEarlyWindow(n: EarlyWindowNotice): Promise<void> {
       rememberKey: earlyWindowKey(n),
     },
   )
-  if (choice === 'no' && hasTauri()) await openProfileFolder(n.profile).catch(() => {})
+  if (choice === 'no' && hasTauri()) await openProfileFolder(n.profile).catch(explainFolderFailure)
 }
