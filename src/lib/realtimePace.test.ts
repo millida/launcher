@@ -7,8 +7,10 @@ import {
   CATCH_UP_SPREAD_MS,
   FALLBACK_FLOOR_MS,
   FALLBACK_SPREAD_MS,
-  OUTAGE_RETRY_BASE_MS,
   RECONNECT_CEILING_MS,
+  STABLE_LINK_MS,
+  downSinceOnDrop,
+  OUTAGE_RETRY_CAP_MS,
   RECONNECT_FLOOR_MAX_MS,
   RECONNECT_FLOOR_MIN_MS,
   SOCKET_PATIENCE_MS,
@@ -323,10 +325,29 @@ const spreads: Array<[(r: () => number) => number, number, number, string]> = [
   [catchUpDelayMs, 0.5, CATCH_UP_SPREAD_MS / 2, 'the catch-up after a reconnect is spread the same way'],
 ]
 
-test('reconnect ceiling: back within half a minute of the network, the first window never clipped', () => {
-  expect(RECONNECT_CEILING_MS, 'a five-minute ceiling keeps launchers offline for minutes after a short drop').toBeLessThanOrEqual(30_000)
+test('reconnect ceiling: five minutes as in 2.21, the first window never clipped', () => {
+  expect(RECONNECT_CEILING_MS, 'a 30 s ceiling turned flapping sockets into heartbeat ×7 (17.12.2026)').toBeGreaterThanOrEqual(300_000)
   expect(RECONNECT_CEILING_MS, 'the first reconnect window [floor, 2 floor] must fit under the ceiling').toBeGreaterThanOrEqual(2 * RECONNECT_FLOOR_MAX_MS)
-  expect(OUTAGE_RETRY_BASE_MS, 'an outage is retried more rarely than a drop').toBeGreaterThan(RECONNECT_CEILING_MS)
+  expect(OUTAGE_RETRY_CAP_MS, 'an outage is never retried faster than the ceiling').toBeGreaterThanOrEqual(RECONNECT_CEILING_MS)
+})
+
+const drops: Array<[string, number | null, number | null, number, number]> = [
+  ['first drop starts the clock', null, null, 5_000, 5_000],
+  ['a link that lived a minute starts a fresh clock', 1_000, 10_000, 10_000 + STABLE_LINK_MS, 10_000 + STABLE_LINK_MS],
+  ['a short-lived link keeps the first drop', 1_000, 10_000, 10_000 + STABLE_LINK_MS - 1, 1_000],
+  ['a failed attempt keeps the first drop', 1_000, null, 200_000, 1_000],
+]
+
+for (const [name, since, connected, now, expected] of drops) {
+  test(`часы обрыва: ${name}`, () => {
+    expect(downSinceOnDrop(since, connected, now), name).toBe(expected)
+  })
+}
+
+test('a connect → drop loop reaches the patience check', () => {
+  let since: number | null = null
+  for (let t = 0; t <= SOCKET_PATIENCE_MS; t += 30_000) since = downSinceOnDrop(since, t - 5_000 < 0 ? null : t - 5_000, t)
+  expect(outlastedPatience(since, SOCKET_PATIENCE_MS)).toBe(true)
 })
 
 const patience: Array<[string, number | null, number, boolean]> = [
