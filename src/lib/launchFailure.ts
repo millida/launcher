@@ -30,3 +30,14 @@ export function launchFailure(
   if (kind === 'jvm_early_exit') out.detail = earlyExitSummary(scrubText(text))
   return out
 }
+
+const ANTIVIRUS_NAMED = /антивирус/i
+const NO_CONNECTION = /нет связи \(/i
+const TLS_INTERCEPTED = /подменяет антивирус/i
+
+export type LaunchErrorDialog = 'antivirus' | 'network' | null
+
+export function launchErrorDialog(msg: string): LaunchErrorDialog {
+  if (NO_CONNECTION.test(msg)) return TLS_INTERCEPTED.test(msg) ? 'antivirus' : 'network'
+  return ANTIVIRUS_NAMED.test(msg) ? 'antivirus' : null
+}

@@ -209,10 +209,20 @@ export function reconnectFloorMs(random: () => number = Math.random): number {
 }
 
 /**
- * Every failed attempt doubles the socket client's window, so a few failures during a short network drop put the next
- * try anywhere up to this ceiling: it bounds how long a launcher stays offline after the network is back.
+ * Every failed attempt doubles the socket client's window up to this ceiling. 17.12.2026 a 30 s ceiling (2.22.0) let
+ * sockets caught in a connect → drop loop reconnect every half minute, and each reconnect re-reads inbox, account and
+ * beats: heartbeat ×7 on prod. Back to the five minutes of 2.21.
  */
-export const RECONNECT_CEILING_MS = 30_000
+export const RECONNECT_CEILING_MS = 300_000
+
+/** A connection that lived shorter than this was part of a flapping loop, not a recovery: the outage clock keeps running. */
+export const STABLE_LINK_MS = 60_000
+
+/** When the socket drops: a stable link starts a fresh outage clock, a short-lived one keeps counting from the first drop. */
+export function downSinceOnDrop(downSince: number | null, connectedAt: number | null, now: number): number {
+  if (connectedAt !== null && now - connectedAt >= STABLE_LINK_MS) return now
+  return downSince ?? now
+}
 
 /**
  * A socket still down this long after the drop is an outage, not a blip: the launcher stops retrying every half minute

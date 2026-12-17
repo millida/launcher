@@ -7226,7 +7226,7 @@
   "Награды показаны за один сезон пропуска, {days}. Подписка действует {term}.": "Gösterilen ödüller bir sezonluk geçiş içindir, {days}. Abonelik {term} sürer.",
   "Подписка действует {term}.": "Abonelik {term} sürer.",
   "Срок от 3 месяцев оплачивается картой российского банка или СБП, зарубежной картой — помесячно.": "3 ay ve üzeri süreler Rus banka kartı veya SBP ile ödenir; yabancı kartla yalnızca aylık.",
-  "Эта версия Forge не работает с Java 8 новее 8u312: загрузчик зовёт код, который из Java убрали. Обнови Forge сборки (для 1.16.5 — 36.2.26 или новее) или выбери в настройках сборки Java 8 версии 8u312 или старше.": "Bu Forge sürümü 8u312'den yeni Java 8 ile çalışmaz: yükleyici Java'dan kaldırılmış bir kodu çağırıyor. Mod paketinin Forge'unu güncelle (1.16.5 için 36.2.26 veya daha yenisi) ya da mod paketi ayarlarında 8u312 veya daha eski Java 8 seç.",
+  "Эта версия Forge не работает с Java 8 новее 8u312: загрузчик зовёт код, который из Java убрали. Нажми «Поставить Java 8u312» — лаунчер скачает подходящую Java, и сборка запустится на ней. Ещё можно обновить Forge сборки (для 1.16.5 — 36.2.26 или новее).": "Bu Forge sürümü 8u312'den yeni Java 8 ile çalışmaz: yükleyici Java'dan kaldırılmış bir kodu çağırıyor. «Java 8u312 yükle»ye bas: başlatıcı uygun bir Java indirecek ve paket onunla başlayacak. Paketin Forge'unu da güncelleyebilirsin (1.16.5 için 36.2.26 veya daha yeni).",
   "Друг засчитывается, когда наиграет {hours} ч за {n} дня. За каждого такого друга тебе +{days} PLUS, а ступени ниже открываются по числу засчитанных друзей.": "Bir arkadaş {n} gün içinde {hours} saat oynadığında sayılır. Böyle her arkadaş için +{days} PLUS alırsın; aşağıdaki basamaklar sayılan arkadaş sayısına göre açılır.",
   "Открыть канал": "Kanalı aç",
   "Это приглашение в твою пати — отправь его другу": "Bu, kendi partine davet: bir arkadaşına gönder",
@@ -7565,5 +7565,14 @@
   "Скорее всего виноват {title}, от него зависят {n} модов": "Büyük olasılıkla suçlu {title}, {n} mod ona bağlı",
   "Найти виновника": "Suçluyu bul",
   "Причину не нашли": "Neden bulunamadı",
-  "Отправить отчёт": "Rapor gönder"
+  "Отправить отчёт": "Rapor gönder",
+  "Связь оборвалась — игра не запустилась: {error}": "Bağlantı koptu, oyun başlamadı: {error}",
+  "Ему нужен «{0}»": "«{0}» gerekiyor",
+  "Поставить Java 8u{0}": "Java 8u{0} yükle",
+  "Эта версия Forge работает только на Java 8 не новее 8u312": "Bu Forge sürümü yalnızca 8u312'den yeni olmayan Java 8 ile çalışır",
+  "Один из модов собран под Java {0}, а эта версия игры работает на Java {1}: ставить другую Java бесполезно. Убери моды, добавленные последними, или обнови их под версию игры.": "Modlardan biri Java {0} için derlenmiş, ancak bu oyun sürümü Java {1} ile çalışıyor: başka bir Java yüklemek işe yaramaz. En son eklediğin modları kaldır veya bu oyun sürümü için güncelle.",
+  "Windows заблокировала библиотеку одного из модов (Интеллектуальное управление приложениями), поэтому моды не загрузились, хотя все они на месте. Открой «Безопасность Windows» → «Управление приложениями и браузером» → «Интеллектуальное управление приложениями», выключи его и запусти игру снова.": "Windows, modlardan birinin kitaplığını engelledi (Akıllı Uygulama Denetimi), bu yüzden modlar yerinde olsa da yüklenmedi. Windows Güvenliği → Uygulama ve tarayıcı denetimi → Akıllı Uygulama Denetimi'ni aç, kapat ve oyunu yeniden başlat.",
+  "Видеокарте не хватило своей памяти: игра просила больше, чем на ней есть. Оперативная память тут ни при чём, прибавлять её не нужно. Уменьши дальность прорисовки, убери тяжёлые ресурспаки и шейдеры и запусти игру снова.": "Ekran kartının kendi belleği yetmedi: oyun kartta olandan fazlasını istedi. RAM'in bununla ilgisi yok, artırmaya gerek yok. Görüş mesafesini düşür, ağır kaynak paketlerini ve gölgelendiricileri kaldır ve oyunu yeniden başlat.",
+  "Игра упала внутри драйвера видеокарты. Для этой видеокарты новых драйверов больше не выходит: установленный уже последний, и обновлять его бесполезно. Убери шейдеры, снизь настройки графики, а если это ноутбук — в настройках сборки переключи видеокарту.": "Oyun ekran kartı sürücüsünün içinde çöktü. Bu ekran kartı için artık yeni sürücü çıkmıyor: yüklü olan zaten sonuncusu, güncellemenin faydası yok. Gölgelendiricileri kaldır, grafik ayarlarını düşür, dizüstü bilgisayarsa paket ayarlarından ekran kartını değiştir.",
+  "Игра упала внутри драйвера видеокарты. Для этой видеокарты новых драйверов больше не выходит, а эта версия игры рисует через Vulkan, с которым её последний драйвер не справляется. Выбери для сборки версию 1.21.x — она рисует через OpenGL и на этой видеокарте работает.": "Oyun ekran kartı sürücüsünün içinde çöktü. Bu ekran kartı için artık yeni sürücü çıkmıyor ve bu oyun sürümü Vulkan ile çiziyor, kartın son sürücüsü ise bununla başa çıkamıyor. Paket için 1.21.x sürümünü seç: OpenGL ile çizer ve bu kartta çalışır."
 }

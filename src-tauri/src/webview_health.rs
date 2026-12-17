@@ -388,6 +388,36 @@ pub fn page_report() -> String {
     lines.join("\n")
 }
 
+/// Tokens that may carry a user name or a folder: a path-like word is cut down to its last segment.
+pub fn scrub(text: &str) -> String {
+    text.split_whitespace()
+        .map(|w| {
+            let looks_like_path = w.contains(":\\") || w.starts_with("/Users/") || w.starts_with("/home/");
+            if looks_like_path { w.rsplit(['\\', '/']).next().unwrap_or("?").to_string() } else { w.to_string() }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Telemetry detail of a blank window: what the page managed (no personal data: paths are cut, texts are short).
+pub fn page_detail() -> serde_json::Value {
+    let errors: Vec<String> = PAGE_ERRORS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let failed: Vec<String> = errors
+        .iter()
+        .filter_map(|e| e.strip_prefix("failed to load "))
+        .map(|u| scrub(u).chars().take(120).collect())
+        .collect();
+    let other: Vec<String> = errors.iter().filter(|e| !e.starts_with("failed to load ")).take(3).map(|e| scrub(e).chars().take(200).collect()).collect();
+    let process = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|f| format!("{} / {}", f.kind, f.reason));
+    serde_json::json!({
+        "pageScriptRan": PAGE_ALIVE.load(std::sync::atomic::Ordering::SeqCst),
+        "failedResources": failed,
+        "pageErrors": other,
+        "processFailure": process,
+        "webview": tauri::webview_version().ok(),
+    })
+}
+
 #[cfg(target_os = "windows")]
 static OPEN_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
@@ -704,5 +734,17 @@ mod tests {
             "причина отдаётся один раз: иначе каждая перезагрузка UI слала бы один и тот же \
              отчёт заново",
         );
+    }
+}
+
+#[cfg(test)]
+mod detail_tests {
+    use super::scrub;
+
+    #[test]
+    fn paths_lose_their_folders() {
+        assert_eq!(scrub("error at C:\\Users\\Ivan\\app\\x.js:3"), "error at x.js:3");
+        assert_eq!(scrub("failed to load tauri://localhost/assets/a.js"), "failed to load tauri://localhost/assets/a.js");
+        assert_eq!(scrub("see /Users/ivan/dev/x.js"), "see x.js");
     }
 }

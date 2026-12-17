@@ -622,6 +622,36 @@ fn auth_server_certificate_rejected(low: &str) -> bool {
     low.contains("failed to fetch metadata") && CERTIFICATE_REJECTION_MARKERS.iter().any(|m| low.contains(m))
 }
 
+pub(crate) const APP_CONTROL_REASON: &str = "Windows заблокировала библиотеку одного из модов (Интеллектуальное управление приложениями), поэтому моды не загрузились, хотя все они на месте. Открой «Безопасность Windows» → «Управление приложениями и браузером» → «Интеллектуальное управление приложениями», выключи его и запусти игру снова.";
+
+fn app_control_blocked(low: &str) -> bool {
+    low.lines().any(|l| {
+        l.contains("unsatisfiedlinkerror")
+            && (l.contains("политика управления приложениями заблокировала") || l.contains("application control policy has blocked"))
+    })
+}
+
+const VIDEO_MEMORY_MARKERS: [&str; 3] = ["gpuoutofmemoryexception", "gl_out_of_memory", "opengl driver has encountered an out of memory"];
+
+pub(crate) const VIDEO_MEMORY_REASON: &str = "Видеокарте не хватило своей памяти: игра просила больше, чем на ней есть. Оперативная память тут ни при чём, прибавлять её не нужно. Уменьши дальность прорисовки, убери тяжёлые ресурспаки и шейдеры и запусти игру снова.";
+
+fn video_memory_exhausted(low: &str) -> bool {
+    VIDEO_MEMORY_MARKERS.iter().any(|m| low.contains(m))
+}
+
+const FROZEN_NVIDIA_REASON: &str = "Игра упала внутри драйвера видеокарты. Для этой видеокарты новых драйверов больше не выходит: установленный уже последний, и обновлять его бесполезно. Убери шейдеры, снизь настройки графики, а если это ноутбук — в настройках сборки переключи видеокарту.";
+
+const FROZEN_NVIDIA_VULKAN_REASON: &str = "Игра упала внутри драйвера видеокарты. Для этой видеокарты новых драйверов больше не выходит, а эта версия игры рисует через Vulkan, с которым её последний драйвер не справляется. Выбери для сборки версию 1.21.x — она рисует через OpenGL и на этой видеокарте работает.";
+
+fn runs_on_frozen_nvidia(text: &str) -> bool {
+    text.lines().any(|l| {
+        let low = l.to_lowercase();
+        low.contains("nvidia")
+            && ["geforce", "quadro", "titan"].iter().any(|m| low.contains(m))
+            && super::gpu::nvidia_driver_frozen(l)
+    })
+}
+
 /// Вердикт о вылете: текст игроку, хвост лога, стабильный класс для
 /// телеметрии и сырая строка-причина (маскируется перед отправкой).
 pub(crate) struct CrashVerdict {
@@ -664,7 +694,7 @@ const DISCRETE_FALLBACK_REASON: &str = "Игра закрылась, пока о
 const FALLBACK_UNDONE_REASON: &str = "Игра закрылась и на встроенной видеокарте. Лаунчер вернул выбор «Авто».";
 
 fn gpu_retry_verdict(kind: &'static str, reason: &str, retry_kind: &'static str, retry_reason: &str) -> (&'static str, String) {
-    if matches!(kind, "gpu" | "gpu_driver" | "amd_driver") {
+    if matches!(kind, "gpu" | "gpu_driver" | "amd_driver" | "gpu_legacy") {
         (kind, format!("{reason}; {retry_reason}"))
     } else {
         (retry_kind, retry_reason.to_string())
@@ -693,7 +723,7 @@ fn died_bringing_up_graphics(kind: &str, cause: &str, text: &str) -> bool {
         return false;
     }
     match kind {
-        "gpu" | "gpu_driver" | "amd_driver" => true,
+        "gpu" | "gpu_driver" | "amd_driver" | "gpu_legacy" => true,
         // Not "jvm_fatal": a JVM that died inside a video driver is already "gpu_driver",
         // so a fatal error in any other library says the card is not the cause.
         "unknown" => {
@@ -730,7 +760,7 @@ fn old_modlauncher_on_new_java8(low: &str) -> bool {
     low.contains("nosuchmethoderror") && low.contains("manifestentryverifier") && low.contains("securejarhandler")
 }
 
-const OLD_MODLAUNCHER_JAVA8_REASON: &str = "Эта версия Forge не работает с Java 8 новее 8u312: загрузчик зовёт код, который из Java убрали. Обнови Forge сборки (для 1.16.5 — 36.2.26 или новее) или выбери в настройках сборки Java 8 версии 8u312 или старше.";
+pub(crate) const OLD_MODLAUNCHER_JAVA8_REASON: &str = "Эта версия Forge не работает с Java 8 новее 8u312: загрузчик зовёт код, который из Java убрали. Нажми «Поставить Java 8u312» — лаунчер скачает подходящую Java, и сборка запустится на ней. Ещё можно обновить Forge сборки (для 1.16.5 — 36.2.26 или новее).";
 
 const SODIUM_NEOFORGE_REASON: &str =
     "Sodium не работает с этой версией NeoForge (26.3.0.65 и новее): игра падает на старте. Отключи Sodium кнопкой ниже — без него сборка запустится.";
@@ -770,10 +800,17 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         ("Java этой сборки не доверяет сертификату сервера входа Millida, поэтому игра закрылась на старте. Чаще всего сертификат подменяет антивирус с проверкой защищённых соединений (Kaspersky, ESET, Dr.Web, AdGuard) — выключи в нём проверку HTTPS. Если на компьютере старая версия Java, поставь свежую кнопкой ниже.", "auth_cert")
     } else if system_memory_exhausted(&low) {
         (SYSTEM_MEMORY_REASON, "system_memory")
+    } else if app_control_blocked(&low) {
+        (APP_CONTROL_REASON, "app_control")
+    } else if video_memory_exhausted(&low) {
+        (VIDEO_MEMORY_REASON, "gpu_memory")
     } else if low.contains("outofmemoryerror") || low.contains("out of memory") {
         ("Не хватило оперативной памяти. Добавь ОЗУ в настройках сборки.", "oom")
     } else if low.contains("unsupportedclassversionerror") || low.contains("class file version") || low.contains("compiled by a more recent version of the java") {
         ("Нужна другая версия Java для этой сборки.", "java_version")
+    } else if gpu_vendor == Some("NVIDIA") && runs_on_frozen_nvidia(text) {
+        let reason = if low.contains("using graphics backend vulkan") { FROZEN_NVIDIA_VULKAN_REASON } else { FROZEN_NVIDIA_REASON };
+        return verdict(reason.to_string(), "gpu_legacy");
     } else if let Some(vendor) = gpu_vendor {
         let kind = if vendor == "AMD" { "amd_driver" } else { "gpu_driver" };
         return verdict(driver_crash_reason(vendor), kind);
@@ -874,8 +911,18 @@ const FREQUENT_CAUSES: [(&[&str], &str, &str); 6] = [
     ),
 ];
 
+const VOICE_MOD_MARKS: [&str; 4] = ["plasmovoice", "su.plo.voice", "[voicechat]", "de.maxhenkel.voicechat"];
+
+fn audio_failed(low: &str, marks: &[&str]) -> bool {
+    !low.contains("sound engine started")
+        && low.lines().any(|l| marks.iter().any(|m| l.contains(m)) && !VOICE_MOD_MARKS.iter().any(|v| l.contains(v)))
+}
+
 fn frequent_cause(low: &str) -> Option<(&'static str, &'static str)> {
-    FREQUENT_CAUSES.iter().find(|(marks, _, _)| marks.iter().any(|m| low.contains(m))).map(|(_, reason, kind)| (*reason, *kind))
+    FREQUENT_CAUSES
+        .iter()
+        .find(|(marks, _, kind)| if *kind == "audio" { audio_failed(low, marks) } else { marks.iter().any(|m| low.contains(m)) })
+        .map(|(_, reason, kind)| (*reason, *kind))
 }
 
 const TAIL_LINES: usize = 18;
@@ -1923,7 +1970,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             let verdict = crash_verdict(&log_text);
             let (mut reason, tail, mut kind) = (verdict.reason, verdict.tail, verdict.kind);
             let Blame { skin: skin_blamed, own: own_blamed, others } = blame(&log_text);
-            let java_damaged = corrupted_class_library(&log_text) && java_replaceable(&early_java);
+            let java_damaged = (corrupted_class_library(&log_text) || runtime_data_missing(&log_text)) && java_replaceable(&early_java);
             if java_damaged {
                 let (repair_app, bin) = (app2.clone(), early_java.clone());
                 tauri::async_runtime::spawn(async move {
@@ -2472,7 +2519,15 @@ mod tests {
     /// выглядела поломка 16.09.2026, свалившая все модовые сборки разом.
     #[test]
     fn only_a_real_failure_quarantines_our_own_mod() {
-        let cases: [(&str, bool, &str); 6] = [
+        let cases: [(&str, bool, &str); 7] = [
+            (
+                "[20:59:40] [Render thread/ERROR]: Millida FG: сбой на пути кадра (видеокарта Intel старого поколения) — апскейл и генерация кадров ВЫКЛЮЧЕНЫ до конца сессии, игра продолжит рисовать как обычно
+java.lang.IllegalStateException: true
+	at knot//net.millida.mod.fg.FailSafe.oldIntelDriver(FailSafe.java:90)
+	at knot//net.millida.mod.fg.FramePresentHook.present(FramePresentHook.java:48)",
+                false,
+                "FailSafe сам выключил генерацию кадров и игра пошла дальше — это не вылет нашего мода",
+            ),
             (
                 "[main/INFO]: Loading 92 mods:
 	- millida 0.1.0",
@@ -2677,6 +2732,59 @@ mod tests {
         assert!(!crash_verdict(noisy).cause.contains("realms"), "{}", crash_verdict(noisy).cause);
         let json_warning = "[main/WARN]: Skipping datapacks/bundle/pack.mcmeta: End of input at line 1 column 1\n[main/ERROR]: Something real broke";
         assert_ne!(crash_verdict(json_warning).kind, "corrupt_files");
+    }
+
+    #[test]
+    fn a_voice_mod_without_a_microphone_is_not_a_missing_sound_device() {
+        let plasmo = "[Render thread/INFO]: Sound engine started
+[Render thread/ERROR]: [PlasmoVoice] Failed to open OpenAL input device, falling back to Javax input device
+su.plo.voice.api.client.audio.device.DeviceException: Failed to open OpenAL device
+	at knot//su.plo.voice.client.audio.device.VoiceDeviceManager.openAlInputDevice(VoiceDeviceManager.java:255)
+[Render thread/ERROR]: Reported exception thrown!
+java.lang.ArrayIndexOutOfBoundsException: Index 32 out of bounds for length 32";
+        assert_ne!(crash_verdict(plasmo).kind, "audio");
+        let no_device = "[Render thread/ERROR]: Failed to open OpenAL device\njava.lang.IllegalStateException: Failed to open OpenAL device";
+        assert_eq!(crash_verdict(no_device).kind, "audio");
+    }
+
+    #[test]
+    fn a_dll_blocked_by_windows_is_not_a_missing_dependency() {
+        let log = r"Caused by: java.lang.UnsatisfiedLinkError: ~\AppData\Local\Temp\chaosweaver-58664-native-runtime-1\native_platform.dll: Политика управления приложениями заблокировала этот файл
+[main/ERROR] [ne.mi.fm.lo.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:
+	Mod ID: 'vortex_stages', Requested by: 'chaos_rifts_vortex', Expected range: '[1.0,)', Actual version: '[MISSING]'";
+        let v = crash_verdict(log);
+        assert_eq!(v.kind, "app_control", "{}", v.reason);
+        let en = "java.lang.UnsatisfiedLinkError: C:\\x\\a.dll: An Application Control policy has blocked this file";
+        assert_eq!(crash_verdict(en).kind, "app_control");
+        let diag = super::super::crashfix::diagnose("Test", &v.reason, "", log);
+        assert!(!diag.actions.iter().any(|a| a.kind == "install-dep" || a.kind == "install-deps"), "моды на месте — ставить нечего");
+    }
+
+    #[test]
+    fn video_memory_is_not_told_to_get_more_ram() {
+        let log = "[Render thread/INFO]: OpenGL debug message: id=1285, source=API, type=ERROR, severity=HIGH, message='GL_OUT_OF_MEMORY error generated. Failed to allocate memory for buffer data.'
+Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not allocate buffer of 268435456";
+        let v = crash_verdict(log);
+        assert_eq!(v.kind, "gpu_memory");
+        let diag = super::super::crashfix::diagnose("Test", &v.reason, "", log);
+        assert!(!diag.actions.iter().any(|a| a.kind == "set-ram"), "лишняя ОЗУ только отнимает память у системы");
+        assert_eq!(crash_verdict("java.lang.OutOfMemoryError: Java heap space").kind, "oom");
+    }
+
+    #[test]
+    fn a_card_without_new_drivers_is_not_told_to_update_it() {
+        let crash = "[Render thread/INFO]: Using graphics backend Vulkan, using drivers: 1.2.175 NVIDIA 475.14
+[Render thread/INFO]: Using graphics device: NVIDIA GeForce GTX 660 (NVIDIA)
+# A fatal error has been detected by the Java Runtime Environment:
+# Problematic frame:
+# C  [nvoglv64.dll+0x11aa253]";
+        let v = crash_verdict(crash);
+        assert_eq!(v.kind, "gpu_legacy");
+        assert!(v.reason.contains("1.21.x"), "{}", v.reason);
+        let diag = super::super::crashfix::diagnose("Test", &v.reason, "", crash);
+        assert!(!diag.actions.iter().any(|a| a.kind == "open-url"), "последний драйвер уже стоит — качать нечего");
+        let modern = crash.replace("GTX 660", "RTX 3060");
+        assert_eq!(crash_verdict(&modern).kind, "gpu_driver");
     }
 
     /// Окно — только до меню. «GLFW»/«OpenGL» в отчёте о вылете посреди игры

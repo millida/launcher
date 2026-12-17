@@ -27,7 +27,7 @@ import { launchAttribution } from './uiTrack'
 import { failedHost } from './userEnvError'
 import { buildTag } from './telemetryPrivacy'
 import { heapFacts } from './crashEvent'
-import { launchFailure } from './launchFailure'
+import { launchErrorDialog, launchFailure } from './launchFailure'
 import { packStepForLaunch, runPackUpdateForLaunch } from './packLaunch'
 import { afterRaise, notLaunched, notLaunchedNotice, prepareLaunch } from './launchPlan'
 import { afterPackUpdate } from './packUpdate'
@@ -310,9 +310,6 @@ async function profileNeedsMillidaAuth(profile: string | null): Promise<boolean>
   return !!st && (requiresMillidaAuth(st.catalogPackSlug) || requiresMillidaAuth(st.modpackSlug))
 }
 
-/// The core names the antivirus in Russian; the match runs on the raw text, before translation.
-const ANTIVIRUS_BLOCK = /антивирус/i
-
 async function explainAntivirusBlock(raw: string) {
   const defender = /Microsoft Defender/.test(raw)
   const choice = await uiChoice(coreErrorText(raw), {
@@ -331,8 +328,13 @@ export function showLaunchError(e: unknown) {
   // A launch the user called off is not a failure and must not raise a red toast.
   if (/^Запуск отменён/.test(msg)) return
   surfaceLaunchFailure()
-  if (ANTIVIRUS_BLOCK.test(msg)) {
+  const dialog = launchErrorDialog(msg)
+  if (dialog === 'antivirus') {
     void explainAntivirusBlock(msg)
+    return
+  }
+  if (dialog === 'network') {
+    showToast(t('Связь оборвалась — игра не запустилась: {error}', { error: tx(msg) }), 'error')
     return
   }
   showToast(/лиценз/i.test(msg) ? msg : t('Ошибка запуска: {error}', { error: tx(msg) }), 'error')
