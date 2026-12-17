@@ -13,8 +13,9 @@ use tauri::AppHandle;
 /// about to download two gigabytes from and unpack into a game folder. A
 /// compromised or simply mistaken API answer must not be able to point the
 /// launcher at another host, so the verdict is taken here and not upstream.
-// The only host we accept a modpack archive from (checked in pack_url_allowed).
-const PACK_HOST: &str = "garage.millida.net";
+// The only hosts we accept a modpack archive from (checked in pack_url_allowed): our storage, and our own
+// R2 bucket the API hands out while the storage is throttled on its way to players.
+const PACK_HOSTS: [&str; 2] = ["garage.millida.net", "millida-catalog.1842634aaba87f571860078110f9b8c7.r2.cloudflarestorage.com"];
 
 const MANIFEST_NAME: &str = "millida.pack.json";
 
@@ -31,7 +32,7 @@ pub(crate) fn job_key_catalog_pack(slug: &str) -> String {
 
 pub(super) fn pack_url_allowed(raw: &str) -> bool {
     let Ok(url) = url::Url::parse(raw) else { return false };
-    url.scheme() == "https" && url.host_str() == Some(PACK_HOST)
+    url.scheme() == "https" && url.host_str().is_some_and(|host| PACK_HOSTS.contains(&host))
 }
 
 fn slug_ok(slug: &str) -> bool {
@@ -995,10 +996,18 @@ mod tests {
     /// to download gigabytes from it and unpack them into a game folder.
     #[test]
     fn only_our_storage_may_serve_a_pack() {
-        let good = "https://garage.millida.net/millida-packs/catalog/packs/a/a-1-client.zip?X-Amz-Signature=x";
-        assert!(pack_url_allowed(good), "«{good}» — обычная подписанная ссылка хранилища");
+        for good in [
+            "https://garage.millida.net/millida-packs/catalog/packs/a/a-1-client.zip?X-Amz-Signature=x",
+            "https://millida-catalog.1842634aaba87f571860078110f9b8c7.r2.cloudflarestorage.com/catalog/packs/a/a-1-client.zip?X-Amz-Signature=x",
+        ] {
+            assert!(pack_url_allowed(good), "«{good}» — подписанная ссылка нашего хранилища или нашего бакета R2");
+        }
         for bad in [
             "http://garage.millida.net/x.zip",
+            "https://other-bucket.1842634aaba87f571860078110f9b8c7.r2.cloudflarestorage.com/x.zip",
+            "https://millida-catalog.0000000000000000000000000000000000.r2.cloudflarestorage.com/x.zip",
+            "https://millida-catalog.1842634aaba87f571860078110f9b8c7.r2.cloudflarestorage.com.evil.example/x.zip",
+            "http://millida-catalog.1842634aaba87f571860078110f9b8c7.r2.cloudflarestorage.com/x.zip",
             "https://garage.millida.net.evil.example/x.zip",
             "https://evil.example/garage.millida.net/x.zip",
             "https://127.0.0.1/x.zip",

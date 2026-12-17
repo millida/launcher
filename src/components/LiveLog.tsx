@@ -2,6 +2,8 @@ import { ModalX } from './ModalX'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { applyCrashFix, openUrl } from '../ipc/commands'
+import { copyText } from '../lib/clipboard'
+import { shareCrashLog } from '../lib/crashSupport'
 import { backdropClose } from '../lib/dismiss'
 import { culpritPattern, lineKind, liveLogFix } from '../lib/liveLog'
 import { readPref, writePref } from '../lib/prefs'
@@ -89,6 +91,19 @@ export function LiveLog() {
             </button>
           ) : null}
           <div className="crash-acts-min">
+            {profile ? (
+              <button
+                className="btn md ghost"
+                data-track="live_log_share"
+                onClick={() =>
+                  void shareCrashLog(profile, crash?.logFile)
+                    .then((url) => copyText(url).then(() => showToast(t('Ссылка на лог скопирована'), 'ok')))
+                    .catch((e) => showToast(String(e), 'error'))
+                }
+              >
+                <Icon id="i-link" /> {t('Поделиться логом')}
+              </button>
+            ) : null}
             <label className="btn md ghost">
               <input
                 type="checkbox"

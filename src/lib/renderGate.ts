@@ -43,7 +43,7 @@ interface GateState {
 export const IDLE_MS = 60_000
 
 /** WebKitGTK (Linux): окно без фокуса не должно рисовать вовсе. */
-function isLinuxDesktop() {
+export function isLinuxDesktop() {
   if (typeof navigator === 'undefined') return false
   return /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)
 }

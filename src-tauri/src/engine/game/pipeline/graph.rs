@@ -30,6 +30,85 @@ pub(crate) fn work_begins() {
     });
 }
 
+/// A download step that stands still: once its own work began, it got no byte and said no word of
+/// progress for `limit`. Every wait inside such a step has its own limit, but a wait that has none
+/// (or a lock whose turn never comes) used to hold the launch for as long as the window stayed open,
+/// with no error and nothing to press (1.12.2 Forge, QA 13.12.2026). Now it ends the step with an
+/// error the player can act on, and the log names the requests that were still waiting.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Standstill {
+    /// What the player reads in the error: «Библиотеки игры».
+    pub what: &'static str,
+    pub limit: Duration,
+}
+
+/// Longer than any single wait of a healthy download: a throttled mirror asks for at most two
+/// minutes plus jitter (`throttle_pause`), an answer may take 30 s, a JSON request 30 s a try.
+pub(crate) const STANDSTILL: Duration = Duration::from_secs(4 * 60);
+
+const STANDSTILL_POLL: Duration = Duration::from_secs(1);
+
+impl Standstill {
+    pub(crate) const fn of(what: &'static str) -> Standstill {
+        Standstill { what, limit: STANDSTILL }
+    }
+
+    fn failure(&self) -> String {
+        let mins = self.limit.as_secs().div_ceil(60).max(1);
+        // `what` names the step for the log only; the player gets one sentence in their language.
+        eprintln!("[launch] step {} stood still for {} min", self.what, mins);
+        format!("Загрузка стоит {} мин — время ожидания истекло. Нажми «Играть» ещё раз", mins)
+    }
+}
+
+/// Runs `work` and ends it with `limit.failure()` once it has stood still for the limit. The clock
+/// starts with the step's own work (`work_begins`): waiting for another step is not standing still.
+async fn until_standstill<T, F>(
+    name: &'static str,
+    limit: Option<Standstill>,
+    mark: Arc<Mutex<Option<Instant>>>,
+    meter: Arc<AtomicU64>,
+    lane: Option<Lane>,
+    work: F,
+) -> Result<T, String>
+where
+    F: Future<Output = Result<T, String>>,
+{
+    let Some(limit) = limit else { return work.await };
+    tokio::pin!(work);
+    let mut tick = tokio::time::interval(STANDSTILL_POLL.min(limit.limit));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut seen: Option<(u64, Option<Instant>)> = None;
+    let mut moved = Instant::now();
+    loop {
+        tokio::select! {
+            out = &mut work => return out,
+            _ = tick.tick() => {
+                let Some(began) = *locked(&mark) else { continue };
+                let now = (meter.load(Ordering::Relaxed), lane.as_ref().and_then(Lane::heard));
+                match seen {
+                    Some(before) if before == now => {}
+                    Some(_) => moved = Instant::now(),
+                    None => moved = began,
+                }
+                seen = Some(now);
+                if moved.elapsed() >= limit.limit {
+                    eprintln!(
+                        "[launch] step {} stood still {} s after {} bytes, last words «{}»; probes running: {:?}; requests: {}",
+                        name,
+                        moved.elapsed().as_secs(),
+                        now.0,
+                        lane.as_ref().map(Lane::last_words).unwrap_or_default(),
+                        busy_probes(),
+                        in_flight_report(8)
+                    );
+                    return Err(limit.failure());
+                }
+            }
+        }
+    }
+}
+
 /// The answer of one node. Cloning shares the same answer; waiting for it twice costs nothing.
 #[derive(Clone)]
 pub(crate) struct Node<T: Clone> {
@@ -114,6 +193,24 @@ impl Graph {
         T: Clone + Send + Sync + 'static,
         F: Future<Output = Result<T, String>> + Send + 'static,
     {
+        self.spawn_node(name, stage, lane, None, fut)
+    }
+
+    /// `spawn` for a step that only downloads: it ends with an error once it stands still for
+    /// `limit` (see `Standstill`).
+    pub(crate) fn spawn_watched<T, F>(&mut self, name: &'static str, stage: &'static str, lane: Option<(f32, f32)>, limit: Standstill, fut: F) -> Node<T>
+    where
+        T: Clone + Send + Sync + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    {
+        self.spawn_node(name, stage, lane, Some(limit), fut)
+    }
+
+    fn spawn_node<T, F>(&mut self, name: &'static str, stage: &'static str, lane: Option<(f32, f32)>, limit: Option<Standstill>, fut: F) -> Node<T>
+    where
+        T: Clone + Send + Sync + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    {
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<T, String>>();
         let lane: Option<Lane> = match (&self.board, lane) {
             (Some(board), Some(range)) => Some(board.lane(range)),
@@ -128,6 +225,7 @@ impl Graph {
             let mark: Arc<Mutex<Option<Instant>>> = Arc::default();
             let meter = Arc::new(AtomicU64::new(0));
             let work = WORK.scope(mark.clone(), metered(meter.clone(), fut));
+            let work = until_standstill(name, limit, mark.clone(), meter.clone(), lane.clone(), work);
             let out = match &lane {
                 Some(l) => l.clone().run(work).await,
                 None => work.await,
@@ -257,6 +355,38 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(20)).await;
         let libs_ms = perf.snapshot().get("libs").map(|s| s.ms).unwrap_or(0);
         assert!((40..200).contains(&libs_ms), "the libraries' own 50 ms, not the 300 ms of waiting: {libs_ms}");
+    }
+
+    /// A download step that gets no byte and says nothing past its limit ends with an error the
+    /// player can act on; one that keeps moving, or that only waits for another step, runs on.
+    #[tokio::test]
+    async fn a_step_that_stands_still_ends_with_an_error() {
+        let mut g = Graph::new(None, None);
+        let limit = Standstill { what: "libraries", limit: Duration::from_millis(300) };
+        let stuck: Node<u32> = g.spawn_watched("stuck", "libs", None, limit, async {
+            work_begins();
+            std::future::pending::<()>().await;
+            Ok(1)
+        });
+        let moving: Node<u32> = g.spawn_watched("moving", "libs", None, limit, async {
+            work_begins();
+            for _ in 0..10 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                count_into_step(10);
+            }
+            Ok(2)
+        });
+        let waiting: Node<u32> = g.spawn_watched("waiting", "libs", None, limit, async {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            work_begins();
+            Ok(3)
+        });
+        let started = Instant::now();
+        let err = stuck.get().await.unwrap_err();
+        assert!(err.starts_with("Загрузка стоит") && err.contains("Нажми «Играть» ещё раз"), "the player reads that it stands and what to do: {err}");
+        assert!(started.elapsed() < Duration::from_secs(3), "a stuck step ends near its limit, not with the window");
+        assert_eq!(moving.get().await, Ok(2), "a step that moves bytes is never cut, however long it runs");
+        assert_eq!(waiting.get().await, Ok(3), "the wait for another step is not standing still");
     }
 
     /// The lobby's preparation runs in a silent graph: what its steps say never reaches the window.

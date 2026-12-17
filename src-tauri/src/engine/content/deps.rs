@@ -1684,6 +1684,15 @@ fn mark_complete(profile: &str, key: String) {
     }
 }
 
+/// The build is judged again on the next Play: the look over the builds after the launcher opens left
+/// something only the launch window can ask about, and a folder found complete would not ask.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn forget_complete(profile: &str) {
+    if let Ok(mut m) = complete_builds().lock() {
+        m.remove(profile);
+    }
+}
+
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }

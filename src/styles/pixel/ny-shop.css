@@ -3,7 +3,7 @@
 #s-rubies:has(.shsn) { position: relative; }
 .shsn { position: absolute; z-index: 3; top: 0; right: 20px; width: 0; height: 0; pointer-events: none; --shsn-ease: cubic-bezier(.45, 0, .55, 1); --shsn-up: cubic-bezier(.2, .7, .3, 1); --shsn-down: cubic-bezier(.6, 0, .8, .4); }
 /* Голова в строке заголовка, ступни на баннере в пустом месте строки Diamond (кадр сверху пустой: 200 px не влезают над кромкой). */
-.shsn-fig { position: absolute; top: -45px; right: 220px; width: 200px; height: 200px; }
+.shsn-fig { position: absolute; top: -45px; right: -100px; width: 200px; height: 200px; }
 .shsn-l { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
 .shsn-jump, .shsn-breath { transform-origin: 50% 91.63%; }
 .shsn-look { transform-origin: 50% 59.14%; }
@@ -94,7 +94,7 @@
 
 /* Облачко: тёмная плашка со срезанными углами; сплошная рамка по ступенькам рисуется общим слоем
    12-pixel.css (--px-ol), срез и толщина те же; хвост-ступенька тянется к снеговику. */
-.shsn-cloudwrap { position: absolute; top: 3px; right: 440px; }
+.shsn-cloudwrap { position: absolute; top: 3px; right: 120px; }
 .shsn-cloud {
   display: grid; gap: 3px; padding: 9px 14px 10px; background: #101a14; color: #e9f5ec;
   font-size: 11px; font-weight: 800; line-height: 1.1; white-space: nowrap;
@@ -104,6 +104,6 @@
 .shsn-cloud > b { min-width: 9ch; color: #ffd25a; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
 .shsn-tail { position: absolute; right: -12px; bottom: 8px; width: 6px; height: 6px; background: #e8b84a; box-shadow: 6px 6px 0 #e8b84a; }
 @media (max-width: 1100px), (max-height: 700px) {
-  .shsn-fig { width: 130px; height: 130px; top: -8px; right: 190px; }
+  .shsn-fig { width: 130px; height: 130px; top: -8px; right: -65px; }
   .shsn-cloudwrap { display: none; }
 }

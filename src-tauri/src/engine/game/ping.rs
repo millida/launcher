@@ -144,6 +144,7 @@ pub fn ping(addr: &str) -> Result<PingResult, String> {
     let start = std::time::Instant::now();
     // The only network connection in this file: TCP to a server you added to the list yourself.
     let mut s = TcpStream::connect_timeout(&sock, Duration::from_secs(4)).map_err(|e| e.to_string())?;
+    let connect_ms = start.elapsed().as_millis() as u64;
     s.set_read_timeout(Some(Duration::from_secs(4))).ok();
     s.set_write_timeout(Some(Duration::from_secs(4))).ok();
 
@@ -177,7 +178,11 @@ pub fn ping(addr: &str) -> Result<PingResult, String> {
     }
     let mut json = vec![0u8; jlen];
     s.read_exact(&mut json).map_err(|e| e.to_string())?;
-    let ms = start.elapsed().as_millis() as u64;
+    // The delay a player feels is one round trip. Connect + status + the JSON with its favicon is two
+    // round trips and a download: from Yerevan to Moscow that read 336 ms for a 97 ms server and every
+    // room showed one red bar (15.12.2026). The ping packet the game itself sends measures it; a server
+    // that closes after the status falls back to the TCP connect, also one round trip.
+    let ms = pong_rtt(&mut s).unwrap_or(connect_ms);
     let v: serde_json::Value = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
     Ok(PingResult {
         online: v["players"]["online"].as_i64().unwrap_or(0),
@@ -189,9 +194,49 @@ pub fn ping(addr: &str) -> Result<PingResult, String> {
     })
 }
 
+/// One round trip of the status protocol's ping packet (0x01 with a payload the server echoes).
+fn pong_rtt<S: Read + Write>(s: &mut S) -> Option<u64> {
+    let payload: i64 = 0x4d_49_4c_4c_49_44_41;
+    let mut body = Vec::new();
+    write_varint(&mut body, 0x01);
+    body.extend_from_slice(&payload.to_be_bytes());
+    let mut pkt = Vec::new();
+    write_varint(&mut pkt, body.len() as i32);
+    pkt.extend_from_slice(&body);
+    let sent = std::time::Instant::now();
+    s.write_all(&pkt).ok()?;
+    let _len = read_varint(s).ok()?;
+    let pid = read_varint(s).ok()?;
+    let mut echo = [0u8; 8];
+    s.read_exact(&mut echo).ok()?;
+    (pid == 0x01 && i64::from_be_bytes(echo) == payload).then(|| sent.elapsed().as_millis() as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pong that echoes the payload is one round trip; anything else falls back.
+    #[test]
+    fn pong_is_measured_only_when_the_server_echoes_it() {
+        struct Echo { out: Vec<u8>, inp: std::io::Cursor<Vec<u8>> }
+        impl Read for Echo { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.inp.read(b) } }
+        impl Write for Echo { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.out.extend_from_slice(b); Ok(b.len()) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
+        let payload: i64 = 0x4d_49_4c_4c_49_44_41;
+        let mut good = Vec::new();
+        write_varint(&mut good, 9);
+        write_varint(&mut good, 0x01);
+        good.extend_from_slice(&payload.to_be_bytes());
+        let mut s = Echo { out: Vec::new(), inp: std::io::Cursor::new(good) };
+        assert!(pong_rtt(&mut s).is_some());
+        assert_eq!(s.out[1], 0x01, "the request is the ping packet");
+        let mut wrong = Vec::new();
+        write_varint(&mut wrong, 9);
+        write_varint(&mut wrong, 0x01);
+        wrong.extend_from_slice(&7i64.to_be_bytes());
+        assert!(pong_rtt(&mut Echo { out: Vec::new(), inp: std::io::Cursor::new(wrong) }).is_none());
+        assert!(pong_rtt(&mut Echo { out: Vec::new(), inp: std::io::Cursor::new(Vec::new()) }).is_none());
+    }
 
     /// address -> verdict. The webview reaches this command directly, so a ping
     /// must never turn into a port scan of the user's machine or LAN.

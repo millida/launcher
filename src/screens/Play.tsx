@@ -110,7 +110,17 @@ function useDockLift() {
     const w = who.current
     const top = s?.querySelector<HTMLElement>('.lobby-side-top')
     if (!s || !w || !top || typeof ResizeObserver === 'undefined') return
-    const sync = () => w.style.setProperty('--dock-lift', top.offsetTop + 'px')
+    // Downloads and running games grow the dock upwards: the chips above it («Rooms», «Clips») then stand on the
+    // dock's real top edge, not on a guessed height - a «Cosmetics · Done» card used to slide under them (14.12.2026).
+    const sync = () => {
+      if (top.offsetTop <= 0) {
+        w.style.removeProperty('--who-bottom')
+        return
+      }
+      const box = (s.offsetParent as HTMLElement | null)?.getBoundingClientRect()
+      const floor = box ? box.bottom : window.innerHeight
+      w.style.setProperty('--who-bottom', Math.round(floor - s.getBoundingClientRect().top + 10) + 'px')
+    }
     const ro = new ResizeObserver(sync)
     ro.observe(s)
     sync()

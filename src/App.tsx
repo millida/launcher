@@ -78,6 +78,7 @@ import {
   WallpaperLibrary,
   WishWatch,
   PayQrHost,
+  ResizeEdges,
 } from './components/hosts'
 import { Installs } from './components/Installs'
 import { PackDrop } from './components/PackDrop'
@@ -246,7 +247,7 @@ import { refreshPlayStats, rememberServerName, serverNameFor, watchPlaytimeWhile
 import { claimJoin, watchJoinClaims } from './lib/joinClaim'
 import { quickJoin } from './lib/joinServer'
 import { findProfile, refreshProfiles } from './state/profiles'
-import { gameCrashData } from './lib/crashEvent'
+import { gameCrashData, heapFacts } from './lib/crashEvent'
 import { initMusic, startMusicAfterLogin, stopMusicNow } from './state/music'
 import { initSounds, playSound } from './lib/sound'
 import { initUiTracking } from './lib/uiTrack'
@@ -263,10 +264,9 @@ import { useMods } from './state/mods'
 import { refreshMsAccounts } from './state/msLogin'
 import { enterApp, noAccountReason, showLogin } from './lib/session'
 import { initSecrets, refreshSessionState, type SessionCheck } from './lib/secure'
-import { listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenOwnModOff, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
+import { listenBuildHealed, listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenOwnModOff, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
 import { useCrash } from './state/crash'
 import { fixMark, forgetCrash, rememberCrash } from './lib/repair'
-import { tryAutoHeal } from './lib/autoHeal'
 import { exitToastWithFps } from './lib/gfxFpsToast'
 import { sendCompatSignal } from './lib/compatSignal'
 import { syncRunningGame, useGame } from './state/game'
@@ -326,7 +326,7 @@ import { useSlidingSegs } from './lib/slidingSegs'
 import { adoptRunningGame, beatAfterReconnect, gameSession, gameWindowNever, gameWindowShown, heartbeat, launchInProgress, ramMbFor, reconcileGameSession, setGameSession, updateSessionServer } from './lib/launch'
 import { POLL_BASE_MS, pollIntervalFrom } from './lib/pollPace'
 import { retryAfterFrom } from './lib/net/backoff'
-import { catchUpDelayMs, fallbackDelayMs, friendsPollDelayMs, friendsPollWait, pokeGate, safetyRefresh } from './lib/realtimePace'
+import { beatFallbackDelayMs, catchUpDelayMs, fallbackDelayMs, friendsPollDelayMs, friendsPollWait, pokeGate, safetyRefresh } from './lib/realtimePace'
 import {
   isPresenceTracked,
   isRealtimeLive,
@@ -720,6 +720,7 @@ export function App() {
     // The window lives in its own chunk: it is shown to a handful of builds, never at startup.
     let unlistenProblems: UnlistenFn | null = null
     let unlistenDeps: UnlistenFn | null = null
+    let unlistenHealed: UnlistenFn | null = null
     void listenEarlyWindow((n) => void import('./lib/earlyWindow').then((m) => m.explainEarlyWindow(n))).then((u) => {
       unlisten = u
     })
@@ -733,10 +734,18 @@ export function App() {
     }).then((u) => {
       unlistenDeps = u
     })
+    // Запуск сам доставил зависимость или переставил мод на нужную версию: одно уведомление «Починили сборку».
+    void listenBuildHealed((n) => void import('./lib/crashGuard').then((m) => m.buildHealed(n))).then((u) => {
+      unlistenHealed = u
+    })
+    // Обход всех сборок теми же проверками, что у «Играть»: фоном, когда интерфейс уже открылся.
+    const sweep = window.setTimeout(() => void import('./lib/crashGuard').then((m) => m.sweepBuilds()), 45_000)
     return () => {
+      window.clearTimeout(sweep)
       if (unlisten) unlisten()
       if (unlistenDeps) unlistenDeps()
       if (unlistenProblems) unlistenProblems()
+      if (unlistenHealed) unlistenHealed()
     }
   }, [])
 
@@ -794,7 +803,7 @@ export function App() {
         if (isPresenceTracked()) return
         lastBeat = Date.now()
         void reconcileGameSession().then(() => heartbeat('lobby'))
-      }, 10_000 + fallbackDelayMs())
+      }, beatFallbackDelayMs())
     })
     void syncRunningGame().then(adoptRunningGame)
     let unlisten: (() => void) | null = null
@@ -832,6 +841,7 @@ export function App() {
       track('game_exit', fixed ? { fix: fixed } : {}, { durationMs: gameStartedAt ? Date.now() - gameStartedAt : undefined })
       if (calm) {
         forgetCrash(profile, gameStartedAt)
+        void import('./lib/crashGuardPlan').then((m) => m.clearGuard(profile))
         void sendCompatSignal(profile, null)
       }
       useGame.getState().removeRunning(profile)
@@ -872,18 +882,26 @@ export function App() {
       const crashed = info && info.profile ? info.profile : ''
       if (crashed) gameWindowNever(crashed)
       const prof = crashed ? findProfile(crashed) : null
-      void (crashed ? loadProfileSettings(crashed).catch(() => null) : Promise.resolve(null)).then((s) => {
+      void Promise.all([
+        crashed ? loadProfileSettings(crashed).catch(() => null) : Promise.resolve(null),
+        crashed ? heapFacts(crashed) : Promise.resolve({}),
+      ]).then(([s, heap]) => {
         const fixed = crashed ? fixMark(crashed, true) : undefined
-        track('game_crash', { ...gameCrashData(info, prof, s, crashed ? [[crashed, '<build>'], [effectiveNick(), '<nick>']] : []), ...(fixed ? { fix: fixed } : {}) }, {
+        track('game_crash', { ...gameCrashData(info, prof, s, crashed ? [[crashed, '<build>'], [effectiveNick(), '<nick>']] : []), ...heap, ...(fixed ? { fix: fixed } : {}) }, {
           ok: false,
         })
       })
-      // Отказ загрузчика на старте с точным планом чиним сами и запускаем снова; окно — для остального.
       // Вылет на проверке поиска виновника — ответ мастеру, а не окно вылета и не авто-починка.
       if (bisectTakesCrash(info?.profile ?? '')) return
       // Игру закрыли снаружи (окно, диспетчер задач): ошибки нет, экран вылета не нужен; событие уже ушло в статистику.
       if (info?.kind === 'closed_outside') return
-      if (!tryAutoHeal(info, lastGameStartAt)) useCrash.getState().show(info)
+      // Известную причину чиним сами и запускаем снова, один раз; повтор той же причины и неизвестную — окну вылета.
+      const startedAt = lastGameStartAt
+      if (info?.profile)
+        void import('./lib/crashGuard')
+          .then((g) => g.guardCrash(info, startedAt))
+          .catch(() => useCrash.getState().show(info))
+      else useCrash.getState().show(info)
       if (info && info.profile) {
         rememberCrash(info)
         void sendCompatSignal(info.profile, info)
@@ -1195,6 +1213,7 @@ export function App() {
       <Welcome />
       <div className="window" id="win">
         <Titlebar />
+        <ResizeEdges />
         <UpdateBanner />
 
         <Login on={!logged} />

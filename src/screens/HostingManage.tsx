@@ -18,6 +18,7 @@ import {
 } from '../state/hostConsole'
 import { listenHostConsole, listenHostConsoleReplayEnd } from '../ipc/events'
 import { usePolling } from '../lib/usePolling'
+import { hasLegacySpawnProperties } from '../lib/hostingSpawnProps'
 import type { HostServer } from './Hosting'
 import { Head } from '../components/Head'
 import { ApplyField, Cap, Empty, NumField, Row, Seg, TextField, Toggle } from './hosting/kit'
@@ -992,12 +993,16 @@ export function HostingManage({
                 <Row k={t('Монстры')}>
                   <Toggle on={rules.spawnMonsters !== false} busy={saving === 'spawnMonsters'} onChange={(v) => save({ spawnMonsters: v }, 'spawnMonsters')} />
                 </Row>
-                <Row k={t('Животные')}>
-                  <Toggle on={rules.spawnAnimals !== false} busy={saving === 'spawnAnimals'} onChange={(v) => save({ spawnAnimals: v }, 'spawnAnimals')} />
-                </Row>
-                <Row k={t('Жители деревень')}>
-                  <Toggle on={rules.spawnNpcs !== false} busy={saving === 'spawnNpcs'} onChange={(v) => save({ spawnNpcs: v }, 'spawnNpcs')} />
-                </Row>
+                {hasLegacySpawnProperties(cur.version, cur.core) && (
+                  <>
+                    <Row k={t('Животные')}>
+                      <Toggle on={rules.spawnAnimals !== false} busy={saving === 'spawnAnimals'} onChange={(v) => save({ spawnAnimals: v }, 'spawnAnimals')} />
+                    </Row>
+                    <Row k={t('Жители деревень')}>
+                      <Toggle on={rules.spawnNpcs !== false} busy={saving === 'spawnNpcs'} onChange={(v) => save({ spawnNpcs: v }, 'spawnNpcs')} />
+                    </Row>
+                  </>
+                )}
                 <Row k={t('Защита спавна, блоков')}>
                   <NumField value={rules.spawnProtection ?? 0} min={0} max={10000} busy={saving === 'spawnProtection'} onSave={(v) => save({ spawnProtection: v }, 'spawnProtection')} />
                 </Row>
