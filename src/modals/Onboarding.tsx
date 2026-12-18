@@ -353,6 +353,11 @@ function setMusicOn(on: boolean) {
 function LookStep() {
   const t = useT()
   const [sound, setSound] = useState(() => soundMode() !== 'off')
+  const toggleSound = () => {
+    const next = !sound
+    setSound(next)
+    setSoundMode(next ? 'all' : 'off')
+  }
 
   return (
     <>
@@ -363,10 +368,16 @@ function LookStep() {
         </span>
         <span
           className={'tgl' + (sound ? ' on' : '')}
-          onClick={() => {
-            const next = !sound
-            setSound(next)
-            setSoundMode(next ? 'all' : 'off')
+          role="switch"
+          aria-checked={sound}
+          aria-label={t('Звуки')}
+          tabIndex={0}
+          onClick={toggleSound}
+          onKeyDown={(e) => {
+            if (e.key === ' ' || e.key === 'Enter') {
+              e.preventDefault()
+              toggleSound()
+            }
           }}
         ></span>
       </div>
@@ -403,6 +414,11 @@ function ReadyStep() {
   useEffect(() => {
     if (hasTauri()) void autostartOn().then(setAuto)
   }, [])
+  const toggleAutostart = () => {
+    const next = !autostart
+    setAuto(next)
+    if (hasTauri()) void setAutostart(next).then(setAuto).catch(() => setAuto(!next))
+  }
 
   return (
     <>
@@ -413,11 +429,15 @@ function ReadyStep() {
           className={'tgl' + (autostart ? ' on' : '')}
           role="switch"
           aria-checked={autostart}
+          aria-label={t('Запускать вместе с системой')}
           id="onbAutostart"
-          onClick={() => {
-            const next = !autostart
-            setAuto(next)
-            if (hasTauri()) void setAutostart(next).then(setAuto).catch(() => setAuto(!next))
+          tabIndex={0}
+          onClick={toggleAutostart}
+          onKeyDown={(e) => {
+            if (e.key === ' ' || e.key === 'Enter') {
+              e.preventDefault()
+              toggleAutostart()
+            }
           }}
         ></span>
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { stopClick } from '../lib/a11yActions'
 import { ModalX } from './ModalX'
 import { TOUR_STEPS, stopTour, tourNext, tourPrev, useTour } from '../state/tour'
 import { useT } from '../i18n'
@@ -98,7 +99,7 @@ export function Tour() {
   const pos = cardPos(box, cardH)
 
   return (
-    <div className="tour-layer" onClick={(e) => e.stopPropagation()}>
+    <div className="tour-layer" {...stopClick()}>
       {box ? (
         <div className="tour-hole" style={{ left: box.left, top: box.top, width: box.width, height: box.height }} />
       ) : (

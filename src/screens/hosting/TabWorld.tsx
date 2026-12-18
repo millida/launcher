@@ -232,6 +232,7 @@ export function TabWorld({
             <Toggle
               on={features.map.enabled}
               busy={busy === 'map' || !features.compatible}
+              label={t('Онлайн-карта мира')}
               onChange={(v) => void toggleFeature('map', v)}
             />
           </Row>

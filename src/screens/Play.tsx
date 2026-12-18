@@ -58,6 +58,7 @@ import '../styles/pixel/lobby.css'
 import '../styles/pixel/retention.css'
 import '../styles/pixel/party.css'
 import { liveInterval } from '../lib/liveInterval'
+import { activateOnKey } from '../lib/a11yActions'
 
 /* Разделы на лобби, как в Brawl Stars: у каждого ровно один вход (владелец
    23.09.2026: «всё дублируется»). Режимы и каталог открывает плашка «Что
@@ -294,6 +295,21 @@ export function Play({ on }: { on: boolean }) {
       </>
     ) : null
 
+  const addWallpaper = () => {
+    if (!hasTauri()) {
+      showToast(t('Загрузка своего фона доступна в приложении'), 'error')
+      return
+    }
+    void pickWallpaper()
+      .then((w) => {
+        if (w) wp.addCustom({ kind: w.kind, path: w.path, name: w.name })
+      })
+      .catch((e) => {
+        console.error('[wallpaper]', e)
+        showToast(t('Не удалось загрузить фон'), 'error')
+      })
+  }
+
   return (
     <section className={'screen lobby' + (social ? ' lobby-social' : '') + (on ? ' on' : '')} id="s-play">
       <div className="hero-live-wrap lobby-wrap">
@@ -515,8 +531,11 @@ export function Play({ on }: { on: boolean }) {
           <div className="wp-grid" id="wpGrid">
             <div
               className={'wp-item wp-item-pixels' + (wp.wpCur === 'pixels' ? ' on' : '')}
+              role="button"
+              tabIndex={0}
               data-id="pixels"
               onClick={() => wp.pick('pixels', t('Сцена'))}
+              onKeyDown={activateOnKey(() => wp.pick('pixels', t('Сцена')))}
             >
               <span className="wp-item-ph" aria-hidden="true">
                 <Icon id="i-grid" />
@@ -527,8 +546,11 @@ export function Play({ on }: { on: boolean }) {
               <div
                 key={v.id}
                 className={'wp-item' + (v.id === wp.wpCur ? ' on' : '')}
+                role="button"
+                tabIndex={0}
                 data-id={v.id}
                 onClick={() => wp.pick(v.id, v.name)}
+                onKeyDown={activateOnKey(() => wp.pick(v.id, v.name))}
               >
                 <img
                   src={v.poster}
@@ -545,7 +567,10 @@ export function Play({ on }: { on: boolean }) {
               <div
                 key={c.path}
                 className={'wp-item' + (wp.wpCur === 'custom' && wp.custom && wp.custom.path === c.path ? ' on' : '')}
+                role="button"
+                tabIndex={0}
                 onClick={() => wp.setCustom(c)}
+                onKeyDown={activateOnKey(() => wp.setCustom(c))}
               >
                 {c.kind === 'video' ? (
                   <span className="wp-item-ph">
@@ -573,20 +598,10 @@ export function Play({ on }: { on: boolean }) {
             ))}
             <div
               className="wp-item wp-item-add"
-              onClick={() => {
-                if (!hasTauri()) {
-                  showToast(t('Загрузка своего фона доступна в приложении'), 'error')
-                  return
-                }
-                void pickWallpaper()
-                  .then((w) => {
-                    if (w) wp.addCustom({ kind: w.kind, path: w.path, name: w.name })
-                  })
-                  .catch((e) => {
-                    console.error('[wallpaper]', e)
-                    showToast(t('Не удалось загрузить фон'), 'error')
-                  })
-              }}
+              role="button"
+              tabIndex={0}
+              onClick={addWallpaper}
+              onKeyDown={activateOnKey(addWallpaper)}
             >
               <span className="wp-item-ph">
                 <Icon id="i-upload" />
@@ -599,7 +614,17 @@ export function Play({ on }: { on: boolean }) {
             <span
               className={'tgl' + (wp.wpAnimOn ? ' on' : '')}
               id="wpAnim"
+              role="switch"
+              aria-checked={wp.wpAnimOn}
+              aria-label={t('Анимация')}
+              tabIndex={0}
               onClick={(e) => {
+                e.stopPropagation()
+                wp.toggleAnim()
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== ' ' && e.key !== 'Enter') return
+                e.preventDefault()
                 e.stopPropagation()
                 wp.toggleAnim()
               }}

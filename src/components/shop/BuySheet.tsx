@@ -6,6 +6,8 @@ import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
 import { playSound } from '../../lib/sound'
 import { intlTag, useT } from '../../i18n'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 /**
  * Одно окно подтверждения на любую покупку магазина (ТЗ v3, 06.10.2026):
@@ -200,14 +202,14 @@ export function BuySheetHost() {
     </button>
   )
   return createPortal(
-    <div className="modal-bg open vis bs-bg" onClick={() => phase !== 'busy' && close()}>
+    <div className="modal-bg open vis bs-bg" {...backdropClose(() => { if (phase !== 'busy') close() })}>
       <div
         className={'modal bs' + (isDone ? ' is-done' : '') + (spec.choices ? ' is-choice' : '')}
         role="dialog"
         aria-label={spec.name || t('Покупка')}
         data-kind={'sheet_' + spec.kind}
         style={spec.tone ? { ['--sh-tone' as string]: spec.tone } : undefined}
-        onClick={(e) => e.stopPropagation()}
+        {...stopClick()}
         onPointerEnter={() => (hold.current = true)}
         onPointerLeave={() => (hold.current = false)}
       >

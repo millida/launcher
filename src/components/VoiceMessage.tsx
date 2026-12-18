@@ -100,14 +100,37 @@ export function VoiceMessage({ att, me }: { att: ChatAttachment; me?: boolean })
     )
   }
 
-  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+  const seekTo = (ratio: number) => {
     const a = audioRef.current
     const dur = (a && isFinite(a.duration) ? a.duration * 1000 : total) || 0
     if (!a || !dur) return
+    const next = Math.min(1, Math.max(0, ratio))
+    a.currentTime = (dur * next) / 1000
+    setAt(dur * next)
+  }
+
+  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect()
-    const ratio = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
-    a.currentTime = (dur * ratio) / 1000
-    setAt(dur * ratio)
+    seekTo((e.clientX - box.left) / box.width)
+  }
+
+  const seekKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const a = audioRef.current
+    const dur = (a && isFinite(a.duration) ? a.duration * 1000 : total) || 0
+    if (!a || !dur) return
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      seekTo((a.currentTime * 1000 - 5000) / dur)
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      seekTo((a.currentTime * 1000 + 5000) / dur)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      seekTo(0)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      seekTo(1)
+    }
   }
 
   const done = total ? Math.min(1, at / total) : 0
@@ -122,7 +145,17 @@ export function VoiceMessage({ att, me }: { att: ChatAttachment; me?: boolean })
       >
         <Icon id={playing ? 'i-pause' : 'i-play'} />
       </button>
-      <div className="voice-wave" onClick={seek}>
+      <div
+        className="voice-wave"
+        role="slider"
+        tabIndex={0}
+        aria-label={t('Голосовое сообщение')}
+        aria-valuemin={0}
+        aria-valuemax={Math.max(1, Math.round(total / 1000))}
+        aria-valuenow={Math.min(Math.max(1, Math.round(total / 1000)), Math.round(at / 1000))}
+        onClick={seek}
+        onKeyDown={seekKey}
+      >
         {peaks.map((p, i, all) => (
           <i key={i} className={i / all.length < done ? 'on' : ''} style={{ height: Math.max(3, p * 0.24) + 'px' }} />
         ))}

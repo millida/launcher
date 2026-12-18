@@ -15,6 +15,7 @@ import { ANSWER_TIMEOUT_MS, hitView, skipAction } from './answerDeadline'
 import { showToast } from '../../state/ui'
 import '../../styles/pixel/reveal.css'
 import { intlTag, useT } from '../../i18n'
+import { stopClick, surfaceClick } from '../../lib/a11yActions'
 
 /**
  * Открытие сундука (06.10.2026, «как в Brawl Stars»), общее для всех ящиков
@@ -430,6 +431,7 @@ export function CaseReveal({
   const left = rewards ? rewards.length - shown - 1 : 0
   const glow = useMemo(() => Math.min(1, hits / need), [hits, need])
   const showChest = phase === 'hit' || phase === 'burst' || phase === 'card'
+  const advance = phase === 'hit' ? hit : phase === 'card' ? next : phase === 'deal' && !dealDone ? flipNext : undefined
 
   return createPortal(
     <div
@@ -438,7 +440,7 @@ export function CaseReveal({
       role="dialog"
       aria-label={t('Открытие: {name}', { name: title })}
       style={{ ['--box' as string]: color, ['--rw-tone' as string]: color, ['--glow' as string]: glow, ['--flash' as string]: flashTone, ['--lvl' as string]: lvlTone } as CSSProperties}
-      onClick={phase === 'hit' ? hit : phase === 'card' ? next : phase === 'deal' && !dealDone ? flipNext : undefined}
+      {...(advance ? surfaceClick(advance) : {})}
     >
       <Rays className="rv2-rays on" />
       {phase === 'sum' || dealDone ? (
@@ -486,7 +488,7 @@ export function CaseReveal({
                 </b>
               ) : null}
               {view === 'stalled' ? (
-                <div className="rv2-stall" role="alert" onClick={(e) => e.stopPropagation()}>
+                <div className="rv2-stall" role="alert" {...stopClick()}>
                   <b>{t('Сервер не ответил')}</b>
                   <span>{t('Награда не пропадёт: повтори или закрой окно')}</span>
                   <span className="rv2-stall-acts">
@@ -545,7 +547,7 @@ export function CaseReveal({
       ) : null}
 
       {phase === 'sum' && rewards ? (
-        <div className="rv2-sum" onClick={(e) => e.stopPropagation()}>
+        <div className="rv2-sum" {...stopClick()}>
           {top >= rarityRank('EPIC') ? <Confetti /> : null}
           <b className="rv2-sum-title">{title}</b>
           <div className="rv2-grid">
@@ -620,7 +622,7 @@ function Deal({
   for (const o of opens) for (const r of o.rewards) if (r.kind === 'rubies') rubies += r.amount ?? 0
   else if (r.kind === 'shards') shards += r.amount ?? 0
   return (
-    <div className={'rv3-deal' + (done ? ' is-done' : '')} onClick={done ? (e) => e.stopPropagation() : undefined}>
+    <div className={'rv3-deal' + (done ? ' is-done' : '')} {...(done ? stopClick() : {})}>
       {done && bestRank >= rarityRank('EPIC') ? <Confetti n={70} /> : null}
       {done ? <b className="rv2-sum-title">{title + ' ×' + opens.length}</b> : null}
       <div className="rv3-grid">

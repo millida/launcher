@@ -146,7 +146,7 @@ export function TabPlan({
                 <span className="host-cfg-v">{dateLabel(subscription.paidUntil)}</span>
               </Row>
               <Row k={t('Автопродление')} sub={t('Списывается с баланса Millida')}>
-                <Toggle on={autoRenew} busy={busy === 'renew'} onChange={(v) => void toggleRenew(v)} />
+                <Toggle on={autoRenew} busy={busy === 'renew'} label={t('Автопродление')} onChange={(v) => void toggleRenew(v)} />
               </Row>
             </>
           ) : worldDeleteAt ? (

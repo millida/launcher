@@ -97,7 +97,7 @@ export function TabSchedule({ serverId }: { serverId: string }) {
           {list.map((s) => (
             <div className="host-sched" key={s.id}>
               <div className="host-sched-top">
-                <Toggle on={s.enabled} onChange={(v) => patch(s.id, { enabled: v })} />
+                <Toggle on={s.enabled} label={t('Расписание')} onChange={(v) => patch(s.id, { enabled: v })} />
                 <Select
                   value={s.kind}
                   options={KINDS().map(([v, l]) => ({ value: v, label: l }))}

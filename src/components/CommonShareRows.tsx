@@ -60,7 +60,14 @@ export function CommonShareRows({ profile }: { profile: string }) {
             role="switch"
             aria-checked={state[part]}
             aria-label={label}
+            tabIndex={0}
             onClick={() => toggle(part)}
+            onKeyDown={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault()
+                toggle(part)
+              }
+            }}
           ></span>
         </div>
       ))}

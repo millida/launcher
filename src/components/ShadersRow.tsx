@@ -53,7 +53,14 @@ export function ShadersRow({ profile, onChange }: { profile: string; onChange: (
         role="switch"
         aria-checked={state.enabled}
         aria-label={t('Шейдеры')}
+        tabIndex={0}
         onClick={toggle}
+        onKeyDown={(e) => {
+          if (e.key === ' ' || e.key === 'Enter') {
+            e.preventDefault()
+            toggle()
+          }
+        }}
       ></span>
     </div>
   )

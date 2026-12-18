@@ -3,6 +3,7 @@ import { fmt } from '../../lib/format'
 import { priceLabel } from '../../lib/premium'
 import type { HubPack } from '../playhub/data'
 import { useT } from '../../i18n'
+import { activateOnKey } from '../../lib/a11yActions'
 
 /*
  * Плитка готовой сборки в разделе «Сборки» каталога Millida: та же форма, что
@@ -15,7 +16,7 @@ export function PackCard({ p, onOpen }: { p: HubPack; onOpen: () => void }) {
   const price = priceLabel(p)
   const facts = [p.loader, p.mcVersion].filter(Boolean).join(' · ')
   return (
-    <article className="card cat3-card" onClick={onOpen}>
+    <article className="card cat3-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={activateOnKey(onOpen)}>
       <div className={'cat3-art' + (p.coverUrl ? '' : ' is-icon')}>
         {p.coverUrl ? (
           <img src={p.coverUrl} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />

@@ -29,6 +29,7 @@ import '../../styles/pixel/playhub.css'
 import { trackImportFailure } from '../../lib/importTrack'
 import { t, tx, useT } from '../../i18n'
 import { isPickCancelled } from '../../lib/coreErrors'
+import { stopClick } from '../../lib/a11yActions'
 
 /**
  * «Мои сборки» — первой полкой «Во что играем» (правки владельца 23.09.2026,
@@ -142,7 +143,7 @@ export function MenuPop({ anchor, onClose, children }: { anchor: HTMLElement | n
       className="ph-mine-menu is-pop"
       role="menu"
       style={at ? { top: at.top, left: at.left } : { visibility: 'hidden', top: 0, left: 0 }}
-      onClick={(e) => e.stopPropagation()}
+      {...stopClick()}
     >
       {children}
     </span>,
@@ -203,7 +204,7 @@ export function BuildMenuItems({
 /** Выбор иконки своей сборки — окно поверх всего. */
 export function BuildIconPicker({ name, icon, onClose }: { name: string; icon?: string | null; onClose: () => void }) {
   return (
-    <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    <span {...stopClick()} onKeyDown={(e) => e.stopPropagation()}>
       <IconPicker
         icon={buildIconOf({ name, icon })}
         onClose={onClose}

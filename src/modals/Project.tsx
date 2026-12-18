@@ -13,6 +13,7 @@ import {
   installVersion,
   openUrl,
 } from '../ipc/commands'
+import { surfaceClick } from '../lib/a11yActions'
 import { LOADER_NAME, RU_LOADER } from '../lib/format'
 import { renderMarkdown } from '../lib/markdown'
 import {
@@ -836,7 +837,7 @@ export function ProjectModal() {
                   </div>
                 ) : null}
               </div>
-              <div className="pjx-md pj-body" onClick={zoomFromArticle}>
+              <div className="pjx-md pj-body" {...surfaceClick(zoomFromArticle)}>
                 {pj.loading ? (
                   skelLines([90, 100, 96, 72, 100, 84, 60])
                 ) : trOn ? (

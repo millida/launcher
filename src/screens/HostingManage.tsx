@@ -16,6 +16,7 @@ import {
   pushConsoleLine,
   useHostConsole,
 } from '../state/hostConsole'
+import { stopClick } from '../lib/a11yActions'
 import { listenHostConsole, listenHostConsoleReplayEnd } from '../ipc/events'
 import { usePolling } from '../lib/usePolling'
 import { hasLegacySpawnProperties } from '../lib/hostingSpawnProps'
@@ -724,7 +725,7 @@ export function HostingManage({
             <Icon id="i-chev-d" />
           </button>
           {moreOpen ? (
-            <div className="hsx-more-pop" role="menu" onClick={(e) => e.stopPropagation()}>
+            <div className="hsx-more-pop" role="menu" {...stopClick()}>
               {MORE_TABS.map(([id, ic, label]) => (
                 <button
                   key={id}

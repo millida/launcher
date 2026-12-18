@@ -6,6 +6,8 @@ import { MOTES, PARTICLES, SHADOW } from './milliSceneArt'
 import { ENCHANT_GLYPHS } from './milliItems'
 import { useMilli } from '../../state/milli'
 import { milliLook } from '../../lib/milli'
+import { activateOnKey } from '../../lib/a11yActions'
+import { useT } from '../../i18n'
 
 /** Корона Милли по тарифу: PLUS — золотая, Diamond — алмазная, без PLUS — нет (часть спрайта, не наклейка). */
 function useTierCrown(): 'gold' | 'diamond' | null {
@@ -108,6 +110,7 @@ const Shadow = memo(function Shadow() {
 const MLS_SIZE = 210
 
 export function MilliScene({ mode, busy, crown = null }: { mode: MilliMode; busy?: boolean; crown?: 'gold' | 'diamond' | null }) {
+  const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   const raf = useRef(0)
   const { n, on, poke } = usePoke()
@@ -144,7 +147,14 @@ export function MilliScene({ mode, busy, crown = null }: { mode: MilliMode; busy
       <span className="mls-l mls-l-mid">
         <Shadow />
         <span className="mls-float">
-          <span className="mls-hero" onClick={poke}>
+          <span
+            className="mls-hero"
+            role="button"
+            tabIndex={0}
+            aria-label={t('Милли')}
+            onClick={poke}
+            onKeyDown={activateOnKey(poke)}
+          >
             <Milli size={MLS_SIZE} mode={mode} crown={crown ?? sceneCrown} />
           </span>
           {n ? <MilliBurst k={n} size={84} /> : null}
@@ -195,10 +205,11 @@ export function MilliAva({ mode = 'idle', spin, cheer }: { mode?: MilliMode; spi
 
 /** Милли в шапке: тык — радуется. */
 export function MilliHead({ mode }: { mode: MilliMode }) {
+  const t = useT()
   const crown = useTierCrown()
   const { n, poke } = usePoke(900)
   return (
-    <span className="mlh" onClick={poke}>
+    <span className="mlh" role="button" tabIndex={0} aria-label={t('Милли')} onClick={poke} onKeyDown={activateOnKey(poke)}>
       <Milli size={44} mode={mode} className="ml-head-art" crown={crown} />
       {n ? <MilliBurst k={n} size={40} /> : null}
       {mode === 'happy' ? <MilliBurst k={-1} size={46} /> : null}

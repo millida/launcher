@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { stopClick } from '../lib/a11yActions'
 
 // Custom HSV picker instead of the native <input type=color> OS dialog.
 function hsvToRgb(h: number, s: number, v: number) {
@@ -122,7 +123,7 @@ export function ColorPicker({
   }
 
   return (
-    <div className="cpk" ref={rootRef} onClick={(e) => e.stopPropagation()}>
+    <div className="cpk" ref={rootRef} {...stopClick()}>
       <div
         className="cpk-sv"
         ref={svRef}

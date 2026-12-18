@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { reportPlayer, type ReportAsk, type ReportReason } from '../../state/party'
 import { t, useT } from '../../i18n'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 const REASONS: { id: ReportReason; label: string }[] = [
   { id: 'abuse', get label() { return t('Оскорбления') } },
@@ -34,8 +36,8 @@ export function ReportModal({ ask, close }: { ask: ReportAsk; close: () => void 
   }
 
   return (
-    <div className="room-modal-back" onClick={close}>
-      <div className="room-modal party-modal" data-section="party-report" onClick={(e) => e.stopPropagation()}>
+    <div className="room-modal-back" {...backdropClose(close)}>
+      <div className="room-modal party-modal" data-section="party-report" {...stopClick()}>
         <div className="room-modal-head">
           <span className="room-ava">
             <Icon id="i-flag" />

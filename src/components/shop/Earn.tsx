@@ -9,6 +9,7 @@ import { shownReward } from './rewardShown'
 import type { WeeklyPath } from './weekly'
 import { openItemPreview } from './itemPreview'
 import { intlTag, t, useT } from '../../i18n'
+import { activateOnKey } from '../../lib/a11yActions'
 
 const num = (n: number) => n.toLocaleString(intlTag())
 /** Часы с одной цифрой после запятой: «1,6». */
@@ -92,22 +93,19 @@ function TaskRow({
   const [open, setOpen] = useState(false)
   const shown = open && !!hint
   const toggle = () => setOpen((v) => !v)
+  const rowProps = hint
+    ? {
+        role: 'button' as const,
+        tabIndex: 0,
+        'aria-expanded': shown,
+        onClick: toggle,
+        onKeyDown: activateOnKey(toggle),
+      }
+    : {}
   return (
     <div
       className={'sh-ach-row sh-task' + (done ? ' done' : '') + (hint ? ' has-hint' : '') + (shown ? ' open' : '')}
-      role={hint ? 'button' : undefined}
-      tabIndex={hint ? 0 : undefined}
-      aria-expanded={hint ? shown : undefined}
-      onClick={hint ? toggle : undefined}
-      onKeyDown={
-        hint
-          ? (e) => {
-              if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
-              e.preventDefault()
-              toggle()
-            }
-          : undefined
-      }
+      {...rowProps}
     >
       <span className="sh-ach-mark">
         <Icon id={done ? 'i-check' : icon} />

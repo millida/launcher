@@ -20,6 +20,8 @@ import {
   usePartyVoiceDocked,
   type CallParticipant,
 } from '../state/call'
+import { activateOnKey } from '../lib/a11yActions'
+import { backdropClose } from '../lib/dismiss'
 import { CAM_MAX_VIEWERS, SCREEN_MAX_VIEWERS, canShareScreenTo, canShowCamTo } from '../lib/call/mesh-rules'
 import { setStoredCallVolume } from '../lib/call/audio'
 import { openChat, openRoomChat } from '../state/friends'
@@ -27,6 +29,7 @@ import { canShareScreen } from '../lib/call/screen'
 import { canUseCamera } from '../lib/call/camera'
 import { t, useT } from '../i18n'
 import { liveInterval } from '../lib/liveInterval'
+import { stopClick } from '../lib/a11yActions'
 
 /// Индикатор связи: точное значение задержки в панели звонка никому не нужно,
 /// нужен ответ на вопрос «нормально ли слышно».
@@ -463,8 +466,12 @@ function CamTiles({ mine, parts }: { mine: MediaStream | null; parts: CallPartic
         <div
           key={p.userId}
           className="call-cam"
+          role="button"
+          tabIndex={0}
           title={t('{nick} — нажми, чтобы развернуть', { nick: p.nick })}
+          aria-label={t('{nick} — нажми, чтобы развернуть', { nick: p.nick })}
           onClick={() => set({ camOf: p.userId, camFull: true })}
+          onKeyDown={activateOnKey(() => set({ camOf: p.userId, camFull: true }))}
         >
           <ScreenVideo stream={p.cam as MediaStream} />
           <span className="call-screen-hint">{p.nick}</span>
@@ -484,8 +491,8 @@ function ScreenFull({ stream, onClose }: { stream: MediaStream; onClose: () => v
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="call-screen-full" onClick={onClose}>
-      <div className="call-screen-stage" onClick={(e) => e.stopPropagation()}>
+    <div className="call-screen-full" {...backdropClose(onClose)}>
+      <div className="call-screen-stage" {...stopClick()}>
         <ScreenVideo stream={stream} />
       </div>
       <button className="call-screen-x" title={t('Свернуть (Esc)')} onClick={onClose}>
@@ -617,8 +624,12 @@ export function CallPanel() {
         {remoteScreen && !screenFull ? (
           <div
             className="call-screen-mini"
+            role="button"
+            tabIndex={0}
             title={t('Развернуть на весь экран')}
+            aria-label={t('Развернуть на весь экран')}
             onClick={() => set({ screenFull: true })}
+            onKeyDown={activateOnKey(() => set({ screenFull: true }))}
           >
             <ScreenVideo stream={remoteScreen} />
             <span className="call-screen-hint">

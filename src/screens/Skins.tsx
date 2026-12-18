@@ -28,6 +28,7 @@ import {
   setLocalSkin,
   setTextureSlim,
 } from '../ipc/commands'
+import { backdropClose } from '../lib/dismiss'
 import type { MsCape, TextureEntry, TextureKind } from '../ipc/commands'
 import { loadMine3d } from '../lib/mine3d'
 import { headLook } from '../lib/headLook'
@@ -153,6 +154,7 @@ import { drawFront, skinCanvas } from '../lib/skinFlat'
 import { noteContextCreated, noteContextLost } from '../lib/gpuLite'
 import { artFit } from '../lib/artFit'
 import { FEED_SORTS, loadFeedSort, saveFeedSort, sortFeed, type FeedSort } from '../lib/feedSort'
+import { stopClick } from '../lib/a11yActions'
 
 interface CatalogSkin {
   key: string
@@ -3933,8 +3935,8 @@ export function Skins({ on }: { on: boolean }) {
       <ShopOverlays s={shop} />
 
       {capeInfo ? (
-        <div className="modal-bg open vis" onClick={() => setCapeInfo(null)}>
-          <div className="modal mw-xs" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-bg open vis" {...backdropClose(() => setCapeInfo(null))}>
+          <div className="modal mw-xs" {...stopClick()}>
             <ModalX onClick={() => setCapeInfo(null)} esc />
             <h3>{capeInfo.name}</h3>
             <div className="cape-info-art">

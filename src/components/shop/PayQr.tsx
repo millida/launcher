@@ -10,6 +10,8 @@ import { usePayQr } from '../../lib/payQr'
 import { Ecc, QrCode } from '../../lib/qrcodegen'
 // Окно живёт и вне магазина (оплата хостинга и комнат): его вид приезжает вместе с ним.
 import '../../styles/pixel/shop2.css'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 /** QR как один путь SVG: модули — квадраты 1×1, рамка тишины — 2 модуля. */
 function qrPath(text: string): { size: number; d: string } {
@@ -81,8 +83,8 @@ export function PayQrHost() {
       document.body,
     )
   return createPortal(
-    <div className="modal-bg open vis bs-bg pq-bg" onClick={close}>
-      <div className="modal bs pq" role="dialog" aria-modal="true" aria-label={t('Оплата по СБП')} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-bg open vis bs-bg pq-bg" {...backdropClose(close)}>
+      <div className="modal bs pq" role="dialog" aria-modal="true" aria-label={t('Оплата по СБП')} {...stopClick()}>
         <ModalX onClick={close} />
         {code}
         <b className="pq-sum">{t('{sum} по СБП', { sum })}</b>

@@ -14,6 +14,7 @@ import { PodiumScene } from '../components/top/PodiumScene'
 import { useDaily } from '../state/daily'
 import { plural } from '../lib/format'
 import '../styles/pixel/retention.css'
+import { stopClick } from '../lib/a11yActions'
 
 const bodyUrl = (nick: string, size = 128) =>
   'https://api.millida.net/v2/heads/body/' + encodeURIComponent(nick || 'Steve') + '?size=' + size + '&safe=1'
@@ -35,7 +36,7 @@ function Actions({ e, mine }: { e: BoardEntry; mine: boolean }) {
   const [liked, setLiked] = useState(false)
   if (mine) return <span className="tb-acts" />
   return (
-    <span className="tb-acts" onClick={(ev) => ev.stopPropagation()}>
+    <span className="tb-acts" {...stopClick()}>
       <button
         className={'tb-act tb-like' + (liked ? ' on' : '')}
         data-track="top_like"

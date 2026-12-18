@@ -29,7 +29,14 @@ function DepRow({
             className={'chk' + (checked ? ' on' : '')}
             role="checkbox"
             aria-checked={!!checked}
+            tabIndex={0}
             onClick={onToggle}
+            onKeyDown={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault()
+                onToggle?.()
+              }
+            }}
           ></span>
         ) : null}
         <span className="mod-art">{node.icon ? <img src={mirrorAsset(node.icon)} alt="" loading="lazy" /> : <Icon id="i-box" />}</span>

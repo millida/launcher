@@ -6,6 +6,7 @@ import { openChat } from '../state/friends'
 import { useChatNotify } from '../state/chatNotify'
 import type { ChatNotify as Notify } from '../state/chatNotify'
 import { useT } from '../i18n'
+import { activateOnKey } from '../lib/a11yActions'
 
 const ICON: Record<string, string> = { play: 'i-play', request: 'i-user', room: 'i-users', gift: 'i-gift' }
 
@@ -16,14 +17,18 @@ function NotifyCard({ id, uid, nick, text, kind, actionLabel, action }: Notify) 
     const t = setTimeout(() => dismiss(id), kind === 'msg' || !kind ? 6000 : 9000)
     return () => clearTimeout(t)
   }, [id, kind, dismiss])
+  const open = () => {
+    dismiss(id)
+    if (action) action()
+    else void openChat(uid, nick)
+  }
   return (
     <div
       className="chat-notify"
-      onClick={() => {
-        dismiss(id)
-        if (action) action()
-        else void openChat(uid, nick)
-      }}
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={activateOnKey(open)}
     >
       {/* У группы вместо головы игрока свой значок: ник в карточке — это её
           название, и рендерить по нему скин было бы враньём. */}

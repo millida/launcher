@@ -22,6 +22,7 @@ import {
   translateChangelog,
   voteSuggestion,
 } from './projectTranslate'
+import { stopClick } from '../lib/a11yActions'
 import type { SkelBlock, TrBlock, TrChangelog, TrSuggestion, TrSummary, TrText, TrView } from './projectTranslate'
 import '../styles/pixel/project-translate.css'
 
@@ -219,7 +220,7 @@ function SuggestBox({ projectId, block, onClose, onAccepted }: { projectId: stri
   }
 
   return (
-    <div className="pjt-box" onKeyDown={onKey} onClick={(e) => e.stopPropagation()}>
+    <div className="pjt-box" onKeyDown={onKey} {...stopClick()}>
       <textarea
         ref={ta}
         className="pjt-ta"
