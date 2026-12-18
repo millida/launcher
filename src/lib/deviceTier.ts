@@ -1,10 +1,13 @@
-import { gpuClass, type GpuClass } from './perfTier'
+import { gpuClass, isMaskedGpuName, type GpuClass } from './perfTier'
+import { cachedHardware } from './hardwareHint'
 
 export type DeviceTier = 'low' | 'mid' | 'high'
 
 export interface DeviceProfile {
   deviceMemory?: number
   hardwareConcurrency?: number
+  /** Physical cores from the core process, when known: threads overstate old CPUs. */
+  physicalCores?: number
 }
 
 const HIGH_MEMORY_GB = 8
@@ -19,7 +22,7 @@ const LOW_CORES = 4
  */
 export function deviceTier(p: DeviceProfile): DeviceTier {
   const mem = p.deviceMemory
-  const cores = p.hardwareConcurrency
+  const cores = typeof p.physicalCores === 'number' && p.physicalCores > 0 ? p.physicalCores : p.hardwareConcurrency
   const weakMemory = typeof mem === 'number' && mem <= LOW_MEMORY_GB
   const weakCores = typeof cores === 'number' && cores <= LOW_CORES
   if (weakMemory || weakCores) return 'low'
@@ -63,22 +66,30 @@ const SOFTWARE_GPU = /basic render|swiftshader|llvmpipe|software/i
 
 let gpuName: string | null = null
 
+/** WebKitGTK reports a generic "Apple GPU" string: drop it instead of trusting a fake name. */
+export function usableWebviewGpu(name: string | undefined): string {
+  const clean = String(name || '').trim().slice(0, 160)
+  return !clean || isMaskedGpuName(clean) ? '' : clean
+}
+
 export function webviewGpu(): string {
   if (gpuName !== null) return gpuName
   gpuName = ''
   try {
     const raw = localStorage.getItem(GPU_KEY)
     const saved = raw ? (JSON.parse(raw) as { name?: unknown; at?: unknown }) : null
-    if (saved && typeof saved.name === 'string' && Date.now() - Number(saved.at) < GPU_TTL_MS) gpuName = saved.name
+    if (saved && typeof saved.name === 'string' && Date.now() - Number(saved.at) < GPU_TTL_MS) {
+      gpuName = usableWebviewGpu(saved.name)
+      if (!gpuName && isMaskedGpuName(saved.name)) localStorage.removeItem(GPU_KEY)
+    }
   } catch {}
   return gpuName
 }
 
 /** Зовёт сцена, получив контекст: имя видеокарты из WEBGL_debug_renderer_info. */
 export function noteWebviewGpu(name: string): void {
-  const clean = String(name || '').trim().slice(0, 160)
+  const clean = usableWebviewGpu(name)
   if (!clean) return
-  if (clean !== gpuName) cached = null
   gpuName = clean
   try {
     localStorage.setItem(GPU_KEY, JSON.stringify({ name: clean, at: Date.now() }))
@@ -113,6 +124,8 @@ export const currentSceneFpsCap = (): number => sceneFpsCap(currentDeviceTier(),
  * Физические ядра, не потоки: 2 ядра / 4 потока тянут стекло и анимации не лучше двух потоков.
  */
 const LITE_CORES = 2
+/** WebKitGTK does compositing through XWayland/shared memory; four physical cores already stutter at full quality. */
+const WEBKIT_LINUX_LITE_CORES = 4
 /** «6 ГБ» ядро видит как 6144 МиБ и меньше (часть памяти уходит встроенной видеокарте): «8 ГБ» показывает ≈7,8 ГБ и сюда не попадает. */
 export const LITE_RAM_MB = 6144
 const WIN10_RAM_MB = 8448
@@ -196,23 +209,35 @@ export function weakHardware(p: Pick<LiteInput, 'deviceMemory' | 'hardwareConcur
 }
 
 /**
+ * Linux WebKitGTK hides the adapter ("Apple GPU" / empty GPU list) and composites
+ * the full-window lobby canvases on the CPU: four physical cores are enough to lag.
+ */
+function webkitLinuxLite(p: Pick<LiteInput, 'hw' | 'hardwareConcurrency'>): boolean {
+  const hw = p.hw
+  if (!hw || hw.os !== 'linux') return false
+  const cores = hw.cores > 0 ? hw.cores : hw.threads > 0 ? hw.threads : p.hardwareConcurrency || 0
+  return cores > 0 && cores <= WEBKIT_LINUX_LITE_CORES
+}
+
+/**
  * Включать ли «лёгкий режим» интерфейса: без стекла (backdrop-filter), без бесконечных
  * украшательских анимаций, без видеофонов. Заранее по железу, а не после первых тормозов.
  * Главное — видеокарта окна (телеметрия: встроенная Intel — 27% парка, дорогое стекло и
- * анимации съедают её кадры), затем Windows 10 с ≤8 ГБ и всё из weakVerdict. Ручной выбор бьёт
- * авто: «Слабый ПК» включает режим всегда, «Полное» — выключает (сам WebGL при этом остаётся
- * выключенным в lib/gpuLite).
+ * анимации съедают её кадры), затем Windows 10 с ≤8 ГБ, Linux/WebKitGTK с ≤4 физ. ядрами
+ * и всё из weakVerdict. Ручной выбор бьёт авто: «Слабый ПК» включает режим всегда,
+ * «Полное» — выключает (сам WebGL при этом остаётся выключенным в lib/gpuLite).
  */
 export function liteVerdict(p: LiteInput): boolean {
   if (p.forced === 'low') return true
   if (p.forced === 'high') return false
   if (weakVerdict(p)) return true
+  if (webkitLinuxLite(p)) return true
   if (weakWindowGpu(p.gpu, p.hw?.gpus)) return true
   const ram = p.hw?.ramMb || 0
   return p.hw?.os === 'windows' && /^10\b/.test(p.hw.osVersion) && ram > 0 && ram <= WIN10_RAM_MB
 }
 
-let cached: DeviceTier | null = null
+let cached: { tier: DeviceTier; cores: number; gpu: string } | null = null
 
 /**
  * Manual quality override from settings. Auto-detection sees only RAM and cores,
@@ -232,14 +257,19 @@ export function perfOverride(): DeviceTier | null {
 export function currentDeviceTier(): DeviceTier {
   const forced = perfOverride()
   if (forced) return forced
-  if (cached) return cached
+  const hw = cachedHardware()
+  const cores = hw && hw.cores > 0 ? hw.cores : 0
+  const gpu = webviewGpu()
+  if (cached && cached.cores === cores && cached.gpu === gpu) return cached.tier
   const nav = typeof navigator === 'undefined' ? ({} as Navigator) : navigator
-  cached = tierWithGpu(
+  const tier = tierWithGpu(
     deviceTier({
       deviceMemory: (nav as Navigator & { deviceMemory?: number }).deviceMemory,
       hardwareConcurrency: nav.hardwareConcurrency,
+      physicalCores: cores || undefined,
     }),
-    webviewGpu(),
+    gpu,
   )
-  return cached
+  cached = { tier, cores, gpu }
+  return tier
 }

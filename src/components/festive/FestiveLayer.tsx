@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { liteOn } from '../../lib/liteMode'
+import { liteOn, useLiteMode } from '../../lib/liteMode'
 import '../../styles/pixel/festive.css'
 import { currentDeviceTier, currentSceneFpsCap } from '../../lib/deviceTier'
 import { festiveActive, useFestive, type FestiveScene } from '../../lib/festiveStore'
@@ -33,8 +33,9 @@ const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(p
  * и пока окно не в фокусе; «меньше движения» — один кадр.
  */
 function useFrames(draw: (t: number, dt: number) => void, fps: number, deps: unknown[]) {
+  const lite = useLiteMode()
   useEffect(() => {
-    const still = reduced()
+    const still = reduced() || lite
     const frameMs = 1000 / fps
     let raf = 0
     let last = 0
@@ -80,7 +81,7 @@ function useFrames(draw: (t: number, dt: number) => void, fps: number, deps: unk
       window.removeEventListener('resize', onResize)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
+  }, [...deps, lite])
 }
 
 /** Кнопки и карточки, на которых копится снег. Окна (modal) выше слоя — их не трогаем. */
