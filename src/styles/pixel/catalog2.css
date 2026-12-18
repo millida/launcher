@@ -367,6 +367,7 @@
 .mr-pick-q { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; color: var(--m-fg-subtle); background: var(--m-bg, var(--m-surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-fg) 14%, transparent); }
 .mr-pick-q svg { width: 16px; height: 16px; flex: none; }
 .mr-pick-q input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; box-shadow: none; color: var(--m-fg); font: 500 14px/1 var(--m-font); }
+.mr-pick-q input:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 .mr-pick-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; max-height: min(300px, 40vh); padding-right: 4px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .mr-pick-list > .seg.mr-key { justify-content: space-between; }
 .mr-pick-none { grid-column: 1 / -1; padding: 8px 0; font: 500 13px/1.3 var(--m-font); color: var(--m-fg-subtle); }

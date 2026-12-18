@@ -76,7 +76,7 @@
 :root:root .dc { border-radius: 0; --px-n: 10px; clip-path: var(--px-10); }
 .dc.clickable { cursor: pointer; transition: background-color var(--m-t-fast); }
 .dc.clickable:hover { background: var(--m-surface-2); }
-.dc.clickable:focus-visible { outline: none; background: var(--m-surface-2); }
+.dc.clickable:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; background: var(--m-surface-2); }
 /* Готовый сундук зовёт ореолом и прыжком, а не каймой: inset-кайма на срезе
    рвётся на углах и выглядит надорванной. */
 .dc.compact .dc-act { padding-left: 10px; padding-right: 10px; }

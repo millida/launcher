@@ -67,3 +67,8 @@ html[data-festive] {
 .welcome > canvas.fx-flakes { z-index: 1; }
 :root[data-festive] .welcome-body { z-index: 2; }
 :root[data-festive] .welcome-cells { z-index: 3; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-layer { animation: none; }
+  :root[data-festive] .bp-bar > i:is(.got, .now) { animation: none; }
+}

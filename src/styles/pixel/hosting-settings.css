@@ -143,7 +143,7 @@
   border-radius: 0;
   --px-n: 4px; clip-path: var(--px-4);
 }
-:root:root .hs-tip { box-shadow: none; outline: 0; }
+:root:root .hs-tip { box-shadow: none; }
 :root:root .hs-banner { box-shadow: inset 4px 0 0 var(--m-warning, #f5c93b), inset 0 -3px 0 rgba(0, 0, 0, 0.2); --px-ol: transparent; --px-ft: transparent; --px-fb: rgba(0, 0, 0, 0.2); --px-fb-w: 3px; --px-fl: var(--m-warning, #f5c93b); --px-fl-w: 4px; --px-fr: transparent; }
 :root:root .host-graph {
   border-radius: 0;

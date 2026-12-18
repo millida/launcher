@@ -249,3 +249,8 @@
   .sp-head { grid-template-columns: minmax(0, 1fr); padding-right: 44px; }
   .sp-cta { grid-column: 1; grid-row: 3; flex-wrap: wrap; }
 }
+
+.sp-late:focus-visible:not(:disabled) { background-color: #5e2808; outline: 2px solid var(--m-fg); outline-offset: -2px; }
+.sp-diamond-btn:focus-visible { background-color: #a6e6ff; outline: 2px solid var(--m-fg); outline-offset: -2px; }
+.sp-card.ready:focus-visible { background-color: color-mix(in srgb, var(--m-accent) 44%, #16121f); transform: translateY(-3px); outline: 2px solid var(--m-fg); outline-offset: -2px; }
+.sp-card.locked:focus-visible { background-color: #6e4c14; transform: translateY(-3px); outline: 2px solid var(--m-fg); outline-offset: -2px; }

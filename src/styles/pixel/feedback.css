@@ -44,5 +44,6 @@
   font: 500 14px/1.4 var(--m-font); color: #fff; background: #111412; border: 0; outline: none;
   clip-path: var(--px-5);
 }
+.fb-text:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 .fb-foot { display: flex; justify-content: space-between; width: 100%; gap: 10px; }
 @media (prefers-reduced-motion: reduce) { .fb-gift { animation: none; } }

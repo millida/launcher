@@ -185,3 +185,24 @@
   font-size: 13.5px;
   color: rgb(237 239 238 / 0.5);
 }
+
+
+.arc-boss-slide:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.arc-boss-dots button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.arc-boss-dots button:focus-visible > span { background: rgb(255 255 255 / 0.16); }
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-boss-slide,
+  .arc-boss-belt.is-animated { transition: none; }
+  .arc-boss-badge,
+  .arc-boss-name,
+  .arc-boss-spark,
+  .arc-boss-dots i.is-run { animation: none; }
+}
