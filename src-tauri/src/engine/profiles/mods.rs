@@ -248,8 +248,6 @@ fn forget_profile_side_data(name: &str) {
     forget_build_shortcuts(name);
 }
 
-pub fn open_profile_folder(name: &str) {
-    let p = profile_dir(name);
-    std::fs::create_dir_all(&p).ok();
-    open_path(&p.to_string_lossy());
+pub fn open_profile_folder(name: &str) -> Result<(), FolderOpenError> {
+    open_folder(&profile_dir(name))
 }

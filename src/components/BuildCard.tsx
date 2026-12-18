@@ -15,6 +15,7 @@ import { hasTauri } from '../ipc/tauri'
 import { deleteProfile, openProfileFolder, type PlayStats } from '../ipc/commands'
 import { RustBadge } from './build/RustBadge'
 import { useT } from '../i18n'
+import { explainFolderFailure } from '../lib/folderOpen'
 
 type Profile = ReturnType<typeof useProfiles.getState>['profiles'][number]
 
@@ -112,10 +113,7 @@ export function BuildCard({
           showToast(t('Доступно в приложении'), 'error')
           return
         }
-        openProfileFolder(p.name).catch((e) => {
-          console.error('[build-folder]', e)
-          showToast(t('Не удалось открыть папку'), 'error')
-        })
+        openProfileFolder(p.name).catch(explainFolderFailure)
       },
     },
     { id: 'delete', label: t('Удалить сборку'), icon: 'i-trash', danger: true, separated: true, onPick: remove },

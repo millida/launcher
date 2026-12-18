@@ -373,7 +373,7 @@ pub fn set_profile_loader(
 }
 
 #[tauri::command]
-pub fn open_profile_folder(name: String) { engine::open_profile_folder(&name); }
+pub fn open_profile_folder(name: String) -> Result<(), engine::FolderOpenError> { engine::open_profile_folder(&name) }
 
 #[tauri::command(async)]
 pub fn list_profiles() -> Vec<engine::Profile> {

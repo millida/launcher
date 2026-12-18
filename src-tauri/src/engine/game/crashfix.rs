@@ -11,7 +11,7 @@
 use serde::Serialize;
 
 use crate::engine::*;
-use super::launch::SYSTEM_MEMORY_REASON;
+use super::launch::{APP_CONTROL_REASON, OLD_MODLAUNCHER_JAVA8_REASON, SYSTEM_MEMORY_REASON, VIDEO_MEMORY_REASON};
 use super::crashcause::{frame_culprits, is_platform_id, loader_findings, FrameCulprit, LoaderFinding, ModRef};
 
 /// One button under the crash message. `kind` is a closed set the core knows
@@ -40,6 +40,8 @@ pub struct CrashAction {
 const PLAN_KINDS: [&str; 6] = ["add-mod", "install-deps", "install-dep", "set-mod-version", "update-loader", "disable-mod"];
 
 const PLAN_MAX_STEPS: usize = 16;
+
+const OLD_FORGE_JAVA_ARG: &str = "8u312";
 
 impl CrashAction {
     fn new(kind: &str, label: String, arg: String, hint: &str) -> Self {
@@ -185,6 +187,48 @@ fn newer_class(log: &str) -> Option<(String, u64)> {
     let digits: String = version.chars().take_while(char::is_ascii_digit).collect();
     let needs = digits.parse::<u64>().ok()?.checked_sub(44)?;
     (!class.is_empty()).then_some((class, needs))
+}
+
+const CLASS_FILE_JAVA_OFFSET: u16 = 44;
+
+fn class_file_java(head: &[u8]) -> Option<u64> {
+    let [0xCA, 0xFE, 0xBA, 0xBE, _, _, hi, lo, ..] = *head else { return None };
+    u16::from_be_bytes([hi, lo]).checked_sub(CLASS_FILE_JAVA_OFFSET).map(u64::from)
+}
+
+const CLASSES_SAMPLED: usize = 16;
+
+fn jar_java(path: &std::path::Path) -> Option<u64> {
+    use std::io::Read;
+    let mut jar = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let names: Vec<String> = jar
+        .file_names()
+        .filter(|n| n.ends_with(".class") && !n.starts_with("META-INF/") && !n.ends_with("module-info.class"))
+        .take(CLASSES_SAMPLED)
+        .map(str::to_string)
+        .collect();
+    names
+        .iter()
+        .filter_map(|name| {
+            let mut head = [0u8; 8];
+            jar.by_name(name).ok()?.read_exact(&mut head).ok()?;
+            class_file_java(&head)
+        })
+        .max()
+}
+
+fn jars_built_for_newer_java(profile: &str, java: u64) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(profile_dir(profile).join(content_dir("mod"))) else { return vec![] };
+    let mut out: Vec<String> = dir
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let newer = name.to_ascii_lowercase().ends_with(".jar") && jar_java(&e.path()).is_some_and(|built| built > java);
+            newer.then_some(name)
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 /// The enabled jar in mods/ that carries `class` (slashes, no `.class`).
@@ -359,7 +403,7 @@ fn add_action(out: &mut Vec<(CrashAction, Option<String>)>, a: CrashAction, file
     if out.iter().any(|(x, _)| x.kind == a.kind && x.arg == a.arg) {
         return;
     }
-    if a.kind == "set-mod-version" {
+    if a.kind == "set-mod-version" || a.kind == "install-dep" {
         if let Some((same, _)) = out.iter_mut().find(|(x, _)| x.kind == a.kind && x.label == a.label) {
             if let Some(arg) = merge_version_ranges(&same.arg, &a.arg) {
                 same.arg = arg;
@@ -430,16 +474,26 @@ fn finding_actions(findings: &[LoaderFinding], file_of: FileOf, has_source: HasS
                     continue;
                 }
                 match present {
-                    None => add_action(
-                        &mut out,
-                        CrashAction::new(
-                            "install-dep",
-                            format!("Поставить «{}»", dep.name),
-                            format!("{}|{}", dep.id, range),
-                            &format!("Нужен моду «{}»", by.name),
-                        ),
-                        None,
-                    ),
+                    None => {
+                        add_action(
+                            &mut out,
+                            CrashAction::new(
+                                "install-dep",
+                                format!("Поставить «{}»", dep.name),
+                                format!("{}|{}", dep.id, range),
+                                &format!("Нужен моду «{}»", by.name),
+                            ),
+                            None,
+                        );
+                        if let Some(file) = by_file {
+                            add_action(
+                                &mut out,
+                                CrashAction::new("disable-mod", format!("Отключить «{}»", by.name), file.clone(), &format!("Ему нужен «{}»", dep.name))
+                                    .alternative(),
+                                Some(file),
+                            );
+                        }
+                    }
                     Some(have) => {
                         let dep_file = file_of_ref(file_of, dep).filter(|f| has_source(f.as_str()));
                         match (dep_file, by_file) {
@@ -712,7 +766,8 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         &|id: &str| enabled_jars_with_id(profile, &metas, id),
         &|file: &str| metas.get(file).map(|m| m.version.clone()).filter(|v| !v.is_empty()),
     );
-    let mut found = finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source);
+    let windows_blocked = reason == APP_CONTROL_REASON;
+    let mut found = if windows_blocked { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
     let loader_named = !found.is_empty() && named_by_loader(&findings);
     let java_verdict = low.contains("java") && (low.contains("верси") || low.contains("нужна"));
     let elsewhere = low.contains("оператив")
@@ -763,7 +818,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         }
     }
 
-    if (low.contains("оператив") || low.contains("памяти")) && reason != SYSTEM_MEMORY_REASON {
+    if (low.contains("оператив") || low.contains("памяти")) && reason != SYSTEM_MEMORY_REASON && reason != VIDEO_MEMORY_REASON {
         let tuning = tune_profile(profile);
         // The step goes from the heap the game had: the build's own -Xmx and a pack's bounds included.
         let pack_max = trusted_pack_launch_spec(profile).map_or(0, |s| s.max_ram_mb);
@@ -775,18 +830,47 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         }
     }
 
-    if java_verdict {
+    let mut reason_shown = reason.to_string();
+    if reason == OLD_MODLAUNCHER_JAVA8_REASON {
+        actions.insert(
+            0,
+            CrashAction::new(
+                "install-java",
+                format!("Поставить Java 8u{}", OLD_MODLAUNCHER_LAST_JAVA8),
+                OLD_FORGE_JAVA_ARG.into(),
+                "Эта версия Forge работает только на Java 8 не новее 8u312",
+            ),
+        );
+    } else if java_verdict {
         let major = java_major_for(&profile_version(profile));
         match newer_class(log_text) {
             // A jar built for a newer Java than the game version runs on. The game's
             // Java is already there, and offering it again kept a 1.16.5 Forge build on
             // Java 8 in a loop (11.11.2026): the jar is what has to go.
             Some((class, needs)) if needs > major => {
-                if let Some(file) = jar_with_class(profile, &class) {
-                    let why = format!("Мод собран под Java {}, а эта версия игры работает на Java {}", needs, major);
+                let why = format!("Мод собран под Java {}, а эта версия игры работает на Java {}", needs, major);
+                let jars = match jar_with_class(profile, &class) {
+                    Some(file) => vec![file],
+                    None => jars_built_for_newer_java(profile, major),
+                };
+                let named = !jars.is_empty();
+                for file in jars.into_iter().rev() {
                     actions.insert(0, CrashAction::new("disable-mod", format!("Отключить «{}»", file), file.clone(), &why));
                     if !culprits.contains(&file) {
-                        culprits.push(file);
+                        culprits.insert(0, file);
+                    }
+                }
+                if !named {
+                    reason_shown = format!(
+                        "Один из модов собран под Java {}, а эта версия игры работает на Java {}: ставить другую Java бесполезно. Убери моды, добавленные последними, или обнови их под версию игры.",
+                        needs, major
+                    );
+                    if let Some(added) = super::goodrun::mods_added_since_good_run(profile) {
+                        if let Ok(arg) = serde_json::to_string(&added) {
+                            let mut off = CrashAction::new("disable-added", format!("Выключить новые моды ({})", added.len()), arg, "Без них сборка запускалась");
+                            off.steps = added;
+                            actions.insert(0, off);
+                        }
                     }
                 }
             }
@@ -839,7 +923,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
 
     CrashDiag {
         profile: profile.to_string(),
-        reason: reason.to_string(),
+        reason: reason_shown,
         tail: tail.to_string(),
         culprits,
         actions,
@@ -1044,6 +1128,15 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
             }
             Ok(format!("{} установлен. Запусти игру ещё раз.", c.title))
         }
+        "install-java" if arg == OLD_FORGE_JAVA_ARG => {
+            let bin = ensure_java8_upto(&app, OLD_MODLAUNCHER_LAST_JAVA8, &profile_version(&profile)).await?;
+            let mut patch = serde_json::Map::new();
+            patch.insert("javaMajor".into(), serde_json::Value::Null);
+            patch.insert("javaPath".into(), serde_json::json!(""));
+            merge_settings(&profile, patch);
+            let version = java_version_of(&bin).ok_or_else(|| "Java установилась, но не запускается".to_string())?;
+            Ok(format!("Java {} готова", version))
+        }
         "install-java" => {
             let major: u64 = arg.parse().map_err(|_| "Некорректная версия Java".to_string())?;
             let version = ensure_java_major(&app, major).await?;
@@ -1247,6 +1340,40 @@ mod tests {
                 assert!(want.is_empty(), "{}: шаги есть, а плана нет", why);
             }
         }
+    }
+
+    #[test]
+    fn a_missing_dependency_is_one_button_and_its_mod_can_be_switched_off() {
+        let files = |name: &str| -> Option<String> {
+            match name.to_lowercase().as_str() {
+                "aether emissivity" | "aether_emissivity" => Some("aether_emissivity-1.0.jar".into()),
+                "tacz addon a" | "taczaddona" => Some("tacz-addon-a.jar".into()),
+                "tacz addon b" | "taczaddonb" => Some("tacz-addon-b.jar".into()),
+                _ => None,
+            }
+        };
+        let sourced = |_: &str| false;
+        let log = "\t - Mod 'Aether Emissivity' (aether_emissivity) 1.0 requires any version of moremcmeta, which is missing!\n\t - Mod 'Tacz Addon A' (taczaddona) 1.0 requires any version of tacz, which is missing!\n\t - Mod 'Tacz Addon B' (taczaddonb) 1.0 requires any version of tacz, which is missing!";
+        let actions: Vec<CrashAction> = finding_actions(&loader_findings(log), &files, &sourced).into_iter().map(|(a, _)| a).collect();
+        let installs: Vec<&str> = actions.iter().filter(|a| a.kind == "install-dep").map(|a| a.label.as_str()).collect();
+        assert_eq!(installs, vec!["Поставить «moremcmeta»", "Поставить «tacz»"], "одна зависимость — одна кнопка");
+        let off: Vec<(&str, bool)> = actions.iter().filter(|a| a.kind == "disable-mod").map(|a| (a.arg.as_str(), a.in_plan)).collect();
+        assert!(off.contains(&("aether_emissivity-1.0.jar", false)), "зависимости может не быть под загрузчик сборки — мод можно выключить, но не сами: {off:?}");
+    }
+
+    #[test]
+    fn class_files_tell_the_java_they_were_built_for() {
+        assert_eq!(class_file_java(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 69]), Some(25));
+        assert_eq!(class_file_java(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 52]), Some(8));
+        assert_eq!(class_file_java(&[0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 69]), None);
+        assert_eq!(class_file_java(&[0xCA, 0xFE]), None);
+    }
+
+    #[test]
+    fn old_forge_on_new_java8_offers_the_java_it_runs_on() {
+        let diag = diagnose("Test", OLD_MODLAUNCHER_JAVA8_REASON, "", "");
+        let first = diag.actions.first().expect("кнопка есть");
+        assert_eq!((first.kind.as_str(), first.arg.as_str()), ("install-java", OLD_FORGE_JAVA_ARG), "свежая Java 8 зацикливала тот же вылет");
     }
 
     #[test]

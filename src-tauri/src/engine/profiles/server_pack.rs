@@ -28,7 +28,7 @@ pub async fn install_server_pack_file(app: AppHandle, server_id: String, sha512:
     }
     let url = format!("{}/hosting/client/pack/{}/file", MILLIDA_API, server_id);
     let work = hashed_name(&["srvpack", &server_id, &sha512]);
-    let tmp = data_dir().join("tmp").join(format!("{}.mrpack", work));
+    let tmp = tmp_root().join(format!("{}.mrpack", work));
     if let Some(dir) = tmp.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -106,7 +106,7 @@ pub async fn install_server_mod_file(profile: String, server_id: String, sha512:
         return Ok(file_name);
     }
     let url = format!("{}/hosting/client/mods/{}/file/{}?t={}", MILLIDA_API, server_id, want, ticket);
-    let tmp = data_dir().join("tmp").join(format!("{}.jar", hashed_name(&["srvmod", &server_id, &want])));
+    let tmp = tmp_root().join(format!("{}.jar", hashed_name(&["srvmod", &server_id, &want])));
     if let Some(dir) = tmp.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }

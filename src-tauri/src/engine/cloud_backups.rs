@@ -492,7 +492,7 @@ pub async fn cloud_backup_restore(app: AppHandle, profile: String, id: String) -
     let report = Reporter::new(&app, &t.key, &profile, &item.world);
     let link = millida_api_auth(format!("{}/{}/download", BASE, id), "GET".into(), None).await.map_err(api_problem)?;
     let url = transfer_url(link.get("url").and_then(Value::as_str).unwrap_or_default())?;
-    let tmp = TempFile(data_dir().join("tmp").join("cloud-worlds").join(format!("{}.zip", id)));
+    let tmp = TempFile(tmp_root().join("cloud-worlds").join(format!("{}.zip", id)));
     download_checked(url, &item, &tmp.0, &t, &report).await?;
     t.check()?;
     report.emit("restore", 0, 1);

@@ -41,7 +41,7 @@ pub async fn pick_game_dir() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-pub fn open_game_folder() { engine::open_game_folder(); }
+pub fn open_game_folder() -> Result<(), engine::FolderOpenError> { engine::open_game_folder() }
 
 #[tauri::command]
 pub fn open_antivirus_settings() { engine::open_antivirus_settings(); }

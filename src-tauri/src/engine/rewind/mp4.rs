@@ -8,6 +8,7 @@ const VIDEO_SCALE: u32 = 90_000;
 pub const AUDIO_RATE: u32 = 48_000;
 pub const AUDIO_CHANNELS: u16 = 2;
 const AAC_FRAME: u32 = 1024;
+const NAL_IDR: u8 = 5;
 const NAL_SPS: u8 = 7;
 const NAL_PPS: u8 = 8;
 const NAL_AUD: u8 = 9;
@@ -48,6 +49,10 @@ pub fn parameter_sets(stream: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let sps = units.iter().find(|u| nal_type(u) == NAL_SPS && u.len() >= 4)?;
     let pps = units.iter().find(|u| nal_type(u) == NAL_PPS)?;
     Some((sps.to_vec(), pps.to_vec()))
+}
+
+pub fn has_idr(stream: &[u8]) -> bool {
+    nal_units(stream).iter().any(|u| nal_type(u) == NAL_IDR)
 }
 
 /// One access unit in the length-prefixed form `avc1` expects, without the
@@ -454,6 +459,9 @@ mod tests {
         assert_eq!(avcc, vec![0, 0, 0, 4, 0x65, 0x88, 0x84, 0x21], "only the slice remains, length-prefixed");
         assert_eq!(to_avcc(&[0, 0, 1, 0x41, 0x9A, 0, 0, 0, 0, 1, 0x41, 0x9B]), vec![0, 0, 0, 2, 0x41, 0x9A, 0, 0, 0, 2, 0x41, 0x9B], "the zero before a 4-byte start code is not part of the unit");
         assert!(parameter_sets(&[0, 0, 1, 0x41, 1]).is_none(), "a delta frame has no parameter sets");
+        assert!(has_idr(&frame), "an IDR slice makes a sync sample");
+        let intra_without_idr = [&[0u8, 0, 0, 1][..], &SPS, &[0, 0, 1], &PPS, &[0, 0, 1, 0x61, 0x88]].concat();
+        assert!(!has_idr(&intra_without_idr), "parameter sets before a non-IDR slice do not make a sync sample");
     }
 
     #[test]

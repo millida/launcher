@@ -573,6 +573,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     if let Some(outcome) = super::launch::bring_forward_or_adopt(&app, &profile) {
         return Ok(outcome);
     }
+    if let Err(e) = repair_server_file(&profile_dir(&profile).join("servers.dat")) {
+        eprintln!("[servers] {}: {}", profile, e);
+    }
     // What the in-game mod manager queued goes in before anything reads mods/.
     let queued_for = profile.clone();
     if let Err(e) = tokio::task::spawn_blocking(move || super::mod_changes::apply_queued_mod_changes(&queued_for)).await {

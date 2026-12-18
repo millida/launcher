@@ -58,7 +58,6 @@ pub fn pack(high: u32, low: u32) -> u64 {
 pub struct Output {
     pub data: Vec<u8>,
     pub time: Ticks,
-    pub key: bool,
 }
 
 pub fn read_sample(sample: &IMFSample) -> Result<Output> {
@@ -69,8 +68,7 @@ pub fn read_sample(sample: &IMFSample) -> Result<Output> {
     let data = if ptr.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(ptr, length as usize) }.to_vec() };
     let _ = unsafe { buffer.Unlock() };
     let time = unsafe { sample.GetSampleTime() }.unwrap_or(0);
-    let key = unsafe { sample.GetUINT32(&MFSampleExtension_CleanPoint) }.unwrap_or(0) != 0;
-    Ok(Output { data, time, key })
+    Ok(Output { data, time })
 }
 
 /// Pulls finished samples from a transform. The sample buffer is ours unless

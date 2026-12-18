@@ -4,7 +4,7 @@ use windows::Win32::Foundation::LUID;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Texture2D, D3D11_BIND_RENDER_TARGET};
 use windows::Win32::Media::MediaFoundation::*;
 
-use super::super::mp4::parameter_sets;
+use super::super::mp4::{has_idr, parameter_sets};
 use super::super::ring::{Packet, Ring, Ticks, VideoFormat, TICKS_PER_SECOND};
 use super::d3d::{self, Converter, Gpu};
 use super::mf::{self, pack, read_sample, variant_bool, variant_u32};
@@ -216,7 +216,7 @@ impl VideoEncoder {
         if out.data.is_empty() {
             return Ok(());
         }
-        let key = out.key || parameter_sets(&out.data).is_some();
+        let key = has_idr(&out.data);
         let mut ring = ring.lock().unwrap_or_else(|e| e.into_inner());
         if key {
             self.last_key = Some(out.time);
