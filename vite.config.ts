@@ -129,7 +129,23 @@ export default defineConfig(({ mode }) => {
     target: ['es2020', 'safari13'],
     // Звонки (state/call + lib/call/*) нужны с первого кадра, но входной файл не их дом: отдельный стартовый чанк,
     // как было, пока PartyHost не стал ленивым и сборщик не втянул звонки в index (бюджет index — scripts/check-startup-budget.mjs).
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'call', test: /src[\\/](state[\\/]call|lib[\\/]call[\\/])/ }] } } },
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'call', test: /src[\\/](state[\\/]call|lib[\\/]call[\\/])/ },
+            // Shell components shared by App: one chunk instead of dozens of tiny ones keeps
+            // the entry under the owner's 300 KB target without changing CSS cascade order.
+            // Sidebar stays in the entry because its CSS imports would otherwise jump ahead
+            // of the main stylesheet and flip cascade order.
+            {
+              name: 'ui-shell',
+              test: /src[\\/]components[\\/](hosts|Titlebar|Toast|SvgSprite|PxIcon|Icon|Installs|PackDrop|BootUpdate|UpdateBanner|PauseInstall)\.[tj]sx?$/,
+            },
+          ],
+        },
+      },
+    },
   },
   }
 })
