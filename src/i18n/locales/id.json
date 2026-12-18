@@ -7569,5 +7569,7 @@
   "Скорее всего виноват {title}, от него зависят {n} модов": "Kemungkinan besar {title} penyebabnya, {n} mod bergantung padanya",
   "Найти виновника": "Cari penyebabnya",
   "Причину не нашли": "Penyebab tidak ditemukan",
-  "Отправить отчёт": "Kirim laporan"
+  "Отправить отчёт": "Kirim laporan",
+  "Картой": "Dengan kartu",
+  "Откроется в браузере": "Terbuka di browser"
 }

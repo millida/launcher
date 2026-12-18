@@ -1,7 +1,7 @@
 import { api } from './api'
 import { liveInterval } from './liveInterval'
 import { openPaymentUrl } from './openPayment'
-import { isSbpQrUrl } from './payHosts'
+import { isPaymentUrl, isSbpQrUrl } from './payHosts'
 import { closePayQr, usePayQr } from './payQr'
 import { usdCentsCoveringKopecks } from './money'
 
@@ -33,6 +33,16 @@ export function isPayStart(v: unknown): v is PayStart {
 
 /** Сколько человек заплатит на странице оплаты: недостающее, но не меньше минимального пополнения. */
 export const payAmountKopecks = (missingKopecks: number): number => Math.max(missingKopecks, MIN_TOPUP_KOPECKS)
+
+/**
+ * Сумма на кнопке «Купить · N ₽» у вещи — ровно та, что попросит QR (18.12.2026: на кнопке было «99 ₽»,
+ * а QR просил 100 ₽). Служба берёт недостающее до цены пакета (charge − кошелёк), но не меньше минимального
+ * пополнения. Кошелёк покрывает пакет — денег не просят, на кнопке цена пакета. Кошелёк неизвестен — считаем пустым.
+ */
+export function itemPayKopecks(chargeKopecks: number, missingKopecks: number | null, covered: boolean): number {
+  if (covered) return chargeKopecks
+  return payAmountKopecks(missingKopecks ?? chargeKopecks)
+}
 
 const MIN_USD_CENTS = 500
 const MAX_USD_CENTS = 100_000
@@ -146,4 +156,31 @@ export async function startPay(start: Extract<PayStart, { status: 'topup' }>): P
     return 'qr'
   }
   return openCheckout(start) ? 'browser' : false
+}
+
+/**
+ * QR рядом с картой (18.12.2026, штаб/_сейчас/economy-items/РУБИНЫ-ОПЛАТА-1218.md): 98 % показов QR — на Windows,
+ * игрок сидит за компьютером, а карта пряталась за ссылкой «Другой способ». С 13.12 наборы рубинов упали
+ * с 8–11 до 2,5–5,5 тыс. ₽ в день. На компьютере QR и карта — равные способы; на телефоне QR и ссылка, как было.
+ */
+export const payOnDesk = (ua: string): boolean => !/android|iphone|ipad|ipod|mobile/i.test(ua)
+
+/** Ответ службы на «оплатить картой» по готовому пополнению. */
+interface CardInit {
+  paymentUrl?: string | null
+}
+
+/**
+ * Куда ведёт «Картой»: страница карты кассы (Aurapay, Antilopay — служба сама выбирает, кто сейчас берёт карту),
+ * если её адрес из списка платёжных; иначе страница оплаты сайта со всеми способами.
+ */
+export function cardTarget(init: CardInit | null, checkoutUrl: string): string {
+  const url = init?.paymentUrl ?? null
+  return url && isPaymentUrl(url) && !isSbpQrUrl(url) ? url : checkoutUrl
+}
+
+/** «Картой» в окне QR: заводим оплату картой по тому же пополнению и открываем её в браузере. */
+export async function payByCard(topupId: string, checkoutUrl: string): Promise<boolean> {
+  const init = await api<CardInit>('/core/wallet/topups/' + encodeURIComponent(topupId) + '/payment-init?method=card').catch(() => null)
+  return openPaymentUrl(cardTarget(init, checkoutUrl))
 }

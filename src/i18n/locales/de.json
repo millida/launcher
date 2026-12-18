@@ -7565,5 +7565,7 @@
   "Скорее всего виноват {title}, от него зависят {n} модов": "Wahrscheinlich ist {title} schuld, {n} Mods hängen davon ab",
   "Найти виновника": "Schuldigen finden",
   "Причину не нашли": "Ursache nicht gefunden",
-  "Отправить отчёт": "Bericht senden"
+  "Отправить отчёт": "Bericht senden",
+  "Картой": "Mit Karte",
+  "Откроется в браузере": "Öffnet sich im Browser"
 }

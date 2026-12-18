@@ -53,6 +53,15 @@ export const onboardingBack = (skipInviter = false) =>
     return { step: Math.max(0, prev) }
   })
 
+/**
+ * Крестик и Esc закрывают текущую подсказку, а не весь онбординг (18.12.2026: с крестика на всё окно
+ * 10.12 до конца доходили 18% новых вместо 33%). Последний шаг — конец без тура, как «Не надо».
+ */
+export function closeOnboardingStep(skipInviter = false) {
+  if (useOnboarding.getState().step >= ONBOARDING_STEPS - 1) finishOnboarding(false)
+  else onboardingNext(skipInviter)
+}
+
 export function finishOnboarding(withTour: boolean) {
   writePref(DONE, '1')
   useOnboarding.setState({ open: false, step: 0 })

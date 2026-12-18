@@ -842,6 +842,20 @@ button.sv-ci:disabled { cursor: default; }
 .pq-other { all: unset; cursor: pointer; margin-top: 6px; padding: 8px 10px; font-size: 14px; font-weight: 600; color: var(--m-accent); }
 @media (hover: hover) and (pointer: fine) { .pq-other:hover { text-decoration: underline; } }
 .pq-other:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
+/* Компьютер (18.12.2026): QR и карта — две плитки одной величины, карта не прячется за ссылкой.
+   Плитка карты — кнопка кита (.btn.primary): срез, грани и подошва — из 12-pixel.css. */
+.modal.bs.pq.pq-desk { width: min(600px, calc(100vw - 32px)); gap: 14px; }
+.pq-desk .pq-sum { margin-top: 0; font-size: 28px; line-height: 34px; }
+.pq-ways { display: grid; grid-template-columns: repeat(2, 248px); gap: 24px; justify-content: center; }
+.pq-way { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.pq-way .pq-line { max-width: 248px; }
+/* Плитка карты всегда зелёная, как «Играть»: в красной теме акцента красный читался бы как ошибка. */
+:root:root .btn.pq-card { --m-accent: var(--m-success); --m-accent-rgb: 94, 198, 77; --px-on-accent: #06200e; flex-direction: column; justify-content: center; gap: 16px; width: 248px; height: 248px; padding: 0; font-size: 24px; font-weight: 800; }
+:root:root .btn.pq-card svg { width: 72px; height: 72px; }
+/* Новогодняя тема красит главные кнопки в красный (12-pixel.css, [data-festive]); плитка карты остаётся зелёной. */
+:root:root .btn.pq-card.primary,
+:root:root[data-festive] .pq .btn.pq-card.primary { background-color: var(--m-success); color: #06200e; }
+@media (max-width: 600px) { .pq-ways { grid-template-columns: 248px; } }
 
 
 /* Кнопка-значок: у .btn.sm поля 14–18px вытесняли значок (scrollWidth > ширины). */

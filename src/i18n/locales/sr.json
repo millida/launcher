@@ -7565,5 +7565,7 @@
   "Скорее всего виноват {title}, от него зависят {n} модов": "Najverovatnije je kriv {title}, od njega zavisi {n} modova",
   "Найти виновника": "Pronađi krivca",
   "Причину не нашли": "Uzrok nije pronađen",
-  "Отправить отчёт": "Pošalji izveštaj"
+  "Отправить отчёт": "Pošalji izveštaj",
+  "Картой": "Картицом",
+  "Откроется в браузере": "Отвара се у прегледачу"
 }

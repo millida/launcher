@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { isPayStart, packFor, payAmount, payAmountKopecks } from './nyPay'
+import { cardTarget, isPayStart, itemPayKopecks, packFor, payAmount, payAmountKopecks, payOnDesk } from './nyPay'
 
 describe('оплата одним шагом: ответы службы', () => {
   const CASES: [unknown, boolean, string][] = [
@@ -43,4 +43,32 @@ describe('оплата одним шагом: сумма на кнопке со�
   test.each(CASES)('%s', (_why, missing, currency, rate, want) => {
     expect(payAmount(missing, currency, rate)).toEqual(want)
   })
+})
+
+describe('QR next to the card (18.12.2026)', () => {
+  test('a computer gets the card next to the QR; a phone keeps the QR and the link', () => {
+    expect(payOnDesk('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0')).toBe(true)
+    expect(payOnDesk('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)')).toBe(true)
+    expect(payOnDesk('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)')).toBe(true)
+    expect(payOnDesk('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36')).toBe(false)
+    expect(payOnDesk('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15')).toBe(false)
+  })
+
+  test('«By card» opens the card page of the cash desk, otherwise the site page with every method', () => {
+    const site = 'https://millida.net/checkout/topup/t1'
+    expect(cardTarget({ paymentUrl: 'https://pay.aurapay.tech/invoice/abc' }, site), 'Aurapay card page').toBe('https://pay.aurapay.tech/invoice/abc')
+    expect(cardTarget({ paymentUrl: 'https://gate.antilopay.com/pay/x' }, site), 'Antilopay card page').toBe('https://gate.antilopay.com/pay/x')
+    expect(cardTarget({ paymentUrl: 'https://qr.nspk.ru/AS1' }, site), 'an SBP link is not a card').toBe(site)
+    expect(cardTarget({ paymentUrl: 'https://evil.example/pay' }, site), 'a foreign host is refused').toBe(site)
+    expect(cardTarget({ paymentUrl: null }, site), 'no card at the desk').toBe(site)
+    expect(cardTarget(null, site), 'the service did not answer').toBe(site)
+  })
+})
+
+test('the «Buy · N ₽» button of an item asks exactly what the QR will ask', () => {
+  expect(itemPayKopecks(9900, null, false), 'starter 99 ₽, empty wallet: the QR asks the 100 ₽ minimum').toBe(10000)
+  expect(itemPayKopecks(9900, 4000, false), 'part of the pack is in the wallet: still the minimum').toBe(10000)
+  expect(itemPayKopecks(80000, 30000, false), 'hoard 800 ₽ with 500 ₽ in the wallet: the QR asks 300 ₽').toBe(30000)
+  expect(itemPayKopecks(80000, null, false), 'wallet unknown: the whole pack').toBe(80000)
+  expect(itemPayKopecks(9900, null, true), 'the wallet covers the pack: no QR, the pack price').toBe(9900)
 })

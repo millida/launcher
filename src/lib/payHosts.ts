@@ -2,7 +2,8 @@
 /// провайдеров (Antilopay, Enot) и сам сайт. Ссылку с другим хостом не
 /// открываем — подменённый ответ или запись в localStorage не уведёт на фишинг
 /// (аудит 24.09.2026).
-const PAY_DOMAINS = ['antilopay.com', 'enot.io', 'millida.net']
+// aurapay.tech — страница карты Aurapay (касса карт с 19.10.2026, службы: aurapay.service.ts isPayformUrl).
+const PAY_DOMAINS = ['antilopay.com', 'enot.io', 'aurapay.tech', 'millida.net']
 
 export function isPaymentUrl(url: string | null | undefined): boolean {
   if (!url) return false

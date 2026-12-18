@@ -1,8 +1,10 @@
 import { ModalX } from '../ModalX'
+import { Icon } from '../Icon'
 import { useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n'
 import { formatMoney } from '../../lib/money'
+import { payByCard, payOnDesk } from '../../lib/nyPay'
 import { openPaymentUrl } from '../../lib/openPayment'
 import { usePayQr } from '../../lib/payQr'
 import { Ecc, QrCode } from '../../lib/qrcodegen'
@@ -41,15 +43,48 @@ export function PayQrHost() {
 
   if (!spec || !qr) return null
   const sum = formatMoney(spec.amountKopecks, 'RUB')
+  const code = (
+    <div className="pq-code">
+      <svg viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" role="img" aria-label={t('QR-код для оплаты')}>
+        <path d={qr.d} fill="#0b0d0c" />
+      </svg>
+    </div>
+  )
+  // За компьютером телефон с банком не всегда под рукой: карта стоит рядом с QR на равных.
+  if (payOnDesk(navigator.userAgent))
+    return createPortal(
+      <div className="modal-bg open vis bs-bg pq-bg" onClick={close}>
+        <div className="modal bs pq pq-desk" role="dialog" aria-modal="true" aria-label={t('Оплатить')} onClick={(e) => e.stopPropagation()}>
+          <ModalX onClick={close} />
+          <b className="pq-sum">{sum}</b>
+          <div className="pq-ways">
+            <div className="pq-way">
+              {code}
+              <span className="pq-line">{t('Наведи камеру телефона — откроется банк')}</span>
+            </div>
+            <div className="pq-way">
+              <button
+                className="btn primary pq-card"
+                data-track="pay_qr_card"
+                onClick={() => {
+                  void payByCard(spec.topupId, spec.checkoutUrl).then((ok) => ok && close())
+                }}
+              >
+                <Icon id="i-wallet" flat />
+                {t('Картой')}
+              </button>
+              <span className="pq-line">{t('Откроется в браузере')}</span>
+            </div>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    )
   return createPortal(
     <div className="modal-bg open vis bs-bg pq-bg" onClick={close}>
       <div className="modal bs pq" role="dialog" aria-modal="true" aria-label={t('Оплата по СБП')} onClick={(e) => e.stopPropagation()}>
         <ModalX onClick={close} />
-        <div className="pq-code">
-          <svg viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" role="img" aria-label={t('QR-код для оплаты')}>
-            <path d={qr.d} fill="#0b0d0c" />
-          </svg>
-        </div>
+        {code}
         <b className="pq-sum">{t('{sum} по СБП', { sum })}</b>
         <span className="pq-line">{t('Наведи камеру телефона — откроется банк')}</span>
         <button

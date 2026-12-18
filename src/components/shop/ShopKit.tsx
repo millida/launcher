@@ -121,7 +121,7 @@ function keepSame<T>(was: T, next: T): T {
 import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
 import { SHARDS_CHANGED } from '../feedbackStatus'
 import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubPerUsd, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
-import { packFor, payAmount, payItem, payPack, startPay, watchPay } from '../../lib/nyPay'
+import { itemPayKopecks, packFor, payAmount, payItem, payPack, startPay, watchPay } from '../../lib/nyPay'
 import { formatMoney, isQuote, moneyShortfall, quoteText, scaleQuote, shortfallText, type MoneyShortfall } from '../../lib/money'
 import { PackPromoField, forgetPackPromo } from './PackPromo'
 import { noted } from '../../lib/noted'
@@ -455,7 +455,10 @@ export function useShop(on: boolean) {
     // Пакет на кнопке — тот же, что возьмёт служба; не рубли или старая служба — прежнее окно пакетов.
     const view = (item: ItemRef, price: number, from: ShopSource) => {
       const pack = price > balanceRef.current && accountCurrency() === 'RUB' ? packFor(day?.packs ?? [], price - balanceRef.current) : null
-      const packSum = pack ? rubyPackPrice(pack.code, pack.kopecks) : null
+      // На кнопке — та же сумма, что в QR: недостающее до пакета, не меньше минимального пополнения.
+      const packQuote = pack ? rubyQuote(pack.code) : null
+      const packCharge = packQuote && isQuote(packQuote) && packQuote.displayCurrency === 'RUB' ? packQuote.chargeKopecks : (pack?.kopecks ?? 0)
+      const packSum = pack ? formatMoney(itemPayKopecks(packCharge, shortfallFor(packQuote)?.missingKopecks ?? null, affords(packQuote) === true), 'RUB') : null
       return {
       name: item.name,
       art: (

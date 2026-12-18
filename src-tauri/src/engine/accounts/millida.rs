@@ -1439,6 +1439,13 @@ async fn refresh_at_bases(
     }
 }
 
+fn refresh_rejected(body: &Value) -> bool {
+    const INVALID_TOKEN: &str = "E772eb00028";
+    const SESSION_ENDED: &str = "E311bf7c1c1";
+    const SESSION_COMPROMISED: &str = "E640cb91928";
+    matches!(body["code"].as_str(), Some(INVALID_TOKEN | SESSION_ENDED | SESSION_COMPROMISED))
+}
+
 async fn refresh_once(
     c: &reqwest::Client,
     base: &str,
@@ -1457,6 +1464,12 @@ async fn refresh_once(
         // A shield's 5xx never reached the service: nothing was rotated, so the next address may try.
         if api_hosts::failover_status(code) {
             return Err(RefreshFailure::Shield(format!("http {}", code)));
+        }
+        if code == 401 {
+            let body = res.json::<Value>().await.map_err(|e| RefreshFailure::Shield(e.to_string()))?;
+            if !refresh_rejected(&body) {
+                return Err(RefreshFailure::Shield("unconfirmed refresh refusal".into()));
+            }
         }
         return Err(RefreshFailure::Answered(format!("http {}", code)));
     }
@@ -1513,8 +1526,10 @@ pub async fn millida_login_poll(device_code: String) -> Result<Value, String> {
     if let Some(rt) = r["refreshToken"].as_str().filter(|s| !s.is_empty()) {
         pairs.push((SEC_MILLIDA_REFRESH.to_string(), rt.to_string()));
     }
+    let _guard = REFRESH_LOCK.lock().await;
     store_login_after_sign_out(pairs)?;
     set_unsaved_pair(None);
+    set_refresh_cooldown(false);
     Ok(serde_json::json!({ "status": "ok", "user": r["user"].clone() }))
 }
 
@@ -2007,6 +2022,11 @@ mod tests {
                 RefreshVerdict::TryLater,
                 "the edge shield answers 403 to a suspicious IP; signing the user out over it loses a live session",
             ),
+            (
+                "unconfirmed refresh refusal",
+                RefreshVerdict::TryLater,
+                "a 401 without the service's own code (shield stub under load, 17.12.2026) keeps the session: 2.22.0 erased it and 20% of installs had to sign in again",
+            ),
             ("http 429", RefreshVerdict::TryLater, "rate limits pass"),
             ("http 502", RefreshVerdict::TryLater, "a deploy restart is not a logout"),
             ("нет сети", RefreshVerdict::TryLater, "network errors say nothing about the session"),
@@ -2131,6 +2151,7 @@ mod tests {
     enum Reply {
         Lost,
         Status(u16),
+        Revoked,
         Rotated,
         /// A client without a cookie jar (or behind a proxy that eats Set-Cookie) gets the new token in the body.
         RotatedInBody,
@@ -2164,6 +2185,10 @@ mod tests {
                     }
                     Reply::Status(code) => {
                         format!("HTTP/1.1 {code} Nope\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}")
+                    }
+                    Reply::Revoked => {
+                        let body = r#"{"statusCode":401,"code":"E311bf7c1c1"}"#;
+                        format!("HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
                     }
                     Reply::RotatedInBody => {
                         let body = r#"{"accessToken":"fresh-access","refreshToken":"fresh-refresh"}"#;
@@ -2214,6 +2239,12 @@ mod tests {
             ),
             (
                 vec![Reply::Status(401), Reply::Rotated],
+                Err("unconfirmed refresh refusal".to_string()),
+                1,
+                "an intermediary's 401 cannot erase a live session",
+            ),
+            (
+                vec![Reply::Revoked, Reply::Rotated],
                 Err("http 401".to_string()),
                 1,
                 "the server's own verdict on the token is final: sending it again is a reuse",

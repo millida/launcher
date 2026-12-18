@@ -18,7 +18,7 @@ mock.module('../lib/prefs', () => ({
 }))
 mock.module('./ui', () => ({ setScreen: (s: string) => void screens.push(s) }))
 
-const { finishOnboarding, markMillidaEver, maybeStartOnboarding, millidaEver, onboardingBack, onboardingNext, useOnboarding } = await import(
+const { closeOnboardingStep, finishOnboarding, markMillidaEver, maybeStartOnboarding, millidaEver, onboardingBack, onboardingNext, useOnboarding } = await import(
   './onboarding'
 )
 const { TOUR_STEPS, startTour, stopTour, tourDone, tourNext, tourPrev, useTour } = await import('./tour')
@@ -114,4 +114,20 @@ test('the inviter step is passed over for a player without a Millida account, bo
   expect(useOnboarding.getState().step).toBe(0)
   onboardingNext(false)
   expect(useOnboarding.getState().step).toBe(1)
+})
+
+test('the close X and Esc close the current tip, the onboarding goes on', async () => {
+  const { ONBOARDING_STEPS } = await import('./onboarding')
+  useOnboarding.setState({ open: true, step: 0 })
+  closeOnboardingStep()
+  expect(useOnboarding.getState().open, 'closing the first tip must not end the onboarding').toBe(true)
+  expect(useOnboarding.getState().step).toBe(1)
+  expect(prefs.get('m-onb-done'), 'not marked done halfway').toBeUndefined()
+  useOnboarding.setState({ step: 0 })
+  closeOnboardingStep(true)
+  expect(useOnboarding.getState().step, 'without an account the inviter step is skipped, as with «Next»').toBe(2)
+  useOnboarding.setState({ step: ONBOARDING_STEPS - 1 })
+  closeOnboardingStep()
+  expect(useOnboarding.getState().open, 'the last tip closed ends the onboarding').toBe(false)
+  expect(prefs.get('m-onb-done')).toBe('1')
 })

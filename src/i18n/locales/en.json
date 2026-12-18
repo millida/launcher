@@ -7568,5 +7568,7 @@
   "Скорее всего виноват {title}, от него зависят {n} модов": "Most likely {title} is to blame, {n} mods depend on it",
   "Найти виновника": "Find the culprit",
   "Причину не нашли": "Cause not found",
-  "Отправить отчёт": "Send report"
+  "Отправить отчёт": "Send report",
+  "Картой": "By card",
+  "Откроется в браузере": "Opens in the browser"
 }

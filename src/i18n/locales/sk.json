@@ -7565,5 +7565,7 @@
   "Скорее всего виноват {title}, от него зависят {n} модов": "Najpravdepodobnejšie je na vine {title}, závisí od neho {n} módov",
   "Найти виновника": "Nájsť vinníka",
   "Причину не нашли": "Príčinu sa nepodarilo nájsť",
-  "Отправить отчёт": "Odoslať hlásenie"
+  "Отправить отчёт": "Odoslať hlásenie",
+  "Картой": "Kartou",
+  "Откроется в браузере": "Otvorí sa v prehliadači"
 }

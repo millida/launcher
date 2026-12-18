@@ -8,7 +8,7 @@ import { importInstance, importPackFile, scanImports, tlauncherNick } from '../i
 import type { FoundInstance } from '../ipc/commands'
 import { useProfiles } from '../state/profiles'
 import { showToast } from '../state/ui'
-import { INVITER_STEP, ONBOARDING_STEPS, finishOnboarding, onboardingBack, onboardingNext, useOnboarding } from '../state/onboarding'
+import { INVITER_STEP, ONBOARDING_STEPS, closeOnboardingStep, finishOnboarding, onboardingBack, onboardingNext, useOnboarding } from '../state/onboarding'
 import { TOUR_STEPS } from '../state/tour'
 import { getAccount, isOfflineNick, useAccounts } from '../state/accounts'
 import { foundKey, leftBehindNote } from '../lib/imports'
@@ -502,7 +502,7 @@ export function OnboardingModal() {
   return (
     <div className="modal-bg open vis" id="onbModal">
       <div className={'modal onb-modal has-guide' + (step === GFX_STEP ? ' onb-gfx' : '')}>
-        <ModalX onClick={() => finishOnboarding(false)} esc />
+        <ModalX onClick={() => closeOnboardingStep(!hasMillidaAccount())} esc />
         <div className="onb-bar">
           {Array.from({ length: ONBOARDING_STEPS }, (_, i) => (
             <span key={i} className={'onb-bar-seg' + (i <= step ? ' on' : '')}></span>

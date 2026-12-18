@@ -7565,5 +7565,7 @@
   "Скорее всего виноват {title}, от него зависят {n} модов": "Büyük olasılıkla suçlu {title}, {n} mod ona bağlı",
   "Найти виновника": "Suçluyu bul",
   "Причину не нашли": "Neden bulunamadı",
-  "Отправить отчёт": "Rapor gönder"
+  "Отправить отчёт": "Rapor gönder",
+  "Картой": "Kartla",
+  "Откроется в браузере": "Tarayıcıda açılır"
 }
