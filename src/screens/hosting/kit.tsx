@@ -156,6 +156,7 @@ export function TextField({
     <div className="input sm" style={{ width: width || '220px' }}>
       <input
         value={v}
+        aria-label={placeholder}
         placeholder={placeholder}
         disabled={busy}
         onChange={(e) => setV(e.target.value)}
@@ -191,6 +192,7 @@ export function ApplyField({
       <div className="input sm" style={{ width: width || '220px' }}>
         <input
           value={v}
+          aria-label={placeholder}
           placeholder={placeholder}
           disabled={busy}
           onChange={(e) => setV(e.target.value)}

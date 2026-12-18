@@ -1220,6 +1220,7 @@ export function HostingManage({
             <div className="host-ask">
               <div className="input sm" style={{ flex: 1 }}>
                 <input
+                  aria-label={t('Ник в Minecraft')}
                   placeholder={t('Ник в Minecraft')}
                   value={newPlayer}
                   onChange={(e) => setNewPlayer(e.target.value)}
@@ -1326,6 +1327,7 @@ export function HostingManage({
               <div className="input sm" style={{ flex: 1 }}>
                 <span style={{ color: 'var(--m-fg-faint)', fontWeight: 700 }}>/</span>
                 <input
+                  aria-label={t('команда сервера…')}
                   placeholder={t('команда сервера…')}
                   value={cmd}
                   onChange={(e) => setCmd(e.target.value)}

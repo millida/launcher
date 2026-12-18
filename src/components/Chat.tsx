@@ -723,6 +723,7 @@ function Composer() {
         <input
           id="chatMsg"
           ref={inputRef}
+          aria-label={editing ? t('Новый текст…') : t('Сообщение…')}
           placeholder={busy ? t('Загружаем…') : editing ? t('Новый текст…') : t('Сообщение…')}
           value={text}
           onChange={(e) => {
@@ -857,6 +858,7 @@ function InvitePlay({ target }: { target: InviteTarget }) {
           <div className="chat-srv-manual">
             <div className="input sm">
               <input
+                aria-label={t('Адрес сервера')}
                 placeholder={t('Адрес сервера')}
                 value={addr}
                 spellCheck={false}

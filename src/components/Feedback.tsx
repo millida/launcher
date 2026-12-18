@@ -157,6 +157,7 @@ export function FeedbackModal({ onClose, about, kind: startKind }: { onClose: ()
             <textarea
               className="fb-text"
               autoFocus
+              aria-label={t('Что нравится, что бесит, чего не хватает')}
               placeholder={t('Что нравится, что бесит, чего не хватает')}
               maxLength={2000}
               value={text}
@@ -192,6 +193,7 @@ export function FeedbackModal({ onClose, about, kind: startKind }: { onClose: ()
             <textarea
               className="fb-text"
               autoFocus
+              aria-label={t('Что делал и что случилось')}
               placeholder={t('Что делал и что случилось')}
               maxLength={4000}
               value={text}

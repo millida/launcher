@@ -180,6 +180,7 @@ export function WorldManager({ profile, onPlay, reloadKey = 0, empty, hideImport
                     <div className="input sm" style={{ flex: 1 }}>
                       <input
                         value={rename}
+                        aria-label={t('Название мира')}
                         maxLength={64}
                         placeholder={t('Название мира')}
                         onChange={(e) => setRename(e.target.value)}

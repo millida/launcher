@@ -2405,10 +2405,10 @@ export function InstancePage() {
                       }}
                     >
                       <div className="input sm">
-                        <input id="wsIp" placeholder={t('Адрес сервера, например mc.example.net')} value={wsIp} onChange={(e) => setWsIp(e.target.value)} />
+                        <input id="wsIp" aria-label={t('Адрес сервера, например mc.example.net')} placeholder={t('Адрес сервера, например mc.example.net')} value={wsIp} onChange={(e) => setWsIp(e.target.value)} />
                       </div>
                       <div className="input sm bpg-srv-name">
-                        <input id="wsName" placeholder={t('Название (не обязательно)')} value={wsName} onChange={(e) => setWsName(e.target.value)} />
+                        <input id="wsName" aria-label={t('Название (не обязательно)')} placeholder={t('Название (не обязательно)')} value={wsName} onChange={(e) => setWsName(e.target.value)} />
                       </div>
                       <button type="submit" className="btn sm primary" id="wsAdd" disabled={!wsIp.trim()}>
                         {t('Добавить')}
@@ -2568,6 +2568,7 @@ export function InstancePage() {
                 <div className="input sm" style={{ width: '220px' }}>
                   <input
                     id="bsRename"
+                    aria-label={t('Название')}
                     maxLength={BUILD_NAME_MAX}
                     value={renameVal}
                     placeholder={t('Название')}
@@ -2727,6 +2728,7 @@ export function InstancePage() {
                 <div className="input sm" style={{ width: '180px' }}>
                   <input
                     id="bsGroup"
+                    aria-label={t('Группа')}
                     placeholder={t('Технические')}
                     maxLength={GROUP_NAME_MAX}
                     value={group}
@@ -2749,6 +2751,7 @@ export function InstancePage() {
                 <div className="input sm" style={{ width: '300px' }}>
                   <input
                     id="bsNote"
+                    aria-label={t('Заметка')}
                     placeholder={t('Для игры с друзьями')}
                     value={note}
                     maxLength={200}
@@ -3068,6 +3071,7 @@ export function InstancePage() {
                   <div className="input sm" style={{ width: '220px' }}>
                     <input
                       id="bsJvm"
+                      aria-label={t('Аргументы JVM')}
                       placeholder="-XX:+UseG1GC"
                       value={jvm}
                       onChange={(e) => setJvm(e.target.value)}
@@ -3124,6 +3128,7 @@ export function InstancePage() {
                     <div className="input sm" style={{ margin: '6px 0' }}>
                       <input
                         id="bsJava"
+                        aria-label={t('Номер версии (25) или путь к java')}
                         placeholder={t('Номер версии (25) или путь к java')}
                         value={java}
                         onChange={(e) => setJava(e.target.value)}
@@ -3246,6 +3251,7 @@ export function InstancePage() {
                       <input
                         id="bsW"
                         type="number"
+                        aria-label={t('Ширина')}
                         placeholder={t('Ширина')}
                         value={w}
                         onChange={(e) => setW(e.target.value)}
@@ -3256,6 +3262,7 @@ export function InstancePage() {
                       <input
                         id="bsH"
                         type="number"
+                        aria-label={t('Высота')}
                         placeholder={t('Высота')}
                         value={h}
                         onChange={(e) => setH(e.target.value)}

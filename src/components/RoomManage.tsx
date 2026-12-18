@@ -47,7 +47,7 @@ function FriendPicker({
       {friends.length > 6 ? (
         <div className="input sm room-pick-search">
           <Icon id="i-search" />
-          <input placeholder={t('Найти друга…')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label={t('Найти друга…')} placeholder={t('Найти друга…')} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       ) : null}
       <div className="room-pick">
@@ -117,6 +117,7 @@ function RoomCreate({ close, onCreated }: { close: () => void; onCreated?: (room
         <div className="input sm">
           <input
             autoFocus
+            aria-label={t('Название группы')}
             placeholder={t('Название группы')}
             maxLength={48}
             value={title}
