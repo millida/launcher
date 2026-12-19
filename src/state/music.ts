@@ -1,3 +1,5 @@
+import { sharedAudio } from '../lib/audioHub'
+import { MUSIC_SRC } from '../lib/festiveMusic'
 import { create } from 'zustand'
 import { listenWindowVisibility } from '../ipc/events'
 import { showToast, useUi } from './ui'
@@ -160,12 +162,103 @@ const FADE_MS = 900
 const FADE_QUICK_MS = 180
 const FADE_STEP_MS = 40
 
+let decodedSeason: AudioBuffer | null = null
+let decodingSeason: Promise<AudioBuffer> | null = null
+let seasonOutput: { gain: GainNode; stop: () => void } | null = null
+let playbackId = 0
+let seasonRequested = false
+
+function stopSeason() {
+  seasonOutput?.stop()
+  seasonOutput = null
+}
+
+async function playSeason(id: number) {
+  const ctx = sharedAudio.context()
+  if (!ctx) throw new Error('Web Audio unavailable')
+  if (ctx.state !== 'running') await ctx.resume()
+  if (!decodedSeason) {
+    decodingSeason ??= fetch(MUSIC_SRC).then(async (response) => {
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      return ctx.decodeAudioData(await response.arrayBuffer())
+    }).finally(() => { decodingSeason = null })
+    decodedSeason = await decodingSeason
+  }
+  if (id !== playbackId) return
+  const source = ctx.createBufferSource()
+  const gain = ctx.createGain()
+  source.buffer = decodedSeason
+  source.connect(gain)
+  gain.connect(ctx.destination)
+  gain.gain.value = clamp01(useMusic.getState().level / 100)
+  source.start()
+  const release = sharedAudio.lease()
+  source.onended = () => {
+    stopSeason()
+    useMusic.getState().next()
+  }
+  seasonOutput = {
+    gain,
+    stop() {
+      source.onended = null
+      source.stop()
+      gain.disconnect()
+      release()
+    },
+  }
+}
+
+function startSeason() {
+  const id = ++playbackId
+  clearFade()
+  seasonRequested = false
+  audio?.pause()
+  void playSeason(id).catch((e: unknown) => {
+    if (id !== playbackId) return
+    console.warn('[music] seasonal track failed', e)
+    useMusic.setState({ playing: false })
+  })
+}
+
 const getAudio = () => {
   if (!audio) {
     audio = new Audio()
+    audio.addEventListener('error', () => {
+      const s = useMusic.getState()
+      if (seasonRequested && audio?.error?.code === 4 && absoluteSrc(audio.src) === absoluteSrc(MUSIC_SRC) && s.tracks[s.index]?.src === MUSIC_SRC
+        && s.playing && !s.muted && s.level > 0 && !seasonOutput) startSeason()
+    })
     audio.addEventListener('ended', () => useMusic.getState().next())
   }
   return audio
+}
+
+const blobSrc = new Map<string, string>()
+const blobTried = new Set<string>()
+
+const absoluteSrc = (src: string) => new URL(src, location.href).href
+
+const playableSrc = (src: string) => blobSrc.get(absoluteSrc(src)) ?? src
+
+const isUnsupportedSource = (e: unknown) => e instanceof DOMException && e.name === 'NotSupportedError'
+
+function retryAsBlob(href: string): boolean {
+  if (!href || href.startsWith('blob:') || blobTried.has(href)) return false
+  blobTried.add(href)
+  fetch(href)
+    .then((r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status)
+      return r.blob()
+    })
+    .then((b) => {
+      blobSrc.set(href, URL.createObjectURL(b))
+      apply(FADE_MS)
+    })
+    .catch((e: unknown) => {
+      console.warn('[music] track did not load', e)
+      useMusic.setState({ playing: false })
+    })
+  return true
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -251,6 +344,16 @@ function apply(fadeMs = 0) {
   const a = getAudio()
   const cur = s.tracks[s.index]
   const vol = s.muted ? 0 : clamp01(s.level / 100)
+  const id = ++playbackId
+  seasonRequested = cur?.src === MUSIC_SRC && s.playing && vol > 0
+  if (seasonRequested && (decodedSeason || decodingSeason)) {
+    clearFade()
+    if (!a.paused) a.pause()
+    if (seasonOutput) seasonOutput.gain.gain.value = vol
+    else startSeason()
+    return
+  }
+  stopSeason()
   if (!cur) {
     clearFade()
     a.pause()
@@ -264,14 +367,15 @@ function apply(fadeMs = 0) {
   dropEmbed()
   const want = s.playing && !s.muted && s.level > 0
   // Трек радио ещё не скачан: ядро качает, пока играть нечем; как только файл лёг — доигрываем с этого места.
-  const playSrc = cur.media ? mediaUrl(cur.media) : cur.src
+  const rawSrc = cur.media ? mediaUrl(cur.media) : cur.src
+  const playSrc = rawSrc ? playableSrc(rawSrc) : rawSrc
   if (!playSrc) {
     clearFade()
     if (!a.paused) a.pause()
     waitForTrack(cur, want)
     return
   }
-  const changed = a.src !== new URL(playSrc, location.href).href
+  const changed = a.src !== absoluteSrc(playSrc)
   if (changed) {
     clearFade()
     a.src = playSrc
@@ -298,9 +402,12 @@ function apply(fadeMs = 0) {
   clearFade()
   a.volume = fadeMs > 0 ? 0 : vol
   a.play()
-    .then(() => fadeTo(vol, fadeMs))
-    .catch(() => {
+    .then(() => { if (id === playbackId) fadeTo(vol, fadeMs) })
+    .catch((e: unknown) => {
+      if (id !== playbackId) return
+      if (cur.src === MUSIC_SRC && (isUnsupportedSource(e) || a.error?.code === 4)) return startSeason()
       a.volume = vol
+      if (isUnsupportedSource(e) && retryAsBlob(a.src)) return
       useMusic.setState({ playing: false })
     })
 }
@@ -598,6 +705,9 @@ export function setMusicAutostart(on: boolean) {
 }
 
 export function stopMusicNow() {
+  playbackId++
+  seasonRequested = false
+  stopSeason()
   autoPaused = false
   clearFade()
   embedPause()

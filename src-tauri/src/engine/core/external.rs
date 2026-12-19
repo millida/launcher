@@ -62,7 +62,7 @@ fn opener_worked(exit: Option<Option<i32>>) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn open_with_host_opener_checked(target: &str) -> Result<(), String> {
+pub(crate) fn open_with_host_opener_checked(target: &str) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};

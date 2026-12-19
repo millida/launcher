@@ -161,7 +161,8 @@ fn read_settings(pdir: &Path) -> BTreeMap<String, String> {
 /// entry by entry, and the paid content never leaves with the player.
 fn tracked_entry(pdir: &Path, name: &str) -> bool {
     let whole_folder = ALWAYS_KEEP.contains(&name) && pdir.join(name).is_dir();
-    !(NEVER_KEEP.contains(&name)
+    !(is_move_staging(pdir, name)
+        || NEVER_KEEP.contains(&name)
         || PER_ENTRY.contains(&name)
         || whole_folder
         || name == PACK_LAUNCH_FILE
@@ -419,7 +420,11 @@ pub fn player_entries(pdir: &Path) -> Vec<String> {
     let shipped = read_shipped(pdir);
     let mut out = Vec::new();
     for name in names_in(pdir) {
-        if NEVER_KEEP.contains(&name.as_str()) || name == PACK_LAUNCH_FILE || is_launcher_service_file(&name) {
+        if name == "millida-servers.json" && pdir.join(&name).is_file() {
+            out.push(name);
+            continue;
+        }
+        if is_move_staging(pdir, &name) || NEVER_KEEP.contains(&name.as_str()) || name == PACK_LAUNCH_FILE || is_launcher_service_file(&name) {
             continue;
         }
         if PER_ENTRY.contains(&name.as_str()) {
@@ -498,6 +503,7 @@ fn stash_into(pdir: &Path, root: &Path) -> Result<usize, String> {
 
 fn restore_into(from: &Path, to: &Path) {
     for name in names_in(from) {
+        if is_move_staging(from, &name) { continue; }
         let src = from.join(&name);
         let dst = to.join(&name);
         if PER_ENTRY.contains(&name.as_str()) && src.is_dir() {
@@ -657,6 +663,28 @@ fn replace_each(from: &Path, to: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_skips_stale_move_trees_but_preserves_player_data() {
+        let base = std::env::temp_dir().join(format!("millida-stale-move-{}", std::process::id()));
+        let (old, new, keep) = (base.join("old"), base.join("new"), base.join("keep"));
+        touch(&old.join("runtime.millida-moving/partial"));
+        touch(&new.join("mods/next.jar"));
+        record_shipped(&old).unwrap();
+        record_shipped(&new).unwrap();
+        touch(&old.join("runtime.millida-moving/added"));
+        touch(&old.join("profiles.millida-moving/Pack/profiles.millida-moving/data"));
+        let files = ["saves/World/level.dat", "servers.dat", "millida-servers.json", "custom.millida-moving/data"];
+        for file in files { touch(&old.join(file)); }
+        carry_into(&old, &new, &keep).unwrap();
+        for file in files { assert_eq!(std::fs::read(new.join(file)).unwrap(), b"x"); }
+        for dir in ["profiles.millida-moving", "runtime.millida-moving"] {
+            assert!(old.join(dir).exists());
+            assert!(!new.join(dir).exists());
+            assert!(!keep.join(dir).exists());
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     fn touch(p: &Path) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();

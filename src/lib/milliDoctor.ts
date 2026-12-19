@@ -30,6 +30,7 @@ import { api, hasMillidaAccount } from './api'
 import { milliPc, withMilliLang } from './milli'
 import { t } from '../i18n'
 import { pushMilliAction, registerStep, type MilliAction, type MilliActionRow, type MilliStep, type StepResult } from './milliActions'
+import { coreCrashFixes } from './crashFixKinds'
 
 // ─── Контракт сервера (milli-server/src/doctor.ts) ─────────────────────────
 
@@ -332,7 +333,7 @@ export function registerDoctorSteps() {
 
 /** Вылет → карточка в чате: что сломалось простыми словами и кнопки починки ядра. */
 export function crashAction(info: CrashInfo): { text: string; action: MilliAction } {
-  const acts = (info.actions ?? []).filter((a) => a.kind && a.kind !== 'open-folder' && a.kind !== 'open-log' && a.kind !== 'share-log').slice(0, 3)
+  const acts = coreCrashFixes(info.actions).slice(0, 3)
   const steps: MilliStep[] = acts.map((a) => ({ op: 'crashfix', kind: a.kind, arg: a.arg ?? '' }))
   const rows: MilliActionRow[] = acts.map((a, i) => ({ id: 'cf' + i, label: a.label, ...(a.hint ? { note: a.hint } : {}), sev: i === 0 ? 'red' : 'yellow', optional: acts.length > 1, on: i === 0, steps: [i] }))
   rows.push({ id: 'scan', label: t('Осмотреть всю сборку'), note: t('Найду конфликты и старые моды'), sev: 'info', optional: true, on: !acts.length, steps: [steps.length] })
@@ -365,6 +366,13 @@ export async function proactiveDoctor(profile: string | null, opts: { busy: () =
   if (!important || opts.busy()) return false
   await pushMilliAction(quick.say, reportAction(quick), [t('Что не так?'), t('Не сейчас')])
   return true
+}
+
+export async function openMilliInCatalog(src: string): Promise<void> {
+  const [{ closeModal }, { openHubBuild }, { openMilli }] = await Promise.all([import('../state/ui'), import('../components/playhub/hubTab'), import('../state/milli')])
+  closeModal('bsModal')
+  openHubBuild()
+  openMilli({ src })
 }
 
 let started = false

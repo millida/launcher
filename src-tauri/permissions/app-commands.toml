@@ -217,6 +217,7 @@ permissions = [
   "allow-remove-server",
   "allow-pin-server-dat",
   "allow-unpin-server-dat",
+  "allow-write-visuals-preset",
   "allow-quick-play",
   "allow-set-profile-icon",
   "allow-pick-profile-cover",

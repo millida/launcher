@@ -37,7 +37,7 @@
 /* ---------- «Играть»: колонка кнопки и строки сундука ---------- */
 :root .lobby-row .play-col { flex: 0 0 290px; width: 290px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 :root .lobby-row .play-col #playBtn { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; }
-@media (max-width: 1100px) { :root .lobby-row .play-col { flex-basis: 230px; width: 230px; } }
+@media (max-width: 1160px) { :root .lobby-row .play-col { flex-basis: 230px; width: 230px; } }
 
 /* Наиграно по всем сборкам: ступень, часы и путь до следующей. */
 .lobby-row #playBtn:not(.loading):not(.running) #playLbl { gap: 7px; }

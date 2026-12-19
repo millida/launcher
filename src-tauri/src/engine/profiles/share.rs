@@ -1135,7 +1135,7 @@ pub(crate) async fn install_manifest(
         merge_settings(&name, patch);
     }
     for s in manifest.servers.iter().take(32) {
-        add_server(&name, s.name.clone(), s.ip.clone());
+        add_server(&name, s.name.clone(), s.ip.clone())?;
     }
 
     let profile = Profile {

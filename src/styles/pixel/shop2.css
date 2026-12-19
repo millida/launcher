@@ -229,6 +229,7 @@
 }
 .cs3-info:hover { background: color-mix(in srgb, #000 65%, transparent); }
 .cs3-info > svg.icon { width: 18px; height: 18px; }
+.cs3 > .sv-corner { right: 56px; flex-wrap: wrap; }
 .cs3-pity { display: block; height: 6px; flex: none; background: var(--m-inset); }
 .cs3-pity > i { display: block; height: 100%; background: var(--cs); }
 .cs3-name { font-size: 17px; font-weight: 900; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
@@ -442,6 +443,7 @@
 .bs-acts.has-gift { grid-template-columns: 1fr 56px; }
 /* Закрыть — крестик в углу окна вместо кнопки «Отмена» (владелец 06.12.2026). */
 :root:root .modal.bs { position: relative; }
+:root:root .modal.bs:not(.pq) > .btn.mx-close { top: 28px; right: 28px; }
 .bs-x { position: absolute; top: 24px; right: 24px; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; color: var(--m-fg); background: rgba(0, 0, 0, 0.45); --px-n: 5px; clip-path: var(--px-5); }
 .bs-x > svg.icon { width: 20px; height: 20px; }
 @media (hover: hover) and (pointer: fine) { .bs-x:hover { background: rgba(0, 0, 0, 0.65); } }

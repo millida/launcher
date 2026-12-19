@@ -1,0 +1,109 @@
+/* «Визуалы под…» — окно наборов мода Millida (components/VisualsPicker.tsx).
+   Плиты — плотный цвет набора и риг режима из каталога, без градиентов. Срез 10px; рамка
+   выбранной плиты — слоями ступенчатой рамки (.vp-tile стоит в списке «Слои рамки» 12-pixel.css). */
+
+.modal.vp { width: 840px; padding: 24px; }
+.modal.vp.is-offer { width: 600px; }
+.vp h3 { font: 900 24px/1.1 var(--m-font); letter-spacing: -0.01em; margin: 0 0 16px; }
+
+.vp-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+
+.vp-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 196px;
+  padding: 14px 14px 20px;
+  border: 0;
+  overflow: hidden;
+  text-align: left;
+  font: inherit;
+  color: #fff;
+  cursor: pointer;
+  background-color: var(--vp-c);
+  --px-n: 10px; clip-path: var(--px-10);
+  --px-ft: rgba(255, 255, 255, 0.2); --px-ft-w: 3px;
+  --px-fb: rgba(0, 0, 0, 0.32); --px-fb-w: 5px;
+  --px-fl: rgba(255, 255, 255, 0.08); --px-fr: rgba(0, 0, 0, 0.12);
+  transition: transform var(--m-t-fast) linear, background-color var(--m-t-fast);
+}
+.vp-tile.vp-pvp189 { --vp-c: #c8343f; --vp-hi: #db4450; }
+.vp-tile.vp-crystals { --vp-c: #7448d0; --vp-hi: #8458e0; }
+.vp-tile.vp-anarchy { --vp-c: #2a8a45; --vp-hi: #339c51; }
+button.vp-tile:hover { background-color: var(--vp-hi); }
+button.vp-tile:active { transform: translateY(2px); }
+.vp-tile.on { --px-ol: #fff; --px-ol-w: 3px; }
+button.vp-tile:focus-visible { outline: none; --px-ol: var(--m-gold); --px-ol-w: 3px; }
+
+.vp-rig {
+  position: absolute;
+  z-index: 0;
+  top: 8px;
+  right: 8px;
+  width: auto;
+  height: 118px;
+  pointer-events: none;
+}
+button.vp-tile:hover .vp-rig { transform: translateY(-2px); }
+
+.vp-foot { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.vp-foot b { font: 900 20px/1.1 var(--m-font); letter-spacing: -0.01em; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+/* Подпись — одна строка; в длинных языках переносится на вторую, а не обрезается. */
+.vp-foot small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 700 12px/1.25 var(--m-font);
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+/* Верхний левый угол: галочка выбранного набора и версии набора (не подходит к сборке — золотом).
+   Риг стоит справа внутри рамки: выбранная плита обведена целиком, ничто не перекрывает ступеньки. */
+.vp-top { position: absolute; z-index: 1; top: 12px; left: 12px; display: flex; align-items: center; gap: 6px; }
+.vp-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  font: 800 11px/1 var(--m-font);
+  color: #fff;
+  background: rgba(0, 0, 0, 0.34);
+  --px-n: 4px; clip-path: var(--px-4);
+}
+.vp-tag.off { background: var(--m-gold); color: var(--m-gold-ink); }
+
+.vp-on {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--px-on-accent);
+  background: #fff;
+  --px-n: 4px; clip-path: var(--px-4);
+}
+.vp-on svg { width: 14px; height: 14px; }
+
+.vp-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.vp-note { margin-left: auto; font: 600 12px/1.2 var(--m-font); color: var(--m-fg-subtle); text-align: right; }
+
+/* Набор не подходит к версии: плита набора слева, вопрос и два ответа справа. */
+.vp-offer { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: 20px; }
+.vp-tile.vp-mini { height: 150px; cursor: default; }
+.vp-tile.vp-mini .vp-rig { height: 90px; }
+.vp-offer-body h3 { margin: 0; padding-right: 40px; }
+.vp-offer-body .vp-bar { margin-top: 16px; }
+
+@media (max-width: 720px) {
+  .vp-tiles { grid-template-columns: minmax(0, 1fr); }
+  .vp-tile { height: 120px; }
+  .vp-rig { height: 108px; }
+  .vp-offer { grid-template-columns: minmax(0, 1fr); }
+  .vp-note { margin-left: 0; text-align: left; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.vp-tile:hover .vp-rig, button.vp-tile:active { transform: none; }
+}

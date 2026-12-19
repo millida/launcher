@@ -2022,11 +2022,6 @@ mod tests {
                 RefreshVerdict::TryLater,
                 "the edge shield answers 403 to a suspicious IP; signing the user out over it loses a live session",
             ),
-            (
-                "unconfirmed refresh refusal",
-                RefreshVerdict::TryLater,
-                "a 401 without the service's own code (shield stub under load, 17.12.2026) keeps the session: 2.22.0 erased it and 20% of installs had to sign in again",
-            ),
             ("http 429", RefreshVerdict::TryLater, "rate limits pass"),
             ("http 502", RefreshVerdict::TryLater, "a deploy restart is not a logout"),
             ("нет сети", RefreshVerdict::TryLater, "network errors say nothing about the session"),

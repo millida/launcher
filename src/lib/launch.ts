@@ -9,6 +9,7 @@ import type { UnlistenFn } from '../ipc/tauri'
 import type { LaunchAuth } from '../ipc/commands'
 import { api, hasMillidaAccount } from './api'
 import { pinAutoAdd } from './autoadd'
+import { VISUALS_PRESET_ON, handVisualsPreset } from './visualsPreset'
 import { joinPageUrl } from './invite'
 import { beatKey, beatStatus, presenceBeatDue } from './presence'
 import { isPresenceTracked, realtimeRpc } from './realtime'
@@ -475,7 +476,10 @@ function doJoin(profile: string, world: string | null, server: string | null, se
     .then((a) => {
       if (epoch !== cancelEpoch) throw new Error(CANCELLED_TEXT)
       void claimJoin(server ?? null)
-      return quickPlay(profile, a.nick, ramMbFor(profile), world, server, a.auth, Math.round(performance.now() - clickedAt))
+      // The visuals set lies in the build's folder before the game starts: the mod reads it once on start.
+      return (VISUALS_PRESET_ON ? handVisualsPreset(profile) : Promise.resolve()).then(() =>
+        quickPlay(profile, a.nick, ramMbFor(profile), world, server, a.auth, Math.round(performance.now() - clickedAt)),
+      )
     })
     .then((res) => {
       // The build was already running (or already starting): its window came forward, nothing new started.
@@ -717,10 +721,12 @@ function doLaunch(name: string) {
   }).then((a) => {
     if (epoch !== cancelEpoch) throw new Error(CANCELLED_TEXT)
     void claimJoin(null)
-    const prepMs = Math.round(performance.now() - launchStartedAt)
-    return prof
-      ? launchProfile(prof, a.nick, ramMbFor(prof), a.auth, prepMs)
-      : launchGame('latest', a.nick, false, ramMbFor('default'), a.auth, prepMs)
+    if (!prof) return launchGame('latest', a.nick, false, ramMbFor('default'), a.auth, Math.round(performance.now() - launchStartedAt))
+    // The visuals set lies in the build's folder before the game starts: the mod reads it once on start.
+    return (VISUALS_PRESET_ON ? handVisualsPreset(prof) : Promise.resolve()).then(() => {
+      if (epoch !== cancelEpoch) throw new Error(CANCELLED_TEXT)
+      return launchProfile(prof, a.nick, ramMbFor(prof), a.auth, Math.round(performance.now() - launchStartedAt))
+    })
   })
   const launched = prof ? useProfiles.getState().profiles.find((p) => p.name === prof) : null
   // Имя своей сборки — личное (аудит 24.09.2026): в событие идёт слаг каталога

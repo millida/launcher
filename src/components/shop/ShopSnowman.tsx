@@ -20,6 +20,28 @@ function Part({ cls, children }: { cls: string; children: ReactNode }) {
 }
 
 const FIGURE_SHARE = 0.55
+const RIBBON_GAP = 12
+
+type Span = { left: number; right: number }
+
+function ribbonOf(slot: HTMLElement): HTMLElement | null {
+  return slot.closest('.pb')?.querySelector<HTMLElement>('.pb-ribbon') ?? null
+}
+
+function textSpan(el: HTMLElement | null): Span | null {
+  if (!el || !el.textContent?.trim()) return null
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  const r = range.getBoundingClientRect()
+  return r.width > 0 ? { left: r.left - RIBBON_GAP, right: r.right + RIBBON_GAP } : null
+}
+
+function freeSpan(slot: Span, text: Span | null): Span {
+  if (!text || text.right <= slot.left || text.left >= slot.right || text.right <= text.left) return slot
+  const before = { left: slot.left, right: Math.min(slot.right, text.left) }
+  const after = { left: Math.max(slot.left, text.right), right: slot.right }
+  return after.right - after.left >= before.right - before.left ? after : before
+}
 
 function useSlotCenter(box: RefObject<HTMLDivElement | null>, active: boolean): number | null {
   const slots = useSnowSlots()
@@ -31,18 +53,26 @@ function useSlotCenter(box: RefObject<HTMLDivElement | null>, active: boolean): 
       setAt(null)
       return
     }
+    const ribbon = ribbonOf(slot)
     const measure = () => {
       const fig = box.current?.querySelector<HTMLElement>('.shsn-fig')
       const need = (fig?.offsetWidth ?? 0) * FIGURE_SHARE
       const r = slot.getBoundingClientRect()
+      const free = freeSpan({ left: r.left, right: r.right }, textSpan(ribbon))
+      const width = free.right - free.left
       const base = screen.getBoundingClientRect().left + screen.clientLeft
-      setAt(r.width >= need && r.width > 0 ? Math.round(r.left + r.width / 2 - base) : null)
+      setAt(width >= need && width > 0 ? Math.round(free.left + width / 2 - base) : null)
     }
     measure()
     const watch = new ResizeObserver(measure)
     watch.observe(slot)
     watch.observe(screen)
-    return () => watch.disconnect()
+    const retext = new MutationObserver(measure)
+    if (ribbon) retext.observe(ribbon, { childList: true, characterData: true, subtree: true })
+    return () => {
+      watch.disconnect()
+      retext.disconnect()
+    }
   }, [slots, active])
   return at
 }

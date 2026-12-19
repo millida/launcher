@@ -18,6 +18,7 @@ import { useReward } from './reward/rewardBus'
 import { useGifts } from '../state/gifts'
 import { useGiftFor } from '../state/giftFor'
 import { usePayQr } from '../lib/payQr'
+import { useVisuals } from '../lib/visualsPreset'
 import { lateMount, lazyHost, lazyHostWith } from '../lib/lateMount'
 import { isLinuxDesktop } from '../lib/renderGate'
 
@@ -41,6 +42,8 @@ export const MigrateBuildModal = lazyHost(() => import('../modals/MigrateBuild')
 export const BuyModal = lazyHost(() => import('./catalog/PaidActs').then((m) => ({ default: m.BuyModal })), () => usePaidOpen((s) => s.open))
 export const ConfirmModal = lazyHost(() => import('./ConfirmModal').then((m) => ({ default: m.ConfirmModal })), () => useConfirm((s) => s.open))
 export const BuildPicker = lazyHost(() => import('./BuildPicker').then((m) => ({ default: m.BuildPicker })), () => useBuildPicker((s) => s.open))
+/** «Визуалы под…»: набор мода Millida для сборки (ссылка «Под PvP» на плашке лобби и строка в настройках). */
+export const VisualsPicker = lazyHost(() => import('./VisualsPicker').then((m) => ({ default: m.VisualsPicker })), () => useVisuals((s) => !!s.picker))
 export const PackKeyHost = lazyHost(() => import('./PackKeyHost').then((m) => ({ default: m.PackKeyHost })), () => usePackKey((s) => !!s.slug))
 export const PackCodeHost = lazyHost(() => import('./PackCodeHost').then((m) => ({ default: m.PackCodeHost })), () => usePackCode((s) => s.open))
 export const DepPlanModal = lazyHost(() => import('./DepPlanModal').then((m) => ({ default: m.DepPlanModal })), () => useDepPlan((s) => s.open))

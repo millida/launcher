@@ -480,6 +480,45 @@ pub(crate) fn blame(text: &str) -> Blame {
     }
 }
 
+fn crash_blame(evidence: &Evidence, text: &str, cause: &str) -> Blame {
+    let report = evidence.iter().find(|(name, _)| *name == "crash-reports");
+    let mut result = blame(report.map(|(_, report)| report.as_str()).unwrap_or(text));
+    if server_list_encoding_error(cause)
+        || evidence.iter().any(|(name, _)| *name == "hs_err_pid")
+    {
+        result.own = false;
+        result.skin = false;
+    }
+    result
+}
+
+fn server_list_encoding_error(cause: &str) -> bool {
+    cause.contains("UTFDataFormatException: malformed input around byte")
+}
+
+pub(super) fn restore_server_list_quarantine(profile: &str) -> Result<(), String> {
+    let Ok(quarantined_at) = std::fs::metadata(quarantine_file(profile)).and_then(|m| m.modified()) else { return Ok(()) };
+    if server_list_quarantine_matches(&profile_dir(profile), quarantined_at) {
+        lift_millida_mod_quarantine(profile)?;
+    }
+    Ok(())
+}
+
+fn server_list_quarantine_matches(game_dir: &Path, quarantined_at: std::time::SystemTime) -> bool {
+    let Ok(entries) = std::fs::read_dir(game_dir.join("logs")) else { return false };
+    let snapshot = entries.flatten().filter_map(|entry| {
+        let name = entry.file_name();
+        let name = name.to_str()?;
+        if !name.starts_with(CRASH_SNAPSHOT_PREFIX) || !name.ends_with(".log") {
+            return None;
+        }
+        let delay = entry.metadata().ok()?.modified().ok()?.duration_since(quarantined_at).ok()?;
+        (delay <= std::time::Duration::from_secs(15)).then(|| (delay, entry.path()))
+    }).min_by_key(|(delay, _)| *delay);
+    snapshot.and_then(|(_, path)| read_log_file(&path))
+        .is_some_and(|text| server_list_encoding_error(&super::crashcause::crash_cause(&text)))
+}
+
 /// A mod the loader refused to load. `wrong_version` — the unmet requirement is
 /// the game itself, i.e. the jar is built for another version; `old_loader` —
 /// it is the loader, so the build's loader is older than the mod needs.
@@ -496,8 +535,12 @@ pub(crate) struct ModFault {
 /// is the only place the player learns WHICH jar to update — the lines are read
 /// by `crashcause::loader_findings`, the single parser of loader refusals.
 pub(crate) fn mod_faults(text: &str) -> Vec<ModFault> {
+    mod_faults_from(super::crashcause::loader_findings(text))
+}
+
+fn mod_faults_from(findings: Vec<super::crashcause::LoaderFinding>) -> Vec<ModFault> {
     let mut out: Vec<ModFault> = vec![];
-    for finding in super::crashcause::loader_findings(text) {
+    for finding in findings {
         let super::crashcause::LoaderFinding::Requires { by, dep, .. } = finding else { continue };
         if out.iter().any(|f| f.name == by.name) {
             continue;
@@ -629,6 +672,12 @@ fn app_control_blocked(low: &str) -> bool {
         l.contains("unsatisfiedlinkerror")
             && (l.contains("политика управления приложениями заблокировала") || l.contains("application control policy has blocked"))
     })
+}
+
+const HEAP_EXHAUSTION_MARKERS: [&str; 3] = ["outofmemoryerror", "java heap space", "gc overhead limit exceeded"];
+
+fn java_heap_exhausted(low: &str) -> bool {
+    HEAP_EXHAUSTION_MARKERS.iter().any(|m| low.contains(m))
 }
 
 const VIDEO_MEMORY_MARKERS: [&str; 3] = ["gpuoutofmemoryexception", "gl_out_of_memory", "opengl driver has encountered an out of memory"];
@@ -788,7 +837,9 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         .then(|| problematic_frame(text))
         .flatten()
         .and_then(|f| gpu_driver_vendor(&f));
-    let faults = mod_faults(text);
+    let findings = super::crashcause::loader_findings(text);
+    let missing_minecraft = findings.contains(&super::crashcause::LoaderFinding::MissingMinecraft);
+    let faults = mod_faults_from(findings);
     let wrong_game = wrong_game_files(text);
     let verdict = |reason: String, kind: &'static str| CrashVerdict {
         reason,
@@ -804,7 +855,7 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         (APP_CONTROL_REASON, "app_control")
     } else if video_memory_exhausted(&low) {
         (VIDEO_MEMORY_REASON, "gpu_memory")
-    } else if low.contains("outofmemoryerror") || low.contains("out of memory") {
+    } else if java_heap_exhausted(&low) {
         ("Не хватило оперативной памяти. Добавь ОЗУ в настройках сборки.", "oom")
     } else if low.contains("unsupportedclassversionerror") || low.contains("class file version") || low.contains("compiled by a more recent version of the java") {
         ("Нужна другая версия Java для этой сборки.", "java_version")
@@ -816,6 +867,8 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         return verdict(driver_crash_reason(vendor), kind);
     } else if fatal_jvm {
         ("Java аварийно завершилась. Отчёт hs_err_pid лежит в папке сборки — пришли его в поддержку.", "jvm_fatal")
+    } else if missing_minecraft {
+        ("Загрузчик не нашёл Minecraft. Нажми «Починить сборку», чтобы проверить файлы игры.", "corrupt_files")
     } else if super::crashfix::renderer_missing(&low) {
         (super::crashfix::RENDERER_MISSING_REASON, "missing_renderer")
     } else if !faults.is_empty() {
@@ -1969,7 +2022,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
         if crashed {
             let verdict = crash_verdict(&log_text);
             let (mut reason, tail, mut kind) = (verdict.reason, verdict.tail, verdict.kind);
-            let Blame { skin: skin_blamed, own: own_blamed, others } = blame(&log_text);
+            let Blame { skin: skin_blamed, own: own_blamed, others } = crash_blame(&evidence, &log_text, &verdict.cause);
             let java_damaged = (corrupted_class_library(&log_text) || runtime_data_missing(&log_text)) && java_replaceable(&early_java);
             if java_damaged {
                 let (repair_app, bin) = (app2.clone(), early_java.clone());
@@ -2569,6 +2622,20 @@ java.lang.IllegalStateException: true
         }
     }
 
+    #[test]
+    fn quarantine_uses_the_crash_report_instead_of_earlier_errors() {
+        let earlier = "[Render thread/ERROR]: Millida error\njava.lang.IllegalStateException: handled\n\tat net.millida.mod.Renderer.render(Renderer.java:1)";
+        let foreign = "---- Minecraft Crash Report ----\nDescription: Rendering\n\njava.lang.IllegalStateException: Sodium\n\tat net.caffeinemc.mods.sodium.Renderer.render(Renderer.java:1)";
+        let own = "---- Minecraft Crash Report ----\nDescription: Rendering\n\njava.lang.IllegalStateException: Millida\n\tat net.millida.mod.Renderer.render(Renderer.java:1)";
+        let foreign_evidence = vec![("logs/latest.log", earlier.into()), ("crash-reports", foreign.into())];
+        let own_evidence = vec![("crash-reports", own.into())];
+        let jvm_evidence = vec![("logs/latest.log", earlier.into()), ("hs_err_pid", "EXCEPTION_ACCESS_VIOLATION".into())];
+        assert!(!crash_blame(&foreign_evidence, &evidence_text(&foreign_evidence), "Sodium").own);
+        assert!(crash_blame(&own_evidence, own, "Millida").own);
+        assert!(!crash_blame(&own_evidence, own, "Caused by: java.io.UTFDataFormatException: malformed input around byte 23").own);
+        assert!(!crash_blame(&jvm_evidence, earlier, "EXCEPTION_ACCESS_VIOLATION").own);
+    }
+
     /// Отказ загрузчика из-за чужого мода не обвиняет наши моды — дословно
     /// из GameCrash 25.09.2026 (Forge 1.20.1, walkers без craftedcore).
     #[test]
@@ -2769,6 +2836,32 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         let diag = super::super::crashfix::diagnose("Test", &v.reason, "", log);
         assert!(!diag.actions.iter().any(|a| a.kind == "set-ram"), "лишняя ОЗУ только отнимает память у системы");
         assert_eq!(crash_verdict("java.lang.OutOfMemoryError: Java heap space").kind, "oom");
+    }
+
+    #[test]
+    fn heap_verdict_needs_the_jvm_own_words() {
+        let cases: &[(&str, bool, &str)] = &[
+            (
+                "[Render thread/WARN] [DistantHorizons/]: Explicit Garbage Collection Disabled. This can cause out of memory crashes.\n\
+                 [Netty Client IO #0/ERROR]: io.netty.handler.codec.DecoderException: java.util.zip.DataFormatException: incorrect data check",
+                false,
+                "Distant Horizons warns about out of memory crashes on every start; the session ended on a disconnect",
+            ),
+            ("java.lang.OutOfMemoryError: Java heap space", true, "the heap really ran out"),
+            ("Exception in thread \"Render thread\" java.lang.OutOfMemoryError: GC overhead limit exceeded", true, "GC thrashing is a heap shortage too"),
+        ];
+        for (log, oom, why) in cases {
+            assert_eq!(crash_verdict(log).kind == "oom", *oom, "log {log:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_mod_mapped_for_another_game_is_named() {
+        let log = "Exception in thread \"main\" java.lang.RuntimeException: Failed to read classTweaker file from mod sodium\n\
+                   Caused by: net.fabricmc.classtweaker.api.ClassTweakerFormatException: line 1: Namespace (intermediary) does not match current runtime namespace (official)";
+        let v = crash_verdict(log);
+        assert_eq!(v.kind, "wrong_mc", "a mod built for another game version must not end as an unknown crash");
+        assert!(v.reason.contains("sodium"), "the player has to learn which mod to replace: {}", v.reason);
     }
 
     #[test]
@@ -3039,6 +3132,19 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("logs")).unwrap();
         dir
+    }
+
+    #[test]
+    fn only_a_matching_server_list_crash_restores_the_quarantined_mod() {
+        let dir = crash_dir("server-list-quarantine");
+        let time = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
+        let snapshot = dir.join("logs/crash-test.log");
+        std::fs::write(&snapshot, "---- Minecraft Crash Report ----\nDescription: Loading NBT\n\njava.io.UTFDataFormatException: malformed input around byte 23").unwrap();
+        assert!(server_list_quarantine_matches(&dir, time));
+        assert!(!server_list_quarantine_matches(&dir, time - std::time::Duration::from_secs(30)));
+        std::fs::write(&snapshot, "---- Minecraft Crash Report ----\nDescription: Rendering\n\njava.lang.NullPointerException\n\tat net.millida.mod.Renderer.render(Renderer.java:1)").unwrap();
+        assert!(!server_list_quarantine_matches(&dir, time));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// OneBlock, 28.09: crash at 19:35:36, relaunch at 19:35:42, share at

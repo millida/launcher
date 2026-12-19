@@ -284,6 +284,10 @@ export function lookOwner(account: Account | null = getAccount()): string {
   return account ? account.id + ':' + account.nick : ''
 }
 
+export function needsMillidaExit(list: Account[], signedIn: boolean): boolean {
+  return signedIn && !list.some((a) => isMillidaKind(a.kind))
+}
+
 export function getMillidaAccount(): Account | null {
   const { list } = useAccounts.getState()
   return list.find((a) => isMillidaKind(a.kind)) || null
