@@ -125,7 +125,7 @@ async fn install_catalog_file_job(
     job.check()?;
 
     let (file_name, file_size) = if kind == "world" {
-        let tmp_dir = data_dir().join("tmp");
+        let tmp_dir = tmp_root();
         std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
         let zip = tmp_dir.join(format!("millida-world-{}.zip", slug));
         let work = tmp_dir.join(format!("millida-world-{}", slug));

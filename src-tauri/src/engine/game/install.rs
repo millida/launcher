@@ -705,7 +705,7 @@ fn installer_main_class(installer: &Path) -> Option<String> {
 async fn take_over_mojmaps(step: &MojmapsStep, dest: &Path, installer: &Path, name: &str) -> Option<(PathBuf, std::ffi::OsString)> {
     download_checked(&step.url, dest, Some(Sum::Sha1(&step.sha1)), step.size).await.ok()?;
     // The replacement install_profile.json goes to the launcher temp folder (data/tmp) and is put before the installer in the classpath.
-    let dir = data_dir().join("tmp").join(format!("{}-profile", name));
+    let dir = tmp_root().join(format!("{}-profile", name));
     let _ = std::fs::remove_dir_all(&dir);
     let written = std::fs::create_dir_all(&dir).is_ok() && write_json_atomic(&dir.join("install_profile.json"), &step.profile).is_ok();
     let classpath = if written { std::env::join_paths([super::ansi_safe_path(&dir), super::ansi_safe_path(installer)]).ok() } else { None };
@@ -1135,20 +1135,25 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
 
     let java: Node<PathBuf> = {
         let (app, meta) = (app.clone(), meta.clone());
+        let (loader, loader_version) = (ask.loader.clone(), ask.loader_version.clone());
         graph.spawn("java", "java", Some((0.0, 60.0)), async move {
             let pick = java_pick.get().await?;
             let m = meta.get().await?;
             work_begins();
             let major = m.plan.java_major;
+            let old_modlauncher = major == 8 && runs_on_old_modlauncher(&loader, &m.vid, loader_version.as_deref());
+            let too_new = |j: &PathBuf| old_modlauncher && java8_newer_than(j, OLD_MODLAUNCHER_LAST_JAVA8);
             if mode == Mode::Check {
                 return match pick.and_then(|j| java_fits_quietly(j, major)) {
-                    Some(j) => Ok(j),
-                    None => java_present_for(major, &m.vid).ok_or_else(|| NOT_READY.to_string()),
+                    Some(j) if !too_new(&j) => Ok(j),
+                    _ if old_modlauncher => java8_upto_present(OLD_MODLAUNCHER_LAST_JAVA8, &m.vid).ok_or_else(|| NOT_READY.to_string()),
+                    _ => java_present_for(major, &m.vid).ok_or_else(|| NOT_READY.to_string()),
                 };
             }
             match pick.and_then(|j| java_fits(&app, j, major, &m.vid)) {
-                Some(j) => Ok(j),
-                None => ensure_java_for(&app, major, &m.vid).await,
+                Some(j) if !too_new(&j) => Ok(j),
+                _ if old_modlauncher => ensure_java8_upto(&app, OLD_MODLAUNCHER_LAST_JAVA8, &m.vid).await,
+                _ => ensure_java_for(&app, major, &m.vid).await,
             }
         })
     };
@@ -1572,7 +1577,7 @@ async fn forge_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: O
             for (inst_url, name) in &installers {
                 // Name carries the build, otherwise one installer file would
                 // be reused for every build.
-                let inst = data_dir().join("tmp").join(format!("{}-installer.jar", name));
+                let inst = tmp_root().join(format!("{}-installer.jar", name));
                 // The installer is executed by a JVM, so it is only accepted
                 // with the maven-published sha1.
                 // The hash comes from the built-in table (loader_sums.rs) or from maven. Without a hash we do not run the installer.

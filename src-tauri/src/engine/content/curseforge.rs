@@ -635,12 +635,12 @@ async fn cf_install_world_job(app: &AppHandle, job: &Job, mod_id: u32, profile: 
         return Err("Файл карты не в формате zip — поставь его вручную".into());
     }
     let sha1 = cf_sha1(&file);
-    let tmp = data_dir().join("tmp").join(format!("cfworld-{}-{}.zip", mod_id, fid));
+    let tmp = tmp_root().join(format!("cfworld-{}-{}.zip", mod_id, fid));
     job.rename(&fname);
     job.emit(app, 35.0, &format!("Скачиваем {}…", fname));
     let dl = cf_download_cancellable(&file, &fname, &tmp, Some(job.cancel_flag())).await
         .map_err(|e| format!("Не скачалась карта: {}", e))?;
-    let ex = data_dir().join("tmp").join(format!("cfworld-{}", mod_id));
+    let ex = tmp_root().join(format!("cfworld-{}", mod_id));
     job.check()?;
     job.emit(app, 65.0, "Распаковываем…");
     let meta = cf_get(&format!("v1/mods/{}", mod_id), &[]).await.ok();
@@ -810,13 +810,13 @@ async fn cf_install_modpack_job(app: &AppHandle, job: &Job, mod_id: u32, file_id
     let file = &file;
     let fid = file["id"].as_u64().unwrap_or(0);
     let fname = safe_file_name(file["fileName"].as_str().unwrap_or("pack.zip"))?;
-    let tmp = data_dir().join("tmp").join(format!("cf-{}-{}.zip", mod_id, fid));
+    let tmp = tmp_root().join(format!("cf-{}-{}.zip", mod_id, fid));
     job.emit(app, 15.0, "Скачиваем сборку…");
     let _ = std::fs::remove_file(&tmp);
     cf_download_cancellable(file, &fname, &tmp, Some(job.cancel_flag())).await
         .map_err(|e| format!("Не скачался архив сборки: {}", e))?;
     job.check()?;
-    let ex = data_dir().join("tmp").join(format!("cf-{}", mod_id));
+    let ex = tmp_root().join(format!("cf-{}", mod_id));
     let _ = std::fs::remove_dir_all(&ex);
     std::fs::create_dir_all(&ex).map_err(|e| e.to_string())?;
     unzip_to(&tmp, &ex)?;

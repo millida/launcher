@@ -194,14 +194,14 @@ async fn install_content_job(app: &AppHandle, job: &Job, req: &CatalogInstallReq
             return Err("Файл карты не в формате zip — поставь его вручную".into());
         }
         let tag = tmp_tag(&req.slug);
-        let tmp = data_dir().join("tmp").join(format!("millida-world-{}.zip", tag));
+        let tmp = tmp_root().join(format!("millida-world-{}.zip", tag));
         download_checked_cancellable(&r.url, &tmp, r.sum(), size, Some(job.cancel_flag()))
             .await
             .map_err(|e| if e == CANCELLED { e } else { format!("Не скачалась карта: {}", e) })?;
         job.check()?;
         job.emit(app, 80.0, "Переносим мир…");
         let saves = profile_dir(&req.profile).join("saves");
-        let ex = data_dir().join("tmp").join(format!("millida-world-{}", tag));
+        let ex = tmp_root().join(format!("millida-world-{}", tag));
         let placed = place_world_from_zip(&saves, &tmp, &ex, &req.title);
         let _ = std::fs::remove_file(&tmp);
         let folder = placed?;
@@ -251,7 +251,7 @@ async fn install_pack_job(app: &AppHandle, job: &Job, req: &CatalogInstallReq) -
         return Err("Файл сборки не в формате zip или mrpack".into());
     }
     let tag = tmp_tag(&req.slug);
-    let tmp = data_dir().join("tmp").join(format!("millida-pack-{}-{}", tag, fname));
+    let tmp = tmp_root().join(format!("millida-pack-{}-{}", tag, fname));
     job.check()?;
     job.emit(app, 10.0, &format!("Скачиваем {}…", fname));
     download_checked_cancellable(&r.url, &tmp, r.sum(), Some(r.size).filter(|s| *s > 0), Some(job.cancel_flag()))

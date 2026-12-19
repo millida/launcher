@@ -25,6 +25,8 @@ const MAX_REQUESTS: usize = 2000;
 const MERGE_GAP: u64 = 1 << 20;
 const GROUP_CAP: u64 = 64 << 20;
 const RANGE_TRIES: u32 = 3;
+const SPAN_STALL: std::time::Duration = std::time::Duration::from_secs(20);
+const PROGRESS_FLOOR: u64 = 1 << 20;
 /// New addresses one span may ask for after the storage refused the old one (pack_link).
 const RENEWALS: u32 = 2;
 /// A span the storage refused: the signed address ran out, not the data.
@@ -422,7 +424,10 @@ async fn fetch_span_once(target: &SpanTarget<'_>, url: &str, group: &Group, have
     let from = group.from + have;
     // Requests a part of the archive (Range header) from an address that already passed the check.
     let req = client().get(url).header(reqwest::header::RANGE, format!("bytes={}-{}", from, group.to - 1));
-    let resp = or_pause(req.send(), cancel).await?.map_err(|e| net_err(&e))?;
+    let resp = or_pause(tokio::time::timeout(SPAN_STALL, req.send()), cancel)
+        .await?
+        .map_err(|_| "storage does not answer".to_string())?
+        .map_err(|e| net_err(&e))?;
     if !(target.allow)(resp.url().as_str()) {
         return Err("хранилище перенаправило на чужой адрес".into());
     }
@@ -448,7 +453,11 @@ async fn fetch_span_once(target: &SpanTarget<'_>, url: &str, group: &Group, have
     let mut file = std::fs::OpenOptions::new().append(true).open(dest).map_err(|e| io_fail("Обновление", dest, &e))?;
     let mut got = 0u64;
     let mut resp = resp;
-    while let Some(chunk) = or_pause(resp.chunk(), cancel).await?.map_err(|e| format!("обрыв загрузки ({})", net_err(&e)))? {
+    while let Some(chunk) = or_pause(tokio::time::timeout(SPAN_STALL, resp.chunk()), cancel)
+        .await?
+        .map_err(|_| "connection to storage went quiet".to_string())?
+        .map_err(|e| format!("обрыв загрузки ({})", net_err(&e)))?
+    {
         got += chunk.len() as u64;
         if got > want {
             return Err("хранилище прислало больше, чем просили".into());
@@ -464,7 +473,7 @@ async fn fetch_span_once(target: &SpanTarget<'_>, url: &str, group: &Group, have
 }
 
 /// A cut connection continues from the bytes already on disk, so one file of hundreds of megabytes survives a poor
-/// line. Only tries that brought nothing are counted: a slow download that keeps moving is not a failing one.
+/// line. Only tries that brought next to nothing are counted: a slow download that keeps moving is not a failing one.
 async fn fetch_span(target: &SpanTarget<'_>, group: &Group, job: &Job, on: &(dyn Fn(u64) + Send + Sync)) -> Result<(), String> {
     // All groups share one span file: the previous group's bytes must not pass for this one's.
     std::fs::File::create(target.file).map_err(|e| io_fail("Обновление", target.file, &e))?;
@@ -496,7 +505,8 @@ async fn fetch_span(target: &SpanTarget<'_>, group: &Group, job: &Job, on: &(dyn
             Err(e) if e == SHIELD_CACHE_MISS || e.contains("вместо куска") || e.contains("не тот кусок") || e.contains("чужой адрес") => return Err(e),
             Err(e) => e,
         };
-        tries = if span_bytes_on_disk(target.file)? > have { 1 } else { tries + 1 };
+        let moved = span_bytes_on_disk(target.file)?.saturating_sub(have);
+        tries = if moved >= PROGRESS_FLOOR.min(want / 16).max(1) { 1 } else { tries + 1 };
         if tries >= RANGE_TRIES {
             return Err(why);
         }
@@ -1093,7 +1103,8 @@ mod tests {
             (&[CutAfter(0), CutAfter(0)], true, 3, "a connection that drops at once is tried again"),
             (&[Status(502), Status(502), Status(502)], false, 3, "three tries with nothing: the whole archive takes over"),
             (&[CutAfter(0), CutAfter(0), CutAfter(0)], false, 3, "three cuts with nothing: the whole archive takes over"),
-            (&[CutAfter(1000), Status(502), CutAfter(1000), Status(502)], true, 5, "bytes that arrived give the attempts back"),
+            (&[CutAfter(10_000), Status(502), CutAfter(10_000), Status(502)], true, 5, "bytes that arrived give the attempts back"),
+            (&[CutAfter(500), CutAfter(500), CutAfter(500)], false, 3, "a trickle that never gets anywhere hands over to the whole archive"),
             (&[Status(200)], false, 1, "a storage that ignores Range cannot be helped by asking again"),
             (&[Status(416)], false, 1, "a refused range cannot be helped by asking again"),
         ];

@@ -6,6 +6,7 @@ import { cleanOldLogs, diskUsage } from '../ipc/modTools'
 import { apiErrorText } from '../lib/apiError'
 import { showToast } from '../state/ui'
 import { t, useT } from '../i18n'
+import { explainFolderFailure } from '../lib/folderOpen'
 
 /** Байты по-человечески: КБ, МБ, ГБ. */
 export function bytesText(b: number): string {
@@ -111,7 +112,7 @@ export function DiskUsage() {
                     ) : null}
                   </dl>
                   <div className="s2-disk-acts">
-                    <button className="btn sm secondary" onClick={() => void openProfileFolder(b.name)}>
+                    <button className="btn sm secondary" onClick={() => void openProfileFolder(b.name).catch(explainFolderFailure)}>
                       {t('Открыть папку')}
                     </button>
                     <button className="btn sm ghost" disabled={!!busy || !b.oldLogs} onClick={() => clean(b.name)}>

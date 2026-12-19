@@ -19,6 +19,7 @@ const PRE_LAUNCH_LIMIT: Duration = Duration::from_secs(120);
 /// Variables that would carry JVM options past the argument filter, preload code into Java, or
 /// overwrite what the launcher passes to the game itself.
 const ENV_DENIED: [&str; 6] = ["JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH", "LD_PRELOAD", "LD_AUDIT"];
+const INHERITED_JVM_OPTIONS: [&str; 3] = ["JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS"];
 const ENV_DENIED_PREFIXES: [&str; 2] = ["MILLIDA_", "DYLD_"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,14 +266,18 @@ pub(crate) fn run_post_exit(h: &LaunchHooks, game_dir: &Path, profile: &str) {
 /// The game command starts through the wrapper when one is set: `wrapper args… java …`.
 pub(crate) fn game_command(h: &LaunchHooks, java: &Path) -> Command {
     let parts = split_command(&h.wrapper);
-    match parts.split_first() {
+    let mut cmd = match parts.split_first() {
         Some((program, args)) => {
             let mut cmd = Command::new(program);
             cmd.args(args).arg(java);
             cmd
         }
         None => Command::new(java),
+    };
+    for name in INHERITED_JVM_OPTIONS {
+        cmd.env_remove(name);
     }
+    cmd
 }
 
 pub(crate) fn apply_env(h: &LaunchHooks, cmd: &mut Command) {
@@ -284,6 +289,15 @@ pub(crate) fn apply_env(h: &LaunchHooks, cmd: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_game_does_not_inherit_jvm_options_from_the_system() {
+        let cmd = game_command(&LaunchHooks::default(), Path::new("java"));
+        let removed: Vec<String> = cmd.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().to_string()).collect();
+        for name in INHERITED_JVM_OPTIONS {
+            assert!(removed.iter().any(|k| k.eq_ignore_ascii_case(name)), "{name} из окружения Windows ломал запуск: -Xmx512M против -Xms лаунчера");
+        }
+    }
 
     #[test]
     fn commands_split_without_a_shell() {

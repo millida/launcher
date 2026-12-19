@@ -161,6 +161,7 @@ import { t, tx, useT } from '../i18n'
 import { LaunchHooksBlock } from '../components/build/LaunchHooksBlock'
 import { noted } from '../lib/noted'
 import { versionAtLeast } from '../lib/promoServers'
+import { explainFolderFailure } from '../lib/folderOpen'
 
 /// Имя сборки в тексте ошибки — личное.
 const maskBuild = (e: unknown, name: string | null | undefined) =>
@@ -2070,7 +2071,7 @@ export function InstancePage() {
                       { id: 'export', label: t('Экспорт в .mrpack'), icon: 'i-download', onPick: runExport },
                       { id: 'export-other', label: t('Экспорт для других лаунчеров'), icon: 'i-download', onPick: () => setExportOpen(true) },
                       { id: 'template', label: t('Сохранить как шаблон'), icon: 'i-copy', onPick: saveTemplate },
-                      { id: 'folder', label: t('Открыть папку сборки'), icon: 'i-folder', onPick: () => (hasTauri() ? void openProfileFolder(profile!) : showToast(t('Доступно в приложении'))) },
+                      { id: 'folder', label: t('Открыть папку сборки'), icon: 'i-folder', onPick: () => (hasTauri() ? void openProfileFolder(profile!).catch(explainFolderFailure) : showToast(t('Доступно в приложении'))) },
                     ].filter(Boolean) as ContextItem[]
                   }
                 />
@@ -3064,7 +3065,7 @@ export function InstancePage() {
                   className="btn sm secondary"
                   id="bsFolder"
                   onClick={() => {
-                    if (hasTauri()) openProfileFolder(profile!)
+                    if (hasTauri()) openProfileFolder(profile!).catch(explainFolderFailure)
                     else showToast(t('Папка (демо)'))
                   }}
                 >

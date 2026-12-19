@@ -188,7 +188,7 @@ export function BuildMenuItems({
         {t('Настройки')}
       </button>
       {hasTauri() && !guarded ? (
-        <button role="menuitem" data-track="build_folder" onClick={() => (onClose(), void openProfileFolder(name).catch(() => {}))}>
+        <button role="menuitem" data-track="build_folder" onClick={() => (onClose(), void openProfileFolder(name).catch(explainFolderFailure))}>
           <Icon id="i-mo-folder" />
           {t('Папка')}
         </button>

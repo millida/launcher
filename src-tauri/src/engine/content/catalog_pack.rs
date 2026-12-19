@@ -265,7 +265,7 @@ async fn fetch_pack(app: &AppHandle, job: &Job, slug: &str, review: bool, reuse:
         return Err("У сборки нет контрольной суммы — ставить такой архив нельзя".into());
     }
 
-    let tmp_dir = data_dir().join("tmp");
+    let tmp_dir = tmp_root();
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
     let archive = tmp_dir.join(format!("pack-{}.zip", slug));
     let unpacked = tmp_dir.join(format!("pack-{}", slug));
@@ -298,7 +298,7 @@ async fn fetch_pack(app: &AppHandle, job: &Job, slug: &str, review: bool, reuse:
     }
 
     /*
-     * Первая установка идёт по оглавлению архива: файлы, что уже лежат в общем
+     * Установка (и обновление, что не собралось по частям) идёт по оглавлению архива: файлы, что уже лежат в общем
      * складе, не качаются, остальные приходят несколькими запросами сразу и
      * проверяются на лету. Любая заминка отдаёт установку целому архиву. Выключатель
      * для поддержки: настройка m-pack-index = 0.
@@ -306,7 +306,7 @@ async fn fetch_pack(app: &AppHandle, job: &Job, slug: &str, review: bool, reuse:
     let idx_staging = tmp_dir.join(format!("pack-{}.idx", slug));
     let idx_marker = tmp_dir.join(format!("pack-{}.idx-id", slug));
     let started = std::time::Instant::now();
-    if reuse.is_none() && !review && ui_pref("m-pack-index").as_deref() != Some("0") {
+    if !review && ui_pref("m-pack-index").as_deref() != Some("0") {
         let archive_id = sha512.to_ascii_lowercase();
         let source = pack_install::IndexSource {
             file_id: &file_id,

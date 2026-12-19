@@ -256,7 +256,7 @@ pub(crate) async fn import_pack_archive(
 ) -> Result<Profile, String> {
     let progress = Progress { app, job };
     progress.step(10.0, "Распаковываем сборку…");
-    let ex = data_dir().join("tmp").join(work);
+    let ex = tmp_root().join(work);
     let _ = std::fs::remove_dir_all(&ex);
     std::fs::create_dir_all(&ex).map_err(|e| e.to_string())?;
     unzip_to(archive, &ex).map_err(|e| format!("Не удалось распаковать: {}", e))?;

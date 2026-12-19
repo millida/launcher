@@ -317,7 +317,7 @@ fn world_root(dir: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn import_world_zip(profile: &str, archive: &Path) -> Result<WorldInfo, String> {
-    let tmp = data_dir().join("tmp").join("world-import");
+    let tmp = tmp_root().join("world-import");
     // Temporary unpack folder for an imported world, inside data/tmp of the launcher.
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
