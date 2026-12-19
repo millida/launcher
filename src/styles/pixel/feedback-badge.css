@@ -1,0 +1,15 @@
+/*
+ * Feedback reward badge in the sidebar. Kept out of feedback.css so the rarely
+ * opened modal styles stay in its lazy chunk instead of the startup CSS.
+ */
+:root .lb-btn.lb-fb { position: relative; background: var(--m-accent); }
+:root .lb-btn.lb-fb:hover { filter: brightness(1.1); }
+:root .lb-btn.lb-fb.has-gift { animation: lb-fb-pulse 1.6s var(--m-ease-smooth) infinite; }
+@keyframes lb-fb-pulse { 50% { filter: brightness(1.18); } }
+.lb-fb-gift {
+  position: absolute; right: 3px; bottom: 3px; padding: 2px 4px 3px;
+  font: 900 11px/1 var(--m-font); color: #06200e; background: #7dd3fc; clip-path: var(--px-4);
+}
+@media (prefers-reduced-motion: reduce) { :root .lb-btn.lb-fb.has-gift { animation: none; } }
+
+.lb-fb:focus-visible { outline: 2px solid #fff; }

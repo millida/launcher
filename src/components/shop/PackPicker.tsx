@@ -18,6 +18,8 @@ import {
   type PickOption,
   type PackNeed,
 } from './packNeed'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 const nf = (n: number) => n.toLocaleString(intlTag())
 
@@ -63,8 +65,8 @@ export function PackPicker({ day, busy, onBuy }: { day: ShopDay; busy: string; o
   }
 
   return createPortal(
-    <div className="modal-bg open vis pp-bg" onClick={close}>
-      <div className="modal pp" role="dialog" aria-label={t('Выбор пакета')} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-bg open vis pp-bg" {...backdropClose(close)}>
+      <div className="modal pp" role="dialog" aria-label={t('Выбор пакета')} {...stopClick()}>
         <ModalX onClick={close} />
         <div className="pp-head">
           <b className="pp-title">{t('Сколько рубинов взять')}</b>

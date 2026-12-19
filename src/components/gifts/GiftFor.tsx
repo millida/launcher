@@ -16,6 +16,8 @@ import { showToast } from '../../state/ui'
 import { intlTag, useT } from '../../i18n'
 import '../../styles/pixel/shop2.css'
 import './gift-for.css'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 const keyOf = (o: Pick<FriendGiftOffer, 'kind' | 'product'>) => o.kind + ':' + o.product
 
@@ -126,8 +128,8 @@ export function GiftFor() {
   }
 
   return createPortal(
-    <div className="modal-bg open vis pp-bg gfr-bg" onClick={() => !busy && closeGiftFor()}>
-      <div ref={body} className="modal pp gfr" role="dialog" aria-label={t('Подарок для {nick}', { nick: friend.nickname })} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-bg open vis pp-bg gfr-bg" {...backdropClose(() => { if (!busy) closeGiftFor() })}>
+      <div ref={body} className="modal pp gfr" role="dialog" aria-label={t('Подарок для {nick}', { nick: friend.nickname })} {...stopClick()}>
         <ModalX onClick={closeGiftFor} disabled={busy} />
         <div className="pp-head">
           <b className="pp-title">{t('Подарок для {nick}', { nick: friend.nickname })}</b>

@@ -417,9 +417,28 @@ export function NewBuildModal() {
               aria-checked={showAll}
               aria-labelledby="nbSnapLab"
               id="nbSnapshots"
+              tabIndex={0}
               onClick={() => useMcVersionList.getState().setShow(!showAll)}
+              onKeyDown={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault()
+                  useMcVersionList.getState().setShow(!showAll)
+                }
+              }}
             ></span>
-            <span id="nbSnapLab" className="nb2-tgl-lab" onClick={() => useMcVersionList.getState().setShow(!showAll)}>
+            <span
+              id="nbSnapLab"
+              className="nb2-tgl-lab"
+              role="button"
+              tabIndex={0}
+              onClick={() => useMcVersionList.getState().setShow(!showAll)}
+              onKeyDown={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault()
+                  useMcVersionList.getState().setShow(!showAll)
+                }
+              }}
+            >
               {t('Снапшоты, бета, ванилла, Horizon')}
             </span>
           </label>
@@ -489,7 +508,14 @@ export function NewBuildModal() {
               aria-checked={fps && FPS_LOADERS.includes(loader)}
               aria-label={t('Буст FPS')}
               aria-disabled={!FPS_LOADERS.includes(loader)}
+              tabIndex={0}
               onClick={() => FPS_LOADERS.includes(loader) && setFps(!fps)}
+              onKeyDown={(e) => {
+                if ((e.key === ' ' || e.key === 'Enter') && FPS_LOADERS.includes(loader)) {
+                  e.preventDefault()
+                  setFps(!fps)
+                }
+              }}
             ></span>
           </div>
         </div>

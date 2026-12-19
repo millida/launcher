@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { BLOCK_ICONS } from '../lib/icons'
 import { coverGradient, dominantColor } from '../lib/blockColor'
+import { activateOnKey } from '../lib/a11yActions'
 
 function IconCell({ src, on, tint, onPick }: { src: string; on: boolean; tint: boolean; onPick: () => void }) {
   const [color, setColor] = useState<string | null>(null)
@@ -24,9 +25,13 @@ function IconCell({ src, on, tint, onPick }: { src: string; on: boolean; tint: b
   return (
     <div
       className={'icon-cell' + (on ? ' on' : '')}
+      role="button"
+      tabIndex={0}
+      aria-label={src.split('/').pop() || src}
       data-ic={src}
       style={bg ? ({ background: bg, '--cell-color': color } as CSSProperties) : undefined}
       onClick={onPick}
+      onKeyDown={activateOnKey(onPick)}
     >
       <img src={src} alt="" loading="lazy" />
     </div>

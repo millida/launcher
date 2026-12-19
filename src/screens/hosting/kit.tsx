@@ -44,9 +44,32 @@ export function LockBtn({
   )
 }
 
-export function Toggle({ on, busy, onChange }: { on: boolean; busy?: boolean; onChange: (v: boolean) => void }) {
+export function Toggle({
+  on,
+  busy,
+  label,
+  onChange,
+}: {
+  on: boolean
+  busy?: boolean
+  label?: string
+  onChange: (v: boolean) => void
+}) {
   return (
-    <span className={'tgl' + (on ? ' on' : '') + (busy ? ' busy' : '')} onClick={() => !busy && onChange(!on)}></span>
+    <span
+      className={'tgl' + (on ? ' on' : '') + (busy ? ' busy' : '')}
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      aria-disabled={busy || undefined}
+      tabIndex={0}
+      onClick={() => !busy && onChange(!on)}
+      onKeyDown={(e) => {
+        if (e.key !== ' ' && e.key !== 'Enter') return
+        e.preventDefault()
+        if (!busy) onChange(!on)
+      }}
+    ></span>
   )
 }
 
@@ -156,6 +179,7 @@ export function TextField({
     <div className="input sm" style={{ width: width || '220px' }}>
       <input
         value={v}
+        aria-label={placeholder}
         placeholder={placeholder}
         disabled={busy}
         onChange={(e) => setV(e.target.value)}
@@ -191,6 +215,7 @@ export function ApplyField({
       <div className="input sm" style={{ width: width || '220px' }}>
         <input
           value={v}
+          aria-label={placeholder}
           placeholder={placeholder}
           disabled={busy}
           onChange={(e) => setV(e.target.value)}

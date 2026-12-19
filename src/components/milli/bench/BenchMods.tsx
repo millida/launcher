@@ -282,7 +282,14 @@ const Row = memo(function Row({ row, modder, selected, selecting, picked, en, fl
             role="checkbox"
             aria-checked={picked === n ? true : picked ? 'mixed' : false}
             aria-label={t('Выбрать группу')}
+            tabIndex={0}
             onClick={(e) => (e.stopPropagation(), fns.groupSelect(row.ids!))}
+            onKeyDown={(e) => {
+              if (e.key !== ' ' && e.key !== 'Enter') return
+              e.preventDefault()
+              e.stopPropagation()
+              fns.groupSelect(row.ids!)
+            }}
           />
         ) : null}
         <button type="button" className="mbl-gbtn" aria-expanded={!row.collapsed} tabIndex={-1} onClick={() => fns.group(row.group!)}>
@@ -359,9 +366,17 @@ const Row = memo(function Row({ row, modder, selected, selecting, picked, en, fl
       }
       data-id={m.slug}
       data-mlm-diff={back && row.mark ? 'back' : undefined}
+      role="button"
+      tabIndex={0}
       onMouseEnter={(e) => fns.tipShow(target(e.currentTarget))}
       onMouseLeave={fns.tipHide}
       onClick={(e) => (modder && (e.shiftKey || selecting) ? fns.select(m.projectId, e.shiftKey) : fns.open(m))}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== ' ' && e.key !== 'Enter')) return
+        e.preventDefault()
+        if (modder && (e.shiftKey || selecting)) fns.select(m.projectId, e.shiftKey)
+        else fns.open(m)
+      }}
     >
       {row.branch ? <i className="mbl-branch" aria-hidden="true" /> : null}
       <span className="mpc-slot mbl-ic">
@@ -372,7 +387,14 @@ const Row = memo(function Row({ row, modder, selected, selecting, picked, en, fl
             role="checkbox"
             aria-checked={selected}
             aria-label={t('Выбрать')}
+            tabIndex={0}
             onClick={(e) => (e.stopPropagation(), fns.select(m.projectId, e.shiftKey))}
+            onKeyDown={(e) => {
+              if (e.key !== ' ' && e.key !== 'Enter') return
+              e.preventDefault()
+              e.stopPropagation()
+              fns.select(m.projectId, e.shiftKey)
+            }}
           />
         ) : null}
         {m.pinned && !locked ? (

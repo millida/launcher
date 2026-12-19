@@ -335,3 +335,10 @@ span.tb-rubies { cursor: default; }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .lb-gift-card, .lb-gift-art { animation: none; } }
+
+.tb-back:focus-visible,
+.tb-icon:focus-visible,
+button.tb-rubies:focus-visible,
+.topbar .account:focus-visible,
+:is(.topbar.is-lobby, .lb-me) .lb-btn:focus-visible,
+.lb-quick-tg:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }

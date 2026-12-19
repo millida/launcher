@@ -9,6 +9,7 @@ import { showToast } from '../state/ui'
 import { openFolderAction } from '../lib/savedFile'
 import { t, useT } from '../i18n'
 import { useLightbox } from './lightboxStore'
+import { stopClick } from '../lib/a11yActions'
 
 const MIN_SCALE = 1
 const MAX_SCALE = 6
@@ -116,7 +117,7 @@ export function ImageLightbox() {
       {...backdropClose(close)}
       onWheel={(e) => zoomTo(scale * (e.deltaY < 0 ? STEP : 1 / STEP))}
     >
-      <div className="lightbox-top" onClick={(e) => e.stopPropagation()}>
+      <div className="lightbox-top" {...stopClick()}>
         <div className="lightbox-bar">
           <button className="lightbox-btn" aria-label={t('Отдалить')} onClick={() => zoomTo(scale / STEP)}>
             <Icon id="i-minus" />

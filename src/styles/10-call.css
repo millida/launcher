@@ -106,3 +106,7 @@
   .call-ring-card::before{animation:none}
   .call-dock,.call-ring-card{animation:none}
 }
+
+.btn.call-start:focus-visible,
+.tb-btn.call-start:focus-visible,
+.msg-call:focus-visible{outline:var(--m-focus);outline-offset:2px}

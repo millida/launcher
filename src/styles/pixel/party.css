@@ -367,3 +367,16 @@
 /* Ссылка скопирована — успех, не ошибка: зелёный текст с галочкой на тихой подложке. */
 :root .pim-link.is-done { color: var(--m-success); background: var(--m-success-soft); box-shadow: none; }
 :root .pim-link.is-done:hover { background: var(--m-success-soft); }
+
+.party-add:focus-visible,
+.lobby-row .play-col .party-leave:focus-visible,
+.party-tag.pick.on:focus-visible,
+.lchip-here button:focus-visible,
+.lchip-co .lchip-seek:focus-visible { outline: 2px solid var(--m-fg); outline-offset: -2px; }
+.party-pop button:focus-visible,
+.party-open:focus-visible:not(:disabled),
+.party-tag.pick:focus-visible:not(.on):not(:disabled) { outline: 2px solid var(--m-accent); outline-offset: -2px; }
+:root .lchip.lchip-cancel:focus-visible,
+:root .lchip.lchip-quick:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+:root .pim-link.is-done:focus-visible { outline: 2px solid var(--m-success); outline-offset: -2px; }
+.party-add:focus-visible + .party-add-label { opacity: 1; margin-top: 0; }

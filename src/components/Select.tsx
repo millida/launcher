@@ -120,6 +120,7 @@ export function Select({
           <input
             autoFocus
             value={q}
+            aria-label={t('Поиск')}
             placeholder={t('Поиск')}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {

@@ -10,6 +10,7 @@ import { radioOn, useMusic } from '../state/music'
 import { BugPx } from './BugPx'
 import { GearPx } from './GearPx'
 import { FEEDBACK_SHARDS, feedbackRewardReady } from './feedbackStatus'
+import { activateOnKey } from '../lib/a11yActions'
 
 // Окно отзыва открывают редко: его код — отдельный чанк.
 const FeedbackModal = lazy(() => import('./Feedback').then((m) => ({ default: m.FeedbackModal })))
@@ -222,11 +223,14 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
           <div
             className="lb-btn lb-acc account"
             role="button"
+            tabIndex={0}
             aria-label={t('Аккаунты')}
+            aria-expanded={menuOpen}
             data-track="nav_accounts"
             data-private
             ref={chipRef}
             onClick={() => setMenuOpen((v) => !v)}
+            onKeyDown={activateOnKey(() => setMenuOpen((v) => !v))}
           >
             <span className={'ava' + (plusActive ? ' is-plus' : '')}>
               <Head

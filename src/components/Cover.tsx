@@ -31,6 +31,7 @@ export function Cover({ url }: { url?: string | null }) {
     <img
       className={block ? 'cover-img block' : 'cover-img'}
       src={url}
+      alt=""
       loading="lazy"
       style={bg ? { background: bg } : undefined}
     />

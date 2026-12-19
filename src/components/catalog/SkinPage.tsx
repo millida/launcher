@@ -15,6 +15,7 @@ import { Back } from './ItemPage'
 import { dropItem, openItem } from './itemStore'
 import { skinTagLabel, useSkinTag } from './skinTag'
 import { useLocale, useT } from '../../i18n'
+import { activateOnKey } from '../../lib/a11yActions'
 
 /*
  * Страница скина (владелец 10.10.2026: «внутри просто полная хуйня»): фигура в 3D —
@@ -203,7 +204,18 @@ export function SkinPage({ k }: { k: SkinTile }) {
           <h2 className="sk-h2">{t('Похожие скины')}</h2>
           <div className="mr-skingrid">
             {related.map((r, i) => (
-              <article key={r.id} className="card mr-skin" data-track="row_open" data-kind="skin" data-id={r.id} data-pos={i} onClick={() => openItem({ kind: 'skin', skin: r })}>
+              <article
+                key={r.id}
+                className="card mr-skin"
+                role="button"
+                tabIndex={0}
+                data-track="row_open"
+                data-kind="skin"
+                data-id={r.id}
+                data-pos={i}
+                onClick={() => openItem({ kind: 'skin', skin: r })}
+                onKeyDown={activateOnKey(() => openItem({ kind: 'skin', skin: r }))}
+              >
                 <span className="mr-skin-art" aria-hidden="true">
                   <img src={r.renderUrl} alt="" loading="lazy" draggable={false} />
                 </span>

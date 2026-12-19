@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { api, hasMillidaAccount } from '../lib/api'
 import { FEEDBACK_WEEK_MS, rewardOpensAt, rewardReady } from '../lib/feedbackReward'
 import { getMillidaAccount } from '../state/accounts'
-// Значок «+50» (.lb-fb-gift) рисуется в боковой панели, поэтому стили отзыва остаются в стартовом бандле.
-import '../styles/pixel/feedback.css'
+// Only the sidebar badge styles are needed at startup; the modal styles stay with the lazy Feedback chunk.
+import '../styles/pixel/feedback-badge.css'
 
 // Статус награды за отзыв и значок «+50» в боковой панели. Само окно отзыва (Feedback.tsx)
 // открывается редко и грузится отдельным чанком; этот файл остаётся в стартовом бандле.

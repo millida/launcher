@@ -273,8 +273,8 @@ export function useModAction(h: ModHit, game?: string | null, kind?: string) {
     installReviewCandidate(h.packSlug, h.title || h.packSlug, h.packCandidate.version)
   }
 
-  const onRow = (e: React.MouseEvent<HTMLElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return
+  const onRow = (e?: React.MouseEvent<HTMLElement>) => {
+    if (e && (e.target as HTMLElement).closest('button')) return
     if (h.section && h.slug) {
       void openMillidaProject(h.slug, h.section, modTab, h.title)
       return

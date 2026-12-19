@@ -241,3 +241,14 @@
    «картинка на всю ширину» растягивало его на 100% — оставалась одна рука крупным планом
    (владелец 10.10.2026: «съехало»). */
 :root .ph-mt-own .hs-art .an-art .an-art-hero { width: auto; max-width: none; height: 108%; left: 70%; top: 4%; object-fit: contain; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hh-slide,
+  .hh-thumb,
+  .hs-art img { transition: none; }
+  .hh-slide.on .hh-art,
+  .hh-copy,
+  .hh-thumb-bar { animation: none; }
+  .hh-thumb-bar { width: 100%; }
+  .hs-tile:hover .hs-art img { transform: none; }
+}

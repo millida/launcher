@@ -28,6 +28,7 @@ import {
   setLocalSkin,
   setTextureSlim,
 } from '../ipc/commands'
+import { backdropClose } from '../lib/dismiss'
 import type { MsCape, TextureEntry, TextureKind } from '../ipc/commands'
 import { loadMine3d } from '../lib/mine3d'
 import { headLook } from '../lib/headLook'
@@ -153,6 +154,7 @@ import { drawFront, skinCanvas } from '../lib/skinFlat'
 import { noteContextCreated, noteContextLost } from '../lib/gpuLite'
 import { artFit } from '../lib/artFit'
 import { FEED_SORTS, loadFeedSort, saveFeedSort, sortFeed, type FeedSort } from '../lib/feedSort'
+import { stopClick } from '../lib/a11yActions'
 
 interface CatalogSkin {
   key: string
@@ -274,12 +276,12 @@ function CosmeticArt({ item, height, onGiveUp }: { item: CosmeticItem; height: n
     return <span style={{ display: 'block', width: height, height }} />
   }
   if (preview && !gaveUp) {
+    // Новый адрес на каждую попытку: браузер держит неудачу в памяти и по
+    // тому же адресу второй раз в сеть не пойдёт. Перекрашенное (data:) не повторяем.
     return (
       <img
-        // Новый адрес на каждую попытку: браузер держит неудачу в памяти и по
-        // тому же адресу второй раз в сеть не пойдёт. Перекрашенное (data:) не повторяем.
-        src={tries && !preview.startsWith('data:') ? preview + (preview.includes('?') ? '&' : '?') + 'retry=' + tries : preview}
         alt=""
+        src={tries && !preview.startsWith('data:') ? preview + (preview.includes('?') ? '&' : '?') + 'retry=' + tries : preview}
         width={height}
         height={height}
         loading="lazy"
@@ -3432,6 +3434,7 @@ export function Skins({ on }: { on: boolean }) {
     <div className="input sm ch-search">
       <Icon id="i-search" />
       <input
+        aria-label={placeholder}
         placeholder={placeholder}
         value={value}
         onChange={(e) => set(e.target.value)}
@@ -3470,6 +3473,7 @@ export function Skins({ on }: { on: boolean }) {
           <div className="input sm">
             <Icon id="i-link" />
             <input
+              aria-label={t('Ссылка на PNG или ник игрока…')}
               placeholder={t('Ссылка на PNG или ник игрока…')}
               value={importUrl}
               autoFocus
@@ -3931,8 +3935,8 @@ export function Skins({ on }: { on: boolean }) {
       <ShopOverlays s={shop} />
 
       {capeInfo ? (
-        <div className="modal-bg open vis" onClick={() => setCapeInfo(null)}>
-          <div className="modal mw-xs" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-bg open vis" {...backdropClose(() => setCapeInfo(null))}>
+          <div className="modal mw-xs" {...stopClick()}>
             <ModalX onClick={() => setCapeInfo(null)} esc />
             <h3>{capeInfo.name}</h3>
             <div className="cape-info-art">

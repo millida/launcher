@@ -35,6 +35,7 @@ import {
   sourcePlatform,
   versionRange,
 } from './site'
+import { activateOnKey, stopClick } from '../../lib/a11yActions'
 import type { SiteCard, SiteSection } from './site'
 import { BuyBar, NativeBar, PriceMark, nativeKind, usePaidCard } from './PaidActs'
 import { installMillidaItem } from './millidaInstall'
@@ -345,7 +346,7 @@ export function ServerButton({ target, primary }: { target: HostTarget; primary?
       </button>
       {open ? (
         // Портал всплывает по дереву React — клик в окне не должен открыть строку.
-        <span className="mr-host-portal" onClick={(e) => e.stopPropagation()}>
+        <span className="mr-host-portal" {...stopClick()}>
           <HostInstall
             target={target}
             serverId={ctx.kind === 'server' ? ctx.serverId : undefined}
@@ -535,8 +536,8 @@ function useOpen({ card, sec, onOpenPack }: RowProps) {
     const t = window.setTimeout(() => prefetchPack(card.slug), 400)
     return () => window.clearTimeout(t)
   }, [card.slug])
-  return (e: MouseEvent<HTMLElement>) => {
-    if (!rowClickOpens(e)) return
+  return (e?: MouseEvent<HTMLElement>) => {
+    if (e && !rowClickOpens(e)) return
     // Нет её в хабе (платные по подписке, новые) — обычная страница материала.
     if (card.launcherOnly && onOpenPack && onOpenPack(card.slug) !== false) return
     openItem({ kind: 'card', section: sec.slug, card })
@@ -585,11 +586,14 @@ function SiteRowImpl(props: RowProps) {
   return (
     <article
       className={['card mr-row', starrable ? 'has-star' : '', skin ? 'arc2-skin' : card.premium ? 'is-premium' : '', skin ? '' : partnerFrame(card.partner) || (card.ru ? 'px-ru' : '')].filter(Boolean).join(' ')}
+      role="button"
+      tabIndex={0}
       data-track="row_open"
       data-kind={trackKind(card, sec)}
       data-id={card.slug}
       data-pos={props.pos}
       onClick={open}
+      onKeyDown={activateOnKey(open)}
       onPointerEnter={card.launcherOnly && onOpenPackOf(props) ? () => prefetchPack(card.slug) : undefined}
     >
       <span className="mr-icon" aria-hidden="true">
@@ -685,12 +689,15 @@ function SiteGalleryCardImpl(props: RowProps) {
     <CompactCtx.Provider value={true}>
       <article
         className={['card mr-gal', shot || live ? 'has-shot' : 'no-shot', skin ? 'arc2-skin' : card.premium ? 'is-premium' : '', skin ? '' : partnerFrame(card.partner) || (card.ru ? 'px-ru' : '')].filter(Boolean).join(' ')}
+        role="button"
+        tabIndex={0}
         data-track="row_open"
         data-kind={trackKind(card, sec)}
         data-id={card.slug}
         data-pos={props.pos}
         onClick={open}
-      onPointerEnter={card.launcherOnly && onOpenPackOf(props) ? () => prefetchPack(card.slug) : undefined}
+        onKeyDown={activateOnKey(open)}
+        onPointerEnter={card.launcherOnly && onOpenPackOf(props) ? () => prefetchPack(card.slug) : undefined}
       >
         {arc ? (
           <span className="mr-gal-cover" aria-hidden="true">
@@ -853,11 +860,14 @@ export function HitRow({ h, pos }: { h: ModHit; pos?: number }) {
       {a.modal}
       <article
         className="card mr-row"
+        role="button"
+        tabIndex={0}
         data-track="row_open"
         data-kind="map"
         data-id={h.cfid ? String(h.cfid) : h.slug || undefined}
         data-pos={pos}
         onClick={a.onOpen}
+        onKeyDown={activateOnKey(() => a.onOpen())}
       >
         <span className="mr-icon" aria-hidden="true">
           {h.icon ? img(h.icon) : <Fallback slug={h.slug || h.title} section="maps" title={h.title} />}
@@ -913,17 +923,21 @@ export interface MapHit {
 
 export function MapRow({ m, pos }: { m: MapHit; pos?: number }) {
   const t = useT()
+  const open = () => openExt('https://www.curseforge.com/minecraft/worlds/' + encodeURIComponent(m.slug))
   return (
     <article
       className="card mr-row"
+      role="button"
+      tabIndex={0}
       data-track="row_open"
       data-kind="map"
       data-id={String(m.id)}
       data-pos={pos}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button')) return
-        openExt('https://www.curseforge.com/minecraft/worlds/' + encodeURIComponent(m.slug))
+        open()
       }}
+      onKeyDown={activateOnKey(open)}
     >
       <span className="mr-icon" aria-hidden="true">
         {m.iconUrl ? img(m.iconUrl) : <Fallback slug={m.slug} section="maps" title={m.name} />}

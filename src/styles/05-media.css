@@ -860,7 +860,7 @@
 .crash-reason.verdict{font-size:15px;font-weight:700}
 /* Рамка фокуса «Подробностей»: по ширине кнопки, сплошная по ступенькам среза 5px (слой .mk-px-ring, ступеньки кита). */
 .crash-toggle .mk-px-ring{--px-n:5px;--px-fw:2px;--px-f:transparent;position:absolute;inset:0;pointer-events:none;background:var(--px-f);clip-path:var(--px-ring-5)}
-.crash-toggle:focus-visible .mk-px-ring{--px-f:var(--m-fg)}
+.crash-toggle:focus-visible{outline:2px solid var(--m-fg);outline-offset:2px}
 .crash-toggle:hover{color:var(--m-fg)}
 .crash-toggle svg{width:14px;height:14px}
 .crash-tail{height:180px;margin-top:10px;font-size:11px}

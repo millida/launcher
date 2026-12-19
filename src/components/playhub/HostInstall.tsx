@@ -314,6 +314,7 @@ export function HostInstall({
           <>
             <input
               className="input hi-code"
+              aria-label={t('Код активации сборки')}
               value={code}
               spellCheck={false}
               placeholder={t('Код активации сборки')}

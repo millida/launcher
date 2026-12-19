@@ -16,6 +16,7 @@ import {
   pushConsoleLine,
   useHostConsole,
 } from '../state/hostConsole'
+import { stopClick } from '../lib/a11yActions'
 import { listenHostConsole, listenHostConsoleReplayEnd } from '../ipc/events'
 import { usePolling } from '../lib/usePolling'
 import { hasLegacySpawnProperties } from '../lib/hostingSpawnProps'
@@ -724,7 +725,7 @@ export function HostingManage({
             <Icon id="i-chev-d" />
           </button>
           {moreOpen ? (
-            <div className="hsx-more-pop" role="menu" onClick={(e) => e.stopPropagation()}>
+            <div className="hsx-more-pop" role="menu" {...stopClick()}>
               {MORE_TABS.map(([id, ic, label]) => (
                 <button
                   key={id}
@@ -1220,6 +1221,7 @@ export function HostingManage({
             <div className="host-ask">
               <div className="input sm" style={{ flex: 1 }}>
                 <input
+                  aria-label={t('Ник в Minecraft')}
                   placeholder={t('Ник в Minecraft')}
                   value={newPlayer}
                   onChange={(e) => setNewPlayer(e.target.value)}
@@ -1326,6 +1328,7 @@ export function HostingManage({
               <div className="input sm" style={{ flex: 1 }}>
                 <span style={{ color: 'var(--m-fg-faint)', fontWeight: 700 }}>/</span>
                 <input
+                  aria-label={t('команда сервера…')}
                   placeholder={t('команда сервера…')}
                   value={cmd}
                   onChange={(e) => setCmd(e.target.value)}

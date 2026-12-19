@@ -16,6 +16,8 @@ import { replyText, type BugAck } from '../lib/bugReplies'
 import { checkForUpdate } from '../lib/updater'
 import { BugPx } from './BugPx'
 import { FEEDBACK_SHARDS, SHARDS_CHANGED, applyStatus, useRewardReady } from './feedbackStatus'
+import { backdropClose } from '../lib/dismiss'
+import { stopClick } from '../lib/a11yActions'
 
 type FeedbackAnswer = { granted: boolean; shards: number; nextAt?: string }
 export { FEEDBACK_SHARDS }
@@ -126,8 +128,8 @@ export function FeedbackModal({ onClose, about, kind: startKind }: { onClose: ()
   const reward = useRewardReady()
 
   return createPortal(
-    <div className="fb-bg" onClick={onClose} role="presentation">
-      <div className="fb-box" role="dialog" aria-label={t('Отзыв о лаунчере')} data-section="feedback" onClick={(e) => e.stopPropagation()}>
+    <div className="fb-bg" role="presentation" {...backdropClose(onClose)}>
+      <div className="fb-box" role="dialog" aria-label={t('Отзыв о лаунчере')} data-section="feedback" {...stopClick()}>
         <button className="fb-x" aria-label={t('Закрыть')} data-track="close" onClick={onClose}>
           <Icon id="i-x" />
         </button>
@@ -157,6 +159,7 @@ export function FeedbackModal({ onClose, about, kind: startKind }: { onClose: ()
             <textarea
               className="fb-text"
               autoFocus
+              aria-label={t('Что нравится, что бесит, чего не хватает')}
               placeholder={t('Что нравится, что бесит, чего не хватает')}
               maxLength={2000}
               value={text}
@@ -192,6 +195,7 @@ export function FeedbackModal({ onClose, about, kind: startKind }: { onClose: ()
             <textarea
               className="fb-text"
               autoFocus
+              aria-label={t('Что делал и что случилось')}
               placeholder={t('Что делал и что случилось')}
               maxLength={4000}
               value={text}

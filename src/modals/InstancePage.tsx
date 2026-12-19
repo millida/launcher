@@ -106,6 +106,7 @@ import {
   setProfileJavaVendor,
   saveBuildTemplate,
 } from '../ipc/commands'
+import { backdropClose } from '../lib/dismiss'
 import type {
   AuditIssue,
   DepAudit,
@@ -1341,6 +1342,8 @@ export function InstancePage() {
       <div className={'bpg-row' + (md.enabled ? '' : ' off') + (info ? ' open' : '') + (picked ? ' sel' : '')} key={md.name}>
         <div
           className="bpg-row-main"
+          role="button"
+          tabIndex={0}
           onClick={(e) => {
             if ((e.target as HTMLElement).closest('button, .tgl, .chk')) return
             setOpenInfo(info ? '' : md.name)
@@ -1349,6 +1352,11 @@ export function InstancePage() {
             if ((e.target as HTMLElement).closest('button, .tgl, .chk')) return
             void toggleOne(md)
           }}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget || (e.key !== ' ' && e.key !== 'Enter')) return
+            e.preventDefault()
+            setOpenInfo(info ? '' : md.name)
+          }}
         >
           <span
             className={'chk bpg-chk' + (picked ? ' on' : '')}
@@ -1356,6 +1364,7 @@ export function InstancePage() {
             role="checkbox"
             aria-checked={picked}
             aria-label={t('Выбрать {name}', { name: title })}
+            tabIndex={0}
             onClick={() =>
               setSel((cur) => {
                 const next = new Set(cur)
@@ -1364,6 +1373,17 @@ export function InstancePage() {
                 return next
               })
             }
+            onKeyDown={(e) => {
+              if (e.key !== ' ' && e.key !== 'Enter') return
+              e.preventDefault()
+              e.stopPropagation()
+              setSel((cur) => {
+                const next = new Set(cur)
+                if (next.has(md.name)) next.delete(md.name)
+                else next.add(md.name)
+                return next
+              })
+            }}
           />
           <ModArt src={md.icon_url} icon={KIND_ICON[kind]!} />
           <span className="bpg-body">
@@ -1426,7 +1446,14 @@ export function InstancePage() {
               role="switch"
               aria-checked={md.enabled}
               aria-label={md.enabled ? t('Выключить {name}', { name: title }) : t('Включить {name}', { name: title })}
+              tabIndex={0}
               onClick={() => void toggleOne(md)}
+              onKeyDown={(e) => {
+                if (e.key !== ' ' && e.key !== 'Enter') return
+                e.preventDefault()
+                e.stopPropagation()
+                void toggleOne(md)
+              }}
             />
             <button
               className="icon-btn del bpg-del"
@@ -1508,9 +1535,7 @@ export function InstancePage() {
     <div
       className={'modal-bg instance-page' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
       id="bsModal"
-      onClick={(e) => {
-        if ((e.target as HTMLElement).id === 'bsModal') close()
-      }}
+      {...backdropClose(close)}
     >
       <div className="instance-shell">
         <ModalX onClick={close} />
@@ -2109,7 +2134,13 @@ export function InstancePage() {
                         role="checkbox"
                         aria-checked={allSel}
                         aria-label={t('Выбрать все')}
+                        tabIndex={0}
                         onClick={() => setSel(allSel ? new Set() : new Set(shownItems.map((x) => x.name)))}
+                        onKeyDown={(e) => {
+                          if (e.key !== ' ' && e.key !== 'Enter') return
+                          e.preventDefault()
+                          setSel(allSel ? new Set() : new Set(shownItems.map((x) => x.name)))
+                        }}
                       />
                       <span className="bpg-head-t">
                         {grouped ? mains.length + ' ' + plural(mains.length, kindForms(kind).one || t('файл'), kindForms(kind).few || t('файла'), kindForms(kind).many || t('файлов')) + (libs.length ? ' · ' + libs.length + ' ' + plural(libs.length, t('библиотека'), t('библиотеки'), t('библиотек')) : '') : shownItems.length + ' ' + plural(shownItems.length, kindForms(kind).one || t('файл'), kindForms(kind).few || t('файла'), kindForms(kind).many || t('файлов'))}
@@ -2406,10 +2437,10 @@ export function InstancePage() {
                       }}
                     >
                       <div className="input sm">
-                        <input id="wsIp" placeholder={t('Адрес сервера, например mc.example.net')} value={wsIp} onChange={(e) => setWsIp(e.target.value)} />
+                        <input id="wsIp" aria-label={t('Адрес сервера, например mc.example.net')} placeholder={t('Адрес сервера, например mc.example.net')} value={wsIp} onChange={(e) => setWsIp(e.target.value)} />
                       </div>
                       <div className="input sm bpg-srv-name">
-                        <input id="wsName" placeholder={t('Название (не обязательно)')} value={wsName} onChange={(e) => setWsName(e.target.value)} />
+                        <input id="wsName" aria-label={t('Название (не обязательно)')} placeholder={t('Название (не обязательно)')} value={wsName} onChange={(e) => setWsName(e.target.value)} />
                       </div>
                       <button type="submit" className="btn sm primary" id="wsAdd" disabled={!wsIp.trim()}>
                         {t('Добавить')}
@@ -2569,6 +2600,7 @@ export function InstancePage() {
                 <div className="input sm" style={{ width: '220px' }}>
                   <input
                     id="bsRename"
+                    aria-label={t('Название')}
                     maxLength={BUILD_NAME_MAX}
                     value={renameVal}
                     placeholder={t('Название')}
@@ -2728,6 +2760,7 @@ export function InstancePage() {
                 <div className="input sm" style={{ width: '180px' }}>
                   <input
                     id="bsGroup"
+                    aria-label={t('Группа')}
                     placeholder={t('Технические')}
                     maxLength={GROUP_NAME_MAX}
                     value={group}
@@ -2750,6 +2783,7 @@ export function InstancePage() {
                 <div className="input sm" style={{ width: '300px' }}>
                   <input
                     id="bsNote"
+                    aria-label={t('Заметка')}
                     placeholder={t('Для игры с друзьями')}
                     value={note}
                     maxLength={200}
@@ -2856,7 +2890,13 @@ export function InstancePage() {
                   role="switch"
                   aria-checked={cds}
                   aria-label={t('Быстрый старт Java')}
+                  tabIndex={0}
                   onClick={pickCds}
+                  onKeyDown={(e) => {
+                    if (e.key !== ' ' && e.key !== 'Enter') return
+                    e.preventDefault()
+                    pickCds()
+                  }}
                 ></span>
               </div>
               {gpuOk && gpu === 'integrated' && hasDiscrete ? (
@@ -2897,7 +2937,13 @@ export function InstancePage() {
                   role="switch"
                   aria-checked={!!(boost && boost.enabled)}
                   aria-label={t('Буст FPS')}
+                  tabIndex={0}
                   onClick={() => {
+                    if (!boostBusy) void toggleBoost()
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== ' ' && e.key !== 'Enter') return
+                    e.preventDefault()
                     if (!boostBusy) void toggleBoost()
                   }}
                 ></span>
@@ -2919,7 +2965,13 @@ export function InstancePage() {
                     aria-checked={!!boost.vulkan}
                     aria-disabled={!!boost.vulkanBlocked}
                     aria-label={t('VulkanMod вместо Sodium')}
+                    tabIndex={0}
                     onClick={() => {
+                      if (!boostBusy && (!boost.vulkanBlocked || boost.vulkan)) void toggleVulkan()
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== ' ' && e.key !== 'Enter') return
+                      e.preventDefault()
                       if (!boostBusy && (!boost.vulkanBlocked || boost.vulkan)) void toggleVulkan()
                     }}
                   ></span>
@@ -2962,7 +3014,13 @@ export function InstancePage() {
                     role="switch"
                     aria-checked={!!skinMod?.on}
                     aria-label={t('Скин Millida в игре')}
+                    tabIndex={0}
                     onClick={() => {
+                      if (!skinModBusy && skinMod) void toggleSkinMod()
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== ' ' && e.key !== 'Enter') return
+                      e.preventDefault()
                       if (!skinModBusy && skinMod) void toggleSkinMod()
                     }}
                   ></span>
@@ -3069,6 +3127,7 @@ export function InstancePage() {
                   <div className="input sm" style={{ width: '220px' }}>
                     <input
                       id="bsJvm"
+                      aria-label={t('Аргументы JVM')}
                       placeholder="-XX:+UseG1GC"
                       value={jvm}
                       onChange={(e) => setJvm(e.target.value)}
@@ -3125,6 +3184,7 @@ export function InstancePage() {
                     <div className="input sm" style={{ margin: '6px 0' }}>
                       <input
                         id="bsJava"
+                        aria-label={t('Номер версии (25) или путь к java')}
                         placeholder={t('Номер версии (25) или путь к java')}
                         value={java}
                         onChange={(e) => setJava(e.target.value)}
@@ -3247,6 +3307,7 @@ export function InstancePage() {
                       <input
                         id="bsW"
                         type="number"
+                        aria-label={t('Ширина')}
                         placeholder={t('Ширина')}
                         value={w}
                         onChange={(e) => setW(e.target.value)}
@@ -3257,6 +3318,7 @@ export function InstancePage() {
                       <input
                         id="bsH"
                         type="number"
+                        aria-label={t('Высота')}
                         placeholder={t('Высота')}
                         value={h}
                         onChange={(e) => setH(e.target.value)}

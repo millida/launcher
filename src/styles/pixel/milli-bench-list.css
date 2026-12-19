@@ -47,8 +47,8 @@
 /* ── скроллер ───────────────────────────────────────────────────────── */
 .vl { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; contain: strict; }
 .vl-in { position: relative; width: 100%; }
-.vl-row { position: absolute; left: 0; right: 0; top: 0; contain: layout paint; outline: 0; }
-.vl-row:focus-visible > * { outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.vl-row { position: absolute; left: 0; right: 0; top: 0; contain: layout paint; }
+.vl-row:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 
 /* ── заголовок группы (32) ───────────────────────────────────────────── */
 .mbl-group {

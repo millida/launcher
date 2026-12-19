@@ -440,7 +440,8 @@
 .ppx-inc svg { width: 15px; height: 15px; color: var(--ppx-gold); }
 
 /* ---------- галерея ---------- */
-.ppx-gal { display: flex; flex-direction: column; gap: 10px; outline: none; }
+.ppx-gal { display: flex; flex-direction: column; gap: 10px; }
+.ppx-gal:focus-visible { outline: 2px solid var(--ppx-gold); outline-offset: 2px; }
 .ppx-stage {
   position: relative;
   aspect-ratio: 16 / 9;
@@ -634,6 +635,7 @@ div.ppx-frame { cursor: default; }
 .ppx-sm-search { flex: 0 1 220px; min-width: 150px; height: 34px; margin-inline-start: auto; }
 .ppx-sm-head { flex: none; }
 .ppx-sm-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; }
+.ppx-sm-search input:focus-visible { outline: 2px solid var(--ppx-gold); outline-offset: -2px; border-radius: 6px; }
 .ppx-sm-scroll { min-height: 0; margin-right: -8px; padding: 2px 8px 4px 0; overflow-y: auto; }
 /* Сетка не зажата по высоте: строки по содержимому, карточки не сплющиваются. */
 .ppx-sm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); grid-auto-rows: 1fr; align-items: stretch; align-content: start; gap: 12px; }

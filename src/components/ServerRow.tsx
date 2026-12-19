@@ -11,6 +11,7 @@ import { joinAddr } from '../lib/ownServer'
 import { useWakeOnJoin } from '../lib/wakeInfo'
 import { blockFor, serverTint } from './catalog/itemView'
 import { blockArt } from './playhub/data'
+import { activateOnKey } from '../lib/a11yActions'
 
 /// Список версий сервера одной строкой-диапазоном: «1.8–26.3» вместо двадцати
 /// чисел через запятую. Нечисловые метки (если сервер пишет «1.8.x» или
@@ -128,10 +129,13 @@ export function ServerRow({ sv, hidden, pos }: { sv: SnapshotServer; hidden?: bo
       data-id={sv.slug || sv.ip || undefined}
       data-pos={pos}
       style={hidden ? { display: 'none' } : undefined}
+      role="button"
+      tabIndex={0}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button')) return
         openServerDetail(sv)
       }}
+      onKeyDown={activateOnKey(() => openServerDetail(sv))}
     >
       {/* Номер места снят: на сайте рейтинг тоже без номеров мест. */}
       <Logo sv={sv} />

@@ -13,6 +13,7 @@ import { buildIconOf, parseIcon } from '../../lib/buildIcon'
 import { BuildIcon, IconPicker } from './BuildIcon'
 import { hoursText } from './Hours'
 import { tx, useT } from '../../i18n'
+import { stopClick } from '../../lib/a11yActions'
 
 /**
  * «Мои сборки» во вкладке «Собрать» — верстак: крупные карточки своих сборок
@@ -142,7 +143,7 @@ function DeckCard({
         </span>
       ) : null}
       {edit ? (
-        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <span {...stopClick()} onKeyDown={(e) => e.stopPropagation()}>
           <IconPicker
             icon={buildIconOf(p)}
             onClose={() => setEdit(false)}

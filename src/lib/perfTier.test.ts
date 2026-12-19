@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { gpuClass, perfTier, screenClass, strongestGpu, videoTuning } from './perfTier'
+import { gpuClass, isMaskedGpuName, perfTier, screenClass, strongestGpu, videoTuning } from './perfTier'
 
 describe('Уровень ПК по видеокарте', () => {
   const cases: Array<[string, string]> = [
@@ -21,6 +21,12 @@ describe('Уровень ПК по видеокарте', () => {
   for (const [gpu, want] of cases) {
     test(gpu || 'пусто', () => expect(gpuClass(gpu)).toBe(want as never))
   }
+  test('WebKit-маска «Apple GPU» не считается названием карты', () => {
+    expect(isMaskedGpuName('Apple GPU')).toBe(true)
+    expect(isMaskedGpuName('  apple gpu ')).toBe(true)
+    expect(isMaskedGpuName('Apple M2')).toBe(false)
+    expect(isMaskedGpuName('')).toBe(false)
+  })
 })
 
 describe('Сильнейшая из видеокарт', () => {

@@ -345,7 +345,8 @@ export function LobbyCharacter({
   const signedIn = useHasMillida()
   const charAnim = useViewPrefs((s) => s.charAnim)
   const lite = useLiteMode()
-  const holdStill = !shop && lite && !charAnim
+  // Light graphics keeps a still frame: the full-window WebGL loop is too costly on WebKitGTK.
+  const holdStill = !shop && lite
   const liteRef = useRef(lite)
   liteRef.current = lite
   const [m3d, setM3d] = useState<Mine3dModule | null>(null)

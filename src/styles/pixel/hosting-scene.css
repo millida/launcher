@@ -521,3 +521,13 @@
   .hsx-road-stats,
   .hsx-road.is-navy .hsx-road-stats { grid-template-columns: minmax(0, 1fr); }
 }
+
+.hsx-addr:focus-visible:not(:disabled) { background: rgba(0, 0, 0, 0.36); outline: 2px solid var(--hs-on, #fff); outline-offset: -2px; }
+:root:root .hsx-green .btn.secondary:focus-visible:not(:disabled) { background: rgba(0, 0, 0, 0.42); outline: 2px solid var(--hs-on, #fff); outline-offset: -2px; }
+:root:root .hsx-road.is-navy .btn.secondary:focus-visible { background: rgba(255, 255, 255, 0.18); outline: 2px solid var(--hs-on, #fff); outline-offset: -2px; }
+.hsx-stat.is-link:focus-visible { transform: translateY(-1px); outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.hsx-stat.is-link:focus-visible > svg { color: var(--hs-ink); }
+.hsx-free-link:focus-visible { color: var(--m-fg-muted); outline: 2px solid var(--m-accent); outline-offset: 2px; border-radius: 4px; }
+.hsx-tab:focus-visible { color: var(--m-fg); background: var(--m-raised); outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.hsx-more-item:focus-visible { background: var(--m-raised); color: var(--m-fg); outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.hsx-adv:focus-visible { background: var(--m-surface-2); outline: 2px solid var(--m-accent); outline-offset: -2px; }

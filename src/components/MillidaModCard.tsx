@@ -146,7 +146,13 @@ export function MillidaModCard({ profile, jars, onChanged }: { profile: string; 
             aria-checked={on}
             aria-disabled={globalOff}
             aria-label={on ? t('Выключить {name}', { name: title }) : t('Включить {name}', { name: title })}
+            tabIndex={0}
             onClick={() => {
+              if (!busy && !globalOff) void (on ? turnOff() : turnOn())
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== ' ' && e.key !== 'Enter') return
+              e.preventDefault()
               if (!busy && !globalOff) void (on ? turnOff() : turnOn())
             }}
           />

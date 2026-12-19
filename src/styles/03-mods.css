@@ -187,3 +187,8 @@
 .shot-crop-stage img{display:block;max-width:100%;max-height:65vh}
 .shot-crop-box{position:absolute;outline:2px solid var(--m-accent);background:rgba(var(--m-accent-rgb),.12);pointer-events:none}
 .shot-crop-actions{display:flex;justify-content:flex-end;gap:10px}
+
+@media (prefers-reduced-motion: reduce) {
+  .bulk-float,
+  .mod-drop { animation: none; }
+}

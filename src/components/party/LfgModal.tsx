@@ -7,6 +7,8 @@ import { AGE_BRACKETS, lfgTagLabels, type LfgCard, type LfgTags } from '../../li
 import { showToast } from '../../state/ui'
 import { loadParty, setAgeBracket, usePartyStore } from '../../state/party'
 import { useT } from '../../i18n'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 interface LfgRequest {
   id: string
@@ -136,8 +138,8 @@ export function LfgModal({ close }: { close: () => void }) {
     usePartyStore.getState().set({ reportAsk: { userId, nick, context: 'lfg', refId } })
 
   return (
-    <div className="room-modal-back" onClick={close}>
-      <div className="room-modal party-modal lfg" data-private data-section="lfg" onClick={(e) => e.stopPropagation()}>
+    <div className="room-modal-back" {...backdropClose(close)}>
+      <div className="room-modal party-modal lfg" data-private data-section="lfg" {...stopClick()}>
         <div className="room-modal-head">
           <span className="room-ava">
             <Icon id="i-search" />

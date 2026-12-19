@@ -13,6 +13,7 @@ import { dayChestTier, rarityTone, rewardLabel, rewardRarity, rewardTitle, Rewar
 import { RarityChip } from '../shop/rarityUi'
 import { useT } from '../../i18n'
 import { plusPrice, useMoney } from '../../lib/useMoney'
+import { stopClick, surfaceClick } from '../../lib/a11yActions'
 
 /** Минимум тряски, даже если служба ответила мгновенно: иначе нет «момента». */
 const SHAKE_MS = 1500
@@ -258,11 +259,11 @@ export function Reveal({
       className={'rv' + (opened ? ' opened' : '') + (chest ? '' : ' nochest') + ' tier-' + tier.toLowerCase()}
       role="status"
       aria-label={t('Награда дня')}
-      onClick={() => {
+      {...surfaceClick(() => {
         if (opened && !finished) setShown(beats.length)
-      }}
+      })}
     >
-      <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
+      <div style={{ display: 'contents' }} {...stopClick()}>
         <ModalX onClick={onDone} esc />
       </div>
       {chest ? (
@@ -345,7 +346,7 @@ export function Reveal({
         <div
           className="rv-unlock"
           style={{ '--rv-tone': rarityTone({ kind: 'ITEM', item: unlockedItem }) } as CSSProperties}
-          onClick={(e) => e.stopPropagation()}
+          {...stopClick()}
         >
           <span className="rv-unlock-rays" aria-hidden="true" />
           <span className="rv-unlock-art">

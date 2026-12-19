@@ -78,3 +78,7 @@
 .call-part.lost{opacity:.55;border-style:dashed}
 .call-part-live{width:6px;height:6px;border-radius:50%;background:var(--m-accent)}
 .call-room-empty{font-size:11.5px;color:var(--m-fg-subtle);text-align:center;padding:2px 0}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-modal-back { animation: none; }
+}

@@ -107,6 +107,7 @@ export function KindPanel({ kind, onBack, onDone, onSafety, onSwitch, backless =
         <div style={{ marginTop: '16px' }}>
           <div className="input" style={{ width: '100%' }}>
             <input
+              aria-label={t('Ник в игре (латиница, 3–16)')}
               placeholder={t('Ник в игре (латиница, 3–16)')}
               maxLength={16}
               autoFocus

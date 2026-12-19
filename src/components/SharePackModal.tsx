@@ -202,6 +202,7 @@ export function SharePackModal({ profile, onClose }: Props) {
           <>
             <div className="input sm" style={{ marginTop: '12px' }}>
               <input
+                aria-label={t('Описание — можно пусто')}
                 placeholder={t('Описание — можно пусто')}
                 maxLength={300}
                 value={summary}

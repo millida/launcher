@@ -13,8 +13,10 @@ import {
   useRooms,
   type Room,
 } from '../state/rooms'
+import { backdropClose } from '../lib/dismiss'
 import { apiErrorText } from '../lib/apiError'
 import { useT } from '../i18n'
+import { stopClick } from '../lib/a11yActions'
 
 /** Тот же потолок, что и на сервере: список друзей не должен предлагать больше. */
 const MAX_MEMBERS = 10
@@ -47,7 +49,7 @@ function FriendPicker({
       {friends.length > 6 ? (
         <div className="input sm room-pick-search">
           <Icon id="i-search" />
-          <input placeholder={t('Найти друга…')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label={t('Найти друга…')} placeholder={t('Найти друга…')} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       ) : null}
       <div className="room-pick">
@@ -103,8 +105,8 @@ function RoomCreate({ close, onCreated }: { close: () => void; onCreated?: (room
   }
 
   return (
-    <div className="room-modal-back" onClick={close}>
-      <div className="room-modal" data-private data-section="room" onClick={(e) => e.stopPropagation()}>
+    <div className="room-modal-back" {...backdropClose(close)}>
+      <div className="room-modal" data-private data-section="room" {...stopClick()}>
         <div className="room-modal-head">
           <span className="room-ava">
             <Icon id="i-users" />
@@ -117,6 +119,7 @@ function RoomCreate({ close, onCreated }: { close: () => void; onCreated?: (room
         <div className="input sm">
           <input
             autoFocus
+            aria-label={t('Название группы')}
             placeholder={t('Название группы')}
             maxLength={48}
             value={title}
@@ -223,8 +226,8 @@ function RoomManage({ room, close }: { room: Room; close: () => void }) {
   const inVoice = new Set((fresh.voice || []).map((v) => v.userId))
 
   return (
-    <div className="room-modal-back" onClick={close}>
-      <div className="room-modal" data-private data-section="room" onClick={(e) => e.stopPropagation()}>
+    <div className="room-modal-back" {...backdropClose(close)}>
+      <div className="room-modal" data-private data-section="room" {...stopClick()}>
         <div className="room-modal-head">
           <span className="room-ava">
             <Icon id="i-users" />

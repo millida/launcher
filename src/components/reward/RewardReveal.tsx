@@ -14,6 +14,7 @@ import { intlTag, useT } from '../../i18n'
 import { itemTone, rarityWord, rewardTone, useReward, type RewardEntry, type RewardShown } from './rewardBus'
 import '../../styles/pixel/reward.css'
 import { Burst, Confetti, Rays } from './RewardFx'
+import { stopClick, surfaceClick } from '../../lib/a11yActions'
 
 export { Burst, Confetti, Rays }
 export { showReward } from './rewardBus'
@@ -196,15 +197,15 @@ function BigReveal({ r, onClose }: { r: RewardShown; onClose: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={() => {
+      {...surfaceClick(() => {
         if (!finished) {
           setShown(cards.length)
           setHit(true)
           setFinished(true)
         } else done()
-      }}
+      })}
     >
-      <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
+      <div style={{ display: 'contents' }} {...stopClick()}>
         <ModalX onClick={done} />
       </div>
       {hit ? <span className="rw-flash" aria-hidden="true" /> : null}
@@ -256,7 +257,7 @@ function BigReveal({ r, onClose }: { r: RewardShown; onClose: () => void }) {
       {finished ? (
         r.onWear ? (
           // Вещь можно надеть — Милли зовёт сразу (МИЛЛИ-ГОЛОС: кнопка повторяет глагол реплики).
-          <div className="rw-acts rw-say" onClick={(e) => e.stopPropagation()}>
+          <div className="rw-acts rw-say" {...stopClick()}>
             <MilliBubble text={t('Наденем сразу?')}>
               <button className="btn md primary" autoFocus onClick={wear}>
                 <Icon id="i-shirt" />
@@ -268,7 +269,7 @@ function BigReveal({ r, onClose }: { r: RewardShown; onClose: () => void }) {
             </MilliBubble>
           </div>
         ) : (
-          <div className="rw-acts" onClick={(e) => e.stopPropagation()}>
+          <div className="rw-acts" {...stopClick()}>
             <button className="btn md primary" autoFocus onClick={done}>
               {r.doneLabel || t('Круто')}
             </button>
@@ -304,7 +305,7 @@ function MidCard({ r, onClose }: { r: RewardShown; onClose: () => void }) {
       className={'rw-mid' + (leaving ? ' out' : '')}
       style={{ '--rw-tone': tone } as CSSProperties}
       role="status"
-      onClick={done}
+      {...surfaceClick(done)}
     >
       <Plate className="rw-mid-frame">
         <span className="rw-card-flash" />
@@ -356,7 +357,7 @@ function SmallToast({ r, onClose }: { r: RewardShown; onClose: () => void }) {
       className={'rw-small' + (leaving ? ' out' : '')}
       style={{ '--rw-tone': rewardTone(r) } as CSSProperties}
       role="status"
-      onClick={done}
+      {...surfaceClick(done)}
     >
       <Plate className="rw-small-frame">
         <span className="rw-small-art">

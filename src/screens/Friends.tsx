@@ -301,6 +301,7 @@ export function Friends({ on }: { on: boolean }) {
                 ref={findRef}
                 id="frQ"
                 dir="auto"
+                aria-label={t('Ник друга')}
                 placeholder={t('Ник друга')}
                 value={q}
                 spellCheck={false}

@@ -159,7 +159,7 @@ export function CatalogAsk() {
       }}
     >
       <PxIcon name="sparkle" size={18} className="px-icon cat3-ask-ic" />
-      <input placeholder={t('Опиши сборку…')} value={v} maxLength={300} onChange={(e) => setV(e.target.value)} />
+      <input aria-label={t('Опиши сборку…')} placeholder={t('Опиши сборку…')} value={v} maxLength={300} onChange={(e) => setV(e.target.value)} />
       <button type="submit" className="btn sm primary" disabled={!v.trim()}>
         <Icon id="i-send" />
         {t('Собрать')}

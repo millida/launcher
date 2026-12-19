@@ -27,6 +27,7 @@ import {
   toggleChatReaction,
   useFriends,
 } from '../state/friends'
+import { activateOnKey, stopClick } from '../lib/a11yActions'
 import type { ChatAttachment, ChatMessage, FriendProfile } from '../state/friends'
 import { offPlatformReason } from '../lib/offPlatform'
 import { copyText } from '../lib/clipboard'
@@ -294,7 +295,17 @@ function MessageBody({ m, onJump }: { m: ChatMessage; onJump: (id: string) => vo
       {att && att.kind === 'voice' ? <VoiceMessage att={att} me={m.me} /> : null}
       {att && att.kind === 'image' ? (
         isOwnMediaUrl(att.url) ? (
-          <img className="msg-img" src={att.url} alt="" loading="lazy" onClick={() => openImage(att.url)} />
+          <img
+            className="msg-img"
+            src={att.url}
+            alt=""
+            loading="lazy"
+            role="button"
+            tabIndex={0}
+            aria-label={t('Открыть картинку на весь экран')}
+            onClick={() => openImage(att.url)}
+            onKeyDown={activateOnKey(() => openImage(att.url))}
+          />
         ) : (
           <span className="msg-gone">{t('Вложение')}</span>
         )
@@ -336,7 +347,7 @@ function MessageMenu({ at, close }: { at: MenuAt; close: () => void }) {
         left: Math.max(8, Math.min(at.x, window.innerWidth - MENU_W - 8)) + 'px',
         top: Math.max(8, Math.min(at.y, window.innerHeight - MENU_H)) + 'px',
       }}
-      onClick={(e) => e.stopPropagation()}
+      {...stopClick()}
     >
       <div className="msg-menu-react">
         {REACTIONS.map((em) => (
@@ -675,7 +686,7 @@ function Composer() {
     {bar}
     <div className="chat-input">
       {emojiOpen ? (
-        <div className="chat-emoji-pop elt-pop" onClick={(e) => e.stopPropagation()}>
+        <div className="chat-emoji-pop elt-pop" {...stopClick()}>
           {eltList.map((id) => (
             <button
               key={id}
@@ -723,6 +734,7 @@ function Composer() {
         <input
           id="chatMsg"
           ref={inputRef}
+          aria-label={editing ? t('Новый текст…') : t('Сообщение…')}
           placeholder={busy ? t('Загружаем…') : editing ? t('Новый текст…') : t('Сообщение…')}
           value={text}
           onChange={(e) => {
@@ -822,7 +834,7 @@ function InvitePlay({ target }: { target: InviteTarget }) {
         {t('Позвать играть')}
       </button>
       {open ? (
-        <div className="chat-srv-pop" onClick={(e) => e.stopPropagation()}>
+        <div className="chat-srv-pop" {...stopClick()}>
           <button className="chat-srv-row mine" data-track="invite_party" onClick={() => void sendParty()}>
             <Icon id="i-users" />
             <span className="chat-srv-name">{t('Позвать в пати')}</span>
@@ -857,6 +869,7 @@ function InvitePlay({ target }: { target: InviteTarget }) {
           <div className="chat-srv-manual">
             <div className="input sm">
               <input
+                aria-label={t('Адрес сервера')}
                 placeholder={t('Адрес сервера')}
                 value={addr}
                 spellCheck={false}

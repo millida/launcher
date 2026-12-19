@@ -19,6 +19,8 @@ import { caseCoins, prizeRanges } from './casePrizes'
 import { useOffscreenPause } from './useOffscreen'
 import { intlTag, t, useT } from '../../i18n'
 import { LoadFail } from '../loadfail/LoadFail'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 /**
  * Ящики (02.10.2026; в коде case*, в интерфейсе «Ящик» — слово владельца): тема из нескольких наборов, выпадает случайная вещь темы,
@@ -491,8 +493,8 @@ function ContentsModal({ view, onClose }: { view: CaseView; onClose: () => void 
   const groups = data ? groupContents(data.items) : []
   const consolation = data?.consolation ?? view.consolation ?? []
   return createPortal(
-    <div className="modal-bg open vis st-bg" onClick={onClose}>
-      <div className="modal mw-xl st-modal cs4" style={tint(view)} role="dialog" aria-label={caseTitle(view)} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-bg open vis st-bg" {...backdropClose(onClose)}>
+      <div className="modal mw-xl st-modal cs4" style={tint(view)} role="dialog" aria-label={caseTitle(view)} {...stopClick()}>
         <button className="st-x btn sm ghost" aria-label={t('Закрыть')} data-track="case_close" onClick={onClose}>
           <Icon id="i-x" />
         </button>

@@ -44,15 +44,6 @@
   font: 500 14px/1.4 var(--m-font); color: #fff; background: #111412; border: 0; outline: none;
   clip-path: var(--px-5);
 }
+.fb-text:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 .fb-foot { display: flex; justify-content: space-between; width: 100%; gap: 10px; }
-
-/* Кнопка в верхней полосе лобби: зелёная, с «+50», пока доступна награда. */
-:root .lb-btn.lb-fb { position: relative; background: var(--m-accent); }
-:root .lb-btn.lb-fb:hover { filter: brightness(1.1); }
-:root .lb-btn.lb-fb.has-gift { animation: lb-fb-pulse 1.6s var(--m-ease-smooth) infinite; }
-@keyframes lb-fb-pulse { 50% { filter: brightness(1.18); } }
-.lb-fb-gift {
-  position: absolute; right: 3px; bottom: 3px; padding: 2px 4px 3px;
-  font: 900 11px/1 var(--m-font); color: #06200e; background: #7dd3fc; clip-path: var(--px-4);
-}
-@media (prefers-reduced-motion: reduce) { :root .lb-btn.lb-fb.has-gift, .fb-gift { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fb-gift { animation: none; } }
