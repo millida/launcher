@@ -168,23 +168,24 @@ fn union_servers(first: &[ServerRecord], then: &[ServerRecord]) -> Vec<ServerRec
 /// removed. The one exception is a build file newer than the shared one: a
 /// server was pinned to it just now for a quick join, and it must survive.
 fn servers_into_build(build: &Path, shared: &Path) -> Result<(), String> {
-    let Ok(raw) = std::fs::read(shared) else { return Ok(()) };
-    let shared_list = read_servers(&raw);
-    if shared_list.is_empty() && !raw.is_empty() {
-        return Ok(());
-    }
-    let own = std::fs::read(build).map(|b| read_servers(&b)).unwrap_or_default();
-    let fresher = matches!((mtime(build), mtime(shared)), (Some(b), Some(s)) if b > s);
+    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let build_before = mtime(build);
+    let shared_before = mtime(shared);
+    let Some(shared_list) = load_server_file(shared)? else { return Ok(()) };
+    let own = load_server_file(build)?.unwrap_or_default();
+    let fresher = matches!((build_before, shared_before), (Some(b), Some(s)) if b > s)
+        || mtime(build) != build_before || mtime(shared) != shared_before;
     let list = if fresher { union_servers(&own, &shared_list) } else { shared_list };
-    write_bytes_atomic(build, &write_servers(&list))
+    write_bytes_atomic(build, &write_servers(&list)?)
 }
 
 fn servers_into_shared(build: &Path, shared: &Path) -> Result<(), String> {
-    let Ok(raw) = std::fs::read(build) else { return Ok(()) };
-    if read_servers(&raw).is_empty() && !raw.is_empty() {
-        return Ok(());
-    }
-    write_bytes_atomic(shared, &raw)
+    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(list) = load_server_file(build)? else { return Ok(()) };
+    let shared_before = mtime(shared);
+    let existing = load_server_file(shared)?.unwrap_or_default();
+    let list = if mtime(shared) != shared_before { union_servers(&list, &existing) } else { list };
+    write_bytes_atomic(shared, &write_servers(&list)?)
 }
 
 /// Packs only ever join: one the player deletes in a build is not deleted from
@@ -323,9 +324,10 @@ pub fn set_common_share(profile: &str, next: CommonShare) -> Result<CommonShare,
         let seeded = |f: &str| shared.join(f).exists();
         if fresh.servers && seeded(SERVERS) {
             let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let mine = std::fs::read(build.join(SERVERS)).map(|b| read_servers(&b)).unwrap_or_default();
-            let theirs = std::fs::read(shared.join(SERVERS)).map(|b| read_servers(&b)).unwrap_or_default();
-            write_bytes_atomic(&shared.join(SERVERS), &write_servers(&union_servers(&theirs, &mine)))?;
+            let _servers = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mine = load_server_file(&build.join(SERVERS))?.unwrap_or_default();
+            let theirs = load_server_file(&shared.join(SERVERS))?.unwrap_or_default();
+            write_bytes_atomic(&shared.join(SERVERS), &write_servers(&union_servers(&theirs, &mine))?)?;
         }
         if fresh.options {
             // A snapshot from an earlier time this build shared: what the player changed while

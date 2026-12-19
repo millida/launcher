@@ -29,6 +29,7 @@ import '../../styles/pixel/playhub.css'
 import { trackImportFailure } from '../../lib/importTrack'
 import { t, tx, useT } from '../../i18n'
 import { isPickCancelled } from '../../lib/coreErrors'
+import { explainFolderFailure } from '../../lib/folderOpen'
 
 /**
  * «Мои сборки» — первой полкой «Во что играем» (правки владельца 23.09.2026,
@@ -187,7 +188,7 @@ export function BuildMenuItems({
         {t('Настройки')}
       </button>
       {hasTauri() && !guarded ? (
-        <button role="menuitem" data-track="build_folder" onClick={() => (onClose(), void openProfileFolder(name).catch(() => {}))}>
+        <button role="menuitem" data-track="build_folder" onClick={() => (onClose(), void openProfileFolder(name).catch(explainFolderFailure))}>
           <Icon id="i-mo-folder" />
           {t('Папка')}
         </button>

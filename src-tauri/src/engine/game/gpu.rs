@@ -166,6 +166,47 @@ fn intel_gen7(name: &str) -> bool {
         .any(|m| n.contains(m))
 }
 
+fn model_number(token: &str) -> Option<u32> {
+    let digits: String = token.chars().take_while(char::is_ascii_digit).collect();
+    let rest = &token[digits.len()..];
+    let tail_ok = rest.is_empty() || rest == "m" || rest == "ti" || rest == "mx";
+    if digits.is_empty() || !tail_ok {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+pub(crate) fn nvidia_driver_frozen(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty() && *w != "r" && *w != "tm").collect();
+    if words.contains(&"rtx") {
+        return false;
+    }
+    if let Some(at) = words.iter().position(|w| *w == "titan") {
+        return matches!(words.get(at + 1).copied(), None | Some("black") | Some("z"));
+    }
+    if let Some(at) = words.iter().position(|w| *w == "quadro") {
+        return match words.get(at + 1).copied() {
+            Some("fx") | Some("nvs") => true,
+            Some(model) => model.strip_prefix('k').and_then(model_number).is_some_and(|n| !matches!(n, 620 | 1200 | 2200)),
+            None => false,
+        };
+    }
+    for pair in words.windows(2) {
+        let [head, model] = pair else { continue };
+        let Some(n) = model_number(model) else { continue };
+        let frozen = match *head {
+            "gtx" | "gt" | "gts" => (100..700).contains(&n) || ((700..800).contains(&n) && !matches!(n, 745 | 750)),
+            "geforce" => (100..400).contains(&n) || (8000..10000).contains(&n),
+            _ => false,
+        };
+        if frozen {
+            return true;
+        }
+    }
+    false
+}
+
 /// A driver Sodium is known not to start on (Sodium wiki, Driver Compatibility):
 /// the launcher then leaves Sodium out and offers the vendor's driver page.
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
@@ -183,7 +224,7 @@ pub fn driver_issue_among(drivers: &[AdapterDriver]) -> Option<DriverIssue> {
         version: d.version.iter().map(|n| n.to_string()).collect::<Vec<_>>().join("."),
         url,
     };
-    if let Some(d) = drivers.iter().find(|d| d.vendor == VENDOR_NVIDIA && nvidia_release(d.version) < 53623) {
+    if let Some(d) = drivers.iter().find(|d| d.vendor == VENDOR_NVIDIA && nvidia_release(d.version) < 53623 && !nvidia_driver_frozen(&d.name)) {
         return Some(issue(d, "https://www.nvidia.com/Download/index.aspx"));
     }
     // The game runs on a discrete card when there is one: an old Intel driver next to it does not matter.
@@ -350,12 +391,43 @@ mod tests {
             (vec![hd4600_old, nv_new], false, "the game runs on the NVIDIA card"),
             (vec![uhd, nv_old], true, "an old NVIDIA driver next to Intel"),
             (vec![], false, "no cards known (macOS, Linux)"),
+            (vec![d("NVIDIA GeForce GTX 660", VENDOR_NVIDIA, [30, 0, 14, 7514])], false, "Kepler: 475.14 is the last driver NVIDIA ships for it"),
+            (vec![d("NVIDIA GeForce GTX 750 Ti", VENDOR_NVIDIA, [27, 21, 14, 5671])], true, "Maxwell still gets current drivers"),
         ];
         for (drivers, want, why) in cases {
             assert_eq!(driver_issue_among(&drivers).is_some(), want, "{why}");
         }
         assert_eq!(split_driver_version(0x001F_0000_000F_0E27), [31, 0, 15, 3623], "DXGI packs four 16-bit numbers");
         assert_eq!(nvidia_release([31, 0, 15, 3623]), 53623);
+    }
+
+    #[test]
+    fn cards_without_a_current_nvidia_driver_are_known_by_model() {
+        let cases = [
+            ("NVIDIA GeForce GTX 660", true),
+            ("NVIDIA GeForce GTX 780 Ti", true),
+            ("NVIDIA GeForce GT 730", true),
+            ("NVIDIA GeForce GTX 680M", true),
+            ("NVIDIA GeForce GTX 560 Ti", true),
+            ("NVIDIA GeForce 210", true),
+            ("NVIDIA GeForce 9800 GT", true),
+            ("NVIDIA GeForce GTX TITAN Black", true),
+            ("NVIDIA Quadro K4000", true),
+            ("NVIDIA GeForce GTX 750 Ti", false),
+            ("NVIDIA GeForce GTX 745", false),
+            ("NVIDIA GeForce GTX 960", false),
+            ("NVIDIA GeForce GTX 1050", false),
+            ("NVIDIA GeForce GT 1030", false),
+            ("NVIDIA GeForce RTX 3060", false),
+            ("NVIDIA GeForce GTX TITAN X", false),
+            ("NVIDIA Quadro K2200", false),
+            ("NVIDIA Quadro P2000", false),
+            ("NVIDIA GeForce(R) GTX 660", true),
+            ("[Render thread/INFO]: Found graphics adapter: AdapterInfo{vendor=NVIDIA, description='NVIDIA GeForce GTX 660', adapterType=0x0000030B}", true),
+        ];
+        for (name, want) in cases {
+            assert_eq!(nvidia_driver_frozen(name), want, "{name}");
+        }
     }
 
     #[test]

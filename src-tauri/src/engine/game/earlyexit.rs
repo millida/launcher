@@ -240,6 +240,16 @@ pub(crate) fn corrupted_class_library(log: &str) -> bool {
     })
 }
 
+const RUNTIME_DATA_FILES: [&str; 4] = ["tzdb.dat", "cacerts", "java.security", "currency.data"];
+
+pub(crate) fn runtime_data_missing(log: &str) -> bool {
+    log.lines().any(|line| {
+        let Some((_, rest)) = line.split_once("java.io.FileNotFoundException: ") else { return false };
+        let path = rest.split(" (").next().unwrap_or(rest).replace('\\', "/").to_ascii_lowercase();
+        path.contains("/lib/") && RUNTIME_DATA_FILES.iter().any(|f| path.ends_with(&format!("/{}", f)))
+    })
+}
+
 /// Файла Java нет: рантайм удалил антивирус или чистильщик — ставим заново.
 pub(crate) fn spawn_missing(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::NotFound || matches!(e.raw_os_error(), Some(2) | Some(3))
@@ -410,6 +420,19 @@ mod tests {
         let log = "Error: VM option 'G1NewSizePercent' is experimental and must be enabled via -XX:+UnlockExperimentalVMOptions.\n";
         let first = early_exit_message(Some(1), log);
         assert!(first.starts_with("Игра не запустилась (код 1): Error: VM option 'G1NewSizePercent'"), "{first}");
+    }
+
+    #[test]
+    fn a_runtime_without_its_data_files_is_told_from_a_missing_game_file() {
+        let cases = [
+            ("Caused by: java.io.FileNotFoundException: ~\\AppData\\Roaming\\net.millida.launcher\\java\\21\\lib\\tzdb.dat (The system cannot find the file specified)", true),
+            ("Caused by: java.lang.Error: java.io.FileNotFoundException: /home/u/.local/share/millida/java/17/lib/security/cacerts (No such file or directory)", true),
+            ("java.io.FileNotFoundException: C:\\Games\\mc\\config\\tzdb.dat (The system cannot find the file specified)", false),
+            ("java.io.FileNotFoundException: ~\\minecraft\\options.txt (The system cannot find the file specified)", false),
+        ];
+        for (log, want) in cases {
+            assert_eq!(runtime_data_missing(log), want, "{log}");
+        }
     }
 
     #[test]

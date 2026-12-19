@@ -85,6 +85,7 @@ fn runtime_complete(home: &Path) -> bool {
     let lib = home.join("lib");
     let classes = nonempty(&lib.join("modules")) || nonempty(&lib.join("rt.jar"));
     classes
+        && nonempty(&lib.join("tzdb.dat"))
         && CORE_LIBS
             .iter()
             .all(|n| has_file_within(&home.join("bin"), n, 2) || has_file_within(&lib, n, 2))
@@ -372,7 +373,11 @@ pub(crate) async fn ensure_java_vendor(app: &AppHandle, major: u64, vendor: Java
 }
 
 async fn install_runtime_as(app: &AppHandle, major: u64, arch: Option<&'static str>, vendor: JavaVendor) -> Result<PathBuf, String> {
-    let base = vendor.base(major, arch);
+    install_release(app, Release::latest(major), arch, vendor.base(major, arch), vendor.sources()).await
+}
+
+async fn install_release(app: &AppHandle, release: Release, arch: Option<&'static str>, base: String, sources: &[&'static str]) -> Result<PathBuf, String> {
+    let major = release.major;
     let _guard = match INSTALL_LOCK.try_lock() {
         Ok(g) => g,
         Err(_) => {
@@ -388,7 +393,7 @@ async fn install_runtime_as(app: &AppHandle, major: u64, arch: Option<&'static s
     std::fs::create_dir_all(&root).map_err(|e| io_fail("Установка Java", &root, &e))?;
     sweep_leftovers(&root, &base);
     let staging = root.join(format!(".{}-new-{}", base, unique_tag()));
-    if let Err(e) = install_java_arch(app, major, &staging, arch, vendor.sources()).await {
+    if let Err(e) = install_java_arch(app, release, &staging, arch, sources).await {
         remove_dir_retrying(&staging).await;
         return Err(e);
     }
@@ -617,6 +622,57 @@ pub(crate) fn legacy_natives_version(version: &str) -> bool {
     ["a1.", "b1.", "c0.", "rd-", "inf-"].iter().any(|p| v.starts_with(p))
 }
 
+pub(crate) const OLD_MODLAUNCHER_LAST_JAVA8: u32 = 312;
+
+const OLD_FORGE_LAST_BUILD_ON_OLD_MODLAUNCHER: &str = "36.2.25";
+
+pub(crate) fn runs_on_old_modlauncher(loader: &str, mc: &str, build: Option<&str>) -> bool {
+    if loader != "forge" {
+        return false;
+    }
+    let mut parts = mc.split('.').map(|p| p.parse::<u32>().ok());
+    let (Some(Some(1)), Some(Some(minor))) = (parts.next(), parts.next()) else { return false };
+    let patch = parts.next().flatten().unwrap_or(0);
+    match (minor, patch) {
+        (13..=15, _) | (16, 0..=4) => true,
+        (16, 5) => build
+            .map(|b| b.rsplit('-').next().unwrap_or(b))
+            .is_some_and(|b| cmp_version(b, OLD_FORGE_LAST_BUILD_ON_OLD_MODLAUNCHER) != std::cmp::Ordering::Greater),
+        _ => false,
+    }
+}
+
+pub(crate) fn java8_newer_than(bin: &Path, update: u32) -> bool {
+    java_version_of(bin).and_then(|line| java8_update(&line)).is_some_and(|u| u > update)
+}
+
+fn java8_upto_base(update: u32, arch: Option<&str>) -> String {
+    let tag = format!("8u{}", update);
+    match arch {
+        Some(a) => format!("{}-{}", tag, a),
+        None => tag,
+    }
+}
+
+pub(crate) fn java8_upto_present(update: u32, version: &str) -> Option<PathBuf> {
+    let arch = needs_rosetta(version).then_some("x64");
+    managed_runtime(&java8_upto_base(update, arch)).map(|d| java_bin(&d))
+}
+
+pub(crate) async fn ensure_java8_upto(app: &AppHandle, update: u32, version: &str) -> Result<PathBuf, String> {
+    if let Some(bin) = java8_upto_present(update, version) {
+        return Ok(bin);
+    }
+    let arch = if needs_rosetta(version) {
+        rosetta_or_refuse(app)?;
+        Some("x64")
+    } else {
+        None
+    };
+    let release = Release { major: 8, java8_cap: Some(update) };
+    install_release(app, release, arch, java8_upto_base(update, arch), JavaVendor::Temurin.sources()).await.map(|d| java_bin(&d))
+}
+
 /// Rosetta стоит, если есть её рантайм. `arch -x86_64 /usr/bin/true` не годится:
 /// системные утилиты в новых macOS только под arm64 и дают «Bad CPU type».
 fn rosetta_ready() -> bool {
@@ -629,6 +685,12 @@ pub(crate) async fn ensure_java_for(app: &AppHandle, major: u64, version: &str) 
     if !needs_rosetta(version) {
         return ensure_java(app, major).await;
     }
+    rosetta_or_refuse(app)?;
+    let major = if major == 16 { 17 } else { major };
+    install_runtime(app, major, Some("x64")).await.map(|d| java_bin(&d))
+}
+
+fn rosetta_or_refuse(app: &AppHandle) -> Result<(), String> {
     if !rosetta_ready() {
         emit(app, "java", 0.0, "Для этой версии нужна Rosetta — подтверди установку");
         // System macOS window that asks for the password, to install Rosetta from Apple (needed for old game versions on M chips). It does nothing without the user's OK.
@@ -639,8 +701,7 @@ pub(crate) async fn ensure_java_for(app: &AppHandle, major: u64, version: &str) 
             return Err("Версии до 1.19 на Mac с M-чипом запускаются через Rosetta. Установи её и запусти ещё раз.".into());
         }
     }
-    let major = if major == 16 { 17 } else { major };
-    install_runtime(app, major, Some("x64")).await.map(|d| java_bin(&d))
+    Ok(())
 }
 
 /// Fetches a major on demand. The webview may only name a version from the
@@ -664,6 +725,25 @@ pub async fn ensure_java_major(app: &AppHandle, major: u64) -> Result<String, St
     java_version_of(&bin).ok_or_else(|| "Java установилась, но не запускается".to_string())
 }
 
+#[derive(Clone, Copy)]
+struct Release {
+    major: u64,
+    java8_cap: Option<u32>,
+}
+
+impl Release {
+    fn latest(major: u64) -> Self {
+        Release { major, java8_cap: None }
+    }
+
+    fn tag(self) -> String {
+        match self.java8_cap {
+            Some(update) => format!("{}u{}", self.major, update),
+            None => self.major.to_string(),
+        }
+    }
+}
+
 struct JavaPackage {
     url: String,
     sha256: String,
@@ -675,7 +755,8 @@ struct JavaPackage {
 /// The archive is executed right after unpacking, so an entry without an https
 /// link and a full sha256 is dropped rather than installed unverified.
 fn adoptium_package(assets: &serde_json::Value) -> Option<JavaPackage> {
-    let pkg = &assets.as_array()?.first()?["binary"]["package"];
+    let entry = assets.as_array()?.first()?;
+    let pkg = if entry["binary"].is_object() { &entry["binary"]["package"] } else { &entry["binaries"].as_array()?.first()?["package"] };
     let url = pkg["link"].as_str().filter(|u| u.starts_with("https://"))?.to_string();
     let sha256 = pkg["checksum"].as_str()?.to_lowercase();
     if !is_sha256(&sha256) {
@@ -733,16 +814,24 @@ fn target_arch(force: Option<&'static str>) -> Target {
     Target { os, ext, arch }
 }
 
-async fn adoptium_source(major: u64, t: &Target) -> Result<JavaPackage, String> {
+async fn adoptium_source(release: Release, t: &Target) -> Result<JavaPackage, String> {
     // The JRE is executed right after unpacking, so it is fetched through the
     // assets endpoint, which returns a sha256 alongside the link.
-    let url = format!(
-        "https://api.adoptium.net/v3/assets/latest/{}/hotspot?architecture={}&image_type=jre&os={}&vendor=eclipse",
-        major, t.arch, t.os
-    );
+    let url = match release.java8_cap {
+        Some(update) => format!(
+            "https://api.adoptium.net/v3/assets/version/%5B1.8.0%2C1.8.0_{}%29?architecture={}&image_type=jre&os={}&vendor=eclipse&jvm_impl=hotspot&heap_size=normal&project=jdk&release_type=ga&sort_order=DESC&page_size=1",
+            update + 1,
+            t.arch,
+            t.os
+        ),
+        None => format!(
+            "https://api.adoptium.net/v3/assets/latest/{}/hotspot?architecture={}&image_type=jre&os={}&vendor=eclipse",
+            release.major, t.arch, t.os
+        ),
+    };
     // The archive is checksum-verified, so a remembered answer is as safe as a
     // fresh one and keeps a flaky connection from blocking a launch entirely.
-    let cache = data_dir().join("java").join(format!("adoptium-{}-{}-{}.json", major, t.os, t.arch));
+    let cache = data_dir().join("java").join(format!("adoptium-{}-{}-{}.json", release.tag(), t.os, t.arch));
     let assets = get_json_cached(&url, &cache).await?;
     adoptium_package(&assets).ok_or_else(|| {
         let _ = std::fs::remove_file(&cache);
@@ -753,16 +842,20 @@ async fn adoptium_source(major: u64, t: &Target) -> Result<JavaPackage, String> 
 /// Adoptium serves its archives from github.com, which whole networks cannot
 /// reach; Azul is a second vendor on an unrelated CDN, so a blocked or timing
 /// out primary no longer leaves the player without a runtime.
-async fn azul_source(major: u64, t: &Target) -> Result<JavaPackage, String> {
+async fn azul_source(release: Release, t: &Target) -> Result<JavaPackage, String> {
     let os = match t.os {
         "mac" => "macos",
         other => other,
     };
+    let (version, latest) = match release.java8_cap {
+        Some(update) => (format!("8.0.{}", update), ""),
+        None => (release.major.to_string(), "&latest=true"),
+    };
     let list_url = format!(
-        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={}&os={}&arch={}&archive_type={}&java_package_type=jre&javafx_bundled=false&release_status=ga&latest=true&availability_types=CA&page_size=1",
-        major, os, t.arch, t.ext
+        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={}&os={}&arch={}&archive_type={}&java_package_type=jre&javafx_bundled=false&release_status=ga{}&availability_types=CA&page_size=1",
+        version, os, t.arch, t.ext, latest
     );
-    let list_cache = data_dir().join("java").join(format!("azul-{}-{}-{}.json", major, os, t.arch));
+    let list_cache = data_dir().join("java").join(format!("azul-{}-{}-{}.json", release.tag(), os, t.arch));
     let list = get_json_cached(&list_url, &list_cache).await?;
     let uuid = azul_uuid(&list).ok_or_else(|| {
         let _ = std::fs::remove_file(&list_cache);
@@ -809,11 +902,12 @@ fn unwrap_single_dir(jdir: &Path) -> Result<(), String> {
     std::fs::rename(&lifted, jdir).map_err(|e| io_fail("Установка Java", jdir, &e))
 }
 
-fn forget_java_metadata(major: u64, t: &Target) {
+fn forget_java_metadata(release: Release, t: &Target) {
     let dir = data_dir().join("java");
+    let tag = release.tag();
     for name in [
-        format!("adoptium-{}-{}-{}.json", major, t.os, t.arch),
-        format!("azul-{}-{}-{}.json", major, if t.os == "mac" { "macos" } else { t.os }, t.arch),
+        format!("adoptium-{}-{}-{}.json", tag, t.os, t.arch),
+        format!("azul-{}-{}-{}.json", tag, if t.os == "mac" { "macos" } else { t.os }, t.arch),
     ] {
         // Deletes the cache of Adoptium/Azul answers (small json files), so the next try asks again.
         let _ = std::fs::remove_file(dir.join(name));
@@ -882,12 +976,13 @@ async fn semeru_source(major: u64, t: &Target) -> Result<JavaPackage, String> {
     })
 }
 
-async fn install_java_arch(app: &AppHandle, major: u64, jdir: &Path, arch: Option<&'static str>, sources: &[&'static str]) -> Result<(), String> {
+async fn install_java_arch(app: &AppHandle, release: Release, jdir: &Path, arch: Option<&'static str>, sources: &[&'static str]) -> Result<(), String> {
+    let major = release.major;
     emit(app, "java", 0.0, &format!("Скачиваем Java {}…", major));
     let cancel = launch_cancel_flag();
     let t = target_arch(arch);
     let mut reasons = Vec::new();
-    let archive = data_dir().join(format!("java-{}-{}.{}", major, t.arch, t.ext));
+    let archive = data_dir().join(format!("java-{}-{}.{}", release.tag(), t.arch, t.ext));
     // Второй поставщик нужен не только когда молчит справочник, но и когда
     // молчит его файловое зеркало: у Adoptium это github, и «сборка не
     // запускается, ошибка на скачивании Java» приходила именно оттуда. Падение
@@ -897,9 +992,9 @@ async fn install_java_arch(app: &AppHandle, major: u64, jdir: &Path, arch: Optio
     // directory kept the player at 0% even when Adoptium had already answered.
     'vendors: for &vendor in sources {
         let found = match vendor {
-            "Adoptium" => adoptium_source(major, &t).await,
+            "Adoptium" => adoptium_source(release, &t).await,
             "Semeru" => semeru_source(major, &t).await,
-            _ => azul_source(major, &t).await,
+            _ => azul_source(release, &t).await,
         };
         let pkg = match found {
             Err(e) => {
@@ -909,7 +1004,7 @@ async fn install_java_arch(app: &AppHandle, major: u64, jdir: &Path, arch: Optio
             Ok(pkg) => pkg,
         };
         let mut urls = vec![(vendor, pkg.url.clone())];
-        if let Some(m) = pkg.name.as_deref().filter(|_| vendor == "Adoptium").and_then(|n| adoptium_mirror_url(major, &t, n)) {
+        if let Some(m) = pkg.name.as_deref().filter(|_| vendor == "Adoptium" && release.java8_cap.is_none()).and_then(|n| adoptium_mirror_url(major, &t, n)) {
             urls.push(("зеркало", m));
         }
         for (label, url) in urls {
@@ -941,7 +1036,7 @@ async fn install_java_arch(app: &AppHandle, major: u64, jdir: &Path, arch: Optio
                     // back into a fresh lookup. Обрыв связи — не тот случай:
                     // кэш нужен именно тогда, когда справочник недоступен.
                     if stale_package(&e) {
-                        forget_java_metadata(major, &t);
+                        forget_java_metadata(release, &t);
                     }
                     if disk_full(&e) {
                         return Err(format!("Не удалось скачать Java {} — не хватает места на диске. Освободи пару гигабайт и запусти ещё раз.", major));
@@ -1408,6 +1503,7 @@ mod tests {
         std::fs::create_dir_all(lib.join("server")).unwrap();
         std::fs::write(lib.join("jvm.cfg"), b"-server KNOWN").unwrap();
         std::fs::write(home.join("lib").join(if java8 { "rt.jar" } else { "modules" }), b"classes").unwrap();
+        std::fs::write(home.join("lib").join("tzdb.dat"), b"tzdb").unwrap();
         let (core, jvm) = (CORE_LIBS[0], CORE_LIBS[1]);
         if cfg!(target_os = "windows") {
             std::fs::create_dir_all(home.join("bin").join("server")).unwrap();
@@ -1417,6 +1513,38 @@ mod tests {
             std::fs::write(lib.join(core), b"x").unwrap();
             std::fs::write(lib.join("server").join(jvm), b"x").unwrap();
         }
+    }
+
+    #[test]
+    fn old_forge_builds_get_a_java8_it_can_run_on() {
+        let cases = [
+            ("forge", "1.16.5", Some("36.2.20"), true, "Above and Beyond на 36.2.20"),
+            ("forge", "1.16.5", Some("1.16.5-36.2.25"), true, "версия с префиксом игры"),
+            ("forge", "1.16.5", Some("36.2.26"), false, "36.2.26 уже на ModLauncher 8.1.3"),
+            ("forge", "1.16.5", None, false, "последний Forge уже исправлен"),
+            ("forge", "1.16.4", Some("35.1.37"), true, "для 1.16.4 исправления нет"),
+            ("forge", "1.14.4", Some("28.2.26"), true, "ModLauncher с 1.13"),
+            ("forge", "1.12.2", Some("14.23.5.2860"), false, "LaunchWrapper этой поломки не знает"),
+            ("forge", "1.18.2", Some("40.2.0"), false, "Java 17"),
+            ("fabric", "1.16.5", Some("0.14.0"), false, "Fabric не на ModLauncher"),
+        ];
+        for (loader, mc, build, want, why) in cases {
+            assert_eq!(runs_on_old_modlauncher(loader, mc, build), want, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_pinned_adoptium_release_reads_like_the_latest_one() {
+        let release = serde_json::json!([{ "binaries": [{ "package": {
+            "link": "https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u312-b07/OpenJDK8U-jre_x64_windows_hotspot_8u312b07.zip",
+            "checksum": "a4623365d70e7bc969e84b7f29b6b2eecb6c0686863ed67651506e2b5adf43b0",
+            "size": 40000000,
+            "name": "OpenJDK8U-jre_x64_windows_hotspot_8u312b07.zip"
+        } }] }]);
+        let pkg = adoptium_package(&release).expect("пакет из ответа по версии");
+        assert!(pkg.url.contains("8u312"));
+        assert_eq!(Release { major: 8, java8_cap: Some(312) }.tag(), "8u312");
+        assert_eq!(Release::latest(21).tag(), "21");
     }
 
     #[test]
@@ -1432,6 +1560,10 @@ mod tests {
         complete(&d, false);
         std::fs::remove_file(java_home(&d).join("lib").join("modules")).unwrap();
         assert!(!java_usable(&d), "без lib/modules JVM не найдёт java.lang.Object");
+        let d = make("no-tzdb");
+        complete(&d, false);
+        std::fs::remove_file(java_home(&d).join("lib").join("tzdb.dat")).unwrap();
+        assert!(!java_usable(&d), "без lib/tzdb.dat игра падает в ZoneInfoFile.loadTZDB");
         let d = make("marked");
         complete(&d, false);
         std::fs::write(d.join(BROKEN_MARK), b"1").unwrap();

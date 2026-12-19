@@ -37,10 +37,12 @@ fn sets_benign(line: &str) -> Option<bool> {
         return Some(true);
     }
     if FATAL.iter().any(|m| head.contains(m)) {
-        return Some(false);
+        return Some(HANDLED_FAILURES.iter().any(|m| low.contains(m)));
     }
     None
 }
+
+const HANDLED_FAILURES: [&str; 1] = ["]: millida fg: "];
 
 /// A line the game itself logged at INFO. Chat, signs and entity names land
 /// there verbatim, so its text is written by other players and proves nothing.

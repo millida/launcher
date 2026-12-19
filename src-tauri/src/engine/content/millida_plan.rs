@@ -345,7 +345,7 @@ async fn plan_job(app: &AppHandle, job: &Job, req: &CatalogPlanReq) -> Result<Ca
 
     // Cleans our own temporary millida-plan-* folder inside the launcher data.
     // Всё качаем рядом, в свою папку, и только проверенное переносим в сборку.
-    let stage = data_dir().join("tmp").join(format!("millida-plan-{}", tmp_tag(&req.slug)));
+    let stage = tmp_root().join(format!("millida-plan-{}", tmp_tag(&req.slug)));
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let _guard = StageDir(stage.clone());
