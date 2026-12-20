@@ -5,9 +5,8 @@ import '../../styles/pixel/festive.css'
 import { currentDeviceTier, currentSceneFpsCap } from '../../lib/deviceTier'
 import { festiveActive, useFestive, type FestiveScene } from '../../lib/festiveStore'
 import { useSnowOn } from '../../lib/festiveSnow'
-import { garlandLayout } from '../../lib/festiveMath'
-import { GARLAND_CELL, GARLAND_ROWS, buildGarland, drawBulbs, drawGlow, type GarlandArt } from '../../lib/garland'
 import { onRenderGate, renderLive } from '../../lib/renderGate'
+import { liveInterval } from '../../lib/liveInterval'
 import { burst, drawDrifts, drawFlakes, drawSparks, makeSnowfall, setSurfaces, stepSnowfall, stepSparks, type Snowfall, type Spark } from '../../lib/snowfall'
 import { FestiveSound } from './FestiveSound'
 import { PixelField } from '../lobby/PixelField'
@@ -21,8 +20,6 @@ export { WinterNight } from './WinterNight'
 
 /** Экранных пикселей в клетке снега. */
 const SNOW_CELL = 2
-/** Гирлянда не спешит: 24 кадров хватает бегущей волне. */
-const GARLAND_FPS = 24
 /** Drift redraws at most this often. */
 const DRIFT_MS = 200
 
@@ -126,8 +123,7 @@ function Snow({ scene }: { scene: FestiveScene }) {
     // Заставка запуска перекрывает лобби — пока она есть, хлопья идут за её карточкой.
     const look = () => setHost(document.querySelector('.welcome') ?? document.querySelector('.hero-live'))
     look()
-    const id = setInterval(look, 500)
-    return () => clearInterval(id)
+    return liveInterval(look, 500)
   }, [])
   const state = useRef<{ s: Snowfall | null; drifts: HTMLCanvasElement | null; sparks: Spark[]; nextBurst: number; measured: number; driftAt: number }>({
     s: null,
@@ -214,78 +210,14 @@ function Snow({ scene }: { scene: FestiveScene }) {
   )
 }
 
-/** Препятствия шапки в клетках гирлянды: название по центру, «светофор» macOS, кнопки окна. */
-function titlebarBoxes(width: number) {
-  const c = GARLAND_CELL
-  const title = document.querySelector('.titlebar .tb-center')?.getBoundingClientRect()
-  const btns = document.querySelector('.titlebar .tb-btns')?.getBoundingClientRect()
-  const mac = !!document.querySelector('.titlebar.mac')
-  const vw = width * c
-  const t = title && title.width > 0 ? title : { left: vw / 2 - 100, right: vw / 2 + 100 }
-  return {
-    width,
-    title: { left: t.left / c, right: t.right / c },
-    leftWall: (mac ? 84 : 14) / c,
-    rightWall: (btns && btns.width > 0 ? btns.left - 14 : vw - 14) / c,
-    gap: 12,
-    target: 62,
-  }
-}
-
-function Garland() {
-  const body = useRef<HTMLCanvasElement>(null)
-  const glow = useRef<HTMLCanvasElement>(null)
-  const art = useRef<{ key: string; a: GarlandArt | null }>({ key: '', a: null })
-
-  useFrames(
-    (t) => {
-      const bc = body.current
-      const gc = glow.current
-      if (!bc || !gc) return
-      const width = Math.max(1, Math.floor(window.innerWidth / GARLAND_CELL))
-      const boxes = titlebarBoxes(width)
-      const key = [width, boxes.title.left, boxes.title.right, boxes.leftWall, boxes.rightWall].map((v) => Math.round(v)).join(',')
-      if (art.current.key !== key) {
-        const layout = garlandLayout(boxes)
-        art.current = { key, a: layout ? buildGarland(layout, width) : null }
-        for (const c of [bc, gc]) {
-          c.width = width
-          c.height = GARLAND_ROWS
-          c.style.width = width * GARLAND_CELL + 'px'
-          c.style.height = GARLAND_ROWS * GARLAND_CELL + 'px'
-        }
-      }
-      const a = art.current.a
-      const bg = bc.getContext('2d')!
-      const gg = gc.getContext('2d')!
-      bg.clearRect(0, 0, width, GARLAND_ROWS)
-      gg.clearRect(0, 0, width, GARLAND_ROWS)
-      if (!a) return
-      const still = reduced()
-      drawGlow(gg, a, t, still)
-      bg.drawImage(a.body, 0, 0)
-      drawBulbs(bg, a, t, still)
-    },
-    GARLAND_FPS,
-    [],
-  )
-
-  return (
-    <>
-      <canvas ref={glow} className="fx-garland-glow" />
-      <canvas ref={body} className="fx-garland" />
-    </>
-  )
-}
-
-/** Новогодняя тема поверх окна (lib/festive): гирлянда, снег (выключатель в настройках), звук. */
+/** Новогодняя тема поверх окна (lib/festive): снег (выключатель в настройках), звук. */
 export function FestiveLayer() {
   const scene = useFestive(festiveActive)
   const snow = useSnowOn()
   if (!scene) return null
   return (
     <div className="fx-layer" aria-hidden="true">
-      <Garland />
+      {/* Гирлянды в шапке нет: владельцу «очень стрёмная» (18.12.2026). */}
       {snow ? <Snow scene={scene} /> : null}
       <FestiveSound />
     </div>

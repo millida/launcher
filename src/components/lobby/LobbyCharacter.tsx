@@ -346,6 +346,7 @@ export function LobbyCharacter({
   const charAnim = useViewPrefs((s) => s.charAnim)
   const lite = useLiteMode()
   // Light graphics keeps a still frame: the full-window WebGL loop is too costly on WebKitGTK.
+  // Лёгкий режим (слабый ПК, идёт игра) — фигура стоит, кадр не перерисовывается; в магазине вещь крутится как прежде.
   const holdStill = !shop && lite
   const liteRef = useRef(lite)
   liteRef.current = lite

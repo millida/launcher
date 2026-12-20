@@ -37,6 +37,11 @@ export async function shareCrashLog(profile: string, crashLog?: string): Promise
   throw new Error(sawEmpty ? 'Логи этого запуска пустые — игра закрылась, ничего не записав' : 'Лога от этого запуска нет')
 }
 
+export async function copyLaunchLogLink(profile: string, crashLog: string | undefined, copy: (url: string) => Promise<boolean>): Promise<string | null> {
+  const url = await shareCrashLog(profile, crashLog)
+  return (await copy(url)) ? null : url
+}
+
 // A failed part is written into the report instead of being dropped: support
 // must see that the log is missing, not silently receive a shorter message.
 export async function buildCrashReport(info: CrashInfo): Promise<string> {

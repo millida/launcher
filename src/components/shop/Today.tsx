@@ -2,6 +2,8 @@ import { ShotImg } from './LoopShot'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
+import { PxIcon } from '../PxIcon'
+import { chestOf } from './chestOnly'
 import type { ItemRef, Rarity, ShopCard, ShopDay, ShopSource } from '../../lib/rubies'
 import { payablePrice } from '../../lib/rubies'
 import { loadCosmeticCatalog, loadCosmeticOwned, type CosmeticItem } from '../../lib/gameProfile'
@@ -108,6 +110,8 @@ import { requestTry } from '../../lib/shopTry'
 function Tile({ card, source, acts, timer, i = 0, fair }: { card: ShopCard; source: ShopSource; acts: TodayActs; timer?: boolean; i?: number; fair?: boolean }) {
   const t = useT()
   const buy = () => acts.onBuy(card, source)
+  // Только из сундуков: цены нет, кнопка ведёт в окно ящика (shop/chestOnly).
+  const chest = card.owned ? null : chestOf(card.item)
   return (
     <div
       role="listitem"
@@ -146,7 +150,12 @@ function Tile({ card, source, acts, timer, i = 0, fair }: { card: ShopCard; sour
           {t('Надеть')}
         </button>
       ) : (
-        payablePrice(card.price) ? (
+        chest !== null ? (
+          <button className="btn md secondary sv-pbtn" data-track={'shop_chest_' + source} onClick={buy}>
+            <PxIcon name="chest" size={18} />
+            {t('Открыть сундук')}
+          </button>
+        ) : payablePrice(card.price) ? (
           <button className={'btn md ' + (card.price > acts.balance ? 'secondary' : 'primary') + ' sv-pbtn'} disabled={acts.busy === card.item.code} data-track={'shop_buy_' + source} onClick={buy}>
             <Ruby size={16} />
             {card.price.toLocaleString(intlTag())}
@@ -303,12 +312,12 @@ export function tagCards(items: CosmeticItem[], tag: string, owned: ReadonlySet<
 
 export function catalogCards(items: CosmeticItem[], owned: ReadonlySet<string>): [ShopCard, ShopSource][] {
   return items
-    .filter((c) => (c.priceRubies ?? 0) > 0)
+    .filter((c) => (c.priceRubies ?? 0) > 0 || c.caseOnly)
     .map((c) => [
       {
-        item: { code: c.id, name: c.name, slot: c.slot, rarity: (c.rarity as Rarity | undefined) ?? 'COMMON', preview: c.preview ?? null, ...(c.priceRise ? { priceRise: c.priceRise } : {}) },
-        price: c.priceRubies!,
-        basePrice: c.priceRubies!,
+        item: { code: c.id, name: c.name, slot: c.slot, rarity: (c.rarity as Rarity | undefined) ?? 'COMMON', preview: c.preview ?? null, ...(c.priceRise ? { priceRise: c.priceRise } : {}), ...(c.caseOnly ? { caseOnly: true } : {}), ...(c.caseCode ? { caseCode: c.caseCode } : {}) },
+        price: c.priceRubies ?? 0,
+        basePrice: c.priceRubies ?? 0,
         discountPct: 0,
         owned: owned.has(c.id),
         leavesAt: '',

@@ -822,25 +822,25 @@ function LiveCard({ pack }: { pack: MilliPack }) {
               <b>{milliModsLabel(counts.mods)}</b>
               {SizePick ? ' · ' + t('изменить') : null}
             </button>
+            <label
+              className="mpc-modder"
+              role="switch"
+              aria-checked={modder}
+              tabIndex={0}
+              data-track="milli_modder"
+              onClick={toggleModder}
+              onKeyDown={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault()
+                  toggleModder()
+                }
+              }}
+            >
+              <span>{t('Для моддеров')}</span>
+              <span className={'tgl' + (modder ? ' on' : '')} aria-hidden="true" />
+            </label>
           </span>
         </span>
-        <label
-          className="mpc-modder"
-          role="switch"
-          aria-checked={modder}
-          tabIndex={0}
-          data-track="milli_modder"
-          onClick={toggleModder}
-          onKeyDown={(e) => {
-            if (e.key === ' ' || e.key === 'Enter') {
-              e.preventDefault()
-              toggleModder()
-            }
-          }}
-        >
-          <span>{t('Для моддеров')}</span>
-          <span className={'tgl' + (modder ? ' on' : '')} aria-hidden="true" />
-        </label>
       </div>
       {SizePick && sizeOpen ? <SizePick compact value={head.size ?? counts.mods} onPick={() => setSizeOpen(false)} onClose={() => setSizeOpen(false)} /> : null}
 

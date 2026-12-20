@@ -9,6 +9,7 @@ import { buildTag } from '../lib/telemetryPrivacy'
 import { showToast } from './ui'
 import { registerUnloadHold } from '../lib/unloadHold'
 import { t, tx } from '../i18n'
+import { isAuthorOnly } from '../components/catalog/authorPage'
 import { CORE_INSTALL_CANCELLED, CORE_PICK_CANCELLED } from '../lib/coreErrors'
 
 // Install jobs live in the core and outlive the component that started them, so
@@ -23,16 +24,21 @@ export function installWhere(key: string): string {
   const kind = installTarget(key).kind
   if (/^(mr|cf)-(?!modpack)[a-z]+$/.test(kind)) return 'content_install'
   if (kind === 'mr-modpack' || kind === 'cf-modpack' || kind === 'catalog-pack') return 'modpack_install'
-  if (kind === 'millida-mod') return 'millida_mod_install'
+  // The cosmetics jar job is `millida-mod:<build>`; a catalogue mod is `millida-mod:<build>:<slug>`
+  // (the same prefix: source «millida» + kind «mod») and is a content install, not our jar.
+  if (kind === 'millida-mod') return key.split(':').length <= 2 ? 'millida_mod_install' : 'content_install'
   if (kind === 'migrate') return 'build_migrate'
   return 'install'
 }
 
 /// Один сбой установки — одно событие: промис задачи и событие прогресса ядра
 /// несут один текст, повтор за минуту телеметрия отбрасывает сама.
-function trackInstallFailure(key: string, err: unknown) {
+export function trackInstallFailure(key: string, err: unknown) {
   const t = installTarget(key)
   const text = String(err && (err as Error).message ? (err as Error).message : err)
+  // A file the author gives out only from their own page: the player is offered that page, the
+  // install did not break (1.5k such «failures» were counted against our cosmetics mod).
+  if (isAuthorOnly(text)) return
   const masked = t.profile && t.profile.length >= 2 ? text.split(t.profile).join('<build>') : text
   trackFailure(installWhere(key), masked, {
     job: t.kind.slice(0, 24),

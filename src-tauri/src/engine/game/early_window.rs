@@ -23,8 +23,15 @@ const LOADER_OWN: &str = "fmlearlywindow";
 /// «fakedate is not meant to be used as an ImmediateWindowProvider» (48 players a day, 11.12.2026).
 const NOT_A_SCREEN: [&str; 1] = ["fakedate"];
 
+const DRAWS_OFF_THE_MAIN_THREAD: [&str; 1] = ["drippy_early_window"];
+
 fn not_a_screen(name: &str) -> bool {
-    NOT_A_SCREEN.iter().any(|n| n.eq_ignore_ascii_case(name))
+    not_a_screen_on(name, cfg!(target_os = "macos"))
+}
+
+fn not_a_screen_on(name: &str, macos: bool) -> bool {
+    let off_thread: &[&str] = if macos { &DRAWS_OFF_THE_MAIN_THREAD } else { &[] };
+    NOT_A_SCREEN.iter().chain(off_thread).any(|n| n.eq_ignore_ascii_case(name))
 }
 
 /// One loading-screen provider found in an enabled jar of the build.
@@ -456,6 +463,14 @@ mod tests {
         for (found, current, want, why) in cases {
             assert_eq!(decide(&found, current), want, "{}", why);
         }
+    }
+
+    #[test]
+    fn drippy_is_never_the_loading_screen_on_macos() {
+        assert!(not_a_screen_on("drippy_early_window", true));
+        assert!(!not_a_screen_on("drippy_early_window", false));
+        assert!(not_a_screen_on("fakedate", false));
+        assert!(!not_a_screen_on("StargateEarlyLoading", true));
     }
 
     #[test]

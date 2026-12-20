@@ -132,3 +132,21 @@
   .sq-task.is-done .sq-prize, .sq-bar > i.now, .sq-wait > i, .sq-task.sh-flash { animation: none; }
   .sq-wait > i:nth-child(odd) { opacity: 1; }
 }
+
+/* Награда-вещь вместо рубинов: превью в срезе 5px, рамка — слой .mk-px-ring по ступенькам угла. */
+.sq-prize.is-item > b { font-size: 16px; font-weight: 800; letter-spacing: 0; line-height: 1.15; max-width: 150px; overflow-wrap: anywhere; }
+.sq-task.is-done .sq-prize.is-item > b { color: var(--m-accent); }
+.sq-item { position: relative; display: block; flex: none; width: 56px; height: 56px; background: var(--m-inset); clip-path: var(--px-5); }
+.sq-item > :not(.mk-px-ring) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sq-item img { width: 100%; height: 100%; object-fit: contain; }
+.sq-item .mk-px-ring {
+  --px-n: 5px;
+  --px-fw: 2px;
+  --px-f: color-mix(in srgb, var(--m-fg) 28%, transparent);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--px-f);
+  clip-path: var(--px-ring-5);
+}
+.sq-task.is-done .sq-item .mk-px-ring { --px-f: var(--m-accent); }

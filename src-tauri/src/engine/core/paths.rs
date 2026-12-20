@@ -83,6 +83,12 @@ pub fn game_root_ready() -> Result<PathBuf, String> {
 
 /// Everything else under the game root is regenerated on demand.
 const ROOT_CONTENT: [&str; 6] = ["profiles", "versions", "libraries", "assets", "runtime", "natives"];
+const MOVE_SUFFIX: &str = ".millida-moving";
+
+pub(crate) fn is_move_staging(parent: &std::path::Path, name: &str) -> bool {
+    name.strip_suffix(MOVE_SUFFIX).is_some_and(|base| ROOT_CONTENT.contains(&base))
+        && parent.join(name).is_dir()
+}
 
 /// The first half of a move. Renamed entries already live only in the new
 /// root; copied ones are still whole in the old root too. Nothing is deleted
@@ -124,8 +130,13 @@ impl MovedData {
 /// real name, and the next attempt skipped it as "already there".
 fn copy_entry(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     let mut name = dst.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(".millida-moving");
+    name.push(MOVE_SUFFIX);
     let part = dst.with_file_name(name);
+    if let Some(parent) = part.parent() {
+        if parent.canonicalize()?.starts_with(src.canonicalize()?) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Нельзя копировать папку внутрь неё самой"));
+        }
+    }
     let _ = std::fs::remove_dir_all(&part);
     let done = std::fs::create_dir_all(&part)
         .and_then(|_| crate::engine::copy_dir_all(src, &part))
@@ -142,6 +153,15 @@ pub fn move_game_data(from: &std::path::Path, to: &std::path::Path) -> Result<Mo
     let mut moved = MovedData::default();
     if from == to || !from.exists() {
         return Ok(moved);
+    }
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    let source = from.canonicalize().map_err(|e| e.to_string())?;
+    let destination = to.canonicalize().map_err(|e| e.to_string())?;
+    if source == destination {
+        return Ok(moved);
+    }
+    if destination.starts_with(&source) || source.starts_with(&destination) {
+        return Err("Папки игры вложены одна в другую — выбери отдельную папку для переноса".into());
     }
     for name in ROOT_CONTENT {
         if let Err(e) = move_entry(&from.join(name), &to.join(name), &mut moved) {
@@ -538,6 +558,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    #[test]
+    fn moving_into_a_profile_is_rejected_before_staging() {
+        let root = tmp("nested-game-root");
+        let profile = root.join("profiles/Arcania23");
+        let staging = profile.join("profiles.millida-moving");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("keep"), b"original").unwrap();
+        std::fs::create_dir_all(root.join("versions")).unwrap();
+        assert!(move_game_data(&root, &profile).is_err(), "a profile cannot be the destination of its own game root");
+        assert!(root.join("versions").exists(), "no sibling entry may move before rejection");
+        assert_eq!(std::fs::read(staging.join("keep")).unwrap(), b"original", "existing staging data must be untouched");
+        assert!(move_game_data(&profile, &root).is_err(), "the parent root must not absorb a nested source");
     }
 
     #[test]

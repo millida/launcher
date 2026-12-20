@@ -118,14 +118,20 @@ pub(crate) fn parse_answers(msg: &[u8]) -> Vec<IpAddr> {
     found
 }
 
+/// The system's own roots as well as the bundled ones, like the main client (http.rs): an antivirus that checks
+/// HTTPS re-signs the answer of 1.1.1.1 with its own root, and with the bundled roots alone the backup failed on
+/// exactly the computers whose DNS the antivirus or the provider had broken.
 fn doh_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(DOH_TIMEOUT)
-            .tls_built_in_webpki_certs(true)
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+        let build = |native: bool| {
+            reqwest::Client::builder()
+                .timeout(DOH_TIMEOUT)
+                .tls_built_in_webpki_certs(true)
+                .tls_built_in_native_certs(native)
+                .build()
+        };
+        build(true).or_else(|_| build(false)).unwrap_or_else(|_| reqwest::Client::new())
     })
 }
 
@@ -247,8 +253,22 @@ where
     }
 }
 
+/// The backup runs as a task of its own: the caller's connect timeout (5 s for the API, api_hosts::API_CONNECT)
+/// can drop the lookup while the public servers are still answering, and the answer that came a moment later was
+/// lost with it. Now it lands in memory anyway, and the next attempt (the retry, the next round) connects at once.
+async fn doh_detached(host: String) -> Result<Vec<IpAddr>, String> {
+    let task = tokio::spawn(async move {
+        let found = doh_race(host.clone()).await;
+        if let Ok(ips) = &found {
+            remember(&host, ips);
+        }
+        found
+    });
+    task.await.unwrap_or_else(|e| Err(e.to_string()))
+}
+
 pub(crate) async fn lookup(host: &str) -> Result<Vec<IpAddr>, String> {
-    resolve_with(host, system_lookup, doh_race, PATIENCE).await
+    resolve_with(host, system_lookup, doh_detached, PATIENCE).await
 }
 
 /// Plugged into the HTTP client as its name resolver.

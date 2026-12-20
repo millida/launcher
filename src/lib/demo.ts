@@ -1681,7 +1681,7 @@ const ROUTES: [RegExp, Handler][] = [
       perks: [{ id: 'badge-leader', kind: 'badge', name: 'Вожак' }],
       invitee: {
         badge: { id: 'badge-newcomer', kind: 'badge', name: 'Новичок команды' },
-        rubies: 50,
+        shards: 67,
         chest: { tier: 'COMMON', granted: false, playSeconds: 1500, needSeconds: 3600 },
         plus: { days: 2, granted: false },
       },

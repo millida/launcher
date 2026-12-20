@@ -4,9 +4,9 @@ import type { RefObject } from 'react'
 import { Icon } from './Icon'
 import { Head } from './Head'
 import { accKindLabel } from '../lib/format'
-import { getMillidaAccount, hasLicenseSession, msTokenExpired, useAccounts } from '../state/accounts'
+import { getMillidaAccount, hasLicenseSession, isMillidaKind, msTokenExpired, needsMillidaExit, useAccounts } from '../state/accounts'
 import type { Account } from '../state/accounts'
-import { SECRETS_CHANGED_EVENT } from '../lib/secure'
+import { hasMillidaSession, SECRETS_CHANGED_EVENT } from '../lib/secure'
 import { refreshMsAccounts, startMsLogin } from '../state/msLogin'
 import { openModal, setScreen, showToast } from '../state/ui'
 import { uiConfirm } from '../state/confirm'
@@ -83,17 +83,57 @@ export function AccountMenu({
       >
         <div className="acc-menu-cap">{t('Аккаунты')}</div>
         {list.length ? (
-          list.map((a) => {
-            const select = () => {
-              setActive(a.id)
-              if (lost(a)) {
-                onClose()
-                showToast(t('Проверяем лицензию Microsoft…'))
-                void refreshMsAccounts(true).then(() => {
-                  const now = useAccounts.getState().list.find((x) => x.id === a.id)
-                  if (now && !lost(now)) {
-                    showToast(t('Активный аккаунт: {nick}', { nick: a.nick }))
-                    return
+          list.map((a) => (
+            <div
+              key={a.id}
+              className={'acc-item' + (a.id === active ? ' on' : '')}
+              onClick={() => {
+                setActive(a.id)
+                if (lost(a)) {
+                  onClose()
+                  showToast(t('Проверяем лицензию Microsoft…'))
+                  void refreshMsAccounts(true).then(() => {
+                    const now = useAccounts.getState().list.find((x) => x.id === a.id)
+                    if (now && !lost(now)) {
+                      showToast(t('Активный аккаунт: {nick}', { nick: a.nick }))
+                      return
+                    }
+                    showToast(t('Вход по лицензии слетел — подтверди аккаунт Microsoft заново'), 'error')
+                    void startMsLogin()
+                  })
+                  return
+                }
+                showToast(t('Активный аккаунт: {nick}', { nick: a.nick }))
+              }}
+            >
+              <Head
+                nick={a.nick}
+                kind={a.kind}
+                src={a.avatar}
+                size={40}
+                style={{ flex: 'none', objectFit: 'cover' }}
+              />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <b className="acc-item-nick">{a.nick}</b>
+                <span className={'acc-item-kind' + (lost(a) ? ' lost' : '')}>
+                  {lost(a) ? t('Войти заново') : accKindLabel(a.kind)}
+                </span>
+              </span>
+              {a.id === active ? <Icon id="i-check" style={{ color: 'var(--m-accent)', flex: 'none' }} /> : null}
+              <button
+                className="acc-item-del"
+                aria-label={t('Выйти из аккаунта')}
+                data-track="account_remove"
+                title={t('Выйти из аккаунта')}
+                onClick={async (e) => {
+                  e.stopPropagation()
+                  // Убрать аккаунт = выйти из него (правка владельца 23.09.2026:
+                  // отдельной «Выйти из Millida» больше нет).
+                  if (await uiConfirm(t('Выйти из аккаунта «{nick}»?', { nick: a.nick }), { confirmLabel: t('Выйти') })) {
+                    remove(a.id)
+                    // Без аккаунта Millida лаунчер не работает (владелец 27.10.2026):
+                    // вышел из него — на экран входа, игровые аккаунты остаются в списке.
+                    if (isMillidaKind(a.kind) && !getMillidaAccount()) signOut()
                   }
                   showToast(t('Вход по лицензии слетел — подтверди аккаунт Microsoft заново'), 'error')
                   void startMsLogin()
@@ -186,6 +226,21 @@ export function AccountMenu({
           <Icon id="i-plus" />
           {t('Добавить аккаунт')}
         </button>
+        {needsMillidaExit(list, hasMillidaSession()) && (
+          <button
+            type="button"
+            className="acc-add-btn acc-logout-btn"
+            onClick={async () => {
+              if (!(await uiConfirm(t('Выйти из аккаунта «{nick}»?', { nick: 'Millida' }), { confirmLabel: t('Выйти') }))) return
+              if (!needsMillidaExit(useAccounts.getState().list, hasMillidaSession())) return
+              onClose()
+              signOut()
+            }}
+          >
+            <Icon id="i-logout" />
+            {t('Выйти из аккаунта')} Millida
+          </button>
+        )}
       </div>
     </>,
     document.body,

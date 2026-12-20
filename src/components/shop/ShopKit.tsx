@@ -66,6 +66,8 @@ import { CreatorBanner, CreatorCode } from './CreatorCode'
 import { useDaily } from '../../state/daily'
 import { purchaseFlow } from '../../lib/purchaseTrack'
 import { track, trackFailure } from '../../lib/telemetry'
+import { chestOf, openChest } from './chestOnly'
+import { PxIcon } from '../PxIcon'
 import { PackPicker } from './PackPicker'
 import {
   affordNoticeOn,
@@ -93,6 +95,7 @@ import { ItemShot, ItemStage, TodaySection, TrendSection, type TodayActs } from 
 import { CollectionsSection } from './Collections'
 import { EffectsSection } from './Effects'
 import { BuyLabel, BuySheetHost, openSheet, useBuySheet } from './BuySheet'
+import { itemTones } from './sheetTones'
 import { PlusTermPer, PlusTermPrice, PlusTermSegs, plusTermMonths, resetPlusTerm } from './PlusTerms'
 import { openGiftPicker, openProductGift, type GiftTarget } from './giftPick'
 import { GiftPickerHost } from './giftPickerHost'
@@ -405,6 +408,24 @@ export function useShop(on: boolean) {
     return (catalog?.items ?? []).filter((c) => c.baseId === base)
   }
 
+  /** Вещь только из ящиков: окно с вещью, главная кнопка ведёт в окно её ящика. Цены и подарка нет. */
+  const doChestItem = (item: ItemRef, chest: string) =>
+    openSheet({
+      kind: 'chest',
+      name: item.name,
+      art: <ItemStage item={item} />,
+      confirm: (
+        <>
+          <PxIcon name="chest" size={18} />
+          {t('Открыть сундук')}
+        </>
+      ),
+      run: async () => {
+        openChest(chest)
+        return null
+      },
+    })
+
   /** Вещь витрины: окно с вещью на игроке, после оплаты — вспышка и «Надеть». */
   // Пока тянем расцветки и цену службы, карточка занята: без этого нажатие молчало секунды, и вещь жали повторно.
   const doBuy = async (shown: ShopCard, source: ShopSource, after?: () => void) => {
@@ -420,6 +441,9 @@ export function useShop(on: boolean) {
   const doBuyInner = async (shown: ShopCard, source: ShopSource, after?: () => void) => {
     if (!signedIn) return showLogin()
     if (shown.owned) return doOwned(shown, source)
+    // Реликвия и «только из ящиков» не продаются: в окне вместо «Купить» — «Открыть сундук» (владелец 20.12.2026).
+    const chest = chestOf(shown.item)
+    if (chest !== null) return doChestItem(shown.item, chest)
     // Другие расцветки и всё, что покупается из гардероба, стоят столько, сколько скажет служба
     // (shop/quote): её число она же примет в expect. Своей формулы скидок здесь нет.
     const ways = await colorwaysOf(shown.item.code)
@@ -529,21 +553,24 @@ export function useShop(on: boolean) {
     }
     }
     // Расцветка карточки — по коду; если в каталоге её нет под этим кодом, карточкой считается первая.
-    const cardAt = Math.max(0, ways.findIndex((w) => w.id === card.item.code))
     // Расцветка без цены службы (не продаётся, уже куплена, служба не ответила) в окно не попадает.
-    const toneList = ways.flatMap((w, i) => {
-      if (i === cardAt) return [{ color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(card.item, card.price, source) }]
-      const price = quoted?.get(w.id)
-      if (price == null) return []
-      const item = { ...card.item, code: w.id, name: w.name, rarity: (w.rarity as ItemRef['rarity'] | undefined) ?? card.item.rarity, preview: w.preview ?? card.item.preview }
-      return [{ color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(item, price, 'wardrobe') }]
-    })
-    const tones = toneList.length > 1 ? toneList : undefined
+    // Окно открывается на нажатой расцветке (toneAt), а не на первой из каталога (sheetTones.ts).
+    const { tones, toneAt } = itemTones(
+      ways,
+      card.item.code,
+      (w) => quoted?.get(w.id),
+      (w, price) => {
+        if (price === null) return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(card.item, card.price, source) }
+        const item = { ...card.item, code: w.id, name: w.name, rarity: (w.rarity as ItemRef['rarity'] | undefined) ?? card.item.rarity, preview: w.preview ?? card.item.preview }
+        return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(item, price, 'wardrobe') }
+      },
+    )
     openSheet({
       kind: 'item',
       ...view(card.item, card.price, source),
       onCancel: () => result(false, 'cancel'),
       tones,
+      toneAt,
     })
   }
 

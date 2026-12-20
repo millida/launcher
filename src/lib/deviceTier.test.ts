@@ -160,6 +160,10 @@ describe('liteVerdict', () => {
     { name: 'программная видеокарта — лёгкий', in: { ...base, deviceMemory: 16, hardwareConcurrency: 16, gpu: 'Microsoft Basic Render Driver' }, want: true },
     { name: '«Слабый ПК» в настройках — лёгкий всегда', in: { ...base, forced: 'low', deviceMemory: 32, hardwareConcurrency: 16, hw: hw({ gpus: ['NVIDIA GeForce RTX 4090'] }) }, want: true },
     { name: '«Полное» в настройках — полный даже на Intel UHD и 2 ГБ', in: { ...base, forced: 'high', deviceMemory: 2, hardwareConcurrency: 2, gpuLite: true, hw: hw({ gpus: ['Intel(R) UHD Graphics 620'] }) }, want: false },
+    // идёт игра: снег, волна и танец персонажа не делят видеокарту с ней (жалобы на FPS 13–19.12.2026)
+    { name: 'идёт игра — лёгкий даже на RTX 3060 и Windows 11', in: { ...base, game: true, hw: hw({}) }, want: true },
+    { name: 'идёт игра, но в настройках «Полное» — полный: выбор игрока главнее', in: { ...base, forced: 'high', game: true, hw: hw({}) }, want: false },
+    { name: 'игра закрылась — снова полный', in: { ...base, game: false, hw: hw({}) }, want: false },
   ]
   for (const c of cases) it(c.name, () => expect(liteVerdict(c.in)).toBe(c.want))
 })

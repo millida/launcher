@@ -10,7 +10,7 @@ mock.module('../ipc/commands', () => ({
 }))
 mock.module('./diag', () => ({ buildDiagnostics: async () => 'ОС: тестовая' }))
 
-const { buildCrashReport, shareCrashLog } = await import('./crashSupport')
+const { buildCrashReport, shareCrashLog, copyLaunchLogLink } = await import('./crashSupport')
 
 // Поддержке нужен лог ЗАПУСКА: в нём видно, на чём оборвалась установка. Игровой
 // latest.log пишет уже сама игра, и при падении на старте его может не быть
@@ -31,6 +31,21 @@ describe('shareCrashLog', () => {
   beforeEach(() => {
     files = []
     shareImpl = async (_p, name) => 'https://millida.net/l/' + name
+  })
+
+  test('keeps the uploaded link for manual copying only when clipboard access fails', async () => {
+    files = ['logs/latest.log']
+    const url = 'https://millida.net/l/logs/latest.log'
+    const copy = mock(async (_text: string) => false)
+    expect(await copyLaunchLogLink('Pack', undefined, copy)).toBe(url)
+    expect(copy).toHaveBeenCalledWith(url)
+    expect(await copyLaunchLogLink('Pack', undefined, async () => true)).toBeNull()
+  })
+
+  test('a failed upload does not reach the clipboard', async () => {
+    const copy = mock(async () => true)
+    await expect(copyLaunchLogLink('Pack', undefined, copy)).rejects.toThrow('Лога от этого запуска нет')
+    expect(copy).not.toHaveBeenCalled()
   })
 
   for (const [listing, picked, why] of PICK) {

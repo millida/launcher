@@ -6,8 +6,7 @@ import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
 import { playSound } from '../../lib/sound'
 import { intlTag, useT } from '../../i18n'
-import { backdropClose } from '../../lib/dismiss'
-import { stopClick } from '../../lib/a11yActions'
+import { shownTone } from './sheetTones'
 
 /**
  * Одно окно подтверждения на любую покупку магазина (ТЗ v3, 06.10.2026):
@@ -55,6 +54,8 @@ export interface SheetSpec {
   giftWide?: boolean
   /** Расцветки вещи: кружки под картинкой, выбранная подменяет картинку, имя, кнопку, покупку и подарок. */
   tones?: SheetTone[]
+  /** С какой расцветки окно открывается: та, что нажали на карточке. Без неё — первая. */
+  toneAt?: number
 }
 
 export interface SheetTone {
@@ -119,7 +120,10 @@ const DONE_MS = 2600
 
 export function BuySheetHost() {
   const asked = useBuySheet((s) => s.spec)
-  const [tone, setTone] = useState(0)
+  // Кружок, выбранный в этом окне; новое окно открывается на своей расцветке (toneAt), без кадра чужой.
+  const [picked, setPicked] = useState<{ of: SheetSpec; i: number } | null>(null)
+  const tone = shownTone(asked, picked && picked.of === asked ? picked.i : null)
+  const setTone = (i: number) => asked && setPicked({ of: asked, i })
   const toneView = asked?.tones?.[tone]?.view()
   const spec = asked && toneView ? { ...asked, ...toneView } : asked
   const shut = useBuySheet((s) => s.close)
@@ -131,7 +135,6 @@ export function BuySheetHost() {
 
   useEffect(() => {
     setPhase('ask')
-    setTone(0)
     setDone(null)
     hold.current = false
     window.clearTimeout(timer.current)

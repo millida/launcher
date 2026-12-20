@@ -244,7 +244,7 @@ span.tb-rubies { cursor: default; }
 .topbar:has(> .tb-tabs) { display: grid; grid-template-columns: 1fr auto 1fr; }
 .topbar:has(> .tb-tabs) > .tb-tabs { position: static; transform: none; }
 .topbar:has(> .tb-tabs) > .tb-back-wrap { justify-self: start; }
-.topbar:has(> .tb-tabs) > .tb-right { justify-self: end; }
+.topbar:has(> .tb-tabs) > .tb-right { justify-self: end; min-width: auto; }
 .topbar .btn.md.tb-tab { height: 50px; padding: 0 30px; gap: 10px; font-size: 18px; font-weight: 800; }
 .topbar .tb-tab .px-icon { image-rendering: pixelated; }
 /* «Импорт» мельче «Новой сборки». */

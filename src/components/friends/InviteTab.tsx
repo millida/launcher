@@ -16,7 +16,7 @@ import {
 } from '../../lib/referrals'
 import type { InviteOverview } from '../../lib/referrals'
 import { FRIENDS_TAB_EVENT } from './friendsView'
-import { INVITEE_GIFTS } from '../../lib/inviteGifts'
+import { inviteeGifts } from '../../lib/inviteGifts'
 import { InviteHero } from './InviteHero'
 import '../../styles/pixel/invite.css'
 import { useT } from '../../i18n'
@@ -95,6 +95,7 @@ function InviteeGifts({ gifts }: { gifts: NonNullable<InviteOverview['invitee']>
   const t = useT()
   const chest = gifts.chest
   const state = {
+    shards: { done: !!gifts.badge, note: '' },
     rubies: { done: !!gifts.badge, note: '' },
     chest: { done: chest.granted, note: chest.granted ? '' : clock(chest.playSeconds) + ' / ' + clock(chest.needSeconds) },
     plus: { done: gifts.plus.granted, note: gifts.plus.granted ? '' : t('после 2 ч') },
@@ -106,7 +107,7 @@ function InviteeGifts({ gifts }: { gifts: NonNullable<InviteOverview['invitee']>
         {t('Твои подарки')}
       </div>
       <div className="inv-gifts">
-        {INVITEE_GIFTS.map((g) => (
+        {inviteeGifts(gifts).map((g) => (
           <div key={g.id} className={'inv-gift' + (state[g.id].done ? ' on' : '')}>
             <Icon id={g.icon} />
             <b>{g.title}</b>

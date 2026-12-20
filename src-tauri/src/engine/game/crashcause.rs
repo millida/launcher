@@ -501,6 +501,7 @@ impl ModRef {
 /// the loader printed.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LoaderFinding {
+    MissingMinecraft,
     /// `by` needs `dep` in `range`; `present` is the version found, `None`
     /// when it is not installed at all.
     Requires { by: ModRef, dep: ModRef, range: String, present: Option<String> },
@@ -685,7 +686,11 @@ fn forge_requirement(line: &str) -> Option<LoaderFinding> {
     let dep = field("Mod ID:")?;
     let by = field("Requested by:")?;
     let range = field("Expected range:").map(|r| maven_range(&r)).unwrap_or_else(|| "*".into());
-    let present = field("Actual version:").filter(|v| !v.eq_ignore_ascii_case("[missing]") && !v.eq_ignore_ascii_case("null"));
+    let actual = field("Actual version:");
+    if dep == "minecraft" && actual.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("[missing]")) {
+        return Some(LoaderFinding::MissingMinecraft);
+    }
+    let present = actual.filter(|v| !v.eq_ignore_ascii_case("[missing]") && !v.eq_ignore_ascii_case("null"));
     Some(LoaderFinding::Requires { by: ModRef::same(&by), dep: ModRef::same(&dep), range, present })
 }
 
@@ -892,6 +897,23 @@ fn flush_duplicates(found: &mut Vec<(String, Vec<String>)>, out: &mut Vec<Loader
     }
 }
 
+fn foreign_namespace_mod_of(line: &str, namespace_mismatch: bool) -> Option<LoaderFinding> {
+    if !namespace_mismatch {
+        return None;
+    }
+    let low = line.to_lowercase();
+    let at = ["failed to read classtweaker file from mod ", "failed to read accesswidener file from mod "]
+        .iter()
+        .find_map(|m| low.find(m).map(|i| i + m.len()))?;
+    let id = low[at..].split_whitespace().next().unwrap_or("").trim_matches(['\'', '"', '.', ':']);
+    (is_mod_token(id) && !is_platform_id(id)).then(|| LoaderFinding::Requires {
+        by: ModRef::same(id),
+        dep: ModRef::same("minecraft"),
+        range: "*".into(),
+        present: None,
+    })
+}
+
 /// «Failure message: Create (create) has failed to load correctly» (Forge,
 /// NeoForge crash report) and «Mod create has failed to load».
 fn failed_to_load_of(line: &str) -> Option<ModRef> {
@@ -1049,6 +1071,7 @@ pub(crate) fn loader_findings(text: &str) -> Vec<LoaderFinding> {
     let mut suspects = false;
     let mut dup_indent: Option<usize> = None;
     let mut dup_found: Vec<(String, Vec<String>)> = vec![];
+    let namespace_mismatch = text.to_lowercase().contains("does not match current runtime namespace");
     for (raw, benign) in with_levels(text) {
         let clean = strip_formatting(raw);
         let line = clean.as_str();
@@ -1089,6 +1112,9 @@ pub(crate) fn loader_findings(text: &str) -> Vec<LoaderFinding> {
                 continue;
             }
             if let Some(f) = forge_requirement(line) {
+                if f == LoaderFinding::MissingMinecraft {
+                    return vec![f];
+                }
                 push(f, &mut out);
             }
             continue;
@@ -1136,7 +1162,7 @@ pub(crate) fn loader_findings(text: &str) -> Vec<LoaderFinding> {
             push(f, &mut out);
             continue;
         }
-        if let Some(f) = wrong_game_of(line) {
+        if let Some(f) = wrong_game_of(line).or_else(|| foreign_namespace_mod_of(line, namespace_mismatch)) {
             push(f, &mut out);
             continue;
         }
@@ -1833,6 +1859,16 @@ mod tests {
             (
                 "дубли под WARN — игра их пережила",
                 "[main/WARN]: Found duplicate mods:\n[main/INFO]: Loading 120 mods",
+                vec![],
+            ),
+            (
+                "Fabric на 26.x: classTweaker мода в чужом пространстве имён — мод под другую версию игры",
+                "Exception in thread \"main\" java.lang.RuntimeException: Failed to read classTweaker file from mod sodium\n\tat net.fabricmc.loader.impl.FabricLoaderImpl.loadClassTweakers(FabricLoaderImpl.java:612)\nCaused by: net.fabricmc.classtweaker.api.ClassTweakerFormatException: line 1: Namespace (intermediary) does not match current runtime namespace (official)",
+                vec![req(r("sodium", "sodium"), r("minecraft", "minecraft"), "*", None)],
+            ),
+            (
+                "classTweaker не прочитался по другой причине — версию игры не винить",
+                "java.lang.RuntimeException: Failed to read classTweaker file from mod sodium\nCaused by: java.nio.file.NoSuchFileException: sodium.classtweaker",
                 vec![],
             ),
         ];

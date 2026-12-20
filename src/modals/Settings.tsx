@@ -30,6 +30,7 @@ import { useMcVersionList } from '../state/mcVersionList'
 import { refreshProfiles, useProfiles } from '../state/profiles'
 import { openBuildSettings } from '../state/instance'
 import { useLobby } from '../state/lobbyMode'
+import { VISUALS_PRESET_ON, chosenPreset, pickVisuals, resetVisualsPreset, useVisuals, type VisualsPreset } from '../lib/visualsPreset'
 import type { JavaInfo, JavaRuntime, OverlayState } from '../ipc/commands'
 import { CARD_TTL_CHOICES, CARD_TTL_MS } from '../lib/overlayCards'
 import { apiErrorText } from '../lib/apiError'
@@ -254,6 +255,9 @@ export function Settings({ on }: { on: boolean }) {
   const [pinAsk, setPinAsk] = useState(false)
   const memProfiles = useProfiles((s) => s.profiles)
   const memPicked = useLobby((s) => s.picked)
+  // Набор визуалов — у той же сборки, что стоит на плашке лобби (lib/visualsPreset.ts).
+  const vTarget = useVisuals((s) => s.target)
+  const vChosen = useVisuals((s) => chosenPreset(s, s.target?.profile))
   const wantTab = useUi((s) => s.settingsTab)
   const takeSettingsTab = useUi((s) => s.takeSettingsTab)
   const [gfx, setGfx] = useState<GfxChoice>(() => globalChoice() ?? 'auto')
@@ -885,6 +889,32 @@ export function Settings({ on }: { on: boolean }) {
             />
           </Row>
         </Group>
+      ) : null}
+      {VISUALS_PRESET_ON ? (
+      <Group>
+        <Row
+          title={t('Набор визуалов')}
+          hint={vTarget ? vTarget.profile : t('Сначала выбери сборку в лобби')}
+          keys="визуалы набор пвп pvp кристаллы анархия мод hud"
+        >
+          <Segs<VisualsPreset | 'none'>
+            value={vChosen ?? 'none'}
+            options={[
+              ['none', t('visuals|Нет')],
+              ['pvp189', 'PvP 1.8.9'],
+              ['crystals', t('Кристаллы')],
+              ['anarchy', t('Анархии и визуалы')],
+            ]}
+            disabled={() => !vTarget}
+            onPick={(v) => {
+              if (!vTarget) return
+              // Не подходит к версии сборки — то же окно спросит «Переключить / Оставить».
+              if (v === 'none') resetVisualsPreset(vTarget.profile)
+              else pickVisuals(vTarget, v)
+            }}
+          />
+        </Row>
+      </Group>
       ) : null}
       <Group title={t('Скин')}>
         <Row title={t('Откуда брать скин')} keys="скины плащи лицензия millida mojang">
