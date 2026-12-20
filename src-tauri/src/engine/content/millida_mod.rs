@@ -338,17 +338,59 @@ pub async fn millida_mod_install(app: AppHandle, profile: String) -> Result<Mill
     run_install(&app, profile, None, None).await
 }
 
-/// A launch stops waiting for the jar after `LAUNCH_WAIT`: the build starts
-/// with the version it already has and the download keeps going for the next launch.
-/// A build with no jar of ours at all waits `LAUNCH_WAIT_FIRST`: giving up there
-/// starts the game with no menu, no skin and no cosmetics.
+/// A launch waits for the fresh jar with a visible progress, as long as the bytes come at a speed
+/// that finishes in time (`keep_waiting`). When the line cannot deliver, the build starts with the
+/// version it already has and the download keeps going for the next launch.
 async fn install_for_launch(app: &AppHandle, profile: &str, state: &MillidaModState) -> Result<MillidaModState, String> {
     let wait = launch_wait(state.installed.is_empty());
     run_install(app, profile.to_string(), Some(wait), Some(state.clone())).await
 }
 
 fn launch_wait(first: bool) -> Duration {
-    if first { LAUNCH_WAIT_FIRST } else { LAUNCH_WAIT }
+    if first { LAUNCH_CEIL_FIRST } else { LAUNCH_CEIL }
+}
+
+/// What a launch knows about the download it stands on.
+struct WaitView {
+    elapsed: Duration,
+    got: u64,
+    total: Option<u64>,
+    /// Since the last byte that moved the counter forward (since the start while there is none).
+    idle: Duration,
+}
+
+/// The wait is judged by the speed, not by a flat number of seconds: a slow line that is moving
+/// finishes the jar, a dead one gives up after `STALL_GIVE_UP`.
+fn keep_waiting(ceil: Duration, v: &WaitView) -> bool {
+    if v.elapsed >= ceil || v.idle >= STALL_GIVE_UP {
+        return false;
+    }
+    if v.got > 0 && v.elapsed >= SPEED_AFTER {
+        if let Some(total) = v.total.filter(|t| *t > v.got) {
+            let per_sec = v.got as f64 / v.elapsed.as_secs_f64();
+            let need = (total - v.got) as f64 / per_sec;
+            return v.elapsed.as_secs_f64() + need <= ceil.as_secs_f64();
+        }
+    }
+    true
+}
+
+fn wait_text(got: u64, total: Option<u64>) -> String {
+    match total.filter(|t| *t > 0) {
+        Some(t) if got > 0 => format!("Мод Millida · {}%", (got.saturating_mul(100) / t).min(99)),
+        _ => "Мод Millida · подключаемся".to_string(),
+    }
+}
+
+/// Bytes landed and the expected total of one jar.
+type JarMeter = std::sync::Arc<(std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64)>;
+type JarMeters = std::sync::Mutex<std::collections::HashMap<String, JarMeter>>;
+
+/// Bytes of the jar that have landed so far, per artifact; the launch reads it once a second.
+fn progress_of(artifact: &str) -> JarMeter {
+    static MAP: std::sync::OnceLock<JarMeters> = std::sync::OnceLock::new();
+    let mut map = MAP.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    map.entry(artifact.to_string()).or_default().clone()
 }
 
 async fn run_install(app: &AppHandle, profile: String, wait: Option<Duration>, selected: Option<MillidaModState>) -> Result<MillidaModState, String> {
@@ -357,16 +399,22 @@ async fn run_install(app: &AppHandle, profile: String, wait: Option<Duration>, s
     job.finish(app, res)
 }
 
-const LAUNCH_WAIT: Duration = Duration::from_secs(12);
+/// How long a launch may stand on the jar at most. Not a fixed wait: it ends earlier when the
+/// bytes stop coming (`STALL_GIVE_UP`) or when the speed measured so far cannot finish inside it.
+/// 15.12.2026: 3 355 installs on 2.21.0 started a build without the mod after a flat 12 s (12.7k
+/// by 20.12), and a 14 MB jar needs ~10 Mbit/s to land in 12 s.
+const LAUNCH_CEIL: Duration = Duration::from_secs(180);
 
-/// The first jar of a build. 15.12.2026: from 12.12 on 2.21.0, 3 355 installs started a build
-/// without the mod after 12 s (84% of them once: the first launch after a release), and a
-/// 14 MB jar needs ~10 Mbit/s to land in 12 s. The countdown stays on screen meanwhile.
-const LAUNCH_WAIT_FIRST: Duration = Duration::from_secs(45);
+/// A build with no jar of ours at all: giving up there starts the game with no menu, no skin and
+/// no cosmetics, so it may wait longer.
+const LAUNCH_CEIL_FIRST: Duration = Duration::from_secs(300);
 
-/// The jar is already on its way (the background prefetch or an earlier launch started it): the
-/// launch joins that download and gives it longer, with a countdown, instead of dropping the mod.
-const LAUNCH_WAIT_ACTIVE: Duration = Duration::from_secs(30);
+/// No byte for this long (and no byte at all for this long after the start): the line is dead,
+/// the launch goes on with the last working jar and the download carries on in the background.
+const STALL_GIVE_UP: Duration = Duration::from_secs(20);
+
+/// The speed is trusted only after this long and this many bytes.
+const SPEED_AFTER: Duration = Duration::from_secs(8);
 
 /// Rounds of the whole download after its own quick retries gave up, started
 /// further along the doubling so a round never comes sooner than the last retry.
@@ -403,10 +451,18 @@ fn prune_jar_cache(current_version: &str) {
 }
 
 async fn fetch_patiently(src: &JarSource) -> Result<PathBuf, String> {
+    use std::sync::atomic::Ordering::Relaxed;
     let dest = jar_cache(&src.artifact)?;
+    let meter = progress_of(&src.artifact);
+    let report = |done: u64, total: Option<u64>| {
+        meter.0.store(done, Relaxed);
+        if let Some(t) = total {
+            meter.1.store(t, Relaxed);
+        }
+    };
     let mut round = 1;
     loop {
-        let err = match download_checked(&src.url, &dest, Some(Sum::Sha256(&src.sha256)), src.size).await {
+        let err = match download_checked_progress(&src.url, &dest, Some(Sum::Sha256(&src.sha256)), src.size, None, &report).await {
             Ok(()) => return Ok(dest),
             Err(e) => e,
         };
@@ -473,31 +529,39 @@ fn fetch_running(artifact: &str) -> bool {
     in_flight().lock().unwrap_or_else(|e| e.into_inner()).contains_key(artifact)
 }
 
-/// A launch that waits for the jar tells the player how long, once a second, and gives up with
-/// `FETCH_LATER` only when the budget is gone; the download itself goes on either way.
+/// A launch that waits for the jar shows its progress once a second and gives up with
+/// `FETCH_LATER` only when the line cannot deliver it (`keep_waiting`); the download itself goes on
+/// either way.
 async fn fetch_jar_reporting(app: &AppHandle, job: &Job, src: JarSource, wait: Option<Duration>) -> Result<PathBuf, String> {
-    let Some(limit) = wait else { return fetch_jar(src, None).await };
+    use std::sync::atomic::Ordering::Relaxed;
+    let Some(ceil) = wait else { return fetch_jar(src, None).await };
     let began = std::time::Instant::now();
+    let meter = progress_of(&src.artifact);
+    let size = src.size;
     let mut fetch = shared_fetch(src);
+    let (mut best, mut moved) = (meter.0.load(Relaxed), began);
     loop {
-        let left = limit.saturating_sub(began.elapsed());
-        if left.is_zero() {
-            return Err(FETCH_LATER.into());
-        }
-        match tokio::time::timeout(left.min(Duration::from_secs(1)), &mut fetch).await {
+        match tokio::time::timeout(Duration::from_secs(1), &mut fetch).await {
             Ok(res) => return res,
             Err(_) => {
                 job.check()?;
-                let pct = 45.0 + 45.0 * (began.elapsed().as_secs_f32() / limit.as_secs_f32()).min(1.0);
-                job.emit(app, pct, &launch_wait_text(left));
+                let got = meter.0.load(Relaxed);
+                if got > best {
+                    best = got;
+                    moved = std::time::Instant::now();
+                }
+                let total = Some(meter.1.load(Relaxed)).filter(|t| *t > 0).or(size);
+                let view = WaitView { elapsed: began.elapsed(), got: best, total, idle: moved.elapsed() };
+                if !keep_waiting(ceil, &view) {
+                    return Err(FETCH_LATER.into());
+                }
+                let frac = total.filter(|t| *t > 0).map_or(0.0, |t| (best as f32 / t as f32).min(1.0));
+                job.emit(app, 45.0 + 45.0 * frac, &wait_text(best, total));
             }
         }
     }
 }
 
-fn launch_wait_text(left: Duration) -> String {
-    format!("Мод Millida догружается — запустим с ним через {} с", left.as_secs().max(1))
-}
 
 /// Brings the newest jar of every build's mod into the launcher cache ahead of Play, so a launch
 /// finds a jar already checked by sha256 and copies it. Run after the launcher starts and on a
@@ -633,8 +697,7 @@ async fn install_job(app: &AppHandle, job: &Job, profile: String, wait: Option<D
     job.check()?;
     job.emit(app, 45.0, "Скачиваем…");
     let sha256 = src.sha256.clone();
-    let budget = wait.map(|w| if fetch_running(&src.artifact) { w.max(LAUNCH_WAIT_ACTIVE) } else { w });
-    let cached = fetch_jar_reporting(app, job, src, budget.map(|w| w.saturating_sub(started.elapsed()))).await?;
+    let cached = fetch_jar_reporting(app, job, src, wait.map(|w| w.saturating_sub(started.elapsed()))).await?;
     job.check()?;
     let (check_path, check_sum) = (cached.clone(), sha256.clone());
     let intact = tokio::task::spawn_blocking(move || file_is(&check_path, &check_sum)).await.unwrap_or(false);
@@ -1796,9 +1859,8 @@ pub(crate) async fn ensure_millida_mod_with(
         && state.installed == state.available
         && !jar_intact(profile, &mods.join(&state.installed), &state.sha256);
     if state.installed != state.available || stale {
-        if stale {
-            let _ = std::fs::remove_file(mods.join(&state.installed));
-        }
+        // A same-named jar with other content stays until the new one lands on top of it: if the
+        // download fails the build goes with it (`keep_installed`) instead of with no mod at all.
         if let Err(e) = install_for_launch(app, profile, &state).await {
             return keep_installed(profile, &dir, nick, licensed).map(ModPlaced::Jar).ok_or(e);
         }
@@ -2046,17 +2108,40 @@ mod tests {
             .map(|round| throttle_pause(round + ROUND_BACKOFF_FROM - 1, None, 1.0))
             .sum();
         assert!(total <= Duration::from_secs(15 * 60), "the worst case schedule runs {:?}", total);
-        assert!(LAUNCH_WAIT <= Duration::from_secs(15), "a launch must not stand on a cold download longer than a few seconds");
-        assert!(LAUNCH_WAIT_ACTIVE <= Duration::from_secs(30) && LAUNCH_WAIT_ACTIVE > LAUNCH_WAIT);
-        assert!(LAUNCH_WAIT_FIRST >= LAUNCH_WAIT_ACTIVE && LAUNCH_WAIT_FIRST <= Duration::from_secs(60), "the first jar waits longer, but not without end");
-        assert_eq!(launch_wait(false), LAUNCH_WAIT, "an update keeps the old jar and does not hold the launch");
-        assert_eq!(launch_wait(true), LAUNCH_WAIT_FIRST);
+        assert_eq!(launch_wait(false), LAUNCH_CEIL);
+        assert_eq!(launch_wait(true), LAUNCH_CEIL_FIRST);
+        assert!(LAUNCH_CEIL_FIRST >= LAUNCH_CEIL);
+    }
+
+    fn view(secs: u64, got: u64, total: u64, idle: u64) -> WaitView {
+        WaitView { elapsed: Duration::from_secs(secs), got, total: Some(total), idle: Duration::from_secs(idle) }
+    }
+
+    /// A 14 MB jar: a flat 12 s cut every line slower than ~10 Mbit/s; the wait now follows the speed.
+    #[test]
+    fn the_wait_follows_the_speed_not_a_flat_number_of_seconds() {
+        const MB: u64 = 1_000_000;
+        // 2 Mbit/s (250 kB/s): 56 s in total, far past the old 12 s, still moving: keep waiting.
+        assert!(keep_waiting(LAUNCH_CEIL, &view(20, 5 * MB, 14 * MB, 1)));
+        // 200 kB/s on the first jar: 70 s, inside the ceiling.
+        assert!(keep_waiting(LAUNCH_CEIL_FIRST, &view(30, 6 * MB, 14 * MB, 0)));
+        // 20 kB/s: 700 s would be needed, the ceiling cannot hold it.
+        assert!(!keep_waiting(LAUNCH_CEIL, &view(30, 600_000, 14 * MB, 0)));
+        // Bytes stopped: the line is dead.
+        assert!(!keep_waiting(LAUNCH_CEIL, &view(40, 5 * MB, 14 * MB, 25)));
+        // Nothing came 20 s after the start.
+        assert!(!keep_waiting(LAUNCH_CEIL, &view(20, 0, 14 * MB, 20)));
+        // The first seconds, nothing yet: the connection is still being made.
+        assert!(keep_waiting(LAUNCH_CEIL, &view(5, 0, 14 * MB, 5)));
+        // The ceiling ends the wait however well the download goes.
+        assert!(!keep_waiting(LAUNCH_CEIL, &view(181, 13 * MB, 14 * MB, 0)));
     }
 
     #[test]
-    fn the_wait_text_counts_down_and_the_fallback_tells_the_truth() {
-        assert_eq!(launch_wait_text(Duration::from_millis(400)), "Мод Millida догружается — запустим с ним через 1 с");
-        assert_eq!(launch_wait_text(Duration::from_secs(9)), "Мод Millida догружается — запустим с ним через 9 с");
+    fn the_wait_text_shows_the_progress_and_the_fallback_tells_the_truth() {
+        assert_eq!(wait_text(0, Some(14_000_000)), "Мод Millida · подключаемся");
+        assert_eq!(wait_text(7_000_000, Some(14_000_000)), "Мод Millida · 50%");
+        assert_eq!(wait_text(14_000_000, Some(14_000_000)), "Мод Millida · 99%");
         assert!(!FETCH_LATER.contains("перегружен"));
     }
 
@@ -2095,7 +2180,7 @@ mod tests {
     fn a_launch_installs_the_mod_from_the_list_it_holds() {
         // (wait of the caller, where the list of versions comes from, why this case is pinned)
         let cases: [(Option<Duration>, ManifestSource, &str); 2] = [
-            (Some(LAUNCH_WAIT), ManifestSource::Launch, "a launch reads the copy on disk: two fresh lists cost it up to eight seconds before the jar"),
+            (Some(LAUNCH_CEIL), ManifestSource::Launch, "a launch reads the copy on disk: two fresh lists cost it up to eight seconds before the jar"),
             (None, ManifestSource::Fresh, "the player's own install asks for the newest list"),
         ];
         for (wait, want, why) in cases {

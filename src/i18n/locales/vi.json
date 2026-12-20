@@ -7112,7 +7112,6 @@
   "Двойное убийство": "Hạ gục kép",
   "Тройное убийство": "Hạ gục ba",
   "Запускаем без мода, он догрузится к следующему запуску": "Chạy không có mod — mod sẽ tải xong cho lần chạy sau",
-  "Мод Millida догружается — запустим с ним через {0} с": "Mod Millida đang tải — sẽ chạy cùng mod sau {0} giây",
   "Вернуться на стабильную {version}?": "Quay lại bản ổn định {version}?",
   "Вернуться": "Quay lại",
   "Остаться на бете": "Ở lại bản beta",
@@ -7603,5 +7602,7 @@
   "Картой": "Bằng thẻ",
   "Откроется в браузере": "Mở trong trình duyệt",
   "Голосовой чат": "Trò chuyện thoại",
-  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Mô tả phiên bản của mod bị lỗi — Forge sẽ không tải nó. Hãy tắt mod hoặc chờ tác giả sửa"
+  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Mô tả phiên bản của mod bị lỗi — Forge sẽ không tải nó. Hãy tắt mod hoặc chờ tác giả sửa",
+  "Мод Millida · {0}%": "Mod Millida · {0}%",
+  "Мод Millida · подключаемся": "Mod Millida · đang kết nối"
 }

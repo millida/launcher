@@ -345,3 +345,12 @@ describe('мелкие разборы', () => {
     expect(cut.endsWith('Caused by: java.lang.OutOfMemoryError')).toBe(true)
   })
 })
+
+describe('installTarget: каталожный мод и jar косметики', () => {
+  test('мод каталога Millida — сборка отдельно от slug', () => {
+    expect(installTarget('millida-mod:Моя сборка:sodium')).toEqual({ kind: 'millida-mod', profile: 'Моя сборка', catalogPack: null })
+  })
+  test('jar косметики — вся вторая часть это сборка', () => {
+    expect(installTarget('millida-mod:Моя сборка')).toEqual({ kind: 'millida-mod', profile: 'Моя сборка', catalogPack: null })
+  })
+})

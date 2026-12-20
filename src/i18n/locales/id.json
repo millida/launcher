@@ -7113,7 +7113,6 @@
   "Двойное убийство": "Double kill",
   "Тройное убийство": "Triple kill",
   "Запускаем без мода, он догрузится к следующему запуску": "Memulai tanpa mod — unduhannya selesai untuk peluncuran berikutnya",
-  "Мод Millida догружается — запустим с ним через {0} с": "Mod Millida masih diunduh — kami mulai dengannya dalam {0} dtk",
   "Вернуться на стабильную {version}?": "Kembali ke versi stabil {version}?",
   "Вернуться": "Kembali",
   "Остаться на бете": "Tetap di beta",
@@ -7604,5 +7603,7 @@
   "Картой": "Dengan kartu",
   "Откроется в браузере": "Terbuka di browser",
   "Голосовой чат": "Obrolan suara",
-  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Deskripsi versi mod ini salah — Forge tidak akan memuatnya. Matikan mod atau tunggu perbaikan dari pembuatnya"
+  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Deskripsi versi mod ini salah — Forge tidak akan memuatnya. Matikan mod atau tunggu perbaikan dari pembuatnya",
+  "Мод Millida · {0}%": "Mod Millida · {0}%",
+  "Мод Millida · подключаемся": "Mod Millida · menyambung"
 }
