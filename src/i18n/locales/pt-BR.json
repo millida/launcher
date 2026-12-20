@@ -877,6 +877,7 @@
   "Выйти": "Sair",
   "Выйти из «{name}»?": "Sair de “{name}”?",
   "Выйти из аккаунта": "Sair da conta",
+  "Выйти из аккаунта {name}": "Sair da conta {name}",
   "Выйти из аккаунта «{nick}»?": "Sair de “{nick}”?",
   "Выйти из группы": "Sair do grupo",
   "Выйти из пати": "Sair do grupo",
@@ -6607,6 +6608,7 @@
   "Версия FTB": "Versão do FTB",
   "{from} → {to}": "{from} → {to}",
   "Закрой игру, чтобы обновить": "Feche o jogo para atualizar",
+  "Закрой игру, чтобы переключить": "Feche o jogo para alternar",
   "Ключ запуска сборки": "Chave de início do modpack",
   "Нет связи с Millida: {hint}": "Sem conexão com a Millida: {hint}",
   "У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN": "A party não tem servidor: cada um vai parar no próprio mundo. Escolha um servidor ou abra o mundo para LAN",
@@ -7601,5 +7603,7 @@
   "Голосовой чат": "Chat de voz",
   "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "O mod tem um erro na descrição das versões: o Forge não vai carregá-lo. Desative o mod ou espere a correção do autor",
   "Мод Millida · {0}%": "Mod da Millida · {0}%",
-  "Мод Millida · подключаемся": "Mod da Millida · conectando"
+  "Мод Millida · подключаемся": "Mod da Millida · conectando",
+  "Деньги на кошельке": "Dinheiro na carteira",
+  "{sum} ждут на балансе Millida — пакет уже недоступен": "{sum} aguardam no saldo da Millida — o pacote não está mais disponível"
 }

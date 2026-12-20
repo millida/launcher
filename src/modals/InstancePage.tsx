@@ -37,6 +37,7 @@ import { ShortcutRow } from '../components/ShortcutRow'
 import { CommonShareRows } from '../components/CommonShareRows'
 import { PackAutoUpdateRow } from '../components/PackAutoUpdateRow'
 import { VoiceChatRow } from '../components/VoiceChatRow'
+import { addBuildServer, removeBuildServer } from '../lib/buildServers'
 import { TunePanel } from '../components/TunePanel'
 import { buildRamGb, ramGbOf, setBuildRamMb } from '../lib/ramPref'
 import { jvmHeapMb, withoutHeapArgs } from '../lib/jvmHeap'
@@ -52,7 +53,6 @@ import { listenDragDrop, listenDragState } from '../ipc/events'
 import { followGameLog } from '../lib/gameLogFeed'
 import {
   addLocalFile,
-  addServer,
   auditDeps,
   checkUpdates,
   countScreenshots,
@@ -83,7 +83,6 @@ import {
   pickJavaPath,
   pingServer,
   readLog,
-  removeServer,
   renameProfile,
   saveProfileSettings,
   setProfileCds,
@@ -2369,7 +2368,11 @@ export function InstancePage() {
                               className="icon-btn del w-del"
                               aria-label={t('Убрать сервер')}
                               data-ip={s2.ip}
-                              onClick={() => removeServer(profile!, s2.ip).then(() => loadWorlds())}
+                              onClick={() =>
+                                void removeBuildServer(profile!, s2.ip).then((ok) => {
+                                  if (ok) loadWorlds()
+                                })
+                              }
                             >
                               <Icon id="i-trash" />
                             </button>
@@ -2396,7 +2399,8 @@ export function InstancePage() {
                           showToast(t('Доступно в приложении'))
                           return
                         }
-                        addServer(profile!, wsName.trim() || ip, ip).then(() => {
+                        void addBuildServer(profile!, wsName.trim() || ip, ip).then((ok) => {
+                          if (!ok) return
                           setWsName('')
                           setWsIp('')
                           setServerForm(false)
@@ -2783,7 +2787,7 @@ export function InstancePage() {
                 </div>
               ) : null}
               {profile ? <PackAutoUpdateRow profile={profile} revision={contentRev} /> : null}
-              {profile ? <VoiceChatRow profile={profile} revision={contentRev} running={thisRunning} /> : null}
+              {profile ? <VoiceChatRow profile={profile} revision={contentRev} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               {profile ? <PackwizRow profile={profile} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               {profile ? <FtbUpdateRow profile={profile} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               <div className="bx-opts-cap">{t('Игра')}</div>

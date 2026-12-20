@@ -2775,6 +2775,7 @@
   "Активный аккаунт: {nick}": "Aktivni nalog: {nick}",
   "Вход по лицензии слетел — подтверди аккаунт Microsoft заново": "Prijava licencom je istekla — ponovo potvrdi Microsoft nalog",
   "Выйти из аккаунта": "Odjavi se sa naloga",
+  "Выйти из аккаунта {name}": "Odjavi se sa naloga {name}",
   "Выйти из аккаунта «{nick}»?": "Odjaviti se sa naloga „{nick}“?",
   "Выйти": "Odjavi se",
   "Пока нет аккаунтов": "Još nema naloga",
@@ -6607,6 +6608,7 @@
   "Версия FTB": "FTB verzija",
   "{from} → {to}": "{from} → {to}",
   "Закрой игру, чтобы обновить": "Zatvori igru da bi ažurirao",
+  "Закрой игру, чтобы переключить": "Zatvori igru da bi promenio",
   "Ключ запуска сборки": "Ključ za pokretanje modpaka",
   "Нет связи с Millida: {hint}": "Nema veze sa Millida: {hint}",
   "У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN": "Žurka nema server: svako će završiti u svom svetu. Izaberi server ili otvori svet preko LAN-a",
@@ -7601,5 +7603,7 @@
   "Голосовой чат": "Glasovni čet",
   "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Mod ima grešku u opisu verzija — Forge ga neće učitati. Isključi mod ili sačekaj ispravku od autora",
   "Мод Millida · {0}%": "Millida мод · {0}%",
-  "Мод Millida · подключаемся": "Millida мод · повезивање"
+  "Мод Millida · подключаемся": "Millida мод · повезивање",
+  "Деньги на кошельке": "Novac u novčaniku",
+  "{sum} ждут на балансе Millida — пакет уже недоступен": "{sum} čeka na Millida stanju — paket više nije dostupan"
 }

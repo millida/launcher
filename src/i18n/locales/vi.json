@@ -2779,6 +2779,7 @@
   "Активный аккаунт: {nick}": "Tài khoản đang dùng: {nick}",
   "Вход по лицензии слетел — подтверди аккаунт Microsoft заново": "Phiên đăng nhập bản quyền đã hết hạn — hãy xác nhận lại tài khoản Microsoft",
   "Выйти из аккаунта": "Đăng xuất tài khoản",
+  "Выйти из аккаунта {name}": "Đăng xuất tài khoản {name}",
   "Выйти из аккаунта «{nick}»?": "Đăng xuất khỏi “{nick}”?",
   "Выйти": "Đăng xuất",
   "Пока нет аккаунтов": "Chưa có tài khoản nào",
@@ -6610,6 +6611,7 @@
   "Версия FTB": "Phiên bản FTB",
   "{from} → {to}": "{from} → {to}",
   "Закрой игру, чтобы обновить": "Hãy đóng game để cập nhật",
+  "Закрой игру, чтобы переключить": "Hãy đóng game để chuyển đổi",
   "Ключ запуска сборки": "Khóa khởi chạy modpack",
   "Нет связи с Millida: {hint}": "Không kết nối được Millida: {hint}",
   "У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN": "Party không có máy chủ: mỗi người sẽ vào thế giới riêng. Hãy chọn máy chủ hoặc mở thế giới qua LAN",
@@ -7604,5 +7606,7 @@
   "Голосовой чат": "Trò chuyện thoại",
   "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Mô tả phiên bản của mod bị lỗi — Forge sẽ không tải nó. Hãy tắt mod hoặc chờ tác giả sửa",
   "Мод Millida · {0}%": "Mod Millida · {0}%",
-  "Мод Millida · подключаемся": "Mod Millida · đang kết nối"
+  "Мод Millida · подключаемся": "Mod Millida · đang kết nối",
+  "Деньги на кошельке": "Tiền đã vào ví",
+  "{sum} ждут на балансе Millida — пакет уже недоступен": "{sum} đang chờ trong số dư Millida — gói không còn nữa"
 }

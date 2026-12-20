@@ -2682,6 +2682,7 @@
   "Активный аккаунт: {nick}": "Akun aktif: {nick}",
   "Вход по лицензии слетел — подтверди аккаунт Microsoft заново": "Login lisensi kedaluwarsa — konfirmasi akun Microsoft lagi",
   "Выйти из аккаунта": "Keluar dari akun",
+  "Выйти из аккаунта {name}": "Keluar dari akun {name}",
   "Выйти из аккаунта «{nick}»?": "Keluar dari akun “{nick}”?",
   "Выйти": "Keluar",
   "Пока нет аккаунтов": "Belum ada akun",
@@ -6611,6 +6612,7 @@
   "Версия FTB": "Versi FTB",
   "{from} → {to}": "{from} → {to}",
   "Закрой игру, чтобы обновить": "Tutup game untuk memperbarui",
+  "Закрой игру, чтобы переключить": "Tutup game untuk mengubahnya",
   "Ключ запуска сборки": "Kunci peluncuran modpack",
   "Нет связи с Millida: {hint}": "Tidak ada koneksi ke Millida: {hint}",
   "У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN": "Party tidak punya server: semua orang akan masuk ke dunianya sendiri. Pilih server atau buka duniamu ke LAN",
@@ -7605,5 +7607,7 @@
   "Голосовой чат": "Obrolan suara",
   "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Deskripsi versi mod ini salah — Forge tidak akan memuatnya. Matikan mod atau tunggu perbaikan dari pembuatnya",
   "Мод Millida · {0}%": "Mod Millida · {0}%",
-  "Мод Millida · подключаемся": "Mod Millida · menyambung"
+  "Мод Millida · подключаемся": "Mod Millida · menyambung",
+  "Деньги на кошельке": "Uang ada di dompet",
+  "{sum} ждут на балансе Millida — пакет уже недоступен": "{sum} menunggu di saldo Millida — paket sudah tidak tersedia"
 }

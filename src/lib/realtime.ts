@@ -12,6 +12,7 @@ import {
   OUTAGE_RETRY_BASE_MS,
   OUTAGE_RETRY_CAP_MS,
   RECONNECT_CEILING_MS,
+  STABLE_LINK_MS,
   REALTIME_CLIENT_NAME,
   REALTIME_ERROR_RETRY_MS,
   REALTIME_OFF_RETRY_MS,
@@ -19,6 +20,7 @@ import {
   carriesData,
   catchUpDelayMs,
   catchUpListeners,
+  downSinceOnDrop,
   needsCatchUp,
   outlastedPatience,
   pokeTopic,
@@ -64,6 +66,7 @@ let catchUpTimer: ReturnType<typeof setTimeout> | undefined
 const errorBackoff = createBackoff({ baseMs: REALTIME_ERROR_RETRY_MS, capMs: 600_000 })
 const outageBackoff = createBackoff({ baseMs: OUTAGE_RETRY_BASE_MS, capMs: OUTAGE_RETRY_CAP_MS })
 let downSince: number | null = null
+let connectedAt: number | null = null
 let watching = false
 let relay: RelaySink | null = null
 
@@ -201,6 +204,7 @@ function teardown() {
   clearTimeout(catchUpTimer)
   catchUpTimer = undefined
   downSince = null
+  connectedAt = null
   const c = client
   client = null
   owner = ''
@@ -292,15 +296,18 @@ async function open(who: string) {
     maxReconnectDelay: RECONNECT_CEILING_MS,
   })
   c.on('connected', () => {
-    downSince = null
-    outageBackoff.ok()
+    connectedAt = Date.now()
     setLive(true)
     // Server-side subscriptions are reported right after 'connected' in the same call.
     queueMicrotask(() => settle(c))
   })
   c.on('connecting', () => {
-    downSince ??= Date.now()
+    const now = Date.now()
+    if (connectedAt !== null && now - connectedAt >= STABLE_LINK_MS) outageBackoff.ok()
+    downSince = downSinceOnDrop(downSince, connectedAt, now)
+    connectedAt = null
     setLive(false)
+    if (client === c && outlastedPatience(downSince, now)) queueMicrotask(() => client === c && stepBack(c))
   })
   // Every failed attempt reports an error, so this is where a drop that has turned into an outage is noticed.
   c.on('error', () => {
@@ -335,6 +342,7 @@ async function open(who: string) {
 function stepBack(c: Centrifuge) {
   client = null
   downSince = null
+  connectedAt = null
   c.removeAllListeners()
   c.disconnect()
   retryLater(outageBackoff.fail())

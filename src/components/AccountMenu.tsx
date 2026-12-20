@@ -190,7 +190,7 @@ export function AccountMenu({
             }}
           >
             <Icon id="i-logout" />
-            {t('Выйти из аккаунта')} Millida
+            {t('Выйти из аккаунта {name}', { name: 'Millida' })}
           </button>
         )}
       </div>

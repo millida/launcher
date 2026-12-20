@@ -9,6 +9,7 @@ import { HostPlanPicker } from '../components/HostPlanPicker'
 import { loadMillidaProfile, showLogin } from '../lib/session'
 import { hasTauri } from '../ipc/tauri'
 import { addServer, pinServerDat } from '../ipc/commands'
+import { forgetHostPin, hostPinReplaces, rememberHostPin } from '../lib/hostPin'
 import { rememberServerName } from '../state/playStats'
 import { useHasMillida } from '../state/auth'
 import { noteHostingServers } from '../state/navHint'
@@ -192,11 +193,9 @@ export function Hosting({ on }: { on: boolean }) {
     // «Позвать играть» из друзей ждёт сервер: как только у него есть адрес,
     // приглашение уходит само (state/playInvite).
     noteMyServers(arr)
-    try {
-      const primary = arr.find((s) => s.address)
-      if (primary) localStorage.setItem('m-host-pin', JSON.stringify({ name: primary.name || t('Мой сервер'), addr: primary.address }))
-      else localStorage.removeItem('m-host-pin')
-    } catch {}
+    const primary = arr.find((s) => s.address)
+    if (primary?.address) rememberHostPin(primary.name || t('Мой сервер'), primary.address)
+    else forgetHostPin()
   }
 
   useEffect(() => {
@@ -244,7 +243,7 @@ export function Hosting({ on }: { on: boolean }) {
     if (anyGameRunning()) {
       // Вторая копия ради входа на сервер почти всегда не нужна: игра уже
       // запущена, и сервер достаточно закрепить в её списке.
-      void pinServerDat(prof, sname, addr).catch(() => {})
+      void pinServerDat(prof, sname, addr, false, hostPinReplaces(addr)).catch(() => {})
       void uiConfirm(
         isGameRunning(prof)
           ? t('Игра уже запущена — «{server}» закреплён первым в списке серверов, зайди прямо из неё. Запустить вторую копию игры?', { server: sname })

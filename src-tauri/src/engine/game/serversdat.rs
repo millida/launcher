@@ -32,7 +32,14 @@ fn matches_pin(record: &ServerRecord, auto_add: bool) -> bool {
     !record.extra.is_empty() && pin_tags(&record.name, &record.ip, auto_add).is_ok_and(|tags| tags == record.extra)
 }
 
-pub(crate) fn pin_record(list: &mut Vec<ServerRecord>, name: &str, ip: &str, auto_add: bool) -> Result<(), String> {
+pub(crate) fn pin_record(
+    list: &mut Vec<ServerRecord>,
+    name: &str,
+    ip: &str,
+    auto_add: bool,
+    replaces: &[ServerRecord],
+) -> Result<(), String> {
+    list.retain(|s| s.ip == ip || !replaces.iter().any(|p| p.ip == s.ip && p.name == s.name));
     if let Some(i) = list.iter().position(|s| s.ip == ip) {
         let entry = &list[i];
         let managed = matches_pin(entry, auto_add) || (!auto_add && matches_pin(entry, true));
@@ -51,8 +58,16 @@ pub(crate) fn pin_record(list: &mut Vec<ServerRecord>, name: &str, ip: &str, aut
     Ok(())
 }
 
-pub(crate) fn expire_records(list: &mut Vec<ServerRecord>, ips: &[String]) {
-    list.retain(|s| !ips.contains(&s.ip) || !matches_pin(s, true));
+fn pinned_place(record: &ServerRecord, place: &ServerRecord) -> bool {
+    record.ip == place.ip && (matches_pin(record, true) || (!place.name.is_empty() && record.name == place.name))
+}
+
+pub(crate) fn expire_records(list: &mut Vec<ServerRecord>, expired: &[ServerRecord]) {
+    list.retain(|s| !expired.iter().any(|place| pinned_place(s, place)));
+}
+
+pub(crate) fn drop_paid_records(list: &mut Vec<ServerRecord>, paid: &[ServerRecord]) {
+    list.retain(|s| !matches_pin(s, true) && !paid.iter().any(|p| p.ip == s.ip && p.name == s.name));
 }
 
 use std::io::ErrorKind;
@@ -323,38 +338,112 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn auto_add_never_claims_manual_servers_or_removes_duplicates() {
-        let mut own = ServerRecord::new("Mine", "play.example");
-        own.extra = vec![1, 0, 6, 104, 105, 100, 100, 101, 110, 1];
-        let other = ServerRecord::new("Offer", "other.example");
-        let mut list = vec![own.clone(), other.clone()];
-        pin_record(&mut list, "Offer", "play.example", true).unwrap();
-        expire_records(&mut list, &["play.example".into()]);
-        assert_eq!(list, [own.clone(), other.clone()]);
-        pin_record(&mut list, "Offer", "new.example", true).unwrap();
-        let mut list = read_servers(&write_servers(&list).unwrap());
-        let manual = ServerRecord::new("Offer", "new.example");
-        list.push(manual.clone());
-        expire_records(&mut list, &["new.example".into()]);
-        assert_eq!(list, [own, other, manual]);
+    fn pinned(name: &str, ip: &str, auto_add: bool) -> ServerRecord {
+        let mut list = Vec::new();
+        pin_record(&mut list, name, ip, auto_add, &[]).unwrap();
+        list.remove(0)
+    }
+
+    fn rewritten_by_game(mut record: ServerRecord) -> ServerRecord {
+        record.extra = vec![1, 0, 6, 104, 105, 100, 100, 101, 110, 0];
+        record
+    }
+
+    fn verdicts(list: &[ServerRecord], cases: &[(ServerRecord, bool, &str)]) {
+        for (record, kept, why) in cases {
+            assert_eq!(
+                list.iter().any(|s| s.name == record.name && s.ip == record.ip),
+                *kept,
+                "{} {}: {why}",
+                record.name,
+                record.ip,
+            );
+        }
     }
 
     #[test]
-    fn edited_and_rewritten_pins_survive_expiration() {
-        let mut list = Vec::new();
-        for ip in ["renamed.example", "rewritten.example", "changed.example", "paid.example"] {
-            pin_record(&mut list, "Offer", ip, true).unwrap();
-        }
-        list[3].name = "Mine".into();
-        list[2].extra.clear();
-        list[1].ip = "edited.example".into();
-        pin_record(&mut list, "Offer", "renamed.example", true).unwrap();
-        let expired = list.iter().map(|s| s.ip.clone()).collect::<Vec<_>>();
+    fn expired_places_leave_the_list_unless_the_player_made_them_their_own() {
+        let mut own = ServerRecord::new("Mine", "own.example");
+        own.extra = vec![1, 0, 6, 104, 105, 100, 100, 101, 110, 1];
+        let mut renamed = pinned("Offer", "renamed.example", true);
+        renamed.name = "Mine".into();
+        let mut edited = pinned("Offer", "changed.example", true);
+        edited.ip = "edited.example".into();
+        let cases: [(ServerRecord, bool, &str); 11] = [
+            (pinned("Offer", "gone.example", true), false, "an expired place auto-add pinned, its tag intact"),
+            (rewritten_by_game(pinned("Offer", "rewritten.example", true)), false, "the game rewrote servers.dat and dropped our tag, name and address are still the expired place"),
+            (ServerRecord::new("Old offer", "untagged.example"), false, "a place pinned before 2.24.1 never had a tag, name and address are ours"),
+            (pinned("Legacy", "legacy.example", true), false, "an older launcher remembered only the address, the tag still says auto-add"),
+            (ServerRecord::new("Legacy", "legacy-bare.example"), true, "an older launcher remembered only the address and the tag is gone: nothing ties the entry to auto-add"),
+            (ServerRecord::new("", "nameless.example"), true, "auto-add never pins a nameless entry, so an unknown remembered name matches none"),
+            (own, true, "the player added the expired server under a name of their own, auto-add pinned nothing over it"),
+            (renamed, true, "an expired place the player renamed is theirs now"),
+            (edited, true, "an expired place the player pointed at another address is theirs now"),
+            (pinned("Offer", "paid.example", true), true, "a place that is still paid stays"),
+            (pinned("Host", "host.example", false), true, "the player's hosting server pinned by the launcher is not an auto-add place"),
+        ];
+        let expired = [
+            ServerRecord::new("Offer", "gone.example"),
+            ServerRecord::new("Offer", "rewritten.example"),
+            ServerRecord::new("Old offer", "untagged.example"),
+            ServerRecord::new("", "legacy.example"),
+            ServerRecord::new("", "legacy-bare.example"),
+            ServerRecord::new("", "nameless.example"),
+            ServerRecord::new("Offer", "own.example"),
+            ServerRecord::new("Offer", "renamed.example"),
+            ServerRecord::new("Offer", "changed.example"),
+            ServerRecord::new("", "host.example"),
+        ];
+        let list = cases.iter().map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
+        let mut list = read_servers(&write_servers(&list).unwrap());
+        pin_record(&mut list, "Offer", "own.example", true, &[]).unwrap();
         expire_records(&mut list, &expired);
-        assert_eq!(list.len(), 3);
-        assert_eq!(list[0].name, "Mine");
-        assert!(!list.iter().any(|s| s.ip == "paid.example"));
+        verdicts(&list, &cases);
+    }
+
+    #[test]
+    fn a_hosting_server_on_a_new_route_replaces_its_old_entry_even_without_our_tag() {
+        let cases: [(ServerRecord, bool, &str); 5] = [
+            (rewritten_by_game(pinned("Host", "pl.example", false)), false, "the game dropped our tag: name and a previous route address are still ours"),
+            (pinned("Host", "direct.example", false), false, "a previous route pinned, its tag intact"),
+            (ServerRecord::new("Host", "friend.example"), true, "a server of the player under the same name at an address the launcher never pinned"),
+            (ServerRecord::new("Mine", "msk.example"), true, "the player renamed the entry of a previous route"),
+            (ServerRecord::new("Friend", "other.example"), true, "an unrelated server of the player"),
+        ];
+        let replaces = [ServerRecord::new("Host", "pl.example"), ServerRecord::new("Host", "msk.example")];
+        let list = cases.iter().map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
+        let mut list = read_servers(&write_servers(&list).unwrap());
+        pin_record(&mut list, "Host", "new.example", false, &replaces).unwrap();
+        verdicts(&list, &cases);
+        assert_eq!((list[0].name.as_str(), list[0].ip.as_str()), ("Host", "new.example"), "the current route goes first");
+        assert_eq!(list.iter().filter(|s| s.name == "Host").count(), 2, "one entry for the current route besides the player's own one");
+
+        let current = rewritten_by_game(ServerRecord::new("Host", "new.example"));
+        let mut list = vec![current.clone()];
+        pin_record(&mut list, "Host", "new.example", false, &[ServerRecord::new("Host", "new.example")]).unwrap();
+        assert_eq!(list, [current], "a previous address equal to the current one keeps the entry with the icon and flags the game wrote");
+    }
+
+    #[test]
+    fn a_pack_without_paid_places_loses_only_what_auto_add_wrote() {
+        let mut own = ServerRecord::new("Мой SkyBars", "paid.example");
+        own.extra = vec![1, 0, 6, 104, 105, 100, 100, 101, 110, 1];
+        let mut renamed = pinned("Offer", "renamed.example", true);
+        renamed.name = "Mine".into();
+        let cases: [(ServerRecord, bool, &str); 7] = [
+            (pinned("Offer", "paid.example", true), false, "a paid place pinned by auto-add today"),
+            (pinned("Old offer", "old.example", true), false, "an auto-add pin of a place that is no longer paid is still ours"),
+            (ServerRecord::new("Offer", "rewritten.example"), false, "the game rewrote servers.dat and dropped our tag, name and address are still the paid ones"),
+            (own, true, "the player added the paid server under a name of their own"),
+            (renamed, true, "a paid place the player renamed is theirs now"),
+            (pinned("Host", "host.example", false), true, "the player's own hosting server pinned by the launcher"),
+            (ServerRecord::new("Friend", "friend.example"), true, "an unrelated server of the player"),
+        ];
+        let paid = [ServerRecord::new("Offer", "paid.example"), ServerRecord::new("Offer", "rewritten.example")];
+        let list = cases.iter().map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
+        let mut list = read_servers(&write_servers(&list).unwrap());
+        drop_paid_records(&mut list, &paid);
+        verdicts(&list, &cases);
     }
 
     #[test]

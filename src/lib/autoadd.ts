@@ -1,8 +1,10 @@
 import { hasTauri } from '../ipc/tauri'
-import { pinServerDat, unpinServerDat } from '../ipc/commands'
+import { loadProfileSettings, pinServerDat, unpinPaidServerDat, unpinServerDat, type ServerEntry } from '../ipc/commands'
 import { getMarket } from '../i18n'
 import type { Market } from '../i18n/locales'
 import { api } from './api'
+import { ONEBLOCK_PACK } from './ownServer'
+import { catalogPackSlug } from './packUpdate'
 
 type AutoAddEntry = { name: string; ip: string }
 
@@ -35,21 +37,37 @@ function shuffle<T>(arr: T[]): T[] {
   return a
 }
 
+const PACKS_WITHOUT_PAID_PLACES: ReadonlySet<string> = new Set([ONEBLOCK_PACK])
+
+export const takesPaidPlaces = (packSlug: string | null): boolean => !packSlug || !PACKS_WITHOUT_PAID_PLACES.has(packSlug)
+
+const pinName = (e: AutoAddEntry): string => e.name || e.ip
+
 const PINNED_KEY = 'm-autoadd-pinned'
 
-function pinnedBefore(profile: string): string[] {
+export function pinnedPlace(stored: unknown): ServerEntry | null {
+  if (typeof stored === 'string') return stored ? { name: '', ip: stored } : null
+  if (!stored || typeof stored !== 'object') return null
+  const { name, ip } = stored as Partial<ServerEntry>
+  if (typeof ip !== 'string' || !ip) return null
+  return { name: typeof name === 'string' ? name : '', ip }
+}
+
+function pinnedBefore(profile: string): ServerEntry[] {
   try {
-    const all = JSON.parse(localStorage.getItem(PINNED_KEY) || '{}') as Record<string, string[]>
-    return Array.isArray(all[profile]) ? all[profile] : []
+    const all = JSON.parse(localStorage.getItem(PINNED_KEY) || '{}') as Record<string, unknown>
+    const stored = all[profile]
+    if (!Array.isArray(stored)) return []
+    return stored.map(pinnedPlace).filter((p): p is ServerEntry => p !== null)
   } catch {
     return []
   }
 }
 
-function rememberPinned(profile: string, ips: string[]): void {
+function rememberPinned(profile: string, places: ServerEntry[]): void {
   try {
-    const all = JSON.parse(localStorage.getItem(PINNED_KEY) || '{}') as Record<string, string[]>
-    all[profile] = ips
+    const all = JSON.parse(localStorage.getItem(PINNED_KEY) || '{}') as Record<string, unknown>
+    all[profile] = places
     localStorage.setItem(PINNED_KEY, JSON.stringify(all))
   } catch {}
 }
@@ -62,11 +80,17 @@ function rememberPinned(profile: string, ips: string[]): void {
 export async function pinAutoAdd(profile: string): Promise<void> {
   if (!hasTauri() || !profile) return
   try {
+    const settings = await loadProfileSettings(profile)
     const list = await loadAutoAdd(autoaddPath(getMarket()))
-    const now = list.map((e) => e.ip)
-    const expired = pinnedBefore(profile).filter((ip) => !now.includes(ip))
+    if (!takesPaidPlaces(catalogPackSlug(settings))) {
+      await unpinPaidServerDat(profile, list.map((e) => ({ name: pinName(e), ip: e.ip })))
+      rememberPinned(profile, [])
+      return
+    }
+    const now = list.map((e) => ({ name: pinName(e), ip: e.ip }))
+    const expired = pinnedBefore(profile).filter((p) => !now.some((e) => e.ip === p.ip))
     if (expired.length) await unpinServerDat(profile, expired)
-    for (const e of shuffle(list).reverse()) await pinServerDat(profile, e.name || e.ip, e.ip, true)
+    for (const e of shuffle(list).reverse()) await pinServerDat(profile, pinName(e), e.ip, true)
     rememberPinned(profile, now)
   } catch {}
 }
