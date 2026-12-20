@@ -106,6 +106,17 @@ pub fn unpin_server_dat(profile: &str, ips: &[String]) -> Result<(), String> {
     write_bytes_atomic(&path, &write_servers(&list)?)
 }
 
+pub fn unpin_paid_server_dat(profile: &str, paid: &[ServerEntry]) -> Result<(), String> {
+    let path = profile_dir(profile).join("servers.dat");
+    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut list) = load_server_file(&path)? else { return Ok(()) };
+    let before = list.len();
+    let paid = paid.iter().map(|p| ServerRecord::new(&p.name, &p.ip)).collect::<Vec<_>>();
+    drop_paid_records(&mut list, &paid);
+    if list.len() == before { return Ok(()); }
+    write_bytes_atomic(&path, &write_servers(&list)?)
+}
+
 /// Quick Play (MC 1.20+): launch straight into a world or server.
 pub async fn quick_play(
     app: AppHandle,

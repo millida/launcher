@@ -1,8 +1,10 @@
 import { hasTauri } from '../ipc/tauri'
-import { pinServerDat, unpinServerDat } from '../ipc/commands'
+import { loadProfileSettings, pinServerDat, unpinPaidServerDat, unpinServerDat } from '../ipc/commands'
 import { getMarket } from '../i18n'
 import type { Market } from '../i18n/locales'
 import { api } from './api'
+import { ONEBLOCK_PACK } from './ownServer'
+import { catalogPackSlug } from './packUpdate'
 
 type AutoAddEntry = { name: string; ip: string }
 
@@ -35,6 +37,12 @@ function shuffle<T>(arr: T[]): T[] {
   return a
 }
 
+const PACKS_WITHOUT_PAID_PLACES: ReadonlySet<string> = new Set([ONEBLOCK_PACK])
+
+export const takesPaidPlaces = (packSlug: string | null): boolean => !packSlug || !PACKS_WITHOUT_PAID_PLACES.has(packSlug)
+
+const pinName = (e: AutoAddEntry): string => e.name || e.ip
+
 const PINNED_KEY = 'm-autoadd-pinned'
 
 function pinnedBefore(profile: string): string[] {
@@ -62,11 +70,17 @@ function rememberPinned(profile: string, ips: string[]): void {
 export async function pinAutoAdd(profile: string): Promise<void> {
   if (!hasTauri() || !profile) return
   try {
+    const settings = await loadProfileSettings(profile)
     const list = await loadAutoAdd(autoaddPath(getMarket()))
+    if (!takesPaidPlaces(catalogPackSlug(settings))) {
+      await unpinPaidServerDat(profile, list.map((e) => ({ name: pinName(e), ip: e.ip })))
+      rememberPinned(profile, [])
+      return
+    }
     const now = list.map((e) => e.ip)
     const expired = pinnedBefore(profile).filter((ip) => !now.includes(ip))
     if (expired.length) await unpinServerDat(profile, expired)
-    for (const e of shuffle(list).reverse()) await pinServerDat(profile, e.name || e.ip, e.ip, true)
+    for (const e of shuffle(list).reverse()) await pinServerDat(profile, pinName(e), e.ip, true)
     rememberPinned(profile, now)
   } catch {}
 }

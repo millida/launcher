@@ -135,6 +135,11 @@ pub fn unpin_server_dat(profile: String, ips: Vec<String>) -> Result<(), String>
     engine::unpin_server_dat(&profile, &ips)
 }
 
+#[tauri::command(async)]
+pub fn unpin_paid_server_dat(profile: String, paid: Vec<engine::ServerEntry>) -> Result<(), String> {
+    engine::unpin_paid_server_dat(&profile, &paid)
+}
+
 /// The visuals set the player picked for this build: the Millida mod applies it on the next start.
 #[tauri::command(async)]
 pub fn write_visuals_preset(profile: String, preset: String) -> Result<(), String> {

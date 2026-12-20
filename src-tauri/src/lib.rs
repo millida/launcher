@@ -678,6 +678,7 @@ pub fn run() {
             commands::launch::remove_server,
             commands::launch::pin_server_dat,
             commands::launch::unpin_server_dat,
+            commands::launch::unpin_paid_server_dat,
             commands::launch::write_visuals_preset,
             commands::launch::quick_play,
             commands::profiles::set_profile_icon,

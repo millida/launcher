@@ -55,6 +55,10 @@ pub(crate) fn expire_records(list: &mut Vec<ServerRecord>, ips: &[String]) {
     list.retain(|s| !ips.contains(&s.ip) || !matches_pin(s, true));
 }
 
+pub(crate) fn drop_paid_records(list: &mut Vec<ServerRecord>, paid: &[ServerRecord]) {
+    list.retain(|s| !matches_pin(s, true) && !paid.iter().any(|p| p.ip == s.ip && p.name == s.name));
+}
+
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Mutex;
@@ -338,6 +342,42 @@ mod tests {
         list.push(manual.clone());
         expire_records(&mut list, &["new.example".into()]);
         assert_eq!(list, [own, other, manual]);
+    }
+
+    fn pinned(name: &str, ip: &str, auto_add: bool) -> ServerRecord {
+        let mut list = Vec::new();
+        pin_record(&mut list, name, ip, auto_add).unwrap();
+        list.remove(0)
+    }
+
+    #[test]
+    fn a_pack_without_paid_places_loses_only_what_auto_add_wrote() {
+        let mut own = ServerRecord::new("Мой SkyBars", "paid.example");
+        own.extra = vec![1, 0, 6, 104, 105, 100, 100, 101, 110, 1];
+        let mut renamed = pinned("Offer", "renamed.example", true);
+        renamed.name = "Mine".into();
+        let cases: [(ServerRecord, bool, &str); 7] = [
+            (pinned("Offer", "paid.example", true), false, "a paid place pinned by auto-add today"),
+            (pinned("Old offer", "old.example", true), false, "an auto-add pin of a place that is no longer paid is still ours"),
+            (ServerRecord::new("Offer", "rewritten.example"), false, "the game rewrote servers.dat and dropped our tag, name and address are still the paid ones"),
+            (own, true, "the player added the paid server under a name of their own"),
+            (renamed, true, "a paid place the player renamed is theirs now"),
+            (pinned("Host", "host.example", false), true, "the player's own hosting server pinned by the launcher"),
+            (ServerRecord::new("Friend", "friend.example"), true, "an unrelated server of the player"),
+        ];
+        let paid = [ServerRecord::new("Offer", "paid.example"), ServerRecord::new("Offer", "rewritten.example")];
+        let list = cases.iter().map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
+        let mut list = read_servers(&write_servers(&list).unwrap());
+        drop_paid_records(&mut list, &paid);
+        for (record, kept, why) in &cases {
+            assert_eq!(
+                list.iter().any(|s| s.name == record.name && s.ip == record.ip),
+                *kept,
+                "{} {}: {why}",
+                record.name,
+                record.ip,
+            );
+        }
     }
 
     #[test]
