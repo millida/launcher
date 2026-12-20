@@ -28,12 +28,12 @@ const RANK_ODDS: Record<Rarity, number> = { COMMON: 4200, UNCOMMON: 2600, RARE: 
 export const CHEST_CONFIG = {
   /** Шанс ранга, базисные пункты (1/10 000). Одна строка на все сундуки. */
   odds: { COMMON: RANK_ODDS, RARE: RANK_ODDS, EPIC: RANK_ODDS, LEGEND: RANK_ODDS } as Record<ChestTier, Record<Rarity, number>>,
-  /** Удары, слоты фрагментов, бонус осколков, множитель кучи, горсть рубинов (%), целая вещь (bp): без оплаты и у платящего. */
+  /** Удары, слоты фрагментов, бонус осколков, множитель кучи, целая вещь (bp): без оплаты и у платящего. */
   drops: {
     COMMON: { hits: 3, items: 1, shards: [5, 10], pile: 1, wholeBp: 0, wholePayerBp: 600 },
-    RARE: { hits: 4, items: 1, shards: [10, 20], pile: 1.5, rubies: { pct: 10, amount: [15, 30] }, wholeBp: 0, wholePayerBp: 800 },
-    EPIC: { hits: 5, items: 2, shards: [25, 40], pile: 2, rubies: { pct: 20, amount: [30, 60] }, wholeBp: 0, wholePayerBp: 1000 },
-    LEGEND: { hits: 5, items: 3, shards: [60, 90], pile: 3, rubies: { pct: 35, amount: [60, 120] }, wholeBp: 0, wholePayerBp: 1200 },
+    RARE: { hits: 4, items: 1, shards: [10, 20], pile: 1.5, wholeBp: 0, wholePayerBp: 800 },
+    EPIC: { hits: 5, items: 2, shards: [25, 40], pile: 2, wholeBp: 0, wholePayerBp: 1000 },
+    LEGEND: { hits: 5, items: 3, shards: [60, 90], pile: 3, wholeBp: 0, wholePayerBp: 1200 },
   } as Record<
     ChestTier,
     {
@@ -41,7 +41,6 @@ export const CHEST_CONFIG = {
       items: number
       shards: [number, number]
       pile: number
-      rubies?: { pct: number; amount: [number, number] }
       wholeBp: number
       wholePayerBp: number
     }
@@ -297,8 +296,6 @@ export function demoOpen(id: string, tier: ChestTier, force?: Rarity | null, who
       topUp: fragmentTopUp(rarity, have),
     })
   }
-  const r = CHEST_DROPS[tier].rubies
-  if (r && rnd() * 100 < r.pct) drops.splice(1, 0, { kind: 'RUBIES', amount: r.amount[0] + Math.floor(rnd() * (r.amount[1] - r.amount[0] + 1)) })
   const pityLeft = demoPity(drops)
   const first = drops.find((d) => d.kind === 'FRAGMENTS' || d.kind === 'ITEM') as Extract<ChestDrop, { kind: 'FRAGMENTS' | 'ITEM' }>
   return {

@@ -573,7 +573,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     if let Some(outcome) = super::launch::bring_forward_or_adopt(&app, &profile) {
         return Ok(outcome);
     }
-    if let Err(e) = repair_server_file(&profile_dir(&profile).join("servers.dat")) {
+    if let Err(e) = repair_server_file(&profile_dir(&profile).join("servers.dat"))
+        .and_then(|()| super::launch::restore_server_list_quarantine(&profile))
+    {
         eprintln!("[servers] {}: {}", profile, e);
     }
     // What the in-game mod manager queued goes in before anything reads mods/.

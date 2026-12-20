@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { applyCrashFix, openUrl } from '../ipc/commands'
 import { copyText } from '../lib/clipboard'
-import { shareCrashLog } from '../lib/crashSupport'
+import { copyLaunchLogLink } from '../lib/crashSupport'
 import { backdropClose } from '../lib/dismiss'
 import { culpritPattern, lineKind, liveLogFix } from '../lib/liveLog'
 import { readPref, writePref } from '../lib/prefs'
@@ -18,6 +18,8 @@ export function LiveLog() {
   const t = useT()
   const { open, profile, lines, crash } = useLiveLog()
   const [fixing, setFixing] = useState(false)
+  const [manualLink, setManualLink] = useState<string | null>(null)
+  const shareRequest = useRef(0)
   const [always, setAlways] = useState(() => readPref(PREF, '0') === '1')
   const box = useRef<HTMLPreElement>(null)
   const culprit = useMemo(() => culpritPattern(crash?.culprits ?? []), [crash])
@@ -34,6 +36,29 @@ export function LiveLog() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
+
+  useEffect(() => {
+    setManualLink(null)
+    return () => {
+      shareRequest.current++
+    }
+  }, [open, profile, crash])
+
+  const share = async () => {
+    const request = ++shareRequest.current
+    setManualLink(null)
+    try {
+      const link = await copyLaunchLogLink(profile, crash?.logFile, copyText)
+      if (request !== shareRequest.current) return
+      if (link === null) showToast(t('Ссылка на лог скопирована'), 'ok')
+      else {
+        setManualLink(link)
+        showToast(t('Не удалось скопировать'), 'error')
+      }
+    } catch (e) {
+      if (request === shareRequest.current) showToast(String(e), 'error')
+    }
+  }
 
   if (!open) return null
   const close = () => useLiveLog.setState({ open: false })
@@ -90,17 +115,14 @@ export function LiveLog() {
               <Icon id="i-restart" /> {fixing ? t('Чиним…') : tx(fix.label)}
             </button>
           ) : null}
-          <div className="crash-acts-min">
+          {manualLink ? (
+            <label className="input">
+              <input readOnly aria-label={t('Ссылка')} value={manualLink} onFocus={(e) => e.currentTarget.select()} />
+            </label>
+          ) : null}
+          <div className="crash-acts-min live-log-acts">
             {profile ? (
-              <button
-                className="btn md ghost"
-                data-track="live_log_share"
-                onClick={() =>
-                  void shareCrashLog(profile, crash?.logFile)
-                    .then((url) => copyText(url).then(() => showToast(t('Ссылка на лог скопирована'), 'ok')))
-                    .catch((e) => showToast(String(e), 'error'))
-                }
-              >
+              <button className="btn md ghost" data-track="live_log_share" onClick={share}>
                 <Icon id="i-link" /> {t('Поделиться логом')}
               </button>
             ) : null}

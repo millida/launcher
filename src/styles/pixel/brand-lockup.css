@@ -1,0 +1,6 @@
+:root:root .brand-lockup { display: flex; justify-content: center; align-items: center; width: 100%; margin: 0 auto 20px; }
+:root:root .brand-lockup img { display: block; width: 76px; height: 76px; margin: 0 auto; flex: none; }
+@media (max-height: 640px) {
+  :root:root .brand-lockup { margin-bottom: 12px; }
+  :root:root .brand-lockup img { width: 64px; height: 64px; }
+}

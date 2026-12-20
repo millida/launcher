@@ -869,6 +869,8 @@
 .crash-help{margin:2px 0 0;font-size:12.5px;line-height:1.5;text-align:center;color:var(--m-fg-muted)}
 .crash-acts-min{display:flex;gap:10px;margin-top:2px}
 .crash-acts-min .btn{flex:1}
+.crash-acts-min.live-log-acts{flex-wrap:wrap}
+.crash-acts-min.live-log-acts .btn{flex:1 1 auto}
 
 /* Boot-time update screen, shown before the launcher UI. */
 .boot-upd{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:var(--m-bg)}

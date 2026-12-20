@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { compileMolang } from './molang'
-import { particlePack, startParticles, type ParticleShow } from './cosmeticParticles'
+import { particlePack, startParticles, texelRect, type ParticleShow } from './cosmeticParticles'
 import { hasParticles, particleKey, pickParticles } from './cosmeticParticleData'
 import BOOK from './cosmeticParticles.json'
 
@@ -119,6 +119,28 @@ describe('the engine stays within its limits', () => {
       expect(peak, `${name}: a worn aura that never emits looks like a broken item`).toBeGreaterThan(0)
       expect(peak).toBeLessThanOrEqual(MAX_PARTICLES)
       show!.dispose()
+    })
+  }
+})
+
+describe('particle frame texels', () => {
+  const cases: { why: string; rect: [number, number, number, number]; atlas: [number, number] }[] = [
+    { why: 'a frame in the middle of a flipbook must not sample the frames beside it', rect: [16, 0, 16, 16], atlas: [64, 16] },
+    { why: 'a mirrored frame (negative size) stays inside its own texels too', rect: [32, 16, -16, -16], atlas: [64, 32] },
+  ]
+  for (const c of cases) {
+    it(c.why, () => {
+      const [u, v, du, dv] = c.rect
+      const [w, h] = c.atlas
+      const [u0, v0, u1, v1] = texelRect(u, v, du, dv, w, h)
+      const lo = (a: number, b: number) => Math.min(a, b)
+      const hi = (a: number, b: number) => Math.max(a, b)
+      expect(lo(u0, u1) * w, 'left edge sits inside the frame, not on the neighbour boundary').toBeGreaterThan(lo(u, u + du))
+      expect(hi(u0, u1) * w, 'right edge sits inside the frame').toBeLessThan(hi(u, u + du))
+      expect(lo(v0, v1) * h, 'top edge sits inside the frame').toBeGreaterThan(lo(v, v + dv))
+      expect(hi(v0, v1) * h, 'bottom edge sits inside the frame').toBeLessThan(hi(v, v + dv))
+      expect(Math.abs(u1 - u0) * w, 'the frame keeps almost its whole width').toBeGreaterThan(Math.abs(du) - 0.1)
+      expect(Math.sign(u1 - u0), 'mirroring is kept').toBe(Math.sign(du))
     })
   }
 })

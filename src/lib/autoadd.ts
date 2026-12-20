@@ -66,7 +66,7 @@ export async function pinAutoAdd(profile: string): Promise<void> {
     const now = list.map((e) => e.ip)
     const expired = pinnedBefore(profile).filter((ip) => !now.includes(ip))
     if (expired.length) await unpinServerDat(profile, expired)
-    for (const e of shuffle(list).reverse()) await pinServerDat(profile, e.name || e.ip, e.ip)
+    for (const e of shuffle(list).reverse()) await pinServerDat(profile, e.name || e.ip, e.ip, true)
     rememberPinned(profile, now)
   } catch {}
 }

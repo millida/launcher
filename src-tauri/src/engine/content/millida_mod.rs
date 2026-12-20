@@ -48,6 +48,8 @@ pub struct MillidaModState {
     pub sha256: String,
     /// Id варианта из каталога («fabric-1.20.1»): по нему и версии работает рубильник.
     pub variant: String,
+    #[serde(skip)]
+    source: Option<Result<JarSource, String>>,
 }
 
 /// Version ranges in the manifest are closed on the left and open on the right,
@@ -306,45 +308,52 @@ async fn mod_state(profile: String, source: ManifestSource) -> Result<MillidaMod
         return Ok(state);
     }
     let manifest = manifest(source).await?;
+    select_variant(&mut state, &manifest);
+    Ok(state)
+}
+
+fn select_variant(state: &mut MillidaModState, manifest: &Value) {
+    let loader = &state.loader;
     let version = manifest["version"].as_str().unwrap_or("").to_string();
     match manifest["variants"].as_array().and_then(|variants| {
-        variants.iter().find(|v| variant_fits(v, &entry.version, &loader))
+        variants.iter().find(|v| variant_fits(v, &state.game_version, loader))
     }) {
         Some(variant) => {
             state.available = variant["artifact"].as_str().unwrap_or("").replace("{version}", &version);
             state.sha256 = variant["sha256"].as_str().unwrap_or("").to_string();
             state.variant = variant["id"].as_str().unwrap_or("").to_string();
             state.version = version;
+            state.source = Some(jar_source(manifest, state));
         }
         None => {
-            state.reason = format!("Под {} {} мода пока нет", loader, entry.version);
+            state.reason = format!("Под {} {} мода пока нет", loader, state.game_version);
         }
     }
-    Ok(state)
 }
 
 /// Installs the variant that fits the build. The old jar is removed only after
 /// the new one is in place: a failed download must not leave the build without
 /// the mod it had.
 pub async fn millida_mod_install(app: AppHandle, profile: String) -> Result<MillidaModState, String> {
-    run_install(&app, profile, None).await
+    run_install(&app, profile, None, None).await
 }
 
 /// A launch stops waiting for the jar after `LAUNCH_WAIT`: the build starts
 /// with the version it already has and the download keeps going for the next launch.
 /// A build with no jar of ours at all waits `LAUNCH_WAIT_FIRST`: giving up there
 /// starts the game with no menu, no skin and no cosmetics.
-async fn install_for_launch(app: &AppHandle, profile: &str, first: bool) -> Result<MillidaModState, String> {
-    run_install(app, profile.to_string(), Some(launch_wait(first))).await
+async fn install_for_launch(app: &AppHandle, profile: &str, state: &MillidaModState) -> Result<MillidaModState, String> {
+    let wait = launch_wait(state.installed.is_empty());
+    run_install(app, profile.to_string(), Some(wait), Some(state.clone())).await
 }
 
 fn launch_wait(first: bool) -> Duration {
     if first { LAUNCH_WAIT_FIRST } else { LAUNCH_WAIT }
 }
 
-async fn run_install(app: &AppHandle, profile: String, wait: Option<Duration>) -> Result<MillidaModState, String> {
+async fn run_install(app: &AppHandle, profile: String, wait: Option<Duration>, selected: Option<MillidaModState>) -> Result<MillidaModState, String> {
     let job = Job::start(format!("millida-mod:{}", profile), "Косметика Millida")?;
-    let res = install_job(app, &job, profile, wait).await;
+    let res = install_job(app, &job, profile, wait, selected).await;
     job.finish(app, res)
 }
 
@@ -603,19 +612,21 @@ fn install_source(wait: Option<Duration>) -> ManifestSource {
     if wait.is_some() { ManifestSource::Launch } else { ManifestSource::Fresh }
 }
 
-async fn install_job(app: &AppHandle, job: &Job, profile: String, wait: Option<Duration>) -> Result<MillidaModState, String> {
+async fn install_job(app: &AppHandle, job: &Job, profile: String, wait: Option<Duration>, selected: Option<MillidaModState>) -> Result<MillidaModState, String> {
     let started = std::time::Instant::now();
     let source = install_source(wait);
     job.emit(app, 10.0, "Подбираем версию…");
     if !millida_mod_enabled() {
         return Err("Мод выключен в настройках лаунчера".into());
     }
-    let state = mod_state(profile.clone(), source).await?;
+    let state = match selected {
+        Some(state) => state,
+        None => mod_state(profile.clone(), source).await?,
+    };
     if state.available.is_empty() {
         return Err(if state.reason.is_empty() { "Мод не подошёл к сборке".into() } else { state.reason });
     }
-    let manifest = manifest(source).await?;
-    let src = jar_source(&manifest, &state)?;
+    let src = state.source.clone().ok_or("Вариант мода пропал из каталога")??;
     let mods = profile_dir(&profile).join("mods");
     std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
     let dest = safe_child(&mods, &state.available)?;
@@ -866,7 +877,7 @@ pub fn own_mod_action(catalog_pack: bool, opted_in: bool, opted_in_before: bool,
 /// Карантин — это выход, который не превращается в «выключить косметику
 /// насовсем»: под карантин попадает КОНКРЕТНАЯ версия, и следующая ставится как
 /// обычно. Если мод починили, игрок получает его назад сам.
-fn quarantine_file(profile: &str) -> PathBuf {
+pub(crate) fn quarantine_file(profile: &str) -> PathBuf {
     profile_dir(profile).join("millida").join("mod-quarantine")
 }
 
@@ -1555,7 +1566,7 @@ pub async fn restore_millida_mod(app: &AppHandle, profile: &str) -> Result<(), S
     {
         return Ok(());
     }
-    run_install(app, profile.to_string(), None).await.map(|_| ())
+    run_install(app, profile.to_string(), None, Some(state)).await.map(|_| ())
 }
 
 pub async fn ensure_millida_mod(
@@ -1788,7 +1799,7 @@ pub(crate) async fn ensure_millida_mod_with(
         if stale {
             let _ = std::fs::remove_file(mods.join(&state.installed));
         }
-        if let Err(e) = install_for_launch(app, profile, state.installed.is_empty()).await {
+        if let Err(e) = install_for_launch(app, profile, &state).await {
             return keep_installed(profile, &dir, nick, licensed).map(ModPlaced::Jar).ok_or(e);
         }
     }
@@ -2047,6 +2058,23 @@ mod tests {
         assert_eq!(launch_wait_text(Duration::from_millis(400)), "Мод Millida догружается — запустим с ним через 1 с");
         assert_eq!(launch_wait_text(Duration::from_secs(9)), "Мод Millida догружается — запустим с ним через 9 с");
         assert!(!FETCH_LATER.contains("перегружен"));
+    }
+
+    #[test]
+    fn launch_keeps_the_jar_selected_before_a_catalog_refresh() {
+        let mut list = json!({"version":"1", "variants":[{
+            "id":"fabric", "loaders":["fabric"], "artifact":"millida-mod-{version}.jar", "sha256":"first"
+        }]});
+        let mut state = MillidaModState { loader: "fabric".into(), game_version: "1.21.1".into(), ..Default::default() };
+        select_variant(&mut state, &list);
+        list["version"] = json!("2");
+        list["variants"][0]["sha256"] = json!("second");
+        assert!(jar_source(&list, &state).is_err());
+        let source = state.source.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(source.artifact, "millida-mod-1.jar");
+        assert_eq!(source.artifact, state.available);
+        assert_eq!(source.sha256, "first");
+        assert!(serde_json::to_value(&state).unwrap().get("source").is_none());
     }
 
     #[test]

@@ -939,19 +939,33 @@ function orient(def: Def, particle: Particle, ctx: Ctx, right: Vector3, up: Vect
   u.copy(up)
 }
 
+const TEXEL_INSET = 0.02
+
+function insetSpan(from: number, size: number): [number, number] {
+  if (Math.abs(size) <= TEXEL_INSET * 2) return [from, from + size]
+  const d = size > 0 ? TEXEL_INSET : -TEXEL_INSET
+  return [from + d, from + size - d]
+}
+
+export function texelRect(u: number, v: number, du: number, dv: number, w: number, h: number): [number, number, number, number] {
+  const [u0, u1] = insetSpan(u, du)
+  const [v0, v1] = insetSpan(v, dv)
+  return [u0 / w, v0 / h, u1 / w, v1 / h]
+}
+
 function uvOf(uv: Uv, particle: Particle, ctx: Ctx): [number, number, number, number] {
   if (uv.kind === 'full') return [0, 0, 1, 1]
   if (uv.kind === 'static') {
     const u = uv.u(ctx)
     const v = uv.v(ctx)
-    return [u / uv.w, v / uv.h, (u + uv.du(ctx)) / uv.w, (v + uv.dv(ctx)) / uv.h]
+    return texelRect(u, v, uv.du(ctx), uv.dv(ctx), uv.w, uv.h)
   }
   const max = Math.max(1, Math.floor(uv.max(ctx)))
   let frame = uv.stretch ? Math.floor((particle.age / Math.max(particle.life, 1e-6)) * max) : Math.floor(particle.age * uv.fps(ctx))
   frame = uv.loop ? ((frame % max) + max) % max : Math.min(max - 1, Math.max(0, frame))
   const u = uv.baseU(ctx) + uv.stepU * frame
   const v = uv.baseV(ctx) + uv.stepV * frame
-  return [u / uv.w, v / uv.h, (u + uv.du) / uv.w, (v + uv.dv) / uv.h]
+  return texelRect(u, v, uv.du, uv.dv, uv.w, uv.h)
 }
 
 function context(parent?: Record<string, number>): Ctx {

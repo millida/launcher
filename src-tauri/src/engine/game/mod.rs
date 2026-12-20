@@ -26,6 +26,7 @@ mod horizon_mods;
 mod game_invite;
 mod ping;
 mod worlds;
+mod visuals_preset;
 mod worldmgr;
 mod world_packs;
 mod linux_tools;
@@ -79,6 +80,7 @@ pub(crate) use horizon::{horizon_fits_account, horizon_wanted, launch_horizon, H
 pub use game_invite::*;
 pub use ping::*;
 pub use worlds::*;
+pub use visuals_preset::write_visuals_preset;
 pub use worldmgr::*;
 pub use world_packs::*;
 pub use linux_tools::{linux_tools_state, set_linux_tools, LinuxTools};

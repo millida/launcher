@@ -402,8 +402,11 @@ pub(crate) fn net_err(e: &reqwest::Error) -> String {
 /// Said instead of a cause when our own service fails: the player is not told about the outage itself.
 pub(crate) const TRY_AGAIN: &str = "попробуй ещё раз";
 
+/// The reserve API address (`api_hosts::API_ORIGINS`) is ours as much as the first one: a refusal there is
+/// our outage too, not the player's firewall.
 fn our_host(url: Option<&reqwest::Url>) -> bool {
-    url.and_then(reqwest::Url::host_str).is_some_and(|h| h == "millida.net" || h.ends_with(".millida.net"))
+    url.and_then(reqwest::Url::host_str)
+        .is_some_and(|h| ["millida.net", "millida.trade"].iter().any(|d| h == *d || h.strip_suffix(d).is_some_and(|sub| sub.ends_with('.'))))
 }
 
 /// A refused connection to our own host is our outage: the firewall and antivirus advice sent
@@ -413,8 +416,8 @@ fn net_hint(low: &str, timeout: bool, connect: bool, ours: bool) -> Option<&'sta
         Some("на компьютере неверные дата и время: включи их автоматическую установку в настройках системы и перезапусти лаунчер")
     } else if low.contains("certificate") || low.contains("tls") || low.contains("handshake") {
         Some("соединение подменяет антивирус или прокси: отключи проверку HTTPS/SSL или добавь лаунчер в исключения")
-    } else if low.contains("dns") || low.contains("failed to lookup") || low.contains("resolve") {
-        Some("адрес сервера не определился: проверь DNS, VPN и антивирус")
+    } else if name_not_found(low) {
+        Some(DNS_HINT)
     } else if timeout || low.contains("timed out") {
         Some(SLOW_HINT)
     } else if connect && ours {
@@ -427,6 +430,40 @@ fn net_hint(low: &str, timeout: bool, connect: bool, ours: bool) -> Option<&'sta
 }
 
 const SLOW_HINT: &str = "сервер не ответил вовремя: проверь интернет и VPN";
+
+/// The name of the server did not resolve: neither the system nor the public resolvers of doh.rs gave an address.
+/// Nothing left the computer, so the call can be repeated without any load on the service (`name_unresolved`).
+pub(crate) const DNS_HINT: &str = "адрес сервера не определился: проверь DNS, VPN и антивирус";
+
+/// A failed name lookup in the words of each system. The launcher's own resolver (doh.rs) hands the system's
+/// error up as it is, so on Windows the text is only «Этот хост неизвестен. (os error 11001)» in the language of
+/// the system, with neither «dns» nor «lookup» in it: such failures went out with no hint at all, or with the
+/// firewall advice on the reserve address (telemetry 13–19.12.2026: 25 thousand installs).
+fn name_not_found(low: &str) -> bool {
+    const MARKERS: [&str; 10] = [
+        "dns",
+        "failed to lookup",
+        "resolve",
+        "os error 11001",
+        "os error 11004",
+        "no such host",
+        "name or service not known",
+        "nodename nor servname",
+        "name resolution",
+        "requested name is valid",
+    ];
+    // The system's own words, matched where they stand: the translation scan skips a literal inside contains().
+    MARKERS.iter().any(|m| low.contains(m))
+        || low.contains("хост неизвестен")
+        || low.contains("разрешении имен")
+        || low.contains("имя или служба")
+        || low.contains("запрошенное имя верно")
+}
+
+/// Whether a failure text of the core says the name of the server did not resolve (see `DNS_HINT`).
+pub(crate) fn name_unresolved(text: &str) -> bool {
+    text.contains(DNS_HINT)
+}
 
 /// A call that got no answer within its whole budget. Spelled like a timeout of the client, so
 /// the page's classifier and the launch's outage checks read it the same way.
@@ -3125,13 +3162,17 @@ mod launch_speed_tests {
     #[test]
     fn a_refused_connection_to_our_own_service_does_not_blame_the_player() {
         let firewall = net_hint("connection refused", false, true, false);
-        let cases: [HintCase; 6] = [
+        let cases: [HintCase; 10] = [
             ("connection refused", false, true, true, None, "our service refusing is our outage: no firewall advice, no word about the outage"),
             ("connection refused", false, true, false, firewall, "another host keeps the advice to check the firewall"),
             ("operation timed out", true, true, true, Some(SLOW_HINT), "a timeout keeps its own hint"),
             ("invalid peer certificate: unknownissuer", false, true, true, net_hint("certificate", false, false, false), "a certificate swapped on the way is the player's antivirus even on our host"),
             ("failed to lookup address information", false, true, true, net_hint("dns", false, false, false), "a name that did not resolve is the player's DNS"),
             ("connection reset by peer", false, false, true, None, "anything else carries no hint"),
+            ("этот хост неизвестен. (os error 11001)", false, true, true, Some(DNS_HINT), "the Russian Windows text of a failed lookup is a DNS failure"),
+            ("no such host is known. (os error 11001)", false, true, false, Some(DNS_HINT), "on the reserve address it is a DNS failure too, not the firewall"),
+            ("failed to lookup address information: nodename nor servname provided, or not known", false, true, true, Some(DNS_HINT), "macOS"),
+            ("failed to lookup address information: временный сбой в разрешении имен", false, true, true, Some(DNS_HINT), "Linux in Russian"),
         ];
         for (cause, timeout, connect, ours, want, why) in cases {
             assert_eq!(net_hint(cause, timeout, connect, ours), want, "{cause}: {why}");
@@ -3139,7 +3180,11 @@ mod launch_speed_tests {
         assert!(firewall.is_some(), "the firewall advice stays for other hosts");
         let host = |u: &str| our_host(reqwest::Url::parse(u).ok().as_ref());
         assert!(host("https://api.millida.net/v2/x") && host("https://launcher-storage.millida.net/a") && host("https://millida.net/"));
+        assert!(host("https://api.millida.trade/v2/x") && host("https://millida.trade/"), "the reserve API address is ours too");
         assert!(!host("https://millida.net.evil.example/") && !host("https://notmillida.net/") && !our_host(None), "only our own domain counts");
+        assert!(!host("https://notmillida.trade/") && !host("https://millida.trade.evil.example/"), "a look-alike of the reserve domain is not ours");
+        assert!(name_unresolved(&format!("нет связи (Этот хост неизвестен. (os error 11001) — {DNS_HINT})")));
+        assert!(!name_unresolved("нет связи (operation timed out — сервер не ответил вовремя: проверь интернет и VPN)"));
     }
 
     #[tokio::test]

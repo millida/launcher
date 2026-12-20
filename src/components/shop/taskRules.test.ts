@@ -25,7 +25,8 @@ describe('taskStep', () => {
   const cases: [TelegramReward | null, TaskOpened, TaskStep, string][] = [
     [null, none, 'hidden', 'old service without the route: no block at all'],
     [tg({ available: false }), none, 'hidden', 'bot is not a channel admin yet: a button that never pays is worse than none'],
-    [tg({ amount: 0 }), none, 'hidden', 'zero reward is a misconfiguration, not an offer'],
+    [tg({ amount: 0 }), none, 'hidden', 'zero reward without an item is a misconfiguration, not an offer'],
+    [tg({ amount: 0, item: { code: 'PROPELLER_HAT', name: 'Кепка с пропеллером', slot: 'HEAD', rarity: 'UNCOMMON', preview: null } }), none, 'join', 'an item reward (amount 0) is still an offer'],
     [tg({ claimed: true }), none, 'hidden', 'a paid reward leaves the shop: the block only took space after the claim'],
     [tg({ claimed: true, available: false }), none, 'hidden', 'a paid reward stays hidden even with the check off'],
     [tg({ linked: false }), none, 'link', 'without a linked account the service has no one to check'],

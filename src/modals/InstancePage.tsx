@@ -36,6 +36,7 @@ import { gpuClass } from '../lib/perfTier'
 import { ShortcutRow } from '../components/ShortcutRow'
 import { CommonShareRows } from '../components/CommonShareRows'
 import { PackAutoUpdateRow } from '../components/PackAutoUpdateRow'
+import { VoiceChatRow } from '../components/VoiceChatRow'
 import { TunePanel } from '../components/TunePanel'
 import { buildRamGb, ramGbOf, setBuildRamMb } from '../lib/ramPref'
 import { jvmHeapMb, withoutHeapArgs } from '../lib/jvmHeap'
@@ -146,7 +147,6 @@ import { catalogPackSlug } from '../lib/packUpdate'
 import { useInstance } from '../state/instance'
 import { closeModal, setScreen, showToast, useUi, openModal } from '../state/ui'
 import { repairPack } from '../lib/repair'
-import { openMilli } from '../state/milli'
 import { joinWithAuth, realLaunch, showLaunchError, startPrelaunch } from '../lib/launch'
 import { ALL_CATEGORIES, useMods } from '../state/mods'
 import { useModpackVersions } from '../state/modpack'
@@ -1678,7 +1678,7 @@ export function InstancePage() {
                 <div className="bx-mini-empty pr-locked" id="bsGuarded">
                   <Icon id="i-lock" />
                   <b>{t('Эту сборку менять нельзя')}</b>
-                  <span>{t('Моды в ней ставит сервер — так она всегда совпадает с ним')}</span>
+                  <span>{t('Моды в ней ставит сервер — так сборка всегда совпадает с сервером')}</span>
                   <button
                     type="button"
                     className="btn md primary"
@@ -2520,8 +2520,7 @@ export function InstancePage() {
                   id="bsLogCopy"
                   style={{ flex: 1 }}
                   onClick={() => {
-                    void copyText(logBody)
-                    showToast(t('Лог скопирован'))
+                    void copyText(logBody).then((ok) => (ok ? showToast(t('Лог скопирован')) : showToast(t('Не удалось скопировать'), 'error')))
                   }}
                 >
                   <Icon id="i-copy" /> {t('Скопировать')}
@@ -2784,6 +2783,7 @@ export function InstancePage() {
                 </div>
               ) : null}
               {profile ? <PackAutoUpdateRow profile={profile} revision={contentRev} /> : null}
+              {profile ? <VoiceChatRow profile={profile} revision={contentRev} running={thisRunning} /> : null}
               {profile ? <PackwizRow profile={profile} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               {profile ? <FtbUpdateRow profile={profile} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               <div className="bx-opts-cap">{t('Игра')}</div>
@@ -2987,10 +2987,10 @@ export function InstancePage() {
                         // Причину вылета ядро не опознало — Милли смотрит лог и сборку целиком.
                         if (!r?.unresolved || !hasMillidaAccount()) return
                         const crash = r.unresolved
-                        void import('../lib/milliDoctor').then((d) => {
+                        void import('../lib/milliDoctor').then(async (d) => {
                           d.startMilliDoctor()
                           const { text, action } = d.crashAction({ profile: name, reason: crash.reason, tail: '', culprits: crash.culprits, actions: crash.actions, kind: crash.kind })
-                          openMilli({ src: 'repair' })
+                          await d.openMilliInCatalog('repair')
                           void d.pushMilliAction(text, action, [t('Почему так?'), t('Осмотри сборку')])
                         })
                       })

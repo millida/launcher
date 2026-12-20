@@ -3,7 +3,8 @@ import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { Ruby } from '../Ruby'
 import { openExt } from '../../lib/api'
-import { discordLinkUrl, type DiscordReward, type TelegramReward } from '../../lib/rubies'
+import { discordLinkUrl, type DiscordReward, type ItemRef, type TelegramReward } from '../../lib/rubies'
+import { ItemShot } from './Today'
 import { intlTag, useT } from '../../i18n'
 import { Head } from './parts'
 import {
@@ -184,6 +185,7 @@ export function SocialTasks({
                     kind={k}
                     step={s === 'hidden' ? 'check' : s}
                     amount={p === 'idle' ? view?.amount ?? 0 : paid[k] || view?.amount || 0}
+                    item={view?.item ?? null}
                     phase={p}
                     failure={f}
                     checking={busy === k}
@@ -207,6 +209,7 @@ function Task({
   kind,
   step,
   amount,
+  item,
   phase,
   failure,
   checking,
@@ -219,6 +222,8 @@ function Task({
   kind: TaskKind
   step: ShownStep
   amount: number
+  /** Награда-вещь: показывается вместо суммы рубинов. */
+  item: ItemRef | null
   phase: Phase
   failure: TaskFailure | null
   checking: boolean
@@ -291,10 +296,20 @@ function Task({
           </span>
         )}
       </span>
-      <span className="sq-prize">
-        <Ruby size={30} />
-        <b>+{amount.toLocaleString(intlTag())}</b>
-      </span>
+      {amount <= 0 && item ? (
+        <span className="sq-prize is-item">
+          <span className="sq-item" aria-hidden="true">
+            <ItemShot item={item} still chip={false} />
+            <span className="mk-px-ring" />
+          </span>
+          <b>{item.name}</b>
+        </span>
+      ) : (
+        <span className="sq-prize">
+          <Ruby size={30} />
+          <b>+{amount.toLocaleString(intlTag())}</b>
+        </span>
+      )}
       <span className="sq-foot">
         <span className="sq-bar" aria-hidden="true">
           {Array.from({ length: SEGMENTS }, (_, i) => (

@@ -545,6 +545,10 @@ export interface ItemRef {
   /** v3.1: цвет базовой расцветки — превью перекрашивается из него в color. */
   tintFrom?: string
   priceRise?: PriceRise
+  /** Только из ящиков (служба, PR #511): цены нет, вместо «Купить» — «Открыть сундук» (shop/chestOnly). */
+  caseOnly?: boolean
+  /** Код ящика, из которого выпадает вещь «только из ящиков». */
+  caseCode?: string
 }
 
 export interface PriceRise {
@@ -861,6 +865,8 @@ export interface PackQuest {
 export interface TelegramReward {
   available: boolean
   amount: number
+  /** Награда-вещь вместо рубинов (с PR #509 amount = 0). Старая служба не шлёт. */
+  item?: ItemRef | null
   claimed: boolean
   linked: boolean
   linkedAs?: string | null
@@ -876,6 +882,8 @@ export const claimTelegramReward = () =>
 export interface DiscordReward {
   available: boolean
   amount: number
+  /** Награда-вещь вместо рубинов (с PR #509 amount = 0). Старая служба не шлёт. */
+  item?: ItemRef | null
   claimed: boolean
   linked: boolean
   /** Имя привязанного Discord; null — награда забрана или имени нет. Старая служба не шлёт. */

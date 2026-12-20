@@ -98,6 +98,7 @@ export function libraryText(title: string, n: number | null): string {
 /** Слова для окна вылета; library — текст про мод, none и many — «Причину не нашли». */
 export function verdictText(v: CulpritVerdict): string {
   if (v.role === 'library' && v.title) return libraryText(v.title, v.dependents ?? null)
+  if (v.role === 'leaf' && v.title) return t('Скорее всего виноват {title}', { title: v.title })
   return t('Причину не нашли')
 }
 
@@ -113,6 +114,6 @@ export type ButtonTone = 'primary' | 'secondary' | 'ghost'
  */
 export function crashTones(verdict: Pick<CulpritVerdict, 'role'> | null, hasMainFix: boolean): { repair: ButtonTone; milli: ButtonTone; bisect: ButtonTone; support: ButtonTone } {
   if (!verdict) return { repair: hasMainFix ? 'secondary' : 'primary', milli: 'primary', bisect: 'secondary', support: 'secondary' }
-  const lib = verdict.role === 'library'
+  const lib = verdict.role === 'library' || verdict.role === 'leaf'
   return { repair: 'ghost', milli: 'ghost', bisect: lib ? 'primary' : 'ghost', support: lib ? 'ghost' : 'primary' }
 }

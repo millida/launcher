@@ -19,6 +19,7 @@ import { caseCoins, prizeRanges } from './casePrizes'
 import { useOffscreenPause } from './useOffscreen'
 import { intlTag, t, useT } from '../../i18n'
 import { LoadFail } from '../loadfail/LoadFail'
+import { takeChestAsk, useChestAsk } from './chestOnly'
 
 /**
  * Ящики (02.10.2026; в коде case*, в интерфейсе «Ящик» — слово владельца): тема из нескольких наборов, выпадает случайная вещь темы,
@@ -349,6 +350,14 @@ export function CasesSection({
 }) {
   const t = useT()
   const [look, setLook] = useState<CaseView | null>(null)
+  // «Открыть сундук» у вещи только из ящиков (shop/chestOnly): окно её ящика, как по нажатию на карточку.
+  const asked = useChestAsk((s) => s.code)
+  useEffect(() => {
+    if (asked === null || !cases) return
+    const code = takeChestAsk()
+    const c = code ? cases.find((x) => x.id === code) : undefined
+    if (c) setLook(c)
+  }, [asked, cases])
   const paused = useOffscreenPause<HTMLElement>()
   // Бесплатный первый ящик — на одной карточке: ящик дня, если подходит, иначе первый подходящий.
   const freeId = cases ? (cases.find((c) => c.ofDay && c.freeAvailable) ?? cases.find((c) => c.freeAvailable))?.id : undefined

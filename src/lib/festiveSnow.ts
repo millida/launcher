@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { readPref, writePref } from './prefs'
+import { useLiteMode } from './liteMode'
 
 export const SNOW_KEY = 'm-festive-snow'
 
@@ -41,8 +42,10 @@ const bgAnimNow = () => readPref('m-anim-bg', '1') !== '0'
 function useSnowAuto(): boolean {
   const bgAnim = useSyncExternalStore(subscribeBg, bgAnimNow, bgAnimNow)
   const reduced = useSyncExternalStore(subscribeReduce, reduceNow, reduceNow)
-  // Лёгкий режим снег не выключает: он идёт реже (FestiveLayer берёт меньший масштаб).
-  return bgAnim && !reduced
+  const lite = useLiteMode()
+  // Слабый ПК и идущая игра — без снега (20.12.2026; раньше он шёл там реже, но это всё равно холст во всё окно
+  // каждый кадр). Игрок, который включил снег сам, его видит: выбор в настройках главнее (snowShown).
+  return bgAnim && !reduced && !lite
 }
 
 export function useSnowOn(): boolean {

@@ -19,6 +19,12 @@ pub struct VersionChoice {
 struct Candidate {
     choice: VersionChoice,
     raw: Value,
+    native: bool,
+}
+
+fn newest_in_range<'a>(list: &'a [Candidate], range: &str, game_version: &str) -> Option<&'a Candidate> {
+    let fits = |c: &&Candidate| number_in_range(&c.choice.number, range, game_version);
+    list.iter().filter(|c| c.native).find(fits).or_else(|| list.iter().find(fits))
 }
 
 fn cf_id(project_id: &str) -> Option<u32> {
@@ -69,6 +75,7 @@ async fn candidates(ctx: &Ctx, project_id: &str, current: &str) -> Result<Vec<Ca
             .filter(|f| cf_file_fits(f, &ctx.game_version, &ctx.loaders, &ctx.bridge))
             .map(|f| {
                 let id = f["id"].as_u64().unwrap_or(0).to_string();
+                let native = cf_file_fits(&f, &ctx.game_version, &ctx.loaders, &[]);
                 Candidate {
                     choice: VersionChoice {
                         current: id == current,
@@ -78,6 +85,7 @@ async fn candidates(ctx: &Ctx, project_id: &str, current: &str) -> Result<Vec<Ca
                         id,
                     },
                     raw: f,
+                    native,
                 }
             })
             .collect());
@@ -88,6 +96,7 @@ async fn candidates(ctx: &Ctx, project_id: &str, current: &str) -> Result<Vec<Ca
         .filter(|v| fits_build(v, &ctx.game_version, &ctx.loaders, &ctx.bridge))
         .map(|v| {
             let id = v["id"].as_str().unwrap_or("").to_string();
+            let native = version_fits(&v, &ctx.game_version, &ctx.loaders);
             Candidate {
                 choice: VersionChoice {
                     current: id == current,
@@ -97,6 +106,7 @@ async fn candidates(ctx: &Ctx, project_id: &str, current: &str) -> Result<Vec<Ca
                     id,
                 },
                 raw: v,
+                native,
             }
         })
         .collect())
@@ -300,7 +310,7 @@ pub(crate) async fn set_content_version_in_range(profile: &str, kind: &str, file
     let title = if entry.title.is_empty() { entry.file_name.clone() } else { entry.title.clone() };
     let range = if kind == "mod" { range_with_build_demands(profile, &entry.file_name, range).await } else { range.to_string() };
     let list = candidates(&ctx, &entry.project_id, &entry.version_id).await?;
-    let Some(pick) = list.iter().find(|c| number_in_range(&c.choice.number, &range, &ctx.game_version)) else {
+    let Some(pick) = newest_in_range(&list, &range, &ctx.game_version) else {
         let no_version = format!("У «{}» нет версии под эту сборку, которая подошла бы ({}) — отключи мод", title, range);
         return if kind == "mod" { refit_dependents(profile, &ctx, &entry.file_name, no_version).await } else { Err(no_version) };
     };
@@ -345,15 +355,30 @@ async fn refit_dependents(profile: &str, ctx: &Ctx, file_name: &str, no_version:
 /// a dependency the loader said is missing.
 pub(crate) async fn version_for_dependency(ctx: &Ctx, project: &str, range: &str) -> Result<String, String> {
     let list = candidates(ctx, project, "").await?;
-    list.into_iter()
-        .find(|c| number_in_range(&c.choice.number, range, &ctx.game_version))
-        .map(|c| c.choice.id)
+    newest_in_range(&list, range, &ctx.game_version)
+        .map(|c| c.choice.id.clone())
         .ok_or_else(|| format!("нет версии под эту сборку{}", if range == "*" { String::new() } else { format!(" в диапазоне {}", range) }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate(number: &str, native: bool) -> Candidate {
+        Candidate {
+            choice: VersionChoice { id: number.into(), number: number.into(), channel: "release".into(), date: String::new(), current: false },
+            raw: Value::Null,
+            native,
+        }
+    }
+
+    #[test]
+    fn a_bridged_file_is_taken_only_when_the_loader_has_none() {
+        let list = vec![candidate("1.21.1-3.9.6-fabric", false), candidate("1.21-2.30.2-neoforge", true), candidate("1.21-2.28.0-neoforge", true)];
+        assert_eq!(newest_in_range(&list, ">=2.29.0", "1.21.1").map(|c| c.choice.number.as_str()), Some("1.21-2.30.2-neoforge"));
+        assert_eq!(newest_in_range(&list, ">=3.0", "1.21.1").map(|c| c.choice.number.as_str()), Some("1.21.1-3.9.6-fabric"));
+        assert!(newest_in_range(&list, ">=4.0", "1.21.1").is_none());
+    }
 
     /// catalogue version number, range -> fits. The number carries the game
     /// version and the loader next to the mod version; a wrong answer installs

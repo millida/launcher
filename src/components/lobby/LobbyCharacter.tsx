@@ -345,7 +345,8 @@ export function LobbyCharacter({
   const signedIn = useHasMillida()
   const charAnim = useViewPrefs((s) => s.charAnim)
   const lite = useLiteMode()
-  const holdStill = !shop && lite && !charAnim
+  // Лёгкий режим (слабый ПК, идёт игра) — фигура стоит, кадр не перерисовывается; в магазине вещь крутится как прежде.
+  const holdStill = !shop && lite
   const liteRef = useRef(lite)
   liteRef.current = lite
   const [m3d, setM3d] = useState<Mine3dModule | null>(null)

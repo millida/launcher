@@ -5,7 +5,11 @@ class FakeAudio {
   volume = 1
   currentTime = 0
   paused = true
-  addEventListener() {}
+  error: { code: number } | null = null
+  onError?: () => void
+  addEventListener(event: string, handler: () => void) {
+    if (event === 'error') this.onError = handler
+  }
   play() {
     this.paused = false
     return new Promise<void>((res) => setTimeout(res, 60))
@@ -285,4 +289,36 @@ test('у PLUS и Diamond радио открывается своим треко
   expect(title()).toBe('Первый блок')
   expect(title('plus')).toBe('Золотой час')
   expect(title('diamond')).toBe('Грань')
+})
+
+test('код 4 у сезонного трека переключает звук на Web Audio и не оставляет его после остановки', async () => {
+  mus.stopMusicNow()
+  ready()
+  const originalFetch = globalThis.fetch
+  const { sharedAudio } = await import('../lib/audioHub')
+  const context = sharedAudio.context
+  const start = mock(() => {})
+  const stop = mock(() => {})
+  try {
+    sharedAudio.context = () => ({
+      state: 'running',
+      decodeAudioData: async () => ({}),
+      createBufferSource: () => ({ connect() {}, start, stop }),
+      createGain: () => ({ connect() {}, disconnect() {}, gain: { value: 0 } }),
+    }) as unknown as AudioContext
+    globalThis.fetch = mock(async () => new Response('ogg')) as unknown as typeof fetch
+    useMusic.setState({ tracks: [{ src: '/music/m4-bells.ogg', title: 'test' }] })
+    useMusic.getState().play(0)
+    el().error = { code: 4 }
+    el().onError?.()
+    await wait(10)
+    expect(start).toHaveBeenCalledTimes(1)
+    mus.stopMusicNow()
+    expect(stop).toHaveBeenCalledTimes(1)
+  } finally {
+    el().error = null
+    mus.stopMusicNow()
+    sharedAudio.context = context
+    globalThis.fetch = originalFetch
+  }
 })

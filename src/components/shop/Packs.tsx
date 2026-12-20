@@ -104,12 +104,6 @@ function ChestInside({ chests }: { chests: { tier: ChestTier; n: number }[] }) {
               <FragmentIcon rarity={tier === 'LEGEND' ? 'LEGENDARY' : tier} size={16} />
               {d.items === 1 ? t('1 вещь') : t('{n} вещи', { n: d.items })}
             </span>
-            {d.rubies ? (
-              <span className="pb-in-got">
-                <Ruby size={16} />
-                {d.rubies.amount[0]}–{d.rubies.amount[1]}
-              </span>
-            ) : null}
           </span>
         )
       })}

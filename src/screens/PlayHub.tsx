@@ -800,7 +800,7 @@ export function PlayHub({ on }: { on?: boolean }) {
           onPack={openPack}
           onMode={(cat) => pickMode(cat, 'foryou')}
           onMap={(name) => openSection('world', name)}
-          onMore={() => openSection('all')}
+          onMore={() => openSection('modpack')}
           onItem={(section, card) => {
             noteVisitSection(section)
             openSection(sectionBySlug(section).kind)

@@ -1,6 +1,5 @@
 import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
-import { openMilli } from '../state/milli'
 import { Icon } from './Icon'
 import { hasTauri } from '../ipc/tauri'
 import { applyCrashFix, listContent, listProfiles, openProfileFolder, openUrl, toggleContent } from '../ipc/commands'
@@ -79,12 +78,12 @@ export function CrashModal() {
   const lead = (x: string) => (verdict && x === 'primary' ? { order: -1 } : undefined)
   const mainFixKey = mainFix ? mainFix.kind + (mainFix.arg ?? '') : ''
   const repairWithMilli = () => {
-    void import('../lib/milliDoctor').then((d) => {
+    void import('../lib/milliDoctor').then(async (d) => {
       d.startMilliDoctor()
       const { text, action } = d.crashAction(info)
-      openMilli({ src: 'crash' })
-      void d.pushMilliAction(text, action, [t('Почему так?'), t('Осмотри сборку')])
       close()
+      await d.openMilliInCatalog('crash')
+      void d.pushMilliAction(text, action, [t('Почему так?'), t('Осмотри сборку')])
     })
   }
   return (
@@ -176,10 +175,13 @@ export function CrashModal() {
                     }
                     if (a.kind === 'share-log') {
                       shareCrashLog(info.profile, info.logFile)
-                        .then((url) => {
-                          void copyText(url)
-                          done(t('Ссылка на лог скопирована'))
-                        })
+                        .then((url) =>
+                          copyText(url).then((copied) => {
+                            if (copied) return done(t('Ссылка на лог скопирована'))
+                            showToast(t('Не удалось скопировать ссылку: {error}', { error: url }), 'error')
+                            setActing('')
+                          }),
+                        )
                         .catch(failed)
                       return
                     }

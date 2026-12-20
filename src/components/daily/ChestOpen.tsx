@@ -107,6 +107,8 @@ export function dropReward(d: ChestDrop): CaseReward {
   return d.duplicate ? { kind: 'item', item, dup: true, amount: d.rubies || d.shards } : { kind: 'item', item }
 }
 
+const winterTint = (chest: PendingChest): string | undefined => (chest.theme === 'newyear' && chest.tier === 'COMMON' ? '#e9eeff' : undefined)
+
 /** Цвет сундука до ударов — его уровень. */
 const TIER_TONE: Record<ChestTier, string> = {
   COMMON: '#ffcf52',
@@ -167,6 +169,7 @@ function Opening({ chest, left, onDone, onNext }: { chest: PendingChest; left: n
     <CaseReveal
       title={t('{tier} сундук', { tier: CHEST_NAME[tier] })}
       tier={tier}
+      tint={winterTint(chest)}
       color={TIER_TONE[tier]}
       hits={need}
       request={request}
