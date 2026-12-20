@@ -7109,7 +7109,6 @@
   "Двойное убийство": "Doble eliminación",
   "Тройное убийство": "Triple eliminación",
   "Запускаем без мода, он догрузится к следующему запуску": "Iniciamos sin el mod: se terminará de descargar para el próximo inicio",
-  "Мод Millida догружается — запустим с ним через {0} с": "El mod de Millida aún se descarga: iniciamos con él en {0} s",
   "Вернуться на стабильную {version}?": "¿Volver a la versión estable {version}?",
   "Вернуться": "Volver",
   "Остаться на бете": "Seguir en la beta",
@@ -7600,5 +7599,7 @@
   "Картой": "Con tarjeta",
   "Откроется в браузере": "Se abre en el navegador",
   "Голосовой чат": "Chat de voz",
-  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "El mod tiene un error en la descripción de versiones: Forge no lo cargará. Desactívalo o espera a que el autor lo corrija"
+  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "El mod tiene un error en la descripción de versiones: Forge no lo cargará. Desactívalo o espera a que el autor lo corrija",
+  "Мод Millida · {0}%": "Mod de Millida · {0} %",
+  "Мод Millida · подключаемся": "Mod de Millida · conectando"
 }

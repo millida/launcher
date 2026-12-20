@@ -7109,7 +7109,6 @@
   "Двойное убийство": "Dvojité zabitie",
   "Тройное убийство": "Trojité zabitie",
   "Запускаем без мода, он догрузится к следующему запуску": "Spúšťame bez modu — dotiahne sa na ďalšie spustenie",
-  "Мод Millida догружается — запустим с ним через {0} с": "Mod Millida sa ešte sťahuje — spustíme s ním o {0} s",
   "Вернуться на стабильную {version}?": "Vrátiť sa na stabilnú verziu {version}?",
   "Вернуться": "Vrátiť sa",
   "Остаться на бете": "Zostať na bete",
@@ -7600,5 +7599,7 @@
   "Картой": "Kartou",
   "Откроется в браузере": "Otvorí sa v prehliadači",
   "Голосовой чат": "Hlasový chat",
-  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Popis verzií modu obsahuje chybu — Forge ho nenačíta. Vypni mod alebo počkaj na opravu od autora"
+  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Popis verzií modu obsahuje chybu — Forge ho nenačíta. Vypni mod alebo počkaj na opravu od autora",
+  "Мод Millida · {0}%": "Mód Millida · {0} %",
+  "Мод Millida · подключаемся": "Mód Millida · pripájanie"
 }

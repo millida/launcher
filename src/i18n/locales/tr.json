@@ -7109,7 +7109,6 @@
   "Двойное убийство": "Çifte öldürme",
   "Тройное убийство": "Üçlü öldürme",
   "Запускаем без мода, он догрузится к следующему запуску": "Modsuz başlatıyoruz — bir sonraki başlatma için indirilmeye devam edecek",
-  "Мод Millida догружается — запустим с ним через {0} с": "Millida modu hâlâ iniyor — {0} sn içinde onunla başlatacağız",
   "Вернуться на стабильную {version}?": "Kararlı {version} sürümüne dönülsün mü?",
   "Вернуться": "Geri dön",
   "Остаться на бете": "Beta’da kal",
@@ -7600,5 +7599,7 @@
   "Картой": "Kartla",
   "Откроется в браузере": "Tarayıcıda açılır",
   "Голосовой чат": "Sesli sohbet",
-  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Modun sürüm açıklamasında hata var — Forge onu yüklemez. Modu kapat ya da yazarın düzeltmesini bekle"
+  "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Modun sürüm açıklamasında hata var — Forge onu yüklemez. Modu kapat ya da yazarın düzeltmesini bekle",
+  "Мод Millida · {0}%": "Millida modu · %{0}",
+  "Мод Millida · подключаемся": "Millida modu · bağlanılıyor"
 }
