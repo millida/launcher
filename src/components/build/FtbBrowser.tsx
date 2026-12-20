@@ -10,6 +10,7 @@ import { fmt } from '../../lib/format'
 import { showToast } from '../../state/ui'
 import { Icon } from '../Icon'
 import { useT } from '../../i18n'
+import '../../styles/pixel/build-page.css'
 import '../../styles/pixel/build-extras.css'
 
 const SEARCH_DELAY_MS = 350

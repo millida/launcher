@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { dayPhase, particleStyle, seasonOf, type DayPhase, type Season } from '../../lib/ambience'
 import { useAmbience } from '../../state/ambience'
 import { useViewPrefs } from '../../state/viewPrefs'
+import { useLiteMode } from '../../lib/liteMode'
 import { liveInterval } from '../../lib/liveInterval'
 import { drawScene, makeScene, stepScene, type Scene } from '../../lib/seasonParticles'
 import { festiveActive, useFestive } from '../../lib/festiveStore'
@@ -74,7 +75,6 @@ export function LobbyAmbience({ on }: { on: boolean }) {
   const daytime = useAmbience((s) => s.daytime)
   const seasonal = useAmbience((s) => s.seasonal)
   const bgAnim = useViewPrefs((s) => s.bgAnim)
-  const perf = useViewPrefs((s) => s.perf)
   const now = useNow(daytime || seasonal)
   const phase: DayPhase = dayPhase(now)
   // Зимний сезон — по времени службы (lib/festive), остальные — по часам ПК.
@@ -83,7 +83,8 @@ export function LobbyAmbience({ on }: { on: boolean }) {
   const season = byClock === 'halloween' ? byClock : seasonal ? snow : null
   // Новогодняя тема рисует снег во всём окне (components/festive): второй слой в лобби задвоил бы его.
   const festive = useFestive((s) => festiveActive(s) !== null)
-  const animate = on && bgAnim && perf !== 'low' && !reducedMotion() && !festive
+  const lite = useLiteMode()
+  const animate = on && bgAnim && !lite && !reducedMotion() && !festive
   return (
     <>
       {daytime && !festive ? <div className={'lobby-daylight ' + phase} aria-hidden="true" /> : null}

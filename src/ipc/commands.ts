@@ -1189,10 +1189,13 @@ export const readLog = (profile: string, name: string) => invoke<string>('read_l
 export const removeServer = (profile: string, ip: string) =>
   invoke<ServerEntry[]>('remove_server', { profile, ip })
 
-export const pinServerDat = (profile: string, name: string, ip: string) =>
-  invoke<void>('pin_server_dat', { profile, name, ip })
+export const pinServerDat = (profile: string, name: string, ip: string, autoAdd = false) =>
+  invoke<void>('pin_server_dat', { profile, name, ip, autoAdd })
 export const unpinServerDat = (profile: string, ips: string[]) =>
   invoke<void>('unpin_server_dat', { profile, ips })
+/** Набор визуалов для мода Millida: ядро кладёт `config/millida-preset.json` в папку сборки (lib/visualsPreset.ts). */
+export const writeVisualsPreset = (profile: string, preset: 'pvp189' | 'crystals' | 'anarchy') =>
+  invoke<void>('write_visuals_preset', { profile, preset })
 
 export const saveProfileSettings = (
   profile: string,

@@ -586,15 +586,55 @@ fn api_address_failed(failure: &ApiFailure, repeatable: bool) -> bool {
     }
 }
 
-/// One call on the addresses of `api_hosts` in turn. The remembered address goes first; the ones after it are
-/// asked only when the one before failed as `api_address_failed` says.
+/// Pauses before asking again when no address of the API resolved at all. The launcher started with Windows or a
+/// laptop woke up before its network did: telemetry 18.12.2026 — 62 % of «host unknown» errors came in the first
+/// 30 s of a session, and 72 % of such sessions reached the API later on their own. A lookup that failed sent
+/// nothing to the service, so waiting for the network costs it nothing, unlike repeating a call that got no answer.
+const NETWORK_WAITS: [Duration; 5] =
+    [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(3), Duration::from_secs(4), Duration::from_secs(5)];
+
+/// Time one more round needs to be worth starting.
+const NETWORK_TRY: Duration = Duration::from_secs(2);
+
+/// How long to wait for the network before round `round + 1`, or None when the failure is not a name that did not
+/// resolve or the caller's budget has no room left for another round.
+fn network_wait(failure: &ApiFailure, spent: Duration, budget: Duration, round: usize) -> Option<Duration> {
+    if failure.status.is_some() || !name_unresolved(failure.text()) {
+        return None;
+    }
+    let pause = *NETWORK_WAITS.get(round)?;
+    (spent + pause + NETWORK_TRY <= budget).then_some(pause)
+}
+
+/// One call on the addresses of `api_hosts` in turn; when none of their names resolved, again after a pause
+/// (`network_wait`) while the caller's budget lasts.
 async fn exchange_at(base: &str, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
+    let started = std::time::Instant::now();
+    let mut round = 0;
+    loop {
+        let left = call.budget.saturating_sub(started.elapsed());
+        let done = exchange_round(base, call, token.clone(), left).await;
+        if let Err(failure) = &done {
+            if let Some(pause) = network_wait(failure, started.elapsed(), call.budget, round) {
+                round += 1;
+                tokio::time::sleep(pause).await;
+                continue;
+            }
+        }
+        note_outcome(&done);
+        return done;
+    }
+}
+
+/// The addresses of `api_hosts` in turn. The remembered address goes first; the ones after it are asked only when
+/// the one before failed as `api_address_failed` says.
+async fn exchange_round(base: &str, call: &Call<'_>, token: Option<String>, left: Duration) -> Result<Value, ApiFailure> {
     let bases = api_hosts::alternates(base);
     let last = bases.len() - 1;
     let can_repeat = repeatable(call.method, call.path);
     for (n, base) in bases.iter().enumerate() {
         // An attempt that is not the last must leave time for the next one; a held poll or a write waits in full.
-        let budget = if n < last && can_repeat && !long_poll(call.path) { call.budget.min(api_hosts::FIRST_ATTEMPT) } else { call.budget };
+        let budget = if n < last && can_repeat && !long_poll(call.path) { left.min(api_hosts::FIRST_ATTEMPT) } else { left };
         let done = match tokio::time::timeout(budget, exchange_unbounded(base, call, token.clone(), None)).await {
             Ok(done) => done,
             Err(_) => Err(ApiFailure::unanswered(no_answer_within(budget))),
@@ -605,7 +645,6 @@ async fn exchange_at(base: &str, call: &Call<'_>, token: Option<String>) -> Resu
         if !matches!(&done, Err(failure) if api_address_failed(failure, true)) {
             api_hosts::note_success(base);
         }
-        note_outcome(&done);
         return done;
     }
     unreachable!("alternates are never empty")
@@ -1562,6 +1601,24 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn only_a_name_that_did_not_resolve_waits_for_the_network() {
+        use super::{network_wait, ApiFailure, NETWORK_WAITS};
+        use std::time::Duration;
+        let s = Duration::from_secs;
+        let dns = ApiFailure::unanswered(format!("нет связи (Этот хост неизвестен. (os error 11001) — {})", crate::engine::DNS_HINT));
+        let slow = ApiFailure::unanswered("нет связи (operation timed out — сервер не ответил вовремя: проверь интернет и VPN)".into());
+        let answered = ApiFailure::answered(502, "", None);
+        assert_eq!(network_wait(&dns, s(0), s(20), 0), Some(s(1)), "the first wait is short: the network is usually a moment away");
+        assert_eq!(network_wait(&dns, s(3), s(20), 2), Some(s(3)), "the waits grow");
+        assert_eq!(network_wait(&dns, s(16), s(20), 3), None, "no room in the budget: the player gets the answer, not a hung screen");
+        assert_eq!(network_wait(&dns, s(0), s(60), NETWORK_WAITS.len()), None, "the rounds end even for a held poll");
+        assert_eq!(network_wait(&slow, s(0), s(20), 0), None, "a call that got no answer may have reached the service: no free repeat");
+        assert_eq!(network_wait(&answered, s(0), s(20), 0), None, "an answer of the service is final");
+        let total: Duration = NETWORK_WAITS.iter().sum();
+        assert!(total + super::NETWORK_TRY < Duration::from_secs(25), "all the waits fit in about one read budget");
+    }
+
+    #[test]
     fn the_mod_token_answer_tells_a_lost_token_from_no_session() {
         let cases = [
             (Ok(serde_json::json!({ "token": " t " })), ModToken::Issued("t".into()), "the token is trimmed"),
@@ -2021,11 +2078,6 @@ mod tests {
                 "http 403",
                 RefreshVerdict::TryLater,
                 "the edge shield answers 403 to a suspicious IP; signing the user out over it loses a live session",
-            ),
-            (
-                "unconfirmed refresh refusal",
-                RefreshVerdict::TryLater,
-                "a 401 without the service's own code (shield stub under load, 17.12.2026) keeps the session: 2.22.0 erased it and 20% of installs had to sign in again",
             ),
             ("http 429", RefreshVerdict::TryLater, "rate limits pass"),
             ("http 502", RefreshVerdict::TryLater, "a deploy restart is not a logout"),

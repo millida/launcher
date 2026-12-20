@@ -36,7 +36,9 @@ export interface InviteFriend {
 
 export interface InviteeGifts {
   badge: InvitePerk | null
-  rubies: number
+  /** Служба отвечает, чем награждает приглашённого; старая — рубинами, новая — осколками. */
+  rubies?: number
+  shards?: number
   chest: { tier: string; granted: boolean; playSeconds: number; needSeconds: number }
   plus: { days: number; granted: boolean }
 }

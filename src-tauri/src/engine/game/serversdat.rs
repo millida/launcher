@@ -18,6 +18,43 @@ impl ServerRecord {
     }
 }
 
+fn pin_tags(name: &str, ip: &str, auto_add: bool) -> Result<Vec<u8>, String> {
+    let mut tags = vec![8];
+    put_str_raw(&mut tags, if auto_add { "millidaAutoName" } else { "millidaPinName" })?;
+    put_str_raw(&mut tags, name)?;
+    tags.push(8);
+    put_str_raw(&mut tags, "millidaPinAddress")?;
+    put_str_raw(&mut tags, ip)?;
+    Ok(tags)
+}
+
+fn matches_pin(record: &ServerRecord, auto_add: bool) -> bool {
+    !record.extra.is_empty() && pin_tags(&record.name, &record.ip, auto_add).is_ok_and(|tags| tags == record.extra)
+}
+
+pub(crate) fn pin_record(list: &mut Vec<ServerRecord>, name: &str, ip: &str, auto_add: bool) -> Result<(), String> {
+    if let Some(i) = list.iter().position(|s| s.ip == ip) {
+        let entry = &list[i];
+        let managed = matches_pin(entry, auto_add) || (!auto_add && matches_pin(entry, true));
+        if !managed {
+            list[..=i].rotate_right(1);
+            return Ok(());
+        }
+        list.remove(i);
+    } else if !auto_add && !name.is_empty() {
+        if let Some(i) = list.iter().position(|s| s.name == name && matches_pin(s, false)) {
+            list.remove(i);
+        }
+    }
+    let extra = pin_tags(name, ip, auto_add)?;
+    list.insert(0, ServerRecord { name: name.into(), ip: ip.into(), extra });
+    Ok(())
+}
+
+pub(crate) fn expire_records(list: &mut Vec<ServerRecord>, ips: &[String]) {
+    list.retain(|s| !ips.contains(&s.ip) || !matches_pin(s, true));
+}
+
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Mutex;
@@ -285,6 +322,40 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_add_never_claims_manual_servers_or_removes_duplicates() {
+        let mut own = ServerRecord::new("Mine", "play.example");
+        own.extra = vec![1, 0, 6, 104, 105, 100, 100, 101, 110, 1];
+        let other = ServerRecord::new("Offer", "other.example");
+        let mut list = vec![own.clone(), other.clone()];
+        pin_record(&mut list, "Offer", "play.example", true).unwrap();
+        expire_records(&mut list, &["play.example".into()]);
+        assert_eq!(list, [own.clone(), other.clone()]);
+        pin_record(&mut list, "Offer", "new.example", true).unwrap();
+        let mut list = read_servers(&write_servers(&list).unwrap());
+        let manual = ServerRecord::new("Offer", "new.example");
+        list.push(manual.clone());
+        expire_records(&mut list, &["new.example".into()]);
+        assert_eq!(list, [own, other, manual]);
+    }
+
+    #[test]
+    fn edited_and_rewritten_pins_survive_expiration() {
+        let mut list = Vec::new();
+        for ip in ["renamed.example", "rewritten.example", "changed.example", "paid.example"] {
+            pin_record(&mut list, "Offer", ip, true).unwrap();
+        }
+        list[3].name = "Mine".into();
+        list[2].extra.clear();
+        list[1].ip = "edited.example".into();
+        pin_record(&mut list, "Offer", "renamed.example", true).unwrap();
+        let expired = list.iter().map(|s| s.ip.clone()).collect::<Vec<_>>();
+        expire_records(&mut list, &expired);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].name, "Mine");
+        assert!(!list.iter().any(|s| s.ip == "paid.example"));
+    }
 
     #[test]
     fn roundtrip() {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BrandLogo } from '../components/BrandLogo'
 import { LoginMilli } from '../components/ogonek/LoginMilli'
 import { Icon } from '../components/Icon'
 import { PxIcon } from '../components/PxIcon'
@@ -35,9 +36,7 @@ function GameAccountStep() {
   return (
     <div className="login-form lg2-card">
       <LangPicker className="lg2-lang" />
-      <div className="login-logo">
-        <img src="/millida-logo.svg" alt="" width={56} height={56} />
-      </div>
+      <BrandLogo />
       <h1>{t('Игровой аккаунт')}</h1>
       <p className="sub">{t('Как будешь играть?')}</p>
       {kind ? (
@@ -131,9 +130,7 @@ export function Login({ on }: { on: boolean }) {
         ) : (
         <div className="login-form lg2-card">
           <LangPicker className="lg2-lang" />
-          <div className="login-logo">
-            <img src="/millida-logo.svg" alt="" width={56} height={56} />
-          </div>
+          <BrandLogo />
           <h1>{t('Вход в Millida')}</h1>
           {/* Одна строка вместо абзаца: остальное показывает сам поток входа —
               код, «Открыть страницу», «Копировать ссылку» (аудит 22.09.2026). */}

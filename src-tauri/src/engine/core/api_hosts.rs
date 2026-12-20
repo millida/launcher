@@ -220,11 +220,11 @@ mod tests {
         (addr, hits)
     }
 
+    /// A port nothing listens on and no test can take: binding port 0 hands out ephemeral ports only.
+    /// A freed ephemeral port could be taken by a server of a test running alongside, which then
+    /// answered for the «dead» address (flaky CI 14.12.2026: 401 instead of 503, two hits instead of one).
     async fn dead_address() -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
-        addr
+        "http://127.0.0.1:1".to_string()
     }
 
     async fn status_of(targets: Vec<String>) -> Result<u16, ()> {

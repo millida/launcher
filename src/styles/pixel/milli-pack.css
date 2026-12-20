@@ -400,13 +400,11 @@
 .mpc-head-id { gap: 6px; padding-top: 1px; }
 /* плашки и «70 модов · изменить» — одной строкой; справа под ними место для «Для моддеров» */
 .mpc-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.mpc.is-live .mpc-meta { padding-right: 112px; }
 .mpc-meta > .mpc-plates { display: contents; }
 .mpc-meta > .msz-inline-btn { margin-left: 2px; }
 /* «Для моддеров» — в строке плашек справа, название карточки получает всю ширину */
 .mpc-modder {
-  position: absolute; right: -4px; top: 30px;
-  flex: none; display: inline-flex; align-items: center; gap: 7px; height: 26px; margin: 0; padding: 0 4px 0 7px;
+  flex: none; display: inline-flex; align-items: center; gap: 7px; height: 26px; margin-block: 0; margin-inline: auto -4px; padding: 0 4px 0 7px;
   font: 700 11px/1 var(--m-font); color: var(--m-fg-subtle); cursor: pointer; user-select: none; white-space: nowrap;
   --px-n: 4px; clip-path: var(--px-4); transition: color var(--m-t-fast), background-color var(--m-t-fast);
 }

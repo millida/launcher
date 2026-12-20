@@ -348,7 +348,7 @@ fn is_own(m: &ModRef) -> bool {
 /// the game's guess from the stack, and our own mod is left to its quarantine: neither counts.
 fn named_by_loader(findings: &[LoaderFinding]) -> bool {
     findings.iter().any(|f| match f {
-        LoaderFinding::Suspected { .. } => false,
+        LoaderFinding::MissingMinecraft | LoaderFinding::Suspected { .. } => false,
         LoaderFinding::Requires { by, dep, .. } => !is_own(by) && dep.id != "java",
         LoaderFinding::Incompatible { other, .. } => !is_own(other),
         LoaderFinding::MixinFailed { by } => !is_own(by),
@@ -423,6 +423,7 @@ fn finding_actions(findings: &[LoaderFinding], file_of: FileOf, has_source: HasS
     let mut out: Vec<(CrashAction, Option<String>)> = vec![];
     for f in findings {
         match f {
+            LoaderFinding::MissingMinecraft => return Vec::new(),
             LoaderFinding::Requires { by, dep, range, present } => {
                 if is_own(by) || dep.id == "java" {
                     continue;
@@ -770,7 +771,8 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
     let mut found = if windows_blocked { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
     let loader_named = !found.is_empty() && named_by_loader(&findings);
     let java_verdict = low.contains("java") && (low.contains("верси") || low.contains("нужна"));
-    let elsewhere = low.contains("оператив")
+    let elsewhere = findings.contains(&LoaderFinding::MissingMinecraft)
+        || low.contains("оператив")
         || low.contains("памяти")
         || low.contains("драйвер")
         || java_verdict
@@ -1200,6 +1202,26 @@ mod tests {
                 "для {version} нужна Java {want}. Зачем случай закреплён: {why}",
             );
         }
+    }
+
+    #[test]
+    fn missing_minecraft_repairs_the_client_instead_of_changing_every_mod() {
+        let log = "[main/ERROR] [net.neoforged.fml.loading.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:\n\
+                   Mod ID: 'minecraft', Requested by: 'apotheosis', Expected range: '[1.21.1,)', Actual version: '[MISSING]'\n\
+                   Mod ID: 'minecraft', Requested by: 'promenade', Expected range: '[1.21.1,)', Actual version: '[MISSING]'\n\
+                   java.lang.NoClassDefFoundError: net/minecraft/client/gui/screens/LoadingOverlay";
+        let verdict = super::super::launch::crash_verdict(log);
+        assert_eq!(verdict.kind, "corrupt_files");
+        let diag = diagnose("Test-no-such-profile", &verdict.reason, "", log);
+        assert!(diag.culprits.is_empty());
+        let kinds: Vec<_> = diag.actions.iter().map(|action| action.kind.as_str()).collect();
+        assert_eq!(kinds, ["repair", "share-log"], "a missing client must not generate a mod repair plan");
+        let files = |id: &str| Some(format!("{id}.jar"));
+        let sourced = |_: &str| true;
+        assert!(finding_actions(&loader_findings(log), &files, &sourced).is_empty());
+        let mismatch = log.replace("[MISSING]", "1.20.1");
+        assert!(!finding_actions(&loader_findings(&mismatch), &files, &sourced).is_empty());
+        assert_eq!(super::super::launch::crash_verdict(&mismatch).kind, "wrong_mc");
     }
 
     /// The last two actions are the ones that always apply, so a verdict the

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
@@ -74,6 +75,23 @@ describe('world loading', () => {
     expect(html).toContain('Ищу моды на Modrinth…')
     expect(html).toContain('aria-valuenow="43"')
     expect((html.match(/class="mwl-c /g) ?? []).length).toBe(169)
+  })
+})
+
+describe('compact Milli composer', () => {
+  const css = readFileSync(new URL('../../styles/pixel/milli.css', import.meta.url), 'utf8')
+
+  it('reserves the button width and gives all remaining space to the input', () => {
+    const row = css.match(/\.mlc-row\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(row).toContain('display: grid')
+    expect(row).toContain('grid-template-columns: minmax(0, 1fr) auto')
+  })
+
+  it('stretches even an empty textarea inside the shared input label', () => {
+    const label = css.match(/\.mlc-row > \.input\.mlc-input\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(label).toContain('display: grid')
+    expect(label).toContain('grid-template-columns: minmax(0, 1fr)')
+    expect(css).toMatch(/\.mlc-input textarea\s*\{[^}]*\bwidth: 100%;[^}]*min-width: 0;/)
   })
 })
 

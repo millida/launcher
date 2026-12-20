@@ -2,7 +2,7 @@ import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { PlusMark } from '../premium/PlusMark'
 import { openExt } from '../../lib/api'
-import { INVITEE_GIFTS } from '../../lib/inviteGifts'
+import { inviteeGifts } from '../../lib/inviteGifts'
 import { friendsText, tierRewardText } from '../../lib/referrals'
 import type { InviteOverview } from '../../lib/referrals'
 import { useT } from '../../i18n'
@@ -34,7 +34,7 @@ export function InviteHero({ data, onCopy }: { data: InviteOverview; onCopy: (te
         <div className="inv-bonus friend">
           <span className="inv-bonus-cap">{t('Другу')}</span>
           <span className="inv-bonus-gifts">
-            {INVITEE_GIFTS.map((g) => (
+            {inviteeGifts().map((g) => (
               <span key={g.id} className="inv-bonus-gift">
                 <Icon id={g.icon} />
                 <b>{g.title}</b>

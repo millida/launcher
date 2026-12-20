@@ -22,7 +22,7 @@ import { hasMillidaAccount } from '../lib/api'
 import { apiErrorText } from '../lib/apiError'
 import { Head } from '../components/Head'
 import { dropInviteCode, loadInvites, lookupInviter, onboardingInvite, peekInviteCode, type InviteOverview } from '../lib/referrals'
-import { INVITEE_GIFTS } from '../lib/inviteGifts'
+import { inviteeGifts } from '../lib/inviteGifts'
 import { t, useT } from '../i18n'
 import { isPickCancelled } from '../lib/coreErrors'
 import { OnboardingSurvey } from '../components/OnboardingSurvey'
@@ -106,7 +106,7 @@ function InviterStep() {
     <>
       <h3>{t('Кто тебя позвал?')}</h3>
       <div className="onb-ref-gifts">
-        {INVITEE_GIFTS.map((g) => (
+        {inviteeGifts().map((g) => (
           <div className="onb-ref-gift" key={g.id}>
             <Icon id={g.icon} />
             <b>{g.title}</b>

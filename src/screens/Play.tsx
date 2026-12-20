@@ -1,6 +1,8 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { MilliRunner } from '../components/ogonek/MilliRunner'
 import { Icon } from '../components/Icon'
+import { PxIcon } from '../components/PxIcon'
+import { VISUALS_PRESET_ON, chosenPreset, openVisualsPicker, presetTitle, setVisualsTarget, useVisuals, visualsTarget } from '../lib/visualsPreset'
 import { tx, useLocale, useMarketOffers, useT } from '../i18n'
 import { BuildIcon } from '../components/playhub/BuildIcon'
 import { Installs } from '../components/Installs'
@@ -25,6 +27,7 @@ import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
 import { LOADER_NAME, fmtN, fmtPlaytime } from '../lib/format'
 import { VIDEOS } from '../lib/wallpaper'
+import { loaderTitle } from '../lib/versionBuild'
 import { hasTauri } from '../ipc/tauri'
 import { useProfiles } from '../state/profiles'
 import { useLobby } from '../state/lobbyMode'
@@ -46,7 +49,7 @@ import { DailyPassModal } from '../components/daily/DailyPassModal'
 import { useDailyModalHost } from '../components/daily/DailyChest'
 import { useDaily } from '../state/daily'
 import { usePromo } from '../state/promo'
-import { ANARCHY, anarchyMode } from '../lib/ownServer'
+import { ANARCHY, anarchyMode, anarchyServer } from '../lib/ownServer'
 import { useFirstHourChest } from '../lib/firstHourChest'
 import { useModUpdates } from '../state/modUpdates'
 import { usePlayStats } from '../state/playStats'
@@ -246,7 +249,17 @@ export function Play({ on }: { on: boolean }) {
         <BuildIcon icon={sel?.icon} name={sel?.name || mode.name} size={104} />
       </span>
     ) : mode?.kind === 'version' ? (
-      <img src={'/versions/' + mode.version + '.webp'} alt="" onError={(e) => (e.currentTarget.style.display = 'none')} />
+      <img
+        src={'/versions/' + mode.version + '.webp'}
+        alt=""
+        onError={(e) => {
+          // No cover of its own (1.8.9, where «For PvP» leads): the cover of its line from the versions screen.
+          const img = e.currentTarget
+          const line = '/version-covers/' + mode.version.split('.').slice(0, mode.version.startsWith('1.') ? 2 : 1).join('') + '.jpg'
+          if (img.getAttribute('src') !== line) img.src = line
+          else img.style.display = 'none'
+        }}
+      />
     ) : mode?.kind === 'premium' ? (
       mode.cover ? <img src={mode.cover} alt="" /> : null
     ) : mode?.kind === 'server' ? (
@@ -259,6 +272,13 @@ export function Play({ on }: { on: boolean }) {
   const modeTitle =
     mode?.kind === 'build' ? mode.name : mode?.kind === 'version' ? 'Minecraft ' + mode.version : mode?.kind === 'premium' ? mode.title : mode?.kind === 'server' ? mode.name : t('Ещё не выбрано')
   const partyOther = !!partyGoes && partyGoes !== modeTitle
+  // Набор визуалов мода — у сборки, которую запустит «Играть»: своя, сборка версии или сборка
+  // версии анархии (lib/anarchy.ts готовит «Minecraft <версия>» и заходит ею).
+  const vTarget = partyOther
+    ? null
+    : visualsTarget(targetsAnarchy(mode) ? { kind: 'version', version: anarchyServer().version } : mode, profiles)
+  const vChosen = useVisuals((s) => chosenPreset(s, vTarget?.profile))
+  useEffect(() => setVisualsTarget(vTarget), [vTarget?.profile, vTarget?.mc])
   const modeMeta =
     mode?.kind === 'build' && sel ? (
       <>
@@ -272,7 +292,7 @@ export function Play({ on }: { on: boolean }) {
         ) : null}
       </>
     ) : mode?.kind === 'version' ? (
-      'Fabric'
+      loaderTitle(mode.version)
     ) : mode?.kind === 'premium' ? (
       mode.meta
     ) : mode?.kind === 'server' && liveServer ? (
@@ -377,6 +397,32 @@ export function Play({ on }: { on: boolean }) {
                   {t('Сменить сборку')}
                   <Icon id="i-chev-r" />
                 </span>
+                {/* Вторая ссылка плашки (владелец 15.12.2026): набор визуалов мода под стиль игры.
+                    Плашка — кнопка, поэтому ссылка — span с ролью кнопки и своим кликом. */}
+                {VISUALS_PRESET_ON && vTarget ? (
+                  <span
+                    className={'lobby-mode-pvp' + (vChosen ? ' on' : '')}
+                    role="button"
+                    tabIndex={0}
+                    data-track="visuals_open"
+                    data-id={vChosen || undefined}
+                    data-sound="open"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openVisualsPicker(vTarget)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      openVisualsPicker(vTarget)
+                    }}
+                  >
+                    <PxIcon name="swords" size={12} />
+                    {vChosen ? presetTitle(vChosen) : t('Под PvP')}
+                    <Icon id="i-chev-r" />
+                  </span>
+                ) : null}
                 {packUpdate ? (
                   <span className="meta" id="lobbyPackUpdate">
                     <span className="hero-num">

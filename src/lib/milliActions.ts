@@ -366,7 +366,7 @@ const firstDetail = (rows: Record<string, RowResult>) => Object.values(rows).fin
 
 export function errText(e: unknown): string {
   const s = String((e as { message?: string } | null)?.message ?? e ?? '').replace(/^Error:\s*/, '').trim()
-  if (/not found|unknown command|command .* not/i.test(s)) return t('Обнови лаунчер')
+  if (/unknown command|command \S+ not (found|allowed)/i.test(s)) return t('Обнови лаунчер')
   return tx(s).slice(0, 80) || t('Не вышло')
 }
 

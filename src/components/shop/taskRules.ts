@@ -54,7 +54,7 @@ export const serializeOpened = (opened: OpenedMap, now: number): string => JSON.
 
 export function taskStep(view: TaskView | null, opened: TaskOpened): TaskStep {
   if (!view || typeof view !== 'object' || view.claimed) return 'hidden'
-  if (!view.available || !(view.amount > 0)) return 'hidden'
+  if (!view.available || !(view.amount > 0 || view.item)) return 'hidden'
   if (!view.linked) return opened.link ? 'link-wait' : 'link'
   return opened.join ? 'check' : 'join'
 }
@@ -86,7 +86,7 @@ export function claimFailure(e: unknown): TaskFailure {
 /** Рубины за все ещё не полученные задания: число в шапке блока. */
 export function totalReward(views: (TaskView | null)[]): number {
   let sum = 0
-  for (const v of views) if (taskStep(v, { link: false, join: false }) !== 'hidden') sum += (v as TaskView).amount
+  for (const v of views) if (taskStep(v, { link: false, join: false }) !== 'hidden') sum += (v as TaskView).amount || 0
   return sum
 }
 

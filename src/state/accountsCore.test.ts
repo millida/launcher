@@ -27,7 +27,7 @@ mock.module('../ipc/commands', () => ({
   },
 }))
 
-const { adoptCoreBook, coreRows, hydrateAccountsFromCore, useAccounts } = await import('./accounts')
+const { needsMillidaExit, adoptCoreBook, coreRows, hydrateAccountsFromCore, useAccounts } = await import('./accounts')
 
 const row = (id: string, nick: string, kind = 'offline') => ({ id, nick, kind })
 const FACE = 'data:image/png;base64,AAAA'
@@ -40,6 +40,16 @@ beforeEach(() => {
   coreBook = null
   syncFails = false
   useAccounts.setState({ list: [], active: '' })
+})
+
+test('a live Millida login without a removable row still has an exit', () => {
+  const games = [row('a1', 'Steve'), row('a2', 'Alex', 'microsoft')]
+  expect(needsMillidaExit(games, true)).toBe(true)
+  expect(needsMillidaExit([], true)).toBe(true)
+  expect(needsMillidaExit(games, false)).toBe(false)
+  for (const kind of ['millida', 'tg']) {
+    expect(needsMillidaExit([...games, row('a3', 'Steve', kind)], true)).toBe(false)
+  }
 })
 
 describe('adoptCoreBook', () => {

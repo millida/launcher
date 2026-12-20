@@ -46,49 +46,54 @@ pub fn list_servers(profile: &str) -> Vec<ServerEntry> {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
+#[test]
+fn unreadable_local_servers_are_never_replaced_with_an_empty_list() {
+    let path = std::env::temp_dir().join(format!("millida-invalid-servers-{}.json", std::process::id()));
+    std::fs::write(&path, b"[{").unwrap();
+    assert!(edit_servers(&path, |list| list.clear()).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"[{");
+    std::fs::remove_file(path).unwrap();
+}
+
+fn edit_servers(path: &std::path::Path, edit: impl FnOnce(&mut Vec<ServerEntry>)) -> Result<Vec<ServerEntry>, String> {
+    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = match std::fs::read(path) {
+        Ok(data) => serde_json::from_slice(&data).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    edit(&mut list);
+    write_json_atomic(path, &list)?;
+    Ok(list)
+}
+
 /// Dedup by name as well as by address: a hosting server keeps its name while
 /// its address follows the entry it is routed through (PL, MSK, direct), and
 /// matching on the address alone left one duplicate per route in the list.
-pub fn add_server(profile: &str, name: String, ip: String) -> Vec<ServerEntry> {
-    let mut all = list_servers(profile);
-    let same_name = !name.trim().is_empty();
-    all.retain(|s| s.ip != ip && !(same_name && s.name == name));
-    all.insert(0, ServerEntry { name, ip });
-    write_json_quiet(&servers_file(profile), &all);
-    all
+pub fn add_server(profile: &str, name: String, ip: String) -> Result<Vec<ServerEntry>, String> {
+    edit_servers(&servers_file(profile), |all| {
+        let same_name = !name.trim().is_empty();
+        all.retain(|s| s.ip != ip && !(same_name && s.name == name));
+        all.insert(0, ServerEntry { name, ip });
+    })
 }
 
-pub fn remove_server(profile: &str, ip: &str) -> Vec<ServerEntry> {
-    let mut all = list_servers(profile);
-    all.retain(|s| s.ip != ip);
-    write_json_quiet(&servers_file(profile), &all);
-    all
+pub fn remove_server(profile: &str, ip: &str) -> Result<Vec<ServerEntry>, String> {
+    edit_servers(&servers_file(profile), |all| all.retain(|s| s.ip != ip))
 }
 
 /// Pins a server to the first slot of the in-game servers.dat list, keeping the
 /// player's other entries and creating the file when missing.
-pub fn pin_server_dat(profile: &str, name: &str, ip: &str) -> Result<(), String> {
+pub fn pin_server_dat(profile: &str, name: &str, ip: &str, auto_add: bool) -> Result<(), String> {
     if ip.trim().is_empty() { return Ok(()); }
     let path = profile_dir(profile).join("servers.dat");
     let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load_server_file(&path)?.unwrap_or_default();
-    // Same reason as in add_server: the address changes with the entry the
-    // server is routed through, the name does not.
-    let prev = list
-        .iter()
-        .position(|s| s.ip == ip || (!name.is_empty() && s.name == name))
-        .map(|idx| list.remove(idx));
-    list.retain(|s| s.ip != ip && (name.is_empty() || s.name != name));
-    let pinned = prev
-        .map(|prev| ServerRecord { name: name.to_string(), ip: ip.to_string(), ..prev })
-        .unwrap_or_else(|| ServerRecord::new(name, ip));
-    list.insert(0, pinned);
-    if let Some(par) = path.parent() { std::fs::create_dir_all(par).ok(); }
+    pin_record(&mut list, name, ip, auto_add)?;
     write_bytes_atomic(&path, &write_servers(&list)?)
 }
 
-/// Removes servers.dat entries the launcher itself pinned (paid auto-add that
-/// expired). Matches by address only and leaves an unreadable file untouched.
 pub fn unpin_server_dat(profile: &str, ips: &[String]) -> Result<(), String> {
     if ips.is_empty() { return Ok(()); }
     let path = profile_dir(profile).join("servers.dat");
@@ -96,7 +101,7 @@ pub fn unpin_server_dat(profile: &str, ips: &[String]) -> Result<(), String> {
     let Some(mut list) = load_server_file(&path)? else { return Ok(()) };
     if list.is_empty() { return Ok(()); }
     let before = list.len();
-    list.retain(|s| !ips.iter().any(|ip| ip == &s.ip));
+    expire_records(&mut list, ips);
     if list.len() == before { return Ok(()); }
     write_bytes_atomic(&path, &write_servers(&list)?)
 }

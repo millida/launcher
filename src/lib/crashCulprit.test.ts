@@ -108,6 +108,13 @@ test('texts: the library names the mod and the count, none says plainly', () => 
   expect(verdictText({ role: 'many' })).toBe('Причину не нашли')
 })
 
+test('a leaf the launcher failed to switch off is still named in the window', () => {
+  const text = verdictText({ role: 'leaf', title: 'Iris', dependents: 0 })
+  expect(text, 'the suspect is known, so "no cause found" would hide it from the player').toContain('Iris')
+  expect(text).not.toBe('Причину не нашли')
+  expect(crashTones({ role: 'leaf' }, false).bisect, 'a named suspect leads to the culprit search, not to support').toBe('primary')
+})
+
 test('the window has one main button: the culprit search, the report, or the repair as before', () => {
   expect(crashTones({ role: 'library' }, false)).toEqual({ repair: 'ghost', milli: 'ghost', bisect: 'primary', support: 'ghost' })
   expect(crashTones({ role: 'none' }, false)).toEqual({ repair: 'ghost', milli: 'ghost', bisect: 'ghost', support: 'primary' })

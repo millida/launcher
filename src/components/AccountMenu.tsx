@@ -4,9 +4,9 @@ import type { RefObject } from 'react'
 import { Icon } from './Icon'
 import { Head } from './Head'
 import { accKindLabel } from '../lib/format'
-import { getMillidaAccount, hasLicenseSession, msTokenExpired, useAccounts } from '../state/accounts'
+import { getMillidaAccount, hasLicenseSession, isMillidaKind, msTokenExpired, needsMillidaExit, useAccounts } from '../state/accounts'
 import type { Account } from '../state/accounts'
-import { SECRETS_CHANGED_EVENT } from '../lib/secure'
+import { hasMillidaSession, SECRETS_CHANGED_EVENT } from '../lib/secure'
 import { refreshMsAccounts, startMsLogin } from '../state/msLogin'
 import { openModal, setScreen, showToast } from '../state/ui'
 import { uiConfirm } from '../state/confirm'
@@ -132,7 +132,7 @@ export function AccountMenu({
                     remove(a.id)
                     // Без аккаунта Millida лаунчер не работает (владелец 27.10.2026):
                     // вышел из него — на экран входа, игровые аккаунты остаются в списке.
-                    if (!getMillidaAccount()) signOut()
+                    if (isMillidaKind(a.kind) && !getMillidaAccount()) signOut()
                   }
                 }}
               >
@@ -178,6 +178,21 @@ export function AccountMenu({
           <Icon id="i-plus" />
           {t('Добавить аккаунт')}
         </button>
+        {needsMillidaExit(list, hasMillidaSession()) && (
+          <button
+            type="button"
+            className="acc-add-btn acc-logout-btn"
+            onClick={async () => {
+              if (!(await uiConfirm(t('Выйти из аккаунта «{nick}»?', { nick: 'Millida' }), { confirmLabel: t('Выйти') }))) return
+              if (!needsMillidaExit(useAccounts.getState().list, hasMillidaSession())) return
+              onClose()
+              signOut()
+            }}
+          >
+            <Icon id="i-logout" />
+            {t('Выйти из аккаунта')} Millida
+          </button>
+        )}
       </div>
     </>,
     document.body,

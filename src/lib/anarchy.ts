@@ -9,6 +9,7 @@ import { anarchyServer, withAnarchyPromo, type AnarchyServer } from './ownServer
 import { usePromo } from '../state/promo'
 import { t } from '../i18n'
 import { withLaunchPrep } from './launch'
+import { carryVisualsFrom } from './visualsPreset'
 
 /**
  * A 1.21.4 build fits the 1.21 line for an ordinary server, but the anarchy
@@ -30,7 +31,13 @@ export async function playAnarchy(): Promise<void> {
       return
     }
     useProfiles.getState().setSelected(build)
-    await quickJoin(an.addr, an.fullName, false, [an.version], undefined, wanted)
+    // The visuals set picked on the lobby card belongs to this build; a join that ends in the server's own build still gets it.
+    carryVisualsFrom(build)
+    try {
+      await quickJoin(an.addr, an.fullName, false, [an.version], undefined, wanted)
+    } finally {
+      carryVisualsFrom(null)
+    }
   })
 }
 
