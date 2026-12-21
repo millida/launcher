@@ -96,7 +96,10 @@ import { loadShowcase, showcaseSkinUrl, type ShowcaseCard, type ShowcaseKind } f
 import { ShopFeed, ShopOverlays, useShop } from '../components/shop/ShopKit'
 import '../styles/pixel/shop2.css'
 import '../styles/pixel/sets.css'
-import { buyCosmetic, buySet, quoteWardrobe, loadBalance, loadEconomyProgress, loadInventory, loadSets, tierPct, type SetColorwayView, type SetView } from '../lib/rubies'
+import { buyCosmetic, buySet, FRAGMENTS_CHANGED, quoteWardrobe, loadBalance, loadEconomyProgress, loadInventory, loadSets, tierPct, type FragmentCard, type SetColorwayView, type SetView } from '../lib/rubies'
+import { useFragmentCards } from '../lib/fragmentCards'
+import { refreshMoney } from '../lib/useMoney'
+import { topUpFragments } from '../components/shop/topUp'
 import { achievementNote, achievementSources } from '../lib/achievementSource'
 import { usePlus } from '../state/plus'
 import { onRealtime } from '../lib/realtime'
@@ -104,7 +107,7 @@ import { useVariantPreview } from '../lib/variantArt'
 import { uiConfirm } from '../state/confirm'
 import { watchPlusPurchase } from '../state/plusWatch'
 import { PlusCelebration } from '../components/PlusCelebration'
-import { useWearIntent, type SetOffer } from '../state/wearIntent'
+import { useWearIntent, wearNow, type SetOffer } from '../state/wearIntent'
 import { SectionBar } from '../components/character/Sections'
 import type { Section } from '../components/character/Sections'
 import { ItemGrid, ItemTile } from '../components/character/ItemTile'
@@ -1235,8 +1238,33 @@ export function Skins({ on }: { on: boolean }) {
     })
   }, [cosmetics])
 
+  const fragCards = useFragmentCards()
+  const topUpOf = (c: CosmeticItem): (FragmentCard & { topUp: number }) | undefined => {
+    if (!cosmeticLocked(c) || c.caseOnly || c.calendar) return undefined
+    const f = fragCards.get(c.id)
+    return f && f.topUp && f.topUp > 0 && f.buyable !== false && f.have < f.need ? { ...f, topUp: f.topUp } : undefined
+  }
+  const topUpPiece = async (id: string) => {
+    const item = fitting.find((c) => c.id === id)
+    const f = item ? topUpOf(item) : undefined
+    if (!item || !f || cosmeticBusy) return
+    if (!hasMillidaAccount()) return showLogin()
+    setCosmeticBusy('fitting')
+    try {
+      const res = await topUpFragments({ code: item.id, name: item.name }, f.topUp, { have: f.have, need: f.need }, { from: 'wardrobe', balance: rubies })
+      if (!res) return
+      setRubies(res.balance)
+      void refreshMoney()
+      setCosmeticOwned((now) => Array.from(new Set(now.concat(item.id))))
+      window.dispatchEvent(new Event(FRAGMENTS_CHANGED))
+      showToast(t('{name} собрана', { name: item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearNow([{ code: item.id }]) })
+    } finally {
+      setCosmeticBusy('')
+    }
+  }
+
   /** Что из примеренного придётся купить и сколько это стоит. */
-  const fittingBill = fitting.filter((c) => cosmeticLocked(c) && onSale(c))
+  const fittingBill = fitting.filter((c) => cosmeticLocked(c) && onSale(c) && !topUpOf(c))
   const fittingTotal = fittingBill.reduce((sum, c) => sum + priceFor(c, tierPct(shopTier)), 0)
 
   /**
@@ -3389,6 +3417,7 @@ export function Skins({ on }: { on: boolean }) {
         plus={locked && c.access === 'PLUS'}
         priceRubies={shown}
         priceWas={base && shown !== base ? base : undefined}
+        topUp={topUpOf(c)?.topUp}
         note={locked ? earnedNote(c, achSources) : giftLabels[c.id] ?? (c.baseId ? giftLabels[c.baseId] : undefined)}
         on={worn.some((w) => w.id === c.id)}
         trying={fitting.some((f) => f.id === c.id)}
@@ -3736,6 +3765,7 @@ export function Skins({ on }: { on: boolean }) {
                 name: item.name,
                 art: <CosmeticArt item={item} height={54} />,
                 price: locked && onSale(item) ? item.priceRubies : undefined,
+                topUp: topUpOf(item)?.topUp,
                 note: locked ? earnedNote(item, achSources) : undefined,
                 plus: locked && item.access === 'PLUS',
                 loading: fitLoading.includes(item.id),
@@ -3766,6 +3796,7 @@ export function Skins({ on }: { on: boolean }) {
             onClear={() => setFitting([])}
             onBuy={() => (!hasMillidaAccount() ? showLogin() : void buyFitting())}
             onTopUp={() => setScreen('rubies')}
+            onTopUpPiece={(id) => void topUpPiece(id)}
             onWear={() => void wearFitting()}
             offer={
               setOffer

@@ -477,6 +477,22 @@ fn forge_require_ranges(text: &str) -> Vec<BreakRule> {
     out
 }
 
+fn shared_toml_is_neoforge(text: &str) -> bool {
+    let deps: Vec<HashMap<String, String>> =
+        toml_sections(text).into_iter().filter(|(header, _)| header.starts_with("dependencies.")).map(|(_, kv)| kv).collect();
+    if deps.is_empty() {
+        return text.to_lowercase().contains("neoforge");
+    }
+    deps.iter().any(|kv| {
+        let ty = kv.get("type").map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+        let required = match kv.get("mandatory") {
+            Some(v) => v.trim() == "true",
+            None => ty.is_empty() || ty == "required",
+        };
+        required && kv.get("modId").is_some_and(|id| id == "neoforge")
+    })
+}
+
 /// The range a mods.toml puts on the loader itself. The loader is never a
 /// dependency to install, so `forge_relations` drops it with the other
 /// environment ids; this is the one place its version survives.
@@ -545,7 +561,7 @@ fn loader_relations(jar: &mut Jar) -> Vec<LoaderRelations> {
     }
     for file in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
         let Some(text) = entry_text(jar, file) else { continue };
-        let neo = file == "META-INF/neoforge.mods.toml" || text.to_lowercase().contains("neoforge");
+        let neo = file == "META-INF/neoforge.mods.toml" || shared_toml_is_neoforge(&text);
         let loader = if neo { "neoforge" } else { "forge" };
         if out.iter().any(|r| r.loader == loader) {
             continue;
@@ -630,7 +646,7 @@ fn declared_loaders(jar: &mut Jar) -> Vec<String> {
     // Same rule as `from_forge`: before NeoForge split the file off, its mods
     // declared themselves inside the shared mods.toml.
     if let Some(text) = entry_text(jar, "META-INF/mods.toml") {
-        add(if text.to_lowercase().contains("neoforge") { "neoforge" } else { "forge" }, &mut out);
+        add(if shared_toml_is_neoforge(&text) { "neoforge" } else { "forge" }, &mut out);
     }
     if entry_text(jar, "mcmod.info").is_some() {
         add("forge", &mut out);
@@ -701,7 +717,7 @@ fn from_forge(jar: &mut Jar, meta: &mut LocalMeta) -> bool {
     let is_neo = neo.is_some();
     let Some(text) = neo.or_else(|| entry_text(jar, "META-INF/mods.toml")) else { return false };
     let kv = toml_values(&text);
-    meta.loader = if is_neo || text.to_lowercase().contains("neoforge") { "neoforge".into() } else { "forge".into() };
+    meta.loader = if is_neo || shared_toml_is_neoforge(&text) { "neoforge".into() } else { "forge".into() };
     meta.title = clean_text(kv.get("displayName").map(String::as_str).unwrap_or(""), 90);
     meta.description = clean_text(kv.get("description").map(String::as_str).unwrap_or(""), DESC_LIMIT);
     meta.version = clean_text(kv.get("version").map(String::as_str).unwrap_or(""), 40);
@@ -1155,6 +1171,30 @@ viewing mod.
             "every declared loader must survive the parse, got {:?}",
             m.loaders
         );
+    }
+
+    #[test]
+    fn shared_mods_toml_is_neoforge_only_by_a_required_neoforge_dependency() {
+        let forge_with_url = "modLoader=\"javafml\"\nissueTrackerURL=\"https://github.com/x/y/issues?q=neoforge\"\n[[mods]]\nmodId=\"sophisticatedbackpacks\"\n[[dependencies.sophisticatedbackpacks]]\nmodId=\"forge\"\nmandatory=true\nversionRange=\"[47,)\"\n";
+        let forge_optional_neo = "[[mods]]\nmodId=\"x\"\n[[dependencies.x]]\nmodId=\"forge\"\nmandatory=true\n[[dependencies.x]]\nmodId=\"neoforge\"\nmandatory=false\n";
+        let neo_required = "[[mods]]\nmodId=\"x\"\n[[dependencies.x]]\nmodId=\"neoforge\"\ntype=\"required\"\nversionRange=\"[20.4,)\"\n";
+        let neo_mandatory = "[[mods]]\nmodId=\"x\"\n[[dependencies.x]]\nmodId=\"neoforge\"\nmandatory=true\n";
+        let neo_no_deps = "modLoader=\"javafml\"\n[[mods]]\nmodId=\"x\"\ndescription=\"Built for NeoForge\"\n";
+        let cases: [(&str, &str, &str, &str); 5] = [
+            ("url.jar", forge_with_url, "forge", "a NeoForge link in a Forge manifest is not a NeoForge dependency"),
+            ("optional.jar", forge_optional_neo, "forge", "an optional neoforge entry does not make the mod NeoForge-only"),
+            ("required.jar", neo_required, "neoforge", "NeoForge 20.2-20.4 manifests require neoforge with type"),
+            ("mandatory.jar", neo_mandatory, "neoforge", "older NeoForge manifests require neoforge with mandatory"),
+            ("nodeps.jar", neo_no_deps, "neoforge", "a manifest without dependency blocks keeps the text guess"),
+        ];
+        for (name, toml, want, why) in cases {
+            let jar = tmp(&format!("shared-toml-{name}"));
+            make_jar(&jar, &[("META-INF/mods.toml", toml.as_bytes())]);
+            let m = read_file_meta(&jar, "mod", name);
+            assert_eq!(m.loader, want, "{why}");
+            assert_eq!(m.loaders, vec![want.to_string()], "{why}: the audit compares the build loader with this list");
+            assert!(m.relations.iter().all(|r| r.loader == want), "{why}: relations must be keyed by the same loader");
+        }
     }
 
     /// Explorify 1.6.5 as published: one jar, three manifests, and only the

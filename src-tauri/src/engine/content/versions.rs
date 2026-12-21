@@ -215,7 +215,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
             return Err(format!("CurseForge не дал контрольную сумму {} — такой файл лаунчер не ставит", name));
         }
         let urls = cf_file_urls(v, &name);
-        let size = v["fileLength"].as_u64();
+        let size = cf_file_length(v);
         let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls, sum: Sum::Sha1(&sha1), sha1: &sha1, size }).await?;
         record(profile, kind, entry, &installed, ContentEntry {
             version_id: c.choice.id.clone(),

@@ -62,6 +62,43 @@ fn nonempty(p: &Path) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
+const ZIP_END_RECORD: &[u8; 4] = b"PK\x05\x06";
+const ZIP_DIRECTORY_ENTRY: &[u8; 4] = b"PK\x01\x02";
+const ZIP_END_RECORD_LEN: usize = 22;
+const ZIP_END_SEARCH: u64 = ZIP_END_RECORD_LEN as u64 + u16::MAX as u64;
+const ZIP64_MARK: u64 = u32::MAX as u64;
+
+fn le_u32(bytes: &[u8], at: usize) -> Option<u64> {
+    let field: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+    Some(u64::from(u32::from_le_bytes(field)))
+}
+
+fn zip_directory_intact(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let Ok(len) = file.metadata().map(|m| m.len()) else { return false };
+    let tail_len = len.min(ZIP_END_SEARCH);
+    let tail_start = len - tail_len;
+    let mut tail = vec![0u8; tail_len as usize];
+    if file.seek(SeekFrom::Start(tail_start)).is_err() || file.read_exact(&mut tail).is_err() {
+        return false;
+    }
+    let Some(end) = tail.windows(ZIP_END_RECORD.len()).rposition(|w| w == ZIP_END_RECORD) else { return false };
+    if tail.len() - end < ZIP_END_RECORD_LEN {
+        return false;
+    }
+    let (Some(size), Some(offset)) = (le_u32(&tail, end + 12), le_u32(&tail, end + 16)) else { return false };
+    if size == ZIP64_MARK || offset == ZIP64_MARK {
+        return true;
+    }
+    let end_pos = tail_start + end as u64;
+    if size == 0 || size > end_pos || end_pos - size < offset {
+        return false;
+    }
+    let mut signature = [0u8; 4];
+    file.seek(SeekFrom::Start(end_pos - size)).is_ok() && file.read_exact(&mut signature).is_ok() && signature == *ZIP_DIRECTORY_ENTRY
+}
+
 /// Файл с таким именем где-то в `dir` не глубже `depth` уровней: у Java 8 на
 /// Linux машина лежит в lib/amd64/server, у Java 9+ — в lib/server или bin/server.
 fn has_file_within(dir: &Path, name: &str, depth: u32) -> bool {
@@ -83,7 +120,7 @@ fn has_file_within(dir: &Path, name: &str, depth: u32) -> bool {
 /// lib/rt.jar у Java 8) и обе нативные библиотеки JVM.
 fn runtime_complete(home: &Path) -> bool {
     let lib = home.join("lib");
-    let classes = nonempty(&lib.join("modules")) || nonempty(&lib.join("rt.jar"));
+    let classes = nonempty(&lib.join("modules")) || zip_directory_intact(&lib.join("rt.jar"));
     classes
         && nonempty(&lib.join("tzdb.dat"))
         && CORE_LIBS
@@ -1496,13 +1533,25 @@ mod tests {
         d
     }
 
+    fn class_jar() -> Vec<u8> {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        z.start_file("java/lang/Object.class", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(b"\xCA\xFE\xBA\xBE").unwrap();
+        z.finish().unwrap().into_inner()
+    }
+
     /// Полный рантайм: jvm.cfg, библиотека классов и обе нативные библиотеки.
     fn complete(d: &Path, java8: bool) {
         let home = java_home(d);
         let lib = if java8 && !cfg!(target_os = "macos") { home.join("lib").join("amd64") } else { home.join("lib") };
         std::fs::create_dir_all(lib.join("server")).unwrap();
         std::fs::write(lib.join("jvm.cfg"), b"-server KNOWN").unwrap();
-        std::fs::write(home.join("lib").join(if java8 { "rt.jar" } else { "modules" }), b"classes").unwrap();
+        if java8 {
+            std::fs::write(home.join("lib").join("rt.jar"), class_jar()).unwrap();
+        } else {
+            std::fs::write(home.join("lib").join("modules"), b"classes").unwrap();
+        }
         std::fs::write(home.join("lib").join("tzdb.dat"), b"tzdb").unwrap();
         let (core, jvm) = (CORE_LIBS[0], CORE_LIBS[1]);
         if cfg!(target_os = "windows") {
@@ -2003,5 +2052,34 @@ mod tests {
         let d = make("java8");
         complete(&d, true);
         assert!(java_usable(&d));
+    }
+
+    #[test]
+    fn a_java8_class_library_that_the_jvm_cannot_open_is_installed_again() {
+        let whole = class_jar();
+        let end = whole.len() - 22;
+        let mut past_directory = whole.clone();
+        past_directory[end + 16..end + 20].copy_from_slice(&u32::try_from(end).unwrap().to_le_bytes());
+        let mut wrong_size = whole.clone();
+        let size = u32::from_le_bytes(wrong_size[end + 12..end + 16].try_into().unwrap());
+        wrong_size[end + 12..end + 16].copy_from_slice(&(size - 1).to_le_bytes());
+        let cases: [(Vec<u8>, bool, &str); 7] = [
+            (whole.clone(), true, "a whole rt.jar is the runtime the JVM opens"),
+            (whole[..whole.len() / 2].to_vec(), false, "cut in the middle: no end of the central directory, the JVM fails with «Zip file open error»"),
+            (whole[..whole.len() - 4].to_vec(), false, "cut inside the end record"),
+            (vec![0u8; whole.len()], false, "zeroed by a disk error or a cleaner: still non-empty, still unreadable"),
+            (past_directory, false, "the end record says the directory starts after itself"),
+            (wrong_size, false, "the directory the end record points to does not start with an entry"),
+            (b"classes".to_vec(), false, "not a zip at all"),
+        ];
+        for (i, (bytes, want, why)) in cases.into_iter().enumerate() {
+            let d = make(&format!("java8-rt-{}", i));
+            complete(&d, true);
+            std::fs::write(java_home(&d).join("lib").join("rt.jar"), bytes).unwrap();
+            assert_eq!(java_usable(&d), want, "{why}");
+        }
+        let d = make("java9-modules-untouched");
+        complete(&d, false);
+        assert!(java_usable(&d), "lib/modules of Java 9+ is not a zip and must stay usable");
     }
 }

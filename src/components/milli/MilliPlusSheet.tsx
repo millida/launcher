@@ -6,7 +6,6 @@ import { PxArt } from './px'
 import { PxIcon } from '../PxIcon'
 import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
-import { daysWord } from '../daily/track'
 import { useSeasonTotals } from '../daily/passTotals'
 import { chestCount } from '../daily/plusPass'
 import { useDaily } from '../../state/daily'
@@ -166,8 +165,8 @@ export function MilliPlusSheet() {
         <div className="mps-all">
           <PxArt name="diamond" size={22} className="mci" />
           <span>
-            <b>{t('Все награды пропуска — сразу')}</b>
-            <small>{t('Не ждать {days}: рубины, сундуки и вещи в день покупки', { days: daysWord(season.days), n: season.days })}</small>
+            <b>{t('Награды за все оплаченные дни — сразу')}</b>
+            <small>{t('Рубины и сундуки за оплаченные дни — в день покупки')}</small>
           </span>
         </div>
       ) : null}

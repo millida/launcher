@@ -67,6 +67,23 @@ test('длинные поля режутся, старое ядро без kind/
   expect(d.mc).toBeUndefined()
 })
 
+test('game_crash несёт стек вылета до 2000 символов, без имени сборки и ника', () => {
+  const frames = Array.from({ length: 15 }, (_, i) => `at net.millida.hud.Sonar.m${i}(Sonar.java:${i}) ~[profiles/Сборка Васи/mods/x.jar:?]`)
+  const d = gameCrashData(
+    { profile: 'Сборка Васи', reason: 'crash', tail: '', kind: 'own_mod', cause: 'c'.repeat(2500), stack: frames.join(' | ') + ' Steve' },
+    { version: '1.20.1', loader: 'forge', fabric: false },
+    null,
+    [['Сборка Васи', '<build>'], ['Steve', '<nick>']],
+  )
+  expect(d.cause.length).toBe(2000)
+  expect(d.stack.startsWith('at net.millida.hud.Sonar.m0(Sonar.java:0)')).toBe(true)
+  expect(d.stack).toContain('profiles/<build>/mods')
+  expect(d.stack).toContain('<nick>')
+  expect(d.stack).not.toContain('Сборка Васи')
+  expect(gameCrashData({ profile: 'p', reason: 'r', tail: '', stack: 's'.repeat(3000) }, null, null).stack.length).toBe(2000)
+  expect(gameCrashData({ profile: 'p', reason: 'r', tail: '' }, null, null).stack).toBeUndefined()
+})
+
 test('game_crash несёт jar нашего мода, чтобы рубильник считал по версии', () => {
   const d = gameCrashData(
     { profile: 'p', reason: 'r', tail: '', kind: 'own_mod', modJar: 'millida-mod-fabric-1.20.1-0.2.18.jar' },

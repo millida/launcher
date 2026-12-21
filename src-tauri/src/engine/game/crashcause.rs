@@ -361,7 +361,6 @@ fn names_fabric_requirement(low: &str) -> bool {
 /// маскировки: вызывающий обязан пропустить её через `scrub_cause`.
 pub(crate) fn crash_cause(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
-    let levels = with_levels(text);
     let mut pieces: Vec<String> = vec![];
     let push = |pieces: &mut Vec<String>, s: &str| {
         let s = message_of(s).to_string();
@@ -395,30 +394,8 @@ pub(crate) fn crash_cause(text: &str) -> String {
         return pieces.join(" | ");
     }
 
-    // Отчёт о вылете: исключение после «Description:» и корень его цепочки.
-    if let Some(d) = lines.iter().rposition(|l| l.trim_start().starts_with("Description:")) {
-        if let Some(off) = lines[d + 1..].iter().take(8).position(|l| is_exception_line(l)) {
-            let at = d + 1 + off;
-            push(&mut pieces, lines[at]);
-            if let Some(root) = root_cause(&lines, at) {
-                push(&mut pieces, root);
-            }
-            return pieces.join(" | ");
-        }
-    }
-
-    // Необработанное исключение потока или первое исключение не под WARN/INFO.
-    let noise = offline_noise_mask(&lines);
-    let thrown = lines
-        .iter()
-        .position(|l| l.trim_start().starts_with("Exception in thread"))
-        .or_else(|| {
-            levels
-                .iter()
-                .enumerate()
-                .position(|(i, (l, benign))| !benign && !noise.get(i).copied().unwrap_or(false) && is_exception_line(l))
-        });
-    if let Some(at) = thrown {
+    // Исключение из отчёта о вылете или из лога и корень его цепочки.
+    if let Some(at) = exception_at(&lines, text) {
         push(&mut pieces, lines[at]);
         if let Some(root) = root_cause(&lines, at) {
             push(&mut pieces, root);
@@ -427,6 +404,7 @@ pub(crate) fn crash_cause(text: &str) -> String {
     }
 
     // Загрузчик написал FATAL/ERROR без исключения.
+    let noise = offline_noise_mask(&lines);
     let loud = |m: &str| lines.iter().find(|l| l.to_lowercase().contains(m));
     let last_error = || {
         lines
@@ -448,7 +426,67 @@ pub(crate) fn crash_cause(text: &str) -> String {
     pieces.join(" | ")
 }
 
-pub(crate) const CAUSE_MAX: usize = 300;
+/// Исключение, с которого начинается стек вылета: строка после «Description:»
+/// отчёта о вылете, иначе необработанное исключение потока, иначе первое
+/// исключение не под WARN/INFO и не шум офлайн-входа.
+fn exception_at(lines: &[&str], text: &str) -> Option<usize> {
+    if let Some(d) = lines.iter().rposition(|l| l.trim_start().starts_with("Description:")) {
+        if let Some(off) = lines[d + 1..].iter().take(8).position(|l| is_exception_line(l)) {
+            return Some(d + 1 + off);
+        }
+    }
+    let levels = with_levels(text);
+    let noise = offline_noise_mask(lines);
+    lines.iter().position(|l| l.trim_start().starts_with("Exception in thread")).or_else(|| {
+        levels
+            .iter()
+            .enumerate()
+            .position(|(i, (l, benign))| !benign && !noise.get(i).copied().unwrap_or(false) && is_exception_line(l))
+    })
+}
+
+/// Сколько кадров стека уходит в телеметрию вылета.
+pub(crate) const STACK_FRAMES: usize = 15;
+
+/// Длина одного кадра в стеке: «at TRANSFORMER/mod@1.0/pkg.Class.method(File.java:1) ~[mod.jar:?]».
+const FRAME_MAX: usize = 200;
+
+/// Первые `STACK_FRAMES` кадров исключения, от которого упала игра, вместе со
+/// строками «Caused by:» внутри этого стека, через « | ». По именам кадров ищут,
+/// в каком моде и методе случился вылет (раньше в телеметрию шла только строка
+/// исключения). Сырой текст: перед отправкой — `scrub_cause`.
+pub(crate) fn crash_stack(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(at) = exception_at(&lines, text) else {
+        return String::new();
+    };
+    let mut out: Vec<String> = vec![];
+    let mut frames = 0;
+    for l in lines.iter().skip(at + 1) {
+        let t = l.trim();
+        if t.starts_with("at ") {
+            out.push(t.chars().take(FRAME_MAX).collect());
+            frames += 1;
+            if frames >= STACK_FRAMES {
+                break;
+            }
+        } else if t.starts_with("Caused by:") {
+            out.push(t.chars().take(FRAME_MAX).collect());
+        } else if t.starts_with("... ") || t.starts_with("Suppressed:") || t.is_empty() {
+            continue;
+        } else {
+            break;
+        }
+    }
+    if frames == 0 {
+        return String::new();
+    }
+    out.join(" | ")
+}
+
+/// Потолок причины и стека в телеметрии (было 300: строка исключения мода
+/// с миксином обрезалась раньше имени класса).
+pub(crate) const CAUSE_MAX: usize = 2000;
 
 /// Причина уходит в телеметрию: домашняя папка → «~», имя сборки и ник
 /// вырезаны, токен скрыт, длина — не больше `CAUSE_MAX` символов.
@@ -1803,8 +1841,48 @@ mod tests {
             assert!(!got.contains(leaked), "{leaked} утёк: {got}");
         }
         assert!(got.contains("~\\AppData") && got.contains("profiles\\<build>\\config"), "{got}");
-        let long = "x".repeat(1000);
+        let long = "x".repeat(CAUSE_MAX + 500);
         assert_eq!(scrub_cause(&long, None, "").chars().count(), CAUSE_MAX);
+    }
+
+    /// The crash report of a mod crash: the stack goes out with its first 15 frames and the
+    /// «Caused by» inside them, in order, and stops at the next section of the report.
+    #[test]
+    fn stack_takes_the_first_frames_of_the_crash() {
+        let mut report = String::from(
+            "---- Minecraft Crash Report ----\nDescription: Rendering overlay\n\njava.lang.NullPointerException: Cannot invoke \"Object.hashCode()\"\n",
+        );
+        report.push_str("\tat TRANSFORMER/millida@0.3.35/net.millida.hud.Sonar.render(Sonar.java:41) ~[millida-mod-forge-1.20.1-0.3.35.jar%23190!/:?]\n");
+        for i in 0..20 {
+            report.push_str(&format!("\tat net.minecraft.client.renderer.GameRenderer.m_{i}(GameRenderer.java:{i})\n"));
+            if i == 3 {
+                report.push_str("Caused by: java.lang.IllegalStateException: closed\n");
+            }
+        }
+        report.push_str("\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\n\tat should.not.Appear(X.java:1)\n");
+        let stack = crash_stack(&report);
+        let parts: Vec<&str> = stack.split(" | ").collect();
+        assert_eq!(parts.iter().filter(|p| p.starts_with("at ")).count(), STACK_FRAMES, "{stack}");
+        assert!(parts[0].starts_with("at TRANSFORMER/millida@0.3.35/net.millida.hud.Sonar.render"), "{stack}");
+        assert!(parts.contains(&"Caused by: java.lang.IllegalStateException: closed"), "{stack}");
+        assert!(!stack.contains("should.not.Appear"), "{stack}");
+        assert!(crash_stack("[12:00:00] [Render thread/INFO]: Stopping!").is_empty());
+    }
+
+    /// Frames carry jar paths: the OS user name, the build name and the nick never leave in them,
+    /// even in the file URL form a classloader prints and for a folder outside the home.
+    #[test]
+    fn stack_leaves_no_user_folder_build_or_nick() {
+        let log = "[12:00:00] [Render thread/ERROR]: Crash\n\
+            java.lang.RuntimeException: Steve broke\n\
+            \tat a.B.c(B.java:1) ~[file:/C:/Users/Вася/AppData/Roaming/net.millida.launcher/minecraft/profiles/Моя сборка/mods/x.jar:?]\n\
+            \tat d.E.f(E.java:2) ~[D:\\Users\\Petya\\mods\\y.jar:?]\n";
+        let got = scrub_cause(&crash_stack(log), Some("C:\\Users\\Вася"), "steve");
+        assert!(got.starts_with("at a.B.c(B.java:1)"), "{got}");
+        for leaked in ["Вася", "Petya", "Моя сборка", "Steve"] {
+            assert!(!got.contains(leaked), "{leaked} утёк: {got}");
+        }
+        assert!(got.contains("file:/~/AppData") && got.contains("profiles/<build>/mods"), "{got}");
     }
 
     /// log fragment -> findings, for wordings the loaders print besides their

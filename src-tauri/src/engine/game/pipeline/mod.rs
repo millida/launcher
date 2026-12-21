@@ -299,6 +299,16 @@ async fn mods_step(
             );
         }
     }
+    // A resource pack made for newer versions stops this game while it loads (FreshLX in Avaloria,
+    // 20.12.2026): switched off in options.txt once, and the player is told which one.
+    if !running_games().iter().any(|p| p == &profile) {
+        let (who_plays, dir, version) = (profile.clone(), game_dir.clone(), game_version.clone());
+        if let Ok(off) = spawn_blocking_held(move |_| super::resourcepack_guard::switch_off_unreadable(&who_plays, &dir, &version)).await {
+            if !off.is_empty() {
+                warn(&app, &super::resourcepack_guard::switched_off_notice(&off));
+            }
+        }
+    }
     laps.lap("rest");
     out.laps = laps.list;
     Ok(Arc::new(out))
@@ -618,6 +628,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         let who = sign_in(app.clone(), auth_source, nick).await?;
         let ask = HorizonAsk { profile, nick: who.nick.clone(), auth: who.auth.clone(), settings, asset };
         return launch_horizon(app, ask, perf).await;
+    }
+    if !survives_jar_url(&game_root()) {
+        return Err(GAME_ROOT_WITH_BANG.into());
     }
     share_common_before_launch(&profile);
     fit_lang_to_version(&profile, &game_version);

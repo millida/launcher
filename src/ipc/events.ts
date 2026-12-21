@@ -247,8 +247,10 @@ export interface CrashInfo {
   actions?: CrashAction[]
   /// Устойчивый класс вылета из ядра (own_mod, missing_deps, oom, …).
   kind?: string
-  /// Первая осмысленная строка исключения (≤300), пути и ник уже вычищены ядром.
+  /// Первая осмысленная строка исключения (≤2000), пути и ник уже вычищены ядром.
   cause?: string
+  /// Первые 15 кадров стека этой ошибки через « | », вычищены ядром так же, как cause.
+  stack?: string
   logFile?: string
   /// Jar нашего мода, с которым шла игра («millida-mod-fabric-1.20.1-0.2.18.jar»).
   modJar?: string

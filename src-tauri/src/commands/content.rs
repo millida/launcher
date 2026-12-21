@@ -433,6 +433,11 @@ pub async fn millida_mod_state(profile: String) -> Result<engine::MillidaModStat
     engine::millida_mod_state(profile).await
 }
 
+#[tauri::command]
+pub async fn millida_mod_fits(version: String, loader: String) -> Result<bool, String> {
+    engine::millida_mod_fits(version, loader).await
+}
+
 /// Only the build name crosses the bridge; the core checks it against its own
 /// list and decides which files go.
 #[tauri::command(async)]

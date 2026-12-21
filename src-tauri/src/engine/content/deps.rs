@@ -479,7 +479,7 @@ impl Installed {
 /// declares `depends: {"fabric": "*"}`, and asking Modrinth for a project called
 /// "fabric" gets a 404 — so the launcher listed "нужен мод «fabric»" and had
 /// nothing to offer, on the single most common missing dependency there is.
-const ID_TO_SLUG: [(&str, &str); 13] = [
+const ID_TO_SLUG: [(&str, &str); 14] = [
     ("yet_another_config_lib_v3", "yacl"),
     ("cloth_config", "cloth-config"),
     ("sophisticatedcore", "sophisticated-core"),
@@ -493,10 +493,16 @@ const ID_TO_SLUG: [(&str, &str); 13] = [
     ("creative_core", "creativecore"),
     ("roughlyenoughitems", "rei"),
     ("kotlinforforge", "kotlin-for-forge"),
+    ("ritchiesprojectilelib", "rpl"),
 ];
 
 /// The catalog slug for a mod id read out of a jar. Ids the table does not know
 /// are their own slug far more often than not, so they pass through unchanged.
+pub(crate) async fn dependency_item(ctx: &Ctx, id: &str, range: &str) -> Result<PlanItem, String> {
+    let (pick, _) = pick_launch_dep(ctx, id, range).await.0?;
+    Ok(PlanItem { source: pick.node.source, project_id: pick.node.project_id, version_id: pick.node.version_id })
+}
+
 pub(crate) fn catalog_slug(mod_id: &str) -> &str {
     ID_TO_SLUG
         .iter()
@@ -2329,9 +2335,10 @@ mod tests {
     /// looked like from the player's side.
     #[test]
     fn declared_mod_ids_reach_their_catalog_project() {
-        let cases: [(&str, &str, &str); 5] = [
+        let cases: [(&str, &str, &str); 6] = [
             ("fabric", "fabric-api", "самая частая зависимость вообще: на Modrinth нет проекта «fabric»"),
             ("architectury", "architectury-api", "то же самое у второй по частоте библиотеки"),
+            ("ritchiesprojectilelib", "rpl", "Create Big Cannons: поиск по id не находит Ritchie's Projectile Library, его slug — rpl"),
             ("roughlyenoughitems", "rei", "id и slug разошлись исторически"),
             ("cloth-config", "cloth-config", "совпадающие id проходят насквозь"),
             ("sodium", "sodium", "неизвестный id — сам себе slug, иначе таблица стала бы белым списком"),

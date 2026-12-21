@@ -2,7 +2,7 @@ import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { PlusMark } from '../premium/PlusMark'
 import { openExt } from '../../lib/api'
-import { inviteeGifts } from '../../lib/inviteGifts'
+import { giftColumns, inviteeGifts } from '../../lib/inviteGifts'
 import { friendsText, tierRewardText } from '../../lib/referrals'
 import type { InviteOverview } from '../../lib/referrals'
 import { useT } from '../../i18n'
@@ -15,6 +15,7 @@ export function InviteHero({ data, onCopy }: { data: InviteOverview; onCopy: (te
   const goal = nextTier ? nextTier.friends : data.tiers.length ? data.tiers[data.tiers.length - 1].friends : 0
   const q = data.qualified
   const share = encodeURIComponent(data.link)
+  const gifts = inviteeGifts()
   return (
     <div className="card inv-card inv-hero">
       <div className="inv-title">
@@ -33,8 +34,8 @@ export function InviteHero({ data, onCopy }: { data: InviteOverview; onCopy: (te
         </div>
         <div className="inv-bonus friend">
           <span className="inv-bonus-cap">{t('Другу')}</span>
-          <span className="inv-bonus-gifts">
-            {inviteeGifts().map((g) => (
+          <span className="inv-bonus-gifts" style={giftColumns(gifts)}>
+            {gifts.map((g) => (
               <span key={g.id} className="inv-bonus-gift">
                 <Icon id={g.icon} />
                 <b>{g.title}</b>

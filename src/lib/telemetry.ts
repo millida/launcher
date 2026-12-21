@@ -42,6 +42,7 @@ export type TelemetryEventType =
   | 'pay_item_open'
   | 'pay_item_done'
   | 'pay_qr_open'
+  | 'pay_wallet_note'
   | 'afford_notice_shown'
   | 'afford_notice_click'
   | 'ui_click'

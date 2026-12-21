@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::engine::*;
 use super::launch::{APP_CONTROL_REASON, OLD_MODLAUNCHER_JAVA8_REASON, SYSTEM_MEMORY_REASON, VIDEO_MEMORY_REASON};
-use super::crashcause::{frame_culprits, is_platform_id, loader_findings, FrameCulprit, LoaderFinding, ModRef};
+use super::crashcause::{crash_cause, frame_culprits, is_platform_id, loader_findings, FrameCulprit, LoaderFinding, ModRef};
 
 /// One button under the crash message. `kind` is a closed set the core knows
 /// how to perform; `arg` is its only parameter and is re-checked when applied.
@@ -65,11 +65,15 @@ pub struct CrashDiag {
     pub actions: Vec<CrashAction>,
     /// Стабильный класс вылета для телеметрии: own_mod, skin_mod, missing_deps,
     /// wrong_mc, old_loader, wrong_loader, missing_renderer, mixin, conflict, api_mismatch, gpu, gpu_driver, amd_driver, gpu_fallback,
-    /// oom, system_memory, java_version, jvm_fatal, auth_cert, no_log, unknown.
+    /// oom, system_memory, java_version, jvm_fatal, auth_cert, resourcepack, no_log, unknown.
     pub kind: String,
-    /// Первая осмысленная строка ошибки (≤300 символов), без домашней папки,
+    /// Первая осмысленная строка ошибки (≤2000 символов), без домашней папки,
     /// имени сборки, ника и токенов.
     pub cause: String,
+    /// Первые 15 кадров стека этой ошибки через « | », вычищенные так же, как `cause`:
+    /// по ним в телеметрии видно, в каком моде и методе упала игра.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stack: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log_file: Option<String>,
     /// Jar нашего мода, с которым шла игра: по нему рубильник на сервере считает вылеты точно по версии.
@@ -99,6 +103,11 @@ impl CrashDiag {
     pub fn classified(mut self, kind: &str, cause: String) -> Self {
         self.kind = kind.to_string();
         self.cause = cause;
+        self
+    }
+
+    pub fn with_stack(mut self, stack: String) -> Self {
+        self.stack = stack;
         self
     }
 
@@ -700,6 +709,50 @@ fn jars_owning(profile: &str, classes: &[String]) -> Vec<Option<String>> {
 /// first few the frames are the game calling the mod, not the mod failing.
 const FRAME_CANDIDATES: usize = 4;
 
+/// Errors the JVM throws when a mod calls into another mod of a different version than it was built against.
+const LINKAGE_ERRORS: [&str; 5] = [
+    "java.lang.NoSuchMethodError",
+    "java.lang.NoSuchFieldError",
+    "java.lang.AbstractMethodError",
+    "java.lang.NoClassDefFoundError",
+    "java.lang.IncompatibleClassChangeError",
+];
+
+/// Packages no mod jar of the build carries: the JDK and the game.
+const NOT_A_MOD: [&str; 6] = ["java/", "javax/", "jdk/", "sun/", "net/minecraft/", "com/mojang/"];
+
+/// Classes the linkage error of the crash names, in jar form («net/caffeinemc/mods/sodium/…/MutableQuadViewWrapper»):
+/// the mod that threw was built against another version of the mod that owns them. On 26.2 Fabric, 30 days
+/// to 20.12.2026, More Culling 1.8.2 next to Sodium 0.9.4 crashed for 1 934 installs and 1.8.4 next to an
+/// older Sodium for 779 more: updating only the mod in the frames fixes one of the two, never both.
+/// Read from the fatal cause, not the whole log: mods log caught NoClassDefFoundError for optional integrations.
+fn linkage_classes(cause: &str) -> Vec<String> {
+    let Some(at) = LINKAGE_ERRORS.iter().filter_map(|e| cause.find(*e).map(|i| i + e.len())).min() else {
+        return vec![];
+    };
+    let message = cause[at..].split(" | ").next().unwrap_or("");
+    let mut out: Vec<String> = vec![];
+    for token in message.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '_' | '$'))) {
+        let parts: Vec<&str> = token.split(['.', '/']).filter(|p| !p.is_empty()).collect();
+        let Some(class_at) = parts.iter().position(|p| p.starts_with(|c: char| c.is_ascii_uppercase())) else {
+            continue;
+        };
+        if class_at < 2 || !parts[..class_at].iter().all(|p| p.starts_with(|c: char| c.is_ascii_lowercase())) {
+            continue;
+        }
+        let outer = parts[class_at].split('$').next().unwrap_or(parts[class_at]);
+        let class = format!("{}/{}", parts[..class_at].join("/"), outer);
+        if NOT_A_MOD.iter().any(|p| class.starts_with(p)) || out.contains(&class) {
+            continue;
+        }
+        out.push(class);
+        if out.len() == 3 {
+            break;
+        }
+    }
+    out
+}
+
 /// The mod whose code the fatal exception came out of, as a button, when the
 /// loader itself named nobody.
 fn frame_actions(profile: &str, log_text: &str, has_source: HasSource) -> Vec<(CrashAction, Option<String>)> {
@@ -731,7 +784,27 @@ fn frame_actions(profile: &str, log_text: &str, has_source: HasSource) -> Vec<(C
         return vec![];
     }
     let mut out = vec![];
-    blame_actions(&mut out, &name, file, "Вылет случился в коде этого мода", has_source);
+    blame_actions(&mut out, &name, file.clone(), "Вылет случился в коде этого мода", has_source);
+    // A linkage error names the other side of the call: the newest of both is the pair that matches.
+    let linked = linkage_classes(&crash_cause(log_text));
+    if !linked.is_empty() {
+        for other in jars_owning(profile, &linked).into_iter().flatten() {
+            if other == file {
+                continue;
+            }
+            let m = metas.get(&other);
+            let other_id = m.map(|m| m.mod_id.to_lowercase()).unwrap_or_default();
+            let other_name = m
+                .map(|m| if m.title.is_empty() { m.mod_id.clone() } else { m.title.clone() })
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| other.clone());
+            if is_own(&ModRef { name: other_name.clone(), id: other_id }) {
+                continue;
+            }
+            blame_actions(&mut out, &other_name, other, &format!("«{}» собран под другую его версию", name), has_source);
+            break;
+        }
+    }
     out
 }
 
@@ -750,6 +823,17 @@ fn fix_plan(actions: &[CrashAction]) -> Option<CrashAction> {
     plan.steps = steps.iter().map(|a| a.label.clone()).collect();
     plan.in_plan = false;
     Some(plan)
+}
+
+fn requirements_all_installed(findings: &[LoaderFinding]) -> bool {
+    let installed: Vec<bool> = findings
+        .iter()
+        .filter_map(|f| match f {
+            LoaderFinding::Requires { dep, present, .. } if dep.id != "java" => Some(present.is_some()),
+            _ => None,
+        })
+        .collect();
+    !installed.is_empty() && installed.iter().all(|i| *i)
 }
 
 /// Builds the action list for a verdict. Ordered by how likely each one is to
@@ -794,7 +878,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
     // it needs the missing jars fetched. "Починить сборку" only re-verifies what
     // is already installed, so it answered this verdict by downloading nothing.
     // The audit is the fallback for a log that did not say what exactly is missing.
-    if low.contains("зависимост") && !actions.iter().any(|a| a.kind == "install-dep") {
+    if low.contains("зависимост") && !actions.iter().any(|a| a.kind == "install-dep") && !requirements_all_installed(&findings) {
         actions.insert(
             0,
             CrashAction::new(
@@ -931,6 +1015,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         actions,
         kind: "unknown".into(),
         cause: String::new(),
+        stack: String::new(),
         log_file: None,
         mod_jar: String::new(),
         exit: String::new(),
@@ -995,11 +1080,9 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
         "install-dep" => {
             let (id, range) = dep_arg(&arg)?;
             let ctx = ctx_of(&profile, "mod");
-            let project = bridged_project(&ctx, catalog_slug(&id)).to_string();
-            let version_id = version_for_dependency(&ctx, &project, &range)
+            let item = dependency_item(&ctx, &id, &range)
                 .await
                 .map_err(|e| format!("«{}»: {} — поставь его вручную из каталога или отключи мод, который его просит", id, e))?;
-            let item = PlanItem { source: "modrinth".into(), project_id: project, version_id };
             let report = install_dep_items(app, profile, "mod".into(), vec![item]).await?;
             if report.installed.is_empty() {
                 return Err(format!("«{}» не встал: {}", id, report.failed.join("; ")));
@@ -1166,6 +1249,26 @@ mod tests {
         for (mb, gb, why) in [(8088, 8, "the offer after 6040 MB read «7 ГБ»"), (6011, 6, "8 GB machine at its reserve"), (8192, 8, "whole gigabytes stay as they are"), (2560, 3, "a half rounds up")] {
             assert_eq!(gb_label(mb), gb, "{why}");
         }
+    }
+
+    /// The fatal cause -> the classes of another mod a linkage error names; the game and the JDK never count.
+    #[test]
+    fn a_linkage_error_names_the_mod_on_the_other_side() {
+        let more_culling = "java.lang.NoSuchMethodError: 'net.caffeinemc.mods.sodium.client.render.frapi.wrapper.MutableQuadViewWrapper net.caffeinemc.mods.sodium.client.render.frapi.mesh.MutableQuadViewImpl.wrapper()'";
+        assert_eq!(
+            linkage_classes(more_culling),
+            vec![
+                "net/caffeinemc/mods/sodium/client/render/frapi/wrapper/MutableQuadViewWrapper".to_string(),
+                "net/caffeinemc/mods/sodium/client/render/frapi/mesh/MutableQuadViewImpl".to_string(),
+            ]
+        );
+        let slashes = "java.lang.RuntimeException: Could not execute entrypoint | Caused by: java.lang.NoClassDefFoundError: me/jellysquid/mods/sodium/client/gui/SodiumGameOptions$Inner";
+        assert_eq!(linkage_classes(slashes), vec!["me/jellysquid/mods/sodium/client/gui/SodiumGameOptions".to_string()]);
+        let game_only = "java.lang.NoSuchMethodError: 'void net.minecraft.client.gui.GuiGraphics.blit(java.lang.String, int)'";
+        assert!(linkage_classes(game_only).is_empty(), "a game or JDK class is no mod to update");
+        assert!(linkage_classes("java.lang.NullPointerException: Cannot invoke \"net.foo.Bar.baz()\"").is_empty(), "only linkage errors name a version mismatch");
+        let later = "java.lang.IllegalStateException: boom | Caused by: java.lang.NoSuchFieldError: CONFIG | net.other.Mod.Thing";
+        assert!(linkage_classes(later).is_empty(), "the class list ends with the linkage error's own piece of the cause");
     }
 
     /// Log -> the class a too-old Java refused and the Java it needs.
@@ -1381,6 +1484,33 @@ mod tests {
         assert_eq!(installs, vec!["Поставить «moremcmeta»", "Поставить «tacz»"], "одна зависимость — одна кнопка");
         let off: Vec<(&str, bool)> = actions.iter().filter(|a| a.kind == "disable-mod").map(|a| (a.arg.as_str(), a.in_plan)).collect();
         assert!(off.contains(&("aether_emissivity-1.0.jar", false)), "зависимости может не быть под загрузчик сборки — мод можно выключить, но не сами: {off:?}");
+    }
+
+    #[test]
+    fn an_outdated_dependency_is_not_answered_by_looking_for_missing_ones() {
+        let outdated = "[main/ERROR] [net.minecraftforge.fml.loading.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:\n\
+                        \tMod ID: 'resourcefullib', Requested by: 'golemoverhaul', Expected range: '[2.1.29,)', Actual version: '2.1.20'\n\
+                        \tMod ID: 'terrablender', Requested by: 'yungscavebiomes', Expected range: '(3.0.0.167,)', Actual version: '3.0.0.167'";
+        let missing = format!("{}\n\tMod ID: 'craftedcore', Requested by: 'walkers', Expected range: '[5.8.1,)', Actual version: '[MISSING]'", outdated);
+        let files = |id: &str| Some(format!("{id}.jar"));
+        let sourced = |_: &str| true;
+        let fixes: Vec<String> = finding_actions(&loader_findings(outdated), &files, &sourced).into_iter().map(|(a, _)| a.kind).collect();
+        assert_eq!(fixes, ["set-mod-version", "set-mod-version"], "each outdated dependency gets its own version change");
+        let cases: [(&str, bool, &str); 3] = [
+            (outdated, false, "both dependencies are installed, only too old: the audit adds nothing and tells the player the cause is elsewhere"),
+            (missing.as_str(), false, "a missing dependency already has its own button"),
+            ("", true, "the loader did not say what is missing: the audit stays the main button"),
+        ];
+        for (log, want, why) in cases {
+            let reason = if log.is_empty() { "Не хватает зависимости одного из модов.".to_string() } else { super::super::launch::crash_verdict(log).reason };
+            assert!(reason.to_lowercase().contains("зависимост"), "{why}: the verdict must speak of dependencies, got {reason}");
+            let diag = diagnose("Test-no-such-profile", &reason, "", log);
+            let kinds: Vec<&str> = diag.actions.iter().map(|a| a.kind.as_str()).collect();
+            assert_eq!(kinds.contains(&"install-deps"), want, "{why}: {kinds:?}");
+            if want {
+                assert_eq!(kinds.first(), Some(&"install-deps"), "{why}");
+            }
+        }
     }
 
     #[test]

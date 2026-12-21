@@ -126,13 +126,24 @@ pub fn add_server(profile: String, name: String, ip: String) -> Result<Vec<engin
 pub fn remove_server(profile: String, ip: String) -> Result<Vec<engine::ServerEntry>, String> { engine::remove_server(&profile, &ip) }
 
 #[tauri::command(async)]
-pub fn pin_server_dat(profile: String, name: String, ip: String, auto_add: Option<bool>) -> Result<(), String> {
-    engine::pin_server_dat(&profile, &name, &ip, auto_add.unwrap_or(false))
+pub fn pin_server_dat(
+    profile: String,
+    name: String,
+    ip: String,
+    auto_add: Option<bool>,
+    replaces: Option<Vec<engine::ServerEntry>>,
+) -> Result<(), String> {
+    engine::pin_server_dat(&profile, &name, &ip, auto_add.unwrap_or(false), &replaces.unwrap_or_default())
 }
 
 #[tauri::command(async)]
-pub fn unpin_server_dat(profile: String, ips: Vec<String>) -> Result<(), String> {
-    engine::unpin_server_dat(&profile, &ips)
+pub fn unpin_server_dat(profile: String, expired: Vec<engine::ServerEntry>) -> Result<(), String> {
+    engine::unpin_server_dat(&profile, &expired)
+}
+
+#[tauri::command(async)]
+pub fn unpin_paid_server_dat(profile: String, paid: Vec<engine::ServerEntry>) -> Result<(), String> {
+    engine::unpin_paid_server_dat(&profile, &paid)
 }
 
 /// The visuals set the player picked for this build: the Millida mod applies it on the next start.

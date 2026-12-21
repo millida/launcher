@@ -434,6 +434,23 @@ fn gpu_driver_vendor(frame: &str) -> Option<&'static str> {
         .map(|(vendor, _)| *vendor)
 }
 
+const HS_ERR_FRAME_SECTIONS: [&str; 2] = ["native frames:", "java frames:"];
+
+fn own_mod_in_native_stack(text: &str) -> bool {
+    let mut in_frames = false;
+    for line in text.lines() {
+        let low = line.trim().to_lowercase();
+        if HS_ERR_FRAME_SECTIONS.iter().any(|s| low.starts_with(s)) {
+            in_frames = true;
+        } else if low.is_empty() {
+            in_frames = false;
+        } else if in_frames && super::crashcause::OWN_MOD.packages.iter().any(|p| low.contains(p)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// True only when the injected skin mod is the one that failed: its code at the
 /// top of a real (not WARN) stack, its mixin, or the loader naming it.
 ///
@@ -685,7 +702,7 @@ const VIDEO_MEMORY_MARKERS: [&str; 3] = ["gpuoutofmemoryexception", "gl_out_of_m
 pub(crate) const VIDEO_MEMORY_REASON: &str = "Видеокарте не хватило своей памяти: игра просила больше, чем на ней есть. Оперативная память тут ни при чём, прибавлять её не нужно. Уменьши дальность прорисовки, убери тяжёлые ресурспаки и шейдеры и запусти игру снова.";
 
 fn video_memory_exhausted(low: &str) -> bool {
-    VIDEO_MEMORY_MARKERS.iter().any(|m| low.contains(m))
+    low.lines().any(|l| !l.contains("static final") && VIDEO_MEMORY_MARKERS.iter().any(|m| l.contains(m)))
 }
 
 const FROZEN_NVIDIA_REASON: &str = "Игра упала внутри драйвера видеокарты. Для этой видеокарты новых драйверов больше не выходит: установленный уже последний, и обновлять его бесполезно. Убери шейдеры, снизь настройки графики, а если это ноутбук — в настройках сборки переключи видеокарту.";
@@ -720,8 +737,9 @@ fn startup_finished(low: &str) -> bool {
 /// если игра до окна не дошла. Голое «glfw» есть в любом отчёте о вылете
 /// посреди игры: 112 из 344 «видеокарта не открыла окно» случились после
 /// десяти минут игры (25.09.2026).
-const WINDOW_FAILURE_MARKERS: [&str; 9] = [
+const WINDOW_FAILURE_MARKERS: [&str; 10] = [
     "failed to create window",
+    "could not create the display window",
     "pixel format",
     "no opengl",
     "glfw error 65542",
@@ -731,6 +749,8 @@ const WINDOW_FAILURE_MARKERS: [&str; 9] = [
     "failed to initialize glfw",
     "opengl version is not supported",
 ];
+
+const WINDOW_FAILURE_REASON: &str = "Игра не смогла открыть окно — дело в видеокарте или её драйвере. Обнови драйвер видеокарты.";
 
 fn window_failed(low: &str) -> bool {
     !startup_finished(low) && WINDOW_FAILURE_MARKERS.iter().any(|m| low.contains(m))
@@ -826,6 +846,16 @@ pub(crate) fn analyze_crash(game_dir: &Path, since: std::time::SystemTime) -> (S
     (v.reason, v.tail)
 }
 
+/// A resource pack made for 1.21.9+ (pack.mcmeta without pack_format) in an older game: the next
+/// launch switches it off (resourcepack_guard), so nothing else of the build is touched for it.
+const RESOURCE_PACK_REASON: &str = "Ресурспак сборки сделан для новой версии игры и не загружается. Перед следующим запуском лаунчер его выключит — запусти игру ещё раз.";
+
+/// The fatal cause is the game refusing a pack.mcmeta without pack_format. Read from the cause, not
+/// the whole log: a pack the game skipped with a warning is not why it stopped.
+fn unreadable_resource_pack(text: &str) -> bool {
+    super::crashcause::crash_cause(text).to_lowercase().contains("no key pack_format")
+}
+
 pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
     let low = text.to_lowercase();
     // "Problematic frame" is written by nothing but a JVM fatal-error log, so it
@@ -847,7 +877,9 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         kind,
         cause: super::crashcause::crash_cause(text),
     };
-    let (reason, kind): (&str, &'static str) = if auth_server_certificate_rejected(&low) {
+    let (reason, kind): (&str, &'static str) = if unreadable_resource_pack(text) {
+        (RESOURCE_PACK_REASON, "resourcepack")
+    } else if auth_server_certificate_rejected(&low) {
         ("Java этой сборки не доверяет сертификату сервера входа Millida, поэтому игра закрылась на старте. Чаще всего сертификат подменяет антивирус с проверкой защищённых соединений (Kaspersky, ESET, Dr.Web, AdGuard) — выключи в нём проверку HTTPS. Если на компьютере старая версия Java, поставь свежую кнопкой ниже.", "auth_cert")
     } else if system_memory_exhausted(&low) {
         (SYSTEM_MEMORY_REASON, "system_memory")
@@ -862,7 +894,9 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
     } else if gpu_vendor == Some("NVIDIA") && runs_on_frozen_nvidia(text) {
         let reason = if low.contains("using graphics backend vulkan") { FROZEN_NVIDIA_VULKAN_REASON } else { FROZEN_NVIDIA_REASON };
         return verdict(reason.to_string(), "gpu_legacy");
-    } else if let Some(vendor) = gpu_vendor {
+    } else if gpu_vendor == Some("") && window_failed(&low) {
+        (WINDOW_FAILURE_REASON, "gpu")
+    } else if let Some(vendor) = gpu_vendor.filter(|_| !own_mod_in_native_stack(text)) {
         let kind = if vendor == "AMD" { "amd_driver" } else { "gpu_driver" };
         return verdict(driver_crash_reason(vendor), kind);
     } else if fatal_jvm {
@@ -916,7 +950,7 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         let reason = if links_into_game(&line) { API_MISMATCH_GAME_REASON } else { API_MISMATCH_LIBRARY_REASON };
         (reason, "api_mismatch")
     } else if window_failed(&low) {
-        ("Игра не смогла открыть окно — дело в видеокарте или её драйвере. Обнови драйвер видеокарты.", "gpu")
+        (WINDOW_FAILURE_REASON, "gpu")
     } else if let Some((reason, kind)) = frequent_cause(&low) {
         (reason, kind)
     } else if text.trim().is_empty() {
@@ -2023,6 +2057,9 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             let verdict = crash_verdict(&log_text);
             let (mut reason, tail, mut kind) = (verdict.reason, verdict.tail, verdict.kind);
             let Blame { skin: skin_blamed, own: own_blamed, others } = crash_blame(&evidence, &log_text, &verdict.cause);
+            // A resource pack stopped the game: our mods in its stack only loaded it, and taking our
+            // cosmetics away for it fixed nothing (477 installs on 1.21.1 NeoForge in December).
+            let (skin_blamed, own_blamed) = if kind == "resourcepack" { (false, false) } else { (skin_blamed, own_blamed) };
             let java_damaged = (corrupted_class_library(&log_text) || runtime_data_missing(&log_text)) && java_replaceable(&early_java);
             if java_damaged {
                 let (repair_app, bin) = (app2.clone(), early_java.clone());
@@ -2101,6 +2138,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             }
             let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
             let cause = super::crashcause::scrub_cause(&verdict.cause, home.as_deref(), &crash_nick);
+            let stack = super::crashcause::scrub_cause(&super::crashcause::crash_stack(&log_text), home.as_deref(), &crash_nick);
             let exit = status.as_ref().map(super::earlyexit::exit_of).unwrap_or_default();
             let hs_text = evidence.iter().find(|(n, _)| *n == "hs_err_pid").map(|(_, t)| t.as_str());
             let native_frame = hs_text
@@ -2116,7 +2154,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             crate::background::emit_main(
                 &app2,
                 "game-crash",
-                diagnose(&pname, &reason, &tail, &log_text).classified(kind, cause).with_log_file(log_file)
+                diagnose(&pname, &reason, &tail, &log_text).classified(kind, cause).with_stack(stack).with_log_file(log_file)
                     .with_mod_jar(&own_mod_jar)
                     .with_exit(exit)
                     .with_run(elapsed, native_frame),
@@ -2203,6 +2241,21 @@ mod tests {
     }
 
     use super::*;
+
+    /// FreshLX in Avaloria (1.21.1 NeoForge, December 2026): the cause is the pack, not the mods in its stack.
+    #[test]
+    fn a_resource_pack_for_newer_versions_is_its_own_crash() {
+        let log = "[12:00:00] [Render thread/ERROR] [minecraft/Minecraft]: Unreported exception\n\
+            com.google.gson.JsonParseException: No key pack_format in MapLike[{\"description\":\"§a■ 1.9.2 : All Extensions§8\\n■ By FreshLX\",\"min_format\":34}]\n\
+            \tat net.minecraft.server.packs.metadata.pack.PackMetadataSection.lambda$static$0(PackMetadataSection.java:20)\n\
+            \tat net.millida.mod.hud.ResourceReload.apply(ResourceReload.java:12)\n";
+        let v = crash_verdict(log);
+        assert_eq!(v.kind, "resourcepack", "{}", v.reason);
+        assert_eq!(v.reason, RESOURCE_PACK_REASON);
+        let skipped = "[12:00:00] [Worker/WARN]: Failed to read pack: No key pack_format in MapLike[{}]\n\
+            java.lang.OutOfMemoryError: Java heap space\n";
+        assert_ne!(crash_verdict(skipped).kind, "resourcepack", "a pack skipped with a warning is not why the game stopped");
+    }
 
     #[test]
     fn changing_the_gpu_keeps_a_confirmed_driver_crash_diagnosis() {
@@ -2839,6 +2892,18 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
     }
 
     #[test]
+    fn a_gl_constant_in_a_jvm_dump_is_not_a_video_memory_verdict() {
+        let log = "[Client thread/ERROR] [Angelica]: FATAL: Angelica requires an OpenGL 3.3 core profile context and could not create one. Last error: Could not create the Display window: Could not create GLES window surface.\n\
+                   # A fatal error has been detected by the Java Runtime Environment:\n\
+                   # Problematic frame:\n\
+                   # C  [liblwjgl_opengl.so+0xa34c]  Java_org_lwjgl_opengl_GL11C_nglGetIntegerv__IJ+0xc\n\
+                    - public static final 'GL_OUT_OF_MEMORY' 'I' @336  1285 (0x00000505)";
+        let v = crash_verdict(log);
+        assert_ne!(v.kind, "gpu_memory", "{}", v.reason);
+        assert_eq!(v.kind, "gpu", "{}", v.reason);
+    }
+
+    #[test]
     fn heap_verdict_needs_the_jvm_own_words() {
         let cases: &[(&str, bool, &str)] = &[
             (
@@ -3331,6 +3396,42 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_driver_crash_under_our_mod_frames_is_not_sent_to_the_driver() {
+        let hs_err = |frames: &str| {
+            format!(
+                "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n\
+                 #  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ff9a1b2c3d4, pid=4242, tid=777\n#\n\
+                 # Problematic frame:\n# C  [amdvlk64.dll+0x5c3d4]\n#\n\n\
+                 Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)\n\
+                 C  [amdvlk64.dll+0x5c3d4]\n{frames}\n\n\
+                 siginfo: EXCEPTION_ACCESS_VIOLATION (0xc0000005), reading address 0x0000000000000000\n"
+            )
+        };
+        let warn = "[Render thread/WARN] [net.millida.mod.net.SkinFetch/]: Could not fetch skin\n";
+        let cases: [(String, &str, &str); 3] = [
+            (
+                hs_err("J 18342 c2 net.millida.mod.menu.MenuWorld.render(Lcom/mojang/blaze3d/vertex/PoseStack;F)V (412 bytes)\nj  net.millida.mod.menu.MenuBackdrop.draw()V+31"),
+                "jvm_fatal",
+                "вылет шёл из кода нашего мода: совет обновить драйвер AMD отправлял игрока чинить не то",
+            ),
+            (
+                hs_err("j  net.minecraft.client.renderer.GameRenderer.render(FJZ)V+120"),
+                "amd_driver",
+                "без наших кадров вылет в драйвере по-прежнему читается как драйвер",
+            ),
+            (
+                format!("{warn}{}", hs_err("j  net.minecraft.client.renderer.GameRenderer.render(FJZ)V+120")),
+                "amd_driver",
+                "наш мод в обычном логе — свидетель, а не участник вылета",
+            ),
+        ];
+        for (text, kind, why) in cases {
+            let v = crash_verdict(&text);
+            assert_eq!(v.kind, kind, "{why}; причина: {}", v.reason);
+        }
     }
 
     #[test]

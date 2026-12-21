@@ -196,6 +196,7 @@ pub(crate) fn broken_runtime(log: &str) -> bool {
         "error loading: ",
         "java/lang/noclassdeffounderror: java/lang/object",
         "failed setting boot class path",
+        "error in opening jar file",
     ]
     .iter()
     .any(|m| low.contains(m))
@@ -438,6 +439,10 @@ mod tests {
     #[test]
     fn broken_runtime_is_recognised() {
         assert!(broken_runtime("Error: could not find java.dll\nError: Could not find Java SE Runtime Environment."));
+        assert!(
+            broken_runtime("Error occurred during initialization of VM\njava/lang/ClassNotFoundException: error in opening JAR file <Zip file open error> C:\\Users\\User\\AppData\\Roaming\\net.millida.launcher\\java\\8\\lib\\rt.jar"),
+            "Java 8 that cannot open its own rt.jar is reinstalled, not shown as an unknown early exit"
+        );
         assert!(!broken_runtime("Unrecognized option: -p"));
     }
 

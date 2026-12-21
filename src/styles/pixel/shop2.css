@@ -117,6 +117,8 @@
 /* Запасная картинка: плоские превью вещей (3D не вышло). */
 .sv-fb { position: absolute; inset: 0; z-index: 2; display: grid; gap: 8px; padding: 14%; place-items: center; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sv-fb.n1 { grid-template-columns: 1fr; padding: 18%; }
+.sv-stage > .sv-fb { inset: 14%; padding: 0; }
+.sv-stage > .sv-fb.n1 { inset: 18%; }
 .sv-fb-i { display: grid; place-items: center; width: 100%; height: 100%; background: color-mix(in srgb, var(--sh-tone) 18%, transparent); --px-n: 5px; clip-path: var(--px-5); }
 .sv-fb-i .px-thumb, .sv-fb-i .px-thumb img { max-width: 100%; max-height: 100%; }
 
@@ -379,14 +381,15 @@
   position: relative; display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; align-items: center; gap: 12px;
   padding: 10px 12px; text-align: left; background: var(--m-surface-2); color: inherit; --px-n: 10px; clip-path: var(--px-10);
 }
-.pp-opt.is-rec { background: color-mix(in srgb, var(--m-accent) 18%, var(--m-surface-2)); }
+.pp-opt.is-rec { padding-top: 26px; background: color-mix(in srgb, var(--m-accent) 18%, var(--m-surface-2)); }
 .pp-opt:disabled { opacity: 0.55; }
 .pp-rec-tag {
-  position: absolute; top: -9px; left: 12px; z-index: 2; padding: 2px 8px; font-size: 11px; font-weight: 900;
+  position: absolute; top: 0; left: 12px; z-index: 2; padding: 2px 8px; font-size: 11px; font-weight: 900;
   background: var(--m-accent); color: var(--px-on-accent); --px-n: 4px; clip-path: var(--px-4);
 }
 .pp-opt-art { position: relative; display: grid; place-items: center; }
 .pp-opt-art .pk-art img { width: 52px; height: 52px; }
+.pp-opt-art .pk-pct { top: -2px; left: -2px; padding: 1px 5px; font-size: 10px; }
 .pp-opt-mid { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pp-opt-n { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .pp-left { font-size: 12px; font-weight: 700; color: color-mix(in srgb, var(--m-fg) 72%, transparent); }
