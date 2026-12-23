@@ -4,10 +4,10 @@
   "files": [
     {
       "name": "MillidaLauncherSetup.exe",
-      "sha256": "2c09bf046fad66116614af1dfa535fc9894d4b6038e11adb448c723da0a49429",
+      "sha256": "7a03c3d8433ff3f48a33df697b2494cd52a7c358a814db3e73e470c66e9ce26c",
       "signed": "authenticode",
       "signer": "Roman Babaskin (Certum)",
-      "built": "GitHub Actions, setup-v3 (MillidaLauncherSetup-signed.exe), 13.11.2026"
+      "built": "GitHub Actions, setup-v4 (MillidaLauncherSetup-signed.exe), 23.12.2026"
     },
     {
       "name": "Millida-Launcher-aarch64.dmg",
