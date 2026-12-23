@@ -85,23 +85,37 @@ pub fn remove_server(profile: &str, ip: &str) -> Result<Vec<ServerEntry>, String
 
 /// Pins a server to the first slot of the in-game servers.dat list, keeping the
 /// player's other entries and creating the file when missing.
-pub fn pin_server_dat(profile: &str, name: &str, ip: &str, auto_add: bool) -> Result<(), String> {
+pub fn pin_server_dat(profile: &str, name: &str, ip: &str, auto_add: bool, replaces: &[ServerEntry]) -> Result<(), String> {
     if ip.trim().is_empty() { return Ok(()); }
     let path = profile_dir(profile).join("servers.dat");
     let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load_server_file(&path)?.unwrap_or_default();
-    pin_record(&mut list, name, ip, auto_add)?;
+    pin_record(&mut list, name, ip, auto_add, &server_records(replaces))?;
     write_bytes_atomic(&path, &write_servers(&list)?)
 }
 
-pub fn unpin_server_dat(profile: &str, ips: &[String]) -> Result<(), String> {
-    if ips.is_empty() { return Ok(()); }
+fn server_records(entries: &[ServerEntry]) -> Vec<ServerRecord> {
+    entries.iter().map(|e| ServerRecord::new(&e.name, &e.ip)).collect()
+}
+
+pub fn unpin_server_dat(profile: &str, expired: &[ServerEntry]) -> Result<(), String> {
+    if expired.is_empty() { return Ok(()); }
     let path = profile_dir(profile).join("servers.dat");
     let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut list) = load_server_file(&path)? else { return Ok(()) };
     if list.is_empty() { return Ok(()); }
     let before = list.len();
-    expire_records(&mut list, ips);
+    expire_records(&mut list, &server_records(expired));
+    if list.len() == before { return Ok(()); }
+    write_bytes_atomic(&path, &write_servers(&list)?)
+}
+
+pub fn unpin_paid_server_dat(profile: &str, paid: &[ServerEntry]) -> Result<(), String> {
+    let path = profile_dir(profile).join("servers.dat");
+    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut list) = load_server_file(&path)? else { return Ok(()) };
+    let before = list.len();
+    drop_paid_records(&mut list, &server_records(paid));
     if list.len() == before { return Ok(()); }
     write_bytes_atomic(&path, &write_servers(&list)?)
 }

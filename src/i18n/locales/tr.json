@@ -877,6 +877,7 @@
   "Выйти": "Çıkış yap",
   "Выйти из «{name}»?": "“{name}” grubundan ayrılsın mı?",
   "Выйти из аккаунта": "Hesaptan çıkış yap",
+  "Выйти из аккаунта {name}": "{name} hesabından çıkış yap",
   "Выйти из аккаунта «{nick}»?": "“{nick}” hesabından çıkış yapılsın mı?",
   "Выйти из группы": "Gruptan ayrıl",
   "Выйти из пати": "Gruptan ayrıl",
@@ -6607,6 +6608,7 @@
   "Версия FTB": "FTB sürümü",
   "{from} → {to}": "{from} → {to}",
   "Закрой игру, чтобы обновить": "Güncellemek için oyunu kapat",
+  "Закрой игру, чтобы переключить": "Değiştirmek için oyunu kapat",
   "Ключ запуска сборки": "Mod paketi başlatma anahtarı",
   "Нет связи с Millida: {hint}": "Millida'ya bağlantı yok: {hint}",
   "У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN": "Partinin sunucusu yok: herkes kendi dünyasında olacak. Bir sunucu seç ya da dünyanı LAN'a aç",
@@ -7601,5 +7603,7 @@
   "Голосовой чат": "Sesli sohbet",
   "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Modun sürüm açıklamasında hata var — Forge onu yüklemez. Modu kapat ya da yazarın düzeltmesini bekle",
   "Мод Millida · {0}%": "Millida modu · %{0}",
-  "Мод Millida · подключаемся": "Millida modu · bağlanılıyor"
+  "Мод Millida · подключаемся": "Millida modu · bağlanılıyor",
+  "Деньги на кошельке": "Para cüzdanda",
+  "{sum} ждут на балансе Millida — пакет уже недоступен": "{sum} Millida bakiyende bekliyor — paket artık mevcut değil"
 }

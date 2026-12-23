@@ -2775,6 +2775,7 @@
   "Активный аккаунт: {nick}": "Active account: {nick}",
   "Вход по лицензии слетел — подтверди аккаунт Microsoft заново": "Your licensed sign-in has expired. Confirm your Microsoft account again",
   "Выйти из аккаунта": "Sign out of account",
+  "Выйти из аккаунта {name}": "Sign out of {name}",
   "Выйти из аккаунта «{nick}»?": "Sign out of “{nick}”?",
   "Выйти": "Sign out",
   "Пока нет аккаунтов": "No accounts yet",
@@ -6626,6 +6627,7 @@
   "Версия FTB": "FTB version",
   "{from} → {to}": "{from} → {to}",
   "Закрой игру, чтобы обновить": "Close the game to update",
+  "Закрой игру, чтобы переключить": "Close the game to switch it",
   "Ключ запуска сборки": "Modpack launch key",
   "Нет связи с Millida: {hint}": "No connection to Millida: {hint}",
   "У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN": "The party has no server: everyone will end up in their own world. Pick a server or open your world to LAN",
@@ -7604,5 +7606,7 @@
   "Голосовой чат": "Voice chat",
   "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "The mod's version info has an error — Forge will not load it. Turn the mod off or wait for the author to fix it",
   "Мод Millida · {0}%": "Millida mod · {0}%",
-  "Мод Millida · подключаемся": "Millida mod · connecting"
+  "Мод Millida · подключаемся": "Millida mod · connecting",
+  "Деньги на кошельке": "Money in your wallet",
+  "{sum} ждут на балансе Millida — пакет уже недоступен": "{sum} waiting on your Millida balance — the pack is no longer available"
 }

@@ -212,7 +212,14 @@ export function reconnectFloorMs(random: () => number = Math.random): number {
  * Every failed attempt doubles the socket client's window, so a few failures during a short network drop put the next
  * try anywhere up to this ceiling: it bounds how long a launcher stays offline after the network is back.
  */
-export const RECONNECT_CEILING_MS = 30_000
+export const RECONNECT_CEILING_MS = 300_000
+
+export const STABLE_LINK_MS = 60_000
+
+export function downSinceOnDrop(downSince: number | null, connectedAt: number | null, now: number): number {
+  if (connectedAt !== null && now - connectedAt >= STABLE_LINK_MS) return now
+  return downSince ?? now
+}
 
 /**
  * A socket still down this long after the drop is an outage, not a blip: the launcher stops retrying every half minute

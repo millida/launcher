@@ -9,6 +9,7 @@ import type { UnlistenFn } from '../ipc/tauri'
 import type { LaunchAuth } from '../ipc/commands'
 import { api, hasMillidaAccount } from './api'
 import { pinAutoAdd } from './autoadd'
+import { readHostPin } from './hostPin'
 import { VISUALS_PRESET_ON, handVisualsPreset } from './visualsPreset'
 import { joinPageUrl } from './invite'
 import { beatKey, beatStatus, presenceBeatDue } from './presence'
@@ -545,12 +546,8 @@ function pinJoinedServer(profile: string, server: string | null, serverName?: st
 export function pinHostServer(profile: string) {
   if (!hasTauri() || !profile) return
   if (isNativeGame(useProfiles.getState().profiles.find((p) => p.name === profile))) return
-  try {
-    const raw = localStorage.getItem('m-host-pin')
-    if (!raw) return
-    const { name, addr } = JSON.parse(raw) as { name?: string; addr?: string }
-    if (addr) void pinServerDat(profile, name || t('Мой сервер'), addr).catch(() => {})
-  } catch {}
+  const pin = readHostPin()
+  if (pin) void pinServerDat(profile, pin.name || t('Мой сервер'), pin.addr, false, pin.was).catch(() => {})
 }
 
 /*

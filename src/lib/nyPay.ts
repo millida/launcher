@@ -4,6 +4,7 @@ import { openPaymentUrl } from './openPayment'
 import { isPaymentUrl, isSbpQrUrl } from './payHosts'
 import { closePayQr, usePayQr } from './payQr'
 import { usdCentsCoveringKopecks } from './money'
+import { refreshMoney } from './useMoney'
 
 /**
  * Оплата одним шагом (разбор денег 29.11.2026, docs/NEW-YEAR-2026-API.md, раздел 12).
@@ -20,6 +21,8 @@ export interface PayState {
   paid: boolean
   done: boolean
   failed: boolean
+  /** Оплата прошла, пакет недоступен: деньги на кошельке. */
+  wallet?: boolean
 }
 
 const MIN_TOPUP_KOPECKS = 10_000
@@ -105,7 +108,13 @@ export function watchPay(topupId: string, onDone: () => void, onFail: () => void
     busy = true
     void payState(topupId)
       .then((s) => {
-        if (s.done) {
+        if (s.wallet) {
+          end()
+          const sum = usePayQr.getState().spec?.amountKopecks ?? 0
+          closePayQr(topupId)
+          usePayQr.getState().showWallet(sum)
+          void refreshMoney()
+        } else if (s.done) {
           end()
           closePayQr(topupId)
           onDone()

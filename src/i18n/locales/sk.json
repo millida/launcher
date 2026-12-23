@@ -1064,6 +1064,7 @@
   "Выйти": "Odhlásiť sa",
   "Выйти из «{name}»?": "Opustiť „{name}“?",
   "Выйти из аккаунта": "Odhlásiť účet",
+  "Выйти из аккаунта {name}": "Odhlásiť účet {name}",
   "Выйти из аккаунта «{nick}»?": "Odhlásiť „{nick}“?",
   "Выйти из группы": "Opustiť skupinu",
   "Выйти из команды сервера «{name}»? Он пропадёт из лаунчера, вернуть может только владелец.": "Opustiť tím «{name}»? Zmizne z launcheru; vrátiť ťa môže len majiteľ.",
@@ -6607,6 +6608,7 @@
   "Версия FTB": "Verzia FTB",
   "{from} → {to}": "{from} → {to}",
   "Закрой игру, чтобы обновить": "Zavri hru, aby si mohol aktualizovať",
+  "Закрой игру, чтобы переключить": "Zavri hru, aby si mohol prepnúť",
   "Ключ запуска сборки": "Kľúč na spustenie modpacku",
   "Нет связи с Millida: {hint}": "Žiadne pripojenie k Millida: {hint}",
   "У пати нет сервера: каждый окажется в своём мире. Выбери сервер или открой мир по LAN": "Párty nemá server: každý skončí vo svojom svete. Vyber server alebo otvor svet cez LAN",
@@ -7601,5 +7603,7 @@
   "Голосовой чат": "Hlasový chat",
   "У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора": "Popis verzií modu obsahuje chybu — Forge ho nenačíta. Vypni mod alebo počkaj na opravu od autora",
   "Мод Millida · {0}%": "Mód Millida · {0} %",
-  "Мод Millida · подключаемся": "Mód Millida · pripájanie"
+  "Мод Millida · подключаемся": "Mód Millida · pripájanie",
+  "Деньги на кошельке": "Peniaze v peňaženke",
+  "{sum} ждут на балансе Millida — пакет уже недоступен": "{sum} čaká na zostatku Millida — balík už nie je dostupný"
 }

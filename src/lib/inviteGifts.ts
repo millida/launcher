@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { t } from '../i18n'
 /// Подарки приглашённому: плитки в онбординге и на вкладке «Пригласить».
 export interface InviteeGift {
@@ -26,3 +27,5 @@ export function inviteeGifts(from?: { shards?: number | null; rubies?: number | 
         : []
   return [...money, CHEST, PLUS]
 }
+
+export const giftColumns = (gifts: readonly InviteeGift[]): CSSProperties => ({ '--gifts': gifts.length }) as CSSProperties
