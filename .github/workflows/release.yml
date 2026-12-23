@@ -332,6 +332,8 @@ jobs:
             mkdir -p "$unpacked"
             (cd "$unpacked" && env -u APPIMAGE_EXTRACT_AND_RUN "$image" --appimage-extract > /dev/null)
             find "$unpacked/squashfs-root/usr/lib" -maxdepth 1 -name 'libwayland-*.so*' -delete
+            find "$unpacked/squashfs-root/usr/lib" \( -name 'libgstwebrtc.so' -o -name 'libnice.so*' -o -name 'libgupnp-*.so*' -o -name 'libgssdp-*.so*' -o -name 'libsoup-2.4.so*' \) -delete
+            sed -i 's|^this_dir=.*|&\nexport APPDIR="${APPDIR:-$this_dir}"|' "$unpacked/squashfs-root/AppRun"
             # The extracted root comes out 0700 and appimagetool refuses to pack a directory other users cannot read.
             chmod -R a+rX "$unpacked/squashfs-root"
             rm "$image"
@@ -345,6 +347,14 @@ jobs:
             fi
             if find "$unpacked/squashfs-root" -name 'libwayland-*.so*' | grep -q .; then
               echo "::error::$image still carries its own libwayland"
+              exit 1
+            fi
+            if find "$unpacked/squashfs-root" -name 'libsoup-2.4.so*' | grep -q .; then
+              echo "::error::$image carries libsoup2 next to the libsoup3 of WebKit"
+              exit 1
+            fi
+            if ! grep -q '^export APPDIR=' "$unpacked/squashfs-root/AppRun"; then
+              echo "::error::$image does not set APPDIR when it runs unpacked"
               exit 1
             fi
             rm -rf "$unpacked"
