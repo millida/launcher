@@ -96,7 +96,10 @@ import { loadShowcase, showcaseSkinUrl, type ShowcaseCard, type ShowcaseKind } f
 import { ShopFeed, ShopOverlays, useShop } from '../components/shop/ShopKit'
 import '../styles/pixel/shop2.css'
 import '../styles/pixel/sets.css'
-import { buyCosmetic, buySet, quoteWardrobe, loadBalance, loadEconomyProgress, loadInventory, loadSets, tierPct, type SetColorwayView, type SetView } from '../lib/rubies'
+import { buyCosmetic, buySet, FRAGMENTS_CHANGED, quoteWardrobe, loadBalance, loadEconomyProgress, loadInventory, loadSets, tierPct, type FragmentCard, type SetColorwayView, type SetView } from '../lib/rubies'
+import { useFragmentCards } from '../lib/fragmentCards'
+import { refreshMoney } from '../lib/useMoney'
+import { topUpFragments, topUpPaysOff } from '../components/shop/topUp'
 import { achievementNote, achievementSources } from '../lib/achievementSource'
 import { usePlus } from '../state/plus'
 import { onRealtime } from '../lib/realtime'
@@ -104,7 +107,7 @@ import { useVariantPreview } from '../lib/variantArt'
 import { uiConfirm } from '../state/confirm'
 import { watchPlusPurchase } from '../state/plusWatch'
 import { PlusCelebration } from '../components/PlusCelebration'
-import { useWearIntent, type SetOffer } from '../state/wearIntent'
+import { useWearIntent, wearNow, type SetOffer } from '../state/wearIntent'
 import { SectionBar } from '../components/character/Sections'
 import type { Section } from '../components/character/Sections'
 import { ItemGrid, ItemTile } from '../components/character/ItemTile'
@@ -1235,9 +1238,60 @@ export function Skins({ on }: { on: boolean }) {
     })
   }, [cosmetics])
 
+  const fragCards = useFragmentCards()
+  const [wholePrices, setWholePrices] = useState<ReadonlyMap<string, number | null>>(new Map())
+  const startedFitting = fitting.filter((c) => fragCards.has(c.id)).map((c) => c.id).join(',')
+  useEffect(() => {
+    if (!startedFitting || !hasMillidaAccount()) return
+    let live = true
+    quoteWardrobe(startedFitting.split(','))
+      .then((prices) => live && setWholePrices(prices))
+      .catch((e) => console.warn('[wardrobe] quote', e))
+    return () => {
+      live = false
+    }
+  }, [startedFitting, fragCards, shopTier, cosmeticOwned])
+  const wholePriceOf = (c: CosmeticItem) => (wholePrices.has(c.id) ? wholePrices.get(c.id) : priceFor(c, tierPct(shopTier)))
+  const topUpOf = (c: CosmeticItem): (FragmentCard & { topUp: number }) | undefined => {
+    if (!cosmeticLocked(c) || c.caseOnly || c.calendar) return undefined
+    const f = fragCards.get(c.id)
+    if (!f || !f.topUp || f.topUp <= 0 || f.buyable === false || f.have >= f.need) return undefined
+    return topUpPaysOff(f.topUp, onSale(c) ? wholePriceOf(c) : null) ? { ...f, topUp: f.topUp } : undefined
+  }
+  const topUpPiece = async (id: string) => {
+    const item = fitting.find((c) => c.id === id)
+    const f = item ? topUpOf(item) : undefined
+    if (!item || !f || cosmeticBusy) return
+    if (!hasMillidaAccount()) return showLogin()
+    setCosmeticBusy('fitting')
+    try {
+      if (onSale(item)) {
+        const quoted = await quoteWardrobe([id]).catch(() => null)
+        if (!quoted) {
+          showToast(t('Не удалось узнать цену, попробуй ещё раз'), 'error')
+          return
+        }
+        if (!topUpPaysOff(f.topUp, quoted.get(id))) {
+          setWholePrices((now) => new Map([...now, ...quoted]))
+          await buyFitting([item])
+          return
+        }
+      }
+      const res = await topUpFragments({ code: item.id, name: item.name }, f.topUp, { have: f.have, need: f.need }, { from: 'wardrobe', balance: rubies })
+      if (!res) return
+      setRubies(res.balance)
+      void refreshMoney()
+      setCosmeticOwned((now) => Array.from(new Set(now.concat(item.id))))
+      window.dispatchEvent(new Event(FRAGMENTS_CHANGED))
+      showToast(t('{name} собрана', { name: item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearNow([{ code: item.id }]) })
+    } finally {
+      setCosmeticBusy('')
+    }
+  }
+
   /** Что из примеренного придётся купить и сколько это стоит. */
-  const fittingBill = fitting.filter((c) => cosmeticLocked(c) && onSale(c))
-  const fittingTotal = fittingBill.reduce((sum, c) => sum + priceFor(c, tierPct(shopTier)), 0)
+  const fittingBill = fitting.filter((c) => cosmeticLocked(c) && onSale(c) && !topUpOf(c))
+  const fittingTotal = fittingBill.reduce((sum, c) => sum + (wholePriceOf(c) ?? priceFor(c, tierPct(shopTier))), 0)
 
   /**
    * Купить весь сет разом — и сразу надеть. Покупаем по одной вещи: сервер
@@ -1248,8 +1302,7 @@ export function Skins({ on }: { on: boolean }) {
    * после покупки оставалась «закрытой» до ответа /cosmetics/owned, и «Надеть»
    * молча ничего не делало (владелец 24.09.2026).
    */
-  const buyFitting = async () => {
-    const wanted = fittingBill
+  const buyFitting = async (wanted: CosmeticItem[] = fittingBill) => {
     if (!wanted.length || cosmeticBusy) return
     // Цена каждой вещи — от службы (shop/quote): ровно её она примет в expect. Скидки PLUS,
     // фрагменты и уже купленную расцветку считает она; формула priceFor здесь разошлась бы.
@@ -3389,6 +3442,7 @@ export function Skins({ on }: { on: boolean }) {
         plus={locked && c.access === 'PLUS'}
         priceRubies={shown}
         priceWas={base && shown !== base ? base : undefined}
+        topUp={topUpOf(c)?.topUp}
         note={locked ? earnedNote(c, achSources) : giftLabels[c.id] ?? (c.baseId ? giftLabels[c.baseId] : undefined)}
         on={worn.some((w) => w.id === c.id)}
         trying={fitting.some((f) => f.id === c.id)}
@@ -3735,7 +3789,8 @@ export function Skins({ on }: { on: boolean }) {
                 id: item.id,
                 name: item.name,
                 art: <CosmeticArt item={item} height={54} />,
-                price: locked && onSale(item) ? item.priceRubies : undefined,
+                price: locked && onSale(item) ? wholePrices.get(item.id) ?? item.priceRubies : undefined,
+                topUp: topUpOf(item)?.topUp,
                 note: locked ? earnedNote(item, achSources) : undefined,
                 plus: locked && item.access === 'PLUS',
                 loading: fitLoading.includes(item.id),
@@ -3766,6 +3821,7 @@ export function Skins({ on }: { on: boolean }) {
             onClear={() => setFitting([])}
             onBuy={() => (!hasMillidaAccount() ? showLogin() : void buyFitting())}
             onTopUp={() => setScreen('rubies')}
+            onTopUpPiece={(id) => void topUpPiece(id)}
             onWear={() => void wearFitting()}
             offer={
               setOffer

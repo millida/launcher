@@ -488,6 +488,7 @@ pub fn run() {
             commands::bedrock::bedrock_ownership,
             commands::content::install_mod,
             commands::content::millida_mod_state,
+            commands::content::millida_mod_fits,
             commands::content::millida_mod_install,
             commands::content::lift_millida_mod_quarantine,
             commands::content::millida_mod_enabled,

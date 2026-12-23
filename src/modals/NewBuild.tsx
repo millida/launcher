@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon'
 import { Select } from '../components/Select'
 import { BuildIcon, IconPicker } from '../components/playhub/BuildIcon'
 import { hasTauri } from '../ipc/tauri'
-import { applyBuildTemplate, createProfile, deleteBuildTemplate, horizonStateFor, listBuildTemplates, setFpsBoost, setHorizon } from '../ipc/commands'
+import { applyBuildTemplate, createProfile, deleteBuildTemplate, horizonStateFor, listBuildTemplates, millidaModFits, setFpsBoost, setHorizon } from '../ipc/commands'
 import type { BuildTemplate, HorizonState } from '../ipc/commands'
 import { apiErrorText } from '../lib/apiError'
 import '../styles/pixel/build-extras.css'
@@ -51,6 +51,22 @@ const DEFAULT_LOADER: LoaderId = 'fabric'
 /** Буст FPS ставит ядро (engine/game/fpsboost.rs) — моды есть под Fabric, Forge, NeoForge и Quilt. */
 const FPS_LOADERS: LoaderId[] = ['fabric', 'forge', 'neoforge', 'quilt']
 
+function useModFits(version: string, loader: LoaderId, active: boolean): boolean | null {
+  const key = loader + ' ' + version
+  const [fits, setFits] = useState<{ key: string; ok: boolean } | null>(null)
+  useEffect(() => {
+    if (!active || !version || loader === 'vanilla' || !hasTauri()) return
+    let alive = true
+    millidaModFits(version, loader)
+      .then((ok) => alive && setFits({ key, ok }))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [key, version, loader, active])
+  return fits?.key === key ? fits.ok : null
+}
+
 const asLoader = (v?: string | null): LoaderId =>
   v === 'vanilla' || v === 'fabric' || v === 'quilt' || v === 'forge' || v === 'neoforge' || v === 'legacyfabric' ? v : DEFAULT_LOADER
 
@@ -84,6 +100,8 @@ export function NewBuildModal() {
   const verKind = kindOf.get(ver) || 'release'
   const blocks = useLoaderBlocks(ver, verKind, modal.open)
   const lb = useLoaderBuilds(loader, ver, modal.open && !blocks[loader])
+  const fabricFits = useModFits(ver, 'fabric', modal.open && !rust)
+  const modFits = useModFits(ver, loader, modal.open && !rust)
   const [rustSt, setRustSt] = useState<HorizonState | null>(null)
   useEffect(() => {
     setRustSt(null)
@@ -376,7 +394,7 @@ export function NewBuildModal() {
                 >
                   <img src={l.logo} alt="" draggable={false} />
                   <b>{l.label}</b>
-                  <span>{why || (l.sub ? t(l.sub) : '')}</span>
+                  <span>{why || (l.sub && !(l.id === 'fabric' && fabricFits === false) ? t(l.sub) : '')}</span>
                 </button>
               )
             })}
@@ -459,6 +477,12 @@ export function NewBuildModal() {
               {!shown.length ? <span className="nb2-none">{t('Нет такой версии')}</span> : null}
             </div>
           )}
+          {!rust && modFits === false ? (
+            <p className="nb2-nomod">
+              <Icon id="i-alert" />
+              <span>{t('Под эту версию игры мода Millida пока нет: скин и плащ будут видны, а одежда и эмоции нет')}</span>
+            </p>
+          ) : null}
         </div>
 
         <div className="nb2-opts">

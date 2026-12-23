@@ -6,6 +6,7 @@ export type ErrorKind =
   | 'cancelled'
   | 'disk_full'
   | 'access_denied'
+  | 'game_dir_bang'
   | 'java_start'
   | 'java_download'
   | 'java_install'
@@ -31,6 +32,7 @@ const RULES: Array<[ErrorKind, RegExp]> = [
   ['cancelled', /отмен[аеиё]н|отменил|cancell?ed|aborted by user/i],
   ['disk_full', /os error (?:112|28)\b|недостаточно места|no space left|not enough space|disk (?:is )?full|ENOSPC/i],
   ['access_denied', /os error (?:5|13|1|32)\)|отказано в доступе|access is denied|permission denied|operation not permitted|EACCES|EPERM|процесс не может получить доступ/i],
+  ['game_dir_bang', /в пути к которой есть «!»/i],
   ['java_start', /запуск java|could not find java\.dll|could not find java se runtime|failed to start java|java не запустилась/i],
   ['java_download', /(?:скачать|загрузить|download(?:ing)?) java|adoptium|temurin|azul|zulu/i],
   ['java_install', /установ\S* java|java install|распаков\S* java|os error (?:145|66)\b|папка не пуста|directory not empty/i],

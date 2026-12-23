@@ -122,7 +122,7 @@ pub(crate) async fn versions_by_hash_checked(hashes: &[String]) -> Result<HashMa
     Ok(out)
 }
 
-async fn projects_by_id(ids: &[String]) -> HashMap<String, Value> {
+pub(crate) async fn projects_by_id(ids: &[String]) -> HashMap<String, Value> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(50) {
         let list = serde_json::to_string(&chunk.to_vec()).unwrap_or_else(|_| "[]".into());

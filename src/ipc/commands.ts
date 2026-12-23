@@ -1940,6 +1940,7 @@ export interface MillidaModState {
 }
 
 export const millidaModState = (profile: string) => invoke<MillidaModState>('millida_mod_state', { profile })
+export const millidaModFits = (version: string, loader: string) => invoke<boolean>('millida_mod_fits', { version, loader })
 export const millidaModInstall = (profile: string) => invoke<MillidaModState>('millida_mod_install', { profile })
 export const millidaModEnabled = () => invoke<boolean>('millida_mod_enabled')
 export const setMillidaModEnabled = (on: boolean) => invoke<void>('set_millida_mod_enabled', { on })

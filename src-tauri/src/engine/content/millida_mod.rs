@@ -283,6 +283,18 @@ pub async fn millida_mod_state(profile: String) -> Result<MillidaModState, Strin
     mod_state(profile, ManifestSource::Fresh).await
 }
 
+pub async fn millida_mod_fits(version: String, loader: String) -> Result<bool, String> {
+    if loader == "vanilla" || is_prerelease(&version) {
+        return Ok(false);
+    }
+    let manifest = manifest(ManifestSource::Launch).await?;
+    Ok(variants_fit(&manifest, &version, &loader))
+}
+
+fn variants_fit(manifest: &Value, game_version: &str, loader: &str) -> bool {
+    manifest["variants"].as_array().is_some_and(|variants| variants.iter().any(|v| variant_fits(v, game_version, loader)))
+}
+
 async fn mod_state(profile: String, source: ManifestSource) -> Result<MillidaModState, String> {
     let Some(entry) = profile_of(&profile) else {
         return Err("Сборка не найдена".into());
@@ -2337,6 +2349,20 @@ mod tests {
         assert!(variant_fits(&variant, "1.21.11", "neoforge"), "открытый диапазон берёт свою версию");
         assert!(variant_fits(&variant, "1.21.20", "neoforge"), "и всё, что новее");
         assert!(!variant_fits(&variant, "1.21.9", "neoforge"), "но не то, что старше");
+    }
+
+    #[test]
+    fn new_build_window_knows_a_version_without_the_mod() {
+        let manifest = json!({ "variants": [
+            { "loaders": ["fabric", "quilt"], "minecraft": { "from": "26.3", "to": "26.4" } },
+            { "loaders": ["forge"], "minecraft": { "from": "1.8", "to": "1.9" } }
+        ] });
+
+        assert!(variants_fit(&manifest, "26.3", "fabric"), "26.3 на Fabric получает мод");
+        assert!(!variants_fit(&manifest, "26.4", "fabric"), "под 26.4 варианта нет: окно новой сборки предупреждает");
+        assert!(!variants_fit(&manifest, "26.3", "neoforge"), "загрузчик без варианта не получает мод");
+        assert!(variants_fit(&manifest, "1.8.9", "forge"), "старая версия своего загрузчика подходит");
+        assert!(!variants_fit(&json!({}), "26.3", "fabric"), "список без вариантов не обещает мод");
     }
 
     /// Нумерация игры сменилась: после 1.21.11 идёт 26.1, и «26» обязано
