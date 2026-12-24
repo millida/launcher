@@ -1820,6 +1820,8 @@ export interface RamCheck {
   /** Memory bounds of a catalogue pack, 0 for no bound. */
   packMinMb: number
   packMaxMb: number
+  /** Сколько памяти нужно этой сборке каталога по телеметрии, 0 — нет в списке. */
+  packNeedMb?: number
 }
 
 export const ramCheck = (profile: string, requested: number) => invoke<RamCheck>('ram_check', { profile, requested })
@@ -1940,6 +1942,7 @@ export interface MillidaModState {
 }
 
 export const millidaModState = (profile: string) => invoke<MillidaModState>('millida_mod_state', { profile })
+export const millidaModFits = (version: string, loader: string) => invoke<boolean>('millida_mod_fits', { version, loader })
 export const millidaModInstall = (profile: string) => invoke<MillidaModState>('millida_mod_install', { profile })
 export const millidaModEnabled = () => invoke<boolean>('millida_mod_enabled')
 export const setMillidaModEnabled = (on: boolean) => invoke<void>('set_millida_mod_enabled', { on })

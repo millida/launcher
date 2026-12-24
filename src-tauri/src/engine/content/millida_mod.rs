@@ -283,6 +283,18 @@ pub async fn millida_mod_state(profile: String) -> Result<MillidaModState, Strin
     mod_state(profile, ManifestSource::Fresh).await
 }
 
+pub async fn millida_mod_fits(version: String, loader: String) -> Result<bool, String> {
+    if loader == "vanilla" || is_prerelease(&version) {
+        return Ok(false);
+    }
+    let manifest = manifest(ManifestSource::Launch).await?;
+    Ok(variants_fit(&manifest, &version, &loader))
+}
+
+fn variants_fit(manifest: &Value, game_version: &str, loader: &str) -> bool {
+    manifest["variants"].as_array().is_some_and(|variants| variants.iter().any(|v| variant_fits(v, game_version, loader)))
+}
+
 async fn mod_state(profile: String, source: ManifestSource) -> Result<MillidaModState, String> {
     let Some(entry) = profile_of(&profile) else {
         return Err("Сборка не найдена".into());
@@ -988,6 +1000,12 @@ fn file_is(path: &Path, want_sha256: &str) -> bool {
 
 /// Пометить версию как завалившую запуск и убрать её из сборки.
 pub fn quarantine_millida_mod(profile: &str, jar: &str) -> bool {
+    let sha = std::fs::read(profile_dir(profile).join("mods").join(jar)).map(|b| sha256_hex(&b)).unwrap_or_default();
+    quarantine_as(profile, jar, &sha)
+}
+
+/// The same for a jar that may be out of the build already: the trial launch goes without it.
+pub(crate) fn quarantine_as(profile: &str, jar: &str, sha256: &str) -> bool {
     if jar.is_empty() {
         return false;
     }
@@ -995,11 +1013,10 @@ pub fn quarantine_millida_mod(profile: &str, jar: &str) -> bool {
     if let Some(parent) = file.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let path = profile_dir(profile).join("mods").join(jar);
-    let sha = std::fs::read(&path).map(|b| sha256_hex(&b)).unwrap_or_default();
-    if std::fs::write(&file, format!("{}\n{}\n", jar, sha)).is_err() {
+    if std::fs::write(&file, format!("{}\n{}\n", jar, sha256)).is_err() {
         return false;
     }
+    let path = profile_dir(profile).join("mods").join(jar);
     // Занятый файл (антивирус, игра ещё держит) хотя бы выключается: иначе
     // следующий запуск загрузил бы его снова и упал бы так же.
     // Our jar is removed from mods/: deleted, or renamed to .disabled if the file is busy.
@@ -1007,6 +1024,10 @@ pub fn quarantine_millida_mod(profile: &str, jar: &str) -> bool {
         let _ = std::fs::rename(&path, profile_dir(profile).join("mods").join(format!("{}.disabled", jar)));
     }
     true
+}
+
+pub(crate) fn own_mod_version(jar: &str) -> String {
+    jar_version(jar)
 }
 
 fn jar_version(jar: &str) -> String {
@@ -1055,7 +1076,9 @@ pub fn lift_millida_mod_quarantine(profile: &str) -> Result<(), String> {
     if profile_of(profile).is_none() {
         return Err("Сборка не найдена".into());
     }
-    lift_quarantine_in(&profile_dir(profile))
+    lift_quarantine_in(&profile_dir(profile))?;
+    forget_own_mod_trial(profile);
+    Ok(())
 }
 
 /// Копия CustomSkinLoader, которую поставил сам лаунчер. Наш мод отвечает за
@@ -1656,6 +1679,8 @@ pub enum NoMod {
     NoVariant,
     KillSwitch,
     Quarantine,
+    /// This one launch goes without it to find out whether it is what crashes the build.
+    Trial,
     FabricApi,
     Unfit(Misfit),
 }
@@ -1667,6 +1692,7 @@ impl NoMod {
             NoMod::NoVariant => "no_variant",
             NoMod::KillSwitch => "kill_switch",
             NoMod::Quarantine => "quarantine",
+            NoMod::Trial => "trial",
             NoMod::FabricApi => "fabric_api",
             NoMod::Unfit(_) => "unfit",
         }
@@ -1696,6 +1722,9 @@ impl NoMod {
             }
             NoMod::Quarantine => {
                 Some("Мод Millida выключен для этой сборки: с ним она падала. Вернуть его можно на странице сборки")
+            }
+            NoMod::Trial => {
+                Some("Сборка дважды вылетела. Этот запуск без мода Millida: проверяем, не в нём ли дело")
             }
             NoMod::FabricApi => {
                 Some("Косметике Millida нужен Fabric API под версию этой сборки, а его нет или он от другой версии игры. Сборка запустится без косметики")
@@ -1843,6 +1872,12 @@ pub(crate) async fn ensure_millida_mod_with(
         place_local_skin(&dir, nick);
         drop_launcher_csl(&mods);
         return Ok(ModPlaced::Absent(NoMod::Quarantine));
+    }
+    if own_mod_trial_due(profile, &state.available) {
+        remove_mod_from(profile);
+        drop_launcher_csl(&mods);
+        own_mod_trial_begins(profile);
+        return Ok(ModPlaced::Absent(NoMod::Trial));
     }
     // The Fabric jar declares a hard dependency on Fabric API: without it the
     // loader refuses the whole build before the game even opens.
@@ -2339,6 +2374,20 @@ mod tests {
         assert!(!variant_fits(&variant, "1.21.9", "neoforge"), "но не то, что старше");
     }
 
+    #[test]
+    fn new_build_window_knows_a_version_without_the_mod() {
+        let manifest = json!({ "variants": [
+            { "loaders": ["fabric", "quilt"], "minecraft": { "from": "26.3", "to": "26.4" } },
+            { "loaders": ["forge"], "minecraft": { "from": "1.8", "to": "1.9" } }
+        ] });
+
+        assert!(variants_fit(&manifest, "26.3", "fabric"), "26.3 на Fabric получает мод");
+        assert!(!variants_fit(&manifest, "26.4", "fabric"), "под 26.4 варианта нет: окно новой сборки предупреждает");
+        assert!(!variants_fit(&manifest, "26.3", "neoforge"), "загрузчик без варианта не получает мод");
+        assert!(variants_fit(&manifest, "1.8.9", "forge"), "старая версия своего загрузчика подходит");
+        assert!(!variants_fit(&json!({}), "26.3", "fabric"), "список без вариантов не обещает мод");
+    }
+
     /// Нумерация игры сменилась: после 1.21.11 идёт 26.1, и «26» обязано
     /// читаться как версия НОВЕЕ единицы, а не старее. Сборке на 26.2 нельзя
     /// подсунуть вариант под 1.21.11 — там другая игра внутри.
@@ -2690,7 +2739,7 @@ mod tests {
     #[tokio::test]
     async fn a_recent_copy_answers_at_once_and_the_live_list_only_catches_up() {
         let copy = list_file("late", NOT_LISTED, Duration::from_secs(10 * 60));
-        let (url, hits) = serve_list(LISTED, Duration::from_millis(600)).await;
+        let (url, hits) = serve_list(LISTED, Duration::from_secs(2)).await;
         let late = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = late.clone();
         let started = std::time::Instant::now();
@@ -2699,7 +2748,7 @@ mod tests {
         })
         .await;
         assert!(!blocked, "the copy says the version is fine");
-        assert!(started.elapsed() < Duration::from_millis(400), "the launch did not wait for the server");
+        assert!(started.elapsed() < Duration::from_millis(1500), "the launch did not wait for the server");
         for _ in 0..100 {
             if late.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
@@ -2777,17 +2826,23 @@ mod tests {
 
     #[tokio::test]
     async fn a_live_answer_within_the_grace_outvotes_the_copy_and_a_slow_one_does_not_hold_the_launch() {
-        let copy = list_file("grace", NOT_LISTED, Duration::from_secs(10 * 60));
-        let (quick, _) = serve_list(LISTED, Duration::from_millis(30)).await;
-        let aside = copy.clone();
-        let handle = tokio::spawn(async move { kill_switch_live_at(&quick, &aside).await });
-        assert!(
-            kill_switch_blocked_at(&copy, DEAD, "fabric-1.20.1", "0.2.12", KillPrefetch(Some(handle)), || {}).await,
-            "a request that answers within the grace decides"
-        );
+        // A busy machine can lose the whole grace before the request leaves, so one quick answer of five is
+        // enough. Every try has a copy of its own: a late answer rewrites the copy it was asked for.
+        let mut decided = false;
+        for n in 0..5 {
+            let copy = list_file(&format!("grace-{n}"), NOT_LISTED, Duration::from_secs(10 * 60));
+            let (quick, _) = serve_list(LISTED, Duration::from_millis(30)).await;
+            let aside = copy.clone();
+            let handle = tokio::spawn(async move { kill_switch_live_at(&quick, &aside).await });
+            decided = kill_switch_blocked_at(&copy, DEAD, "fabric-1.20.1", "0.2.12", KillPrefetch(Some(handle)), || {}).await;
+            if decided {
+                break;
+            }
+        }
+        assert!(decided, "a request that answers within the grace decides");
 
         let slow_copy = list_file("grace-slow", NOT_LISTED, Duration::from_secs(10 * 60));
-        let (slow, _) = serve_list(LISTED, Duration::from_millis(1500)).await;
+        let (slow, _) = serve_list(LISTED, Duration::from_secs(3)).await;
         let aside = slow_copy.clone();
         let handle = tokio::spawn(async move { kill_switch_live_at(&slow, &aside).await });
         let late = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2798,7 +2853,7 @@ mod tests {
         })
         .await;
         assert!(!blocked, "the copy answers when the server is slow");
-        assert!(started.elapsed() < Duration::from_millis(1000), "the launch waited for the grace and no longer");
+        assert!(started.elapsed() < KILL_SWITCH_WAIT, "the launch waited for the grace and no longer");
         for _ in 0..100 {
             if late.load(std::sync::atomic::Ordering::Relaxed) {
                 break;

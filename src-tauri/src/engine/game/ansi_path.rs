@@ -75,6 +75,13 @@ pub(crate) fn ansi_readable_as_is(p: &Path) -> bool {
     fits_code_page(&p.to_string_lossy(), ansi_codepage())
 }
 
+pub(crate) const GAME_ROOT_WITH_BANG: &str =
+    "Java не запускает игру из папки, в пути к которой есть «!». Открой «Настройки» → «Файлы» → «Папка игры» → «Сменить» и выбери папку без «!» в пути";
+
+pub(crate) fn survives_jar_url(p: &Path) -> bool {
+    !p.components().any(|c| matches!(c, std::path::Component::Normal(name) if name.to_string_lossy().ends_with('!')))
+}
+
 fn substitutions(roots: &[PathBuf], codepage: Option<u32>) -> Vec<(String, String)> {
     let mut roots: Vec<&PathBuf> = roots.iter().collect();
     // A build folder lies inside the game root: the longer prefix has to go
@@ -126,6 +133,20 @@ mod tests {
         ];
         for (s, cp, want, why) in cases {
             assert_eq!(fits_code_page(s, cp), want, "{s} on {cp:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_folder_ending_in_a_bang_breaks_the_jar_urls_java_builds() {
+        let cases: [(&str, bool, &str); 5] = [
+            ("C:/Users/Привет!!!/AppData/Roaming/net.millida.launcher/minecraft", false, "the Windows user name from the report: «!!!/» reads as the end of a jar"),
+            ("C:/Users/Ivan/Games!/minecraft", false, "a folder of the player's own choice ending in «!»"),
+            ("D:/Games/Wow!Craft/minecraft", true, "a «!» inside a name is never followed by «/», Java finds the right jar"),
+            ("C:/Users/Ivan/AppData/Roaming/net.millida.launcher/minecraft", true, "an ordinary game folder"),
+            ("/home/ivan/.local/share/net.millida.launcher/minecraft", true, "Linux paths are checked the same way"),
+        ];
+        for (p, want, why) in cases {
+            assert_eq!(survives_jar_url(Path::new(p)), want, "{p}: {why}");
         }
     }
 

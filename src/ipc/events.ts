@@ -3,7 +3,7 @@ import type { UnlistenFn } from './tauri'
 import type { RewindState } from './commands'
 
 /** Подписка на событие ядра; без ядра (браузер) или при ошибке подписки — null. */
-function on<P>(name: string, handler: (payload: P) => void): Promise<UnlistenFn | null> {
+export function on<P>(name: string, handler: (payload: P) => void): Promise<UnlistenFn | null> {
   const T = tauri()
   if (!T) return Promise.resolve(null)
   return T.event.listen<P>(name, (e) => handler(e.payload)).catch(() => null)
@@ -23,13 +23,12 @@ export function listenLaunchWarning(handler: (msg: string) => void): Promise<Unl
   return on<string>('launch-warning', handler)
 }
 
-export interface OwnModOffNotice {
+/// Чем кончился запуск без мода Millida после двух вылетов подряд (own_mod_trial.rs).
+export interface OwnModTrial {
   profile: string
-  message: string
-}
-
-export function listenOwnModOff(handler: (n: OwnModOffNotice) => void): Promise<UnlistenFn | null> {
-  return on<OwnModOffNotice>('launch-own-mod-off', handler)
+  result: 'guilty' | 'innocent' | 'overturned' | 'unclear'
+  /// Чем закончилась сама проверка: вид вылета, пусто — игру закрыли.
+  kind: string
 }
 
 /// The build has several mods with their own loading screen (or one the core could not name), and
@@ -42,10 +41,14 @@ export interface EarlyWindowNotice {
 /// Мод, с которым загрузчик откажется стартовать: не нашлась обязательная зависимость
 /// (`need` — id мода) или мод собран под другую игру (`need` — версии, как их написал автор).
 export interface ModProblem {
-  kind: 'missing_dep' | 'wrong_game'
+  kind: 'missing_dep' | 'wrong_dep' | 'wrong_game'
   file: string
   title: string
   need: string
+  /** Только `wrong_dep`: мод `need` стоит, но не той версии — его имя, что стоит и что просят. */
+  dep?: string
+  have?: string
+  range?: string
 }
 export interface ModProblemsNotice {
   profile: string
@@ -61,6 +64,8 @@ export function listenModProblems(handler: (n: ModProblemsNotice) => void): Prom
 export interface BuildHealed {
   profile: string
   installed: string[]
+  /** Выключенные моды, которые запуск включил обратно, и названия тех, кто без них не запустится. */
+  switched_on?: { file: string; title: string; by: string[] }[]
   moved: string[]
   failed: string[]
   problems: ModProblem[]
@@ -71,7 +76,7 @@ export function listenBuildHealed(handler: (n: BuildHealed) => void): Promise<Un
 
 export interface DepStep {
   id: string
-  result: 'installed' | 'refitted' | 'not_found' | 'error' | 'timeout'
+  result: 'installed' | 'enabled' | 'refitted' | 'not_found' | 'error' | 'timeout' | 'locked' | 'present' | 'kept_off'
   source: string
   ms: number
 }
@@ -247,13 +252,17 @@ export interface CrashInfo {
   actions?: CrashAction[]
   /// Устойчивый класс вылета из ядра (own_mod, missing_deps, oom, …).
   kind?: string
-  /// Первая осмысленная строка исключения (≤300), пути и ник уже вычищены ядром.
+  /// Первая осмысленная строка исключения (≤2000), пути и ник уже вычищены ядром.
   cause?: string
+  /// Первые 15 кадров стека этой ошибки через « | », вычищены ядром так же, как cause.
+  stack?: string
   logFile?: string
   /// Jar нашего мода, с которым шла игра («millida-mod-fabric-1.20.1-0.2.18.jar»).
   modJar?: string
   /// How the game process ended: decimal code, Windows NTSTATUS in hex or `sig<N>`.
   exit?: string
+  /** Правки, с которыми шёл этот запуск: openal, args. */
+  fixes?: string
   /// Секунд от старта процесса до выхода.
   ranS?: number
   /// Кадр падения из hs_err (исключение и Problematic frame), без личных путей.
@@ -261,6 +270,10 @@ export interface CrashInfo {
   /// Причину назвал сам загрузчик (отказ, несовместимость, миксин, дубль), а не догадка по стеку:
   /// только тогда лаунчер сам выключает названные моды после вылета.
   loaderNamed?: boolean
+  /// Какой это вылет сборки подряд с последнего удачного запуска (3 минуты в игре), считая этот.
+  row?: number
+  /// Зависание: сколько стояла игра, сборка мусора и куча — из отчёта мода Millida.
+  detail?: string
 }
 export interface PackAccessLost {
   profile: string

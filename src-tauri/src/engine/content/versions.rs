@@ -215,7 +215,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
             return Err(format!("CurseForge не дал контрольную сумму {} — такой файл лаунчер не ставит", name));
         }
         let urls = cf_file_urls(v, &name);
-        let size = v["fileLength"].as_u64();
+        let size = cf_file_length(v);
         let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls, sum: Sum::Sha1(&sha1), sha1: &sha1, size }).await?;
         record(profile, kind, entry, &installed, ContentEntry {
             version_id: c.choice.id.clone(),
@@ -303,8 +303,27 @@ pub async fn set_content_version(profile: String, kind: String, file_name: Strin
 /// file suits them all, the mods asking for another version move instead.
 /// Returns every swap made as (old file, new file).
 pub(crate) async fn set_content_version_in_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<Vec<(String, String)>, String> {
+    match move_content_to_range(profile, kind, file_name, range).await? {
+        VersionMove::Swapped(swaps) => Ok(swaps),
+        VersionMove::AlreadyNewest(why) => Err(why),
+    }
+}
+
+pub(crate) enum VersionMove {
+    Swapped(Vec<(String, String)>),
+    AlreadyNewest(String),
+}
+
+pub(crate) async fn move_content_to_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<VersionMove, String> {
     assert_not_running(profile, "повтори починку")?;
-    let entry = sourced_entry(profile, kind, file_name)?;
+    let entry = match sourced_entry(profile, kind, file_name) {
+        Ok(entry) => entry,
+        // The mod came with an imported pack or by hand: the catalogues know the file by its hash.
+        Err(_) => {
+            find_sources(profile, kind, std::slice::from_ref(&file_name.to_string())).await;
+            sourced_entry(profile, kind, file_name)?
+        }
+    };
     let ctx = ctx_of(profile, kind);
     pinned_refusal(profile, &ctx, &entry)?;
     let title = if entry.title.is_empty() { entry.file_name.clone() } else { entry.title.clone() };
@@ -312,13 +331,13 @@ pub(crate) async fn set_content_version_in_range(profile: &str, kind: &str, file
     let list = candidates(&ctx, &entry.project_id, &entry.version_id).await?;
     let Some(pick) = newest_in_range(&list, &range, &ctx.game_version) else {
         let no_version = format!("У «{}» нет версии под эту сборку, которая подошла бы ({}) — отключи мод", title, range);
-        return if kind == "mod" { refit_dependents(profile, &ctx, &entry.file_name, no_version).await } else { Err(no_version) };
+        return if kind == "mod" { refit_dependents(profile, &ctx, &entry.file_name, no_version).await.map(VersionMove::Swapped) } else { Err(no_version) };
     };
     if pick.choice.current {
-        return Err(format!("«{}» уже стоит в подходящей версии — новее под эту сборку нет, отключи мод", title));
+        return Ok(VersionMove::AlreadyNewest(format!("«{}» уже стоит в подходящей версии — новее под эту сборку нет, отключи мод", title)));
     }
     let installed = install_candidate(profile, kind, &entry, pick).await?;
-    Ok(vec![(entry.file_name, installed)])
+    Ok(VersionMove::Swapped(vec![(entry.file_name, installed)]))
 }
 
 /// Moves the mods whose requirement `file_name` does not meet to their newest
@@ -326,9 +345,13 @@ pub(crate) async fn set_content_version_in_range(profile: &str, kind: &str, file
 /// nothing in the build asks for another version, or the asking mod has no
 /// catalogue source to pick a file from.
 async fn refit_dependents(profile: &str, ctx: &Ctx, file_name: &str, no_version: String) -> Result<Vec<(String, String)>, String> {
+    let dependents = unmet_dependents(profile, file_name).await;
+    if !dependents.is_empty() {
+        find_sources(profile, "mod", &dependents).await;
+    }
     let manifest = load_content_manifest(profile);
     let mut swaps: Vec<(String, String)> = vec![];
-    for file in unmet_dependents(profile, file_name).await {
+    for file in dependents {
         let Some(dependent) = manifest
             .iter()
             .find(|e| e.kind == "mod" && e.file_name == file && !e.project_id.is_empty() && cf_id(&e.project_id).is_none() && !is_catalog_project(&e.project_id))

@@ -30,6 +30,10 @@ pub struct ModFile {
     #[serde(skip_serializing_if = "Option::is_none")] pub pending: Option<String>,
 }
 
+fn author_name(entry: &ContentEntry) -> Option<String> {
+    entry.project_id.starts_with("cf:").then(|| entry.author.clone())
+}
+
 pub fn list_content(profile: &str, kind: &str) -> Vec<ModFile> {
     apply_pending_content(profile);
     let dir = profile_dir(profile).join(content_dir(kind));
@@ -60,7 +64,7 @@ pub fn list_content(profile: &str, kind: &str) -> Vec<ModFile> {
                 version_number: pick(meta.map(|m| m.version_number.clone()), emb.map(|m| m.version.clone())),
                 title: pick(meta.map(|m| m.title.clone()), emb.map(|m| m.title.clone())),
                 icon_url: pick(meta.map(|m| m.icon_url.clone()), emb.map(|m| m.icon.clone())),
-                author: pick(meta.map(|m| m.author.clone()), emb.map(|m| m.authors.clone())),
+                author: pick(meta.and_then(author_name), emb.map(|m| m.authors.clone())),
                 description: pick(meta.map(|m| m.description.clone()), emb.map(|m| m.description.clone())),
                 mc: emb.map(|m| m.mc.clone()).filter(|x| !x.is_empty()),
                 loader: emb.map(|m| m.loader.clone()).filter(|x| !x.is_empty()),
@@ -250,4 +254,21 @@ fn forget_profile_side_data(name: &str) {
 
 pub fn open_profile_folder(name: &str) -> Result<(), FolderOpenError> {
     open_folder(&profile_dir(name))
+}
+
+#[cfg(test)]
+mod author_tests {
+    use super::*;
+
+    #[test]
+    fn a_modrinth_user_id_is_not_shown_as_the_author() {
+        let entry = |project: &str, author: &str| ContentEntry { project_id: project.into(), author: author.into(), ..Default::default() };
+        let cases = [
+            (entry("AANobbMI", "TEZXhE2U"), None, "Modrinth versions carry the uploader's id, the jar names the author"),
+            (entry("cf:238222", "mezz"), Some("mezz".to_string()), "CurseForge gives a name"),
+        ];
+        for (entry, want, why) in cases {
+            assert_eq!(author_name(&entry), want, "{why}");
+        }
+    }
 }

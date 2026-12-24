@@ -5,6 +5,7 @@ import { classifyError, earlyExitSummary } from './errorKind'
 const CASES: Array<[string, string]> = [
   ['Отказано в доступе. (os error 5)', 'access_denied'],
   ['Запуск Java: Access is denied. (os error 5)', 'access_denied'],
+  ['Java не запускает игру из папки, в пути к которой есть «!». Открой «Настройки» → «Файлы» → «Папка игры» → «Сменить» и выбери папку без «!» в пути', 'game_dir_bang'],
   ['Недостаточно места на диске. (os error 112)', 'disk_full'],
   ['No space left on device (os error 28)', 'disk_full'],
   ['Не удалось установить Java: Папка не пуста. (os error 145)', 'java_install'],

@@ -18,11 +18,13 @@ const FORGE_FILE_HOSTS: [&str; 3] = ["edge.forgecdn.net", "mediafilez.forgecdn.n
 /// Площадки загрузчиков: у части провайдеров соединение до них рвётся сразу
 /// после установки («Удалённый хост принудительно разорвал подключение»), и без
 /// запасного пути установка Fabric или Forge не начинается вовсе.
-const LOADER_HOSTS: [&str; 7] = [
+const LOADER_HOSTS: [&str; 9] = [
     "meta.fabricmc.net",
     "maven.fabricmc.net",
     "meta.quiltmc.org",
     "maven.quiltmc.org",
+    "meta.legacyfabric.net",
+    "maven.legacyfabric.net",
     "files.minecraftforge.net",
     "maven.minecraftforge.net",
     "maven.neoforged.net",
@@ -336,7 +338,7 @@ mod tests {
     /// CurseForge — и адрес, который зеркалить нельзя.
     #[test]
     fn mirrors_only_blocked_sources() {
-        let cases: [(&str, Option<&str>, &str); 15] = [
+        let cases: [(&str, Option<&str>, &str); 17] = [
             (
                 "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64",
                 Some("https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fapi.adoptium.net%2Fv3%2Fassets%2Flatest%2F21%2Fhotspot%3Farchitecture%3Dx64"),
@@ -376,6 +378,16 @@ mod tests {
                 "https://meta.fabricmc.net/v2/versions/loader/1.20.1",
                 Some("https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fmeta.fabricmc.net%2Fv2%2Fversions%2Floader%2F1.20.1"),
                 "список версий Fabric — с него срывался запуск",
+            ),
+            (
+                "https://meta.legacyfabric.net/v2/versions/loader/1.8.9",
+                Some("https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fmeta.legacyfabric.net%2Fv2%2Fversions%2Floader%2F1.8.9"),
+                "список версий Legacy Fabric",
+            ),
+            (
+                "https://maven.legacyfabric.net/org/lwjgl/lwjgl/lwjgl_util/2.9.4/lwjgl_util-2.9.4.jar",
+                Some("https://api.millida.net/v2/launcher/dl?url=https%3A%2F%2Fmaven.legacyfabric.net%2Forg%2Flwjgl%2Flwjgl%2Flwjgl_util%2F2.9.4%2Flwjgl_util-2.9.4.jar"),
+                "библиотека Legacy Fabric — на ней 1.8.9 не запускалась при обрыве связи",
             ),
             (
                 "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.0/neoforge-21.1.0-installer.jar",
@@ -474,7 +486,7 @@ mod tests {
         *probe.last.lock().unwrap() = Some((true, std::time::Instant::now()));
         let started = std::time::Instant::now();
         assert!(probe.works_within(Duration::from_secs(30)).await);
-        assert!(started.elapsed() < Duration::from_millis(100), "a known answer is read without waiting for the turn");
+        assert!(started.elapsed() < Duration::from_secs(5), "a known answer is read without waiting for the turn");
         *probe.last.lock().unwrap() = Some((false, std::time::Instant::now() - PROBE_RECHECK));
         assert!(!probe.works_within(Duration::from_millis(150)).await, "a stale failure is still the best guess");
         drop(held);

@@ -135,6 +135,11 @@ describe('pickFile', () => {
     file({ id: 'old', gameVersions: ['1.20.1'], loaders: ['fabric', 'forge'], mirrored: true }),
   ]
 
+  test('файл автора из закрытого хранилища ставится, а не уводит на сайт', () => {
+    const own = [file({ id: 'link-only', gameVersions: ['1.21.1'], loaders: ['fabric'] }), file({ id: 'uploaded', gameVersions: ['1.21.1'], loaders: ['fabric'], privateFile: true })]
+    expect(m.pickFile(own, '1.21.1', 'fabric', 'mod')?.id).toBe('uploaded')
+  })
+
   test('из подходящих берём файл с нашего зеркала', () => {
     expect(m.pickFile(files, '1.21.1', 'fabric', 'mod')?.id).toBe('fab-ours')
   })

@@ -70,9 +70,6 @@ export const RoomModals = lazyHost(() => import('./RoomManage').then((m) => ({ d
 /** Помощник Милли / кнопка поддержки: появляется после простоя, не с первым кадром. */
 export const MilliDock = lateMount(() => import('./milli/MilliDock').then((m) => ({ default: m.MilliDock })), 700)
 
-/** Огонёк на скейте: проезжает по низу окна в простое (чанк грузится после старта). */
-export const OgonekSkate = lateMount(() => import('./ogonek/OgonekSkate').then((m) => ({ default: m.OgonekSkate })), 4000)
-
 /** «Почему лагало»: карточка и её логика (lagHelp, lagPlan) — отдельный чанк, не стартовый; слушатели ставит startLagHelp из App. */
 export const LagCard = lateMount(() => import('./LagCard').then((m) => ({ default: m.LagCard })), 1500)
 

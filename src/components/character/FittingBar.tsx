@@ -16,6 +16,7 @@ export interface SetPiece {
   art: ReactNode
   /** Цена в рубинах. Пусто — вещь открывает PLUS. */
   price?: number
+  topUp?: number
   plus?: boolean
   note?: string
   /** Модель ещё едет — на фигуре вещи пока нет. */
@@ -39,6 +40,7 @@ export function FittingBar({
   onClear,
   onBuy,
   onTopUp,
+  onTopUpPiece,
   onWear,
   onPlus,
   offer,
@@ -61,6 +63,7 @@ export function FittingBar({
   onBuy: () => void
   /** Рубинов не хватает — в пополнение. */
   onTopUp: () => void
+  onTopUpPiece?: (id: string) => void
   onWear: () => void
   /** В сете есть вещи PLUS, а подписки нет. */
   onPlus?: () => void
@@ -70,6 +73,7 @@ export function FittingBar({
   const t = useT()
   if (!pieces.length) return null
   const short = rubies === null ? 0 : Math.max(0, total - rubies)
+  const tops = onTopUpPiece ? pieces.filter((p) => p.topUp !== undefined) : []
   return (
     <div className="ch-fit ch-set" aria-label={t('Примерка')} data-section="fitting">
       <div className="ch-set-head">
@@ -91,6 +95,11 @@ export function FittingBar({
             <span className={'ch-set-price' + (piece.plus ? ' plus' : '')}>
               {piece.plus ? (
                 'PLUS'
+              ) : piece.topUp !== undefined ? (
+                <>
+                  <Ruby size={10} />
+                  {piece.topUp}
+                </>
               ) : piece.price !== undefined ? (
                 <>
                   <Ruby size={10} />
@@ -125,7 +134,25 @@ export function FittingBar({
             {offer.price}
           </button>
         ) : null}
-        {total > 0 ? (
+        {!needLogin
+          ? tops.map((p) => (
+              <button
+                key={'topup-' + p.id}
+                className={'btn md ' + (total > 0 || offer ? 'secondary' : 'primary')}
+                disabled={busy}
+                title={p.name}
+                data-track="fitting_fragments_topup"
+                data-kind="item"
+                data-id={p.id}
+                onClick={() => onTopUpPiece?.(p.id)}
+              >
+                {t('Докупить')}
+                <Ruby size={14} />
+                {p.topUp}
+              </button>
+            ))
+          : null}
+        {total > 0 || (needLogin && tops.length) ? (
           needLogin ? (
             <button className="btn md primary" disabled={busy} data-track="login" onClick={onBuy}>
               <Icon id="i-login" />
@@ -162,7 +189,7 @@ export function FittingBar({
             {t('Надеть')}
           </button>
         ) : null}
-        {total > 0 && !needLogin && rubies !== null ? (
+        {(total > 0 || tops.length > 0) && !needLogin && rubies !== null ? (
           <span className="ch-fit-have" title={t('Твои рубины')}>
             <Ruby size={12} />
             {rubies}

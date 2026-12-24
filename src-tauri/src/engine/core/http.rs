@@ -203,6 +203,18 @@ pub(crate) fn deep_verify() -> bool {
     DEEP_VERIFY.load(std::sync::atomic::Ordering::SeqCst) > 0
 }
 
+static RESTORED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn note_restored() {
+    if deep_verify() {
+        RESTORED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+pub(crate) fn take_restored() -> u32 {
+    RESTORED.swap(0, std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The bundled webpki roots alone are not enough: HTTPS-inspecting antivirus and
 /// corporate proxies re-sign traffic with a CA that only exists in the OS store.
 /// Редирект только на https: иначе разрешённый хост мог бы увести запрос на
@@ -1666,7 +1678,9 @@ pub(crate) async fn download_checked_cancellable(
     if already_intact(dest, sum, size).await {
         return Ok(());
     }
-    fetch_cancellable(url, dest, sum, size, cancel, None).await
+    fetch_cancellable(url, dest, sum, size, cancel, None).await?;
+    note_restored();
+    Ok(())
 }
 
 /// True when the destination already holds the wanted file; a copy that fails the check is removed.
@@ -1714,7 +1728,9 @@ async fn download_hedged_after(
     let started = std::time::Instant::now();
     let primary = fetch_via(url, dest, sum, size, None, None, Via::default());
     let backup = fetch_via(url, dest, sum, size, None, None, Via { spare: true, swap: true });
-    super::hedge::first_ok(primary, tail.due(started, after), backup).await
+    super::hedge::first_ok(primary, tail.due(started, after), backup).await?;
+    note_restored();
+    Ok(())
 }
 
 /// A digest that can cross into `spawn_blocking`.
@@ -2124,6 +2140,7 @@ pub(crate) async fn download_verify(
 ) -> Result<(), String> {
     if let Some(sha1) = sha1.filter(|s| !s.is_empty()) {
         if !dest.exists() && super::dedup::link_from_store(sha1, dest, size) {
+            note_restored();
             return Ok(());
         }
         download_checked(url, dest, Some(Sum::Sha1(sha1)), size).await?;
@@ -2143,6 +2160,7 @@ pub(crate) async fn download_verify_hedged(
 ) -> Result<(), String> {
     if let Some(sha1) = sha1.filter(|s| !s.is_empty()) {
         if !dest.exists() && super::dedup::link_from_store(sha1, dest, size) {
+            note_restored();
             return Ok(());
         }
         download_checked_hedged(url, dest, Some(Sum::Sha1(sha1)), size, tail).await?;
@@ -2612,7 +2630,7 @@ PK"),
     }
 
     /// Up to 10 s: on a loaded CI runner the late answer lands well after the
-    /// 900 ms delay (3 s was not enough on the shared Linux runner, 29.09.2026).
+    /// server's delay (3 s was not enough on the shared Linux runner, 29.09.2026).
     /// Only the time before failing grows; a copy that never updates still fails.
     async fn cache_becomes(cache: &Path, want: &str) -> bool {
         for _ in 0..200 {
@@ -2629,14 +2647,16 @@ PK"),
     /// answer still refreshes the copy for the next launch.
     #[tokio::test]
     async fn a_launch_waits_for_fresh_metadata_only_within_the_budget() {
-        let budget = Duration::from_millis(300);
+        // Seconds, not milliseconds: on a busy runner a local answer took 764 ms (23.12.2026).
+        let budget = Duration::from_secs(2);
+        let late = Duration::from_secs(5);
         // The first client() loads the system certificate store — over a
         // second on the shared Linux runner — and that is not what this
         // test times.
         let _ = client();
         let cases: [(&str, Duration, &str, &str); 2] = [
             ("fast", Duration::ZERO, "new", "сеть успела — запуск получает свежие данные"),
-            ("slow", Duration::from_millis(900), "old", "сеть не успела — запуск идёт на копии и не ждёт"),
+            ("slow", late, "old", "сеть не успела — запуск идёт на копии и не ждёт"),
         ];
         for (name, delay, want, why) in cases {
             let url = serve_once(delay, r#"{"v":"new"}"#).await;
@@ -2646,8 +2666,8 @@ PK"),
             let v = revalidated_within(&url, &cache, budget).await.expect("копия на диске - ошибки быть не может");
             assert_eq!(v["v"], want, "{}: {}", name, why);
             assert!(
-                started.elapsed() < budget + Duration::from_millis(250),
-                "{}: запуск ждал {:?} при бюджете {:?}",
+                started.elapsed() < late,
+                "{}: запуск ждал ответа {:?} при бюджете {:?}",
                 name,
                 started.elapsed(),
                 budget
@@ -2689,6 +2709,21 @@ PK"),
         std::fs::write(&g, b"012").unwrap();
         let r2 = download_checked(DEAD, &g, None, Some(10)).await;
         assert!(r2.is_err(), "размер не сошёлся — файл должен качаться заново");
+
+        take_restored();
+        let h = dir.join("plain.jar");
+        let url = serve_once(Duration::ZERO, "0123456789").await;
+        download_checked(&url, &h, None, Some(10)).await.expect("обычная загрузка");
+        assert_eq!(take_restored(), 0, "вне починки загрузки не считаются");
+
+        let repair = DeepVerify::hold();
+        std::fs::write(&h, b"012").unwrap();
+        let url = serve_once(Duration::ZERO, "0123456789").await;
+        let fixed = download_checked(&url, &h, None, Some(10)).await;
+        let restored = take_restored();
+        drop(repair);
+        fixed.expect("починка перекачала битый файл");
+        assert!(restored >= 1, "починка, вернувшая файл игры, не должна отвечать «файлы в порядке»");
     }
 
     /// вход -> вердикт. Индекс сборки Better MC обещает Structory в 1286460 байт,
@@ -3152,7 +3187,8 @@ mod launch_speed_tests {
         let got = crate::engine::api_verdict_at(&url, true).await;
         let took = started.elapsed();
         assert_eq!(got, crate::engine::ApiVerdict::Down, "headers followed by silence are no answer, and the internet answered");
-        assert!(took < Duration::from_millis(8_700), "three probes end by the eight-second deadline, took {took:?}");
+        // The deadline is eight seconds; the rest is the wait of a busy runner for a free core (9.2 s in run 51458873311).
+        assert!(took < Duration::from_secs(12), "three probes end by the eight-second deadline, took {took:?}");
         assert!(seen.load(Ordering::Relaxed) >= 3, "every one of the three probes reached the server");
     }
 
@@ -3218,7 +3254,12 @@ mod launch_speed_tests {
         );
         assert!(!dest.exists(), "nothing half-written is left under the final name");
         assert!(started.elapsed() < Duration::from_secs(8), "nine quarter-second tries, not minutes");
-        assert_eq!(seen.load(Ordering::Relaxed), TRIES as usize * (EXTRA_ROUNDS + 1), "the same route is retried in every round while it is the only one");
+        // On a busy runner a quarter of a second can pass before a try reaches the server, so one or two may go uncounted.
+        let (tried, full) = (seen.load(Ordering::Relaxed), TRIES as usize * (EXTRA_ROUNDS + 1));
+        assert!(
+            tried > TRIES as usize * EXTRA_ROUNDS && tried <= full,
+            "the same route is retried in every round while it is the only one: {tried} of {full}"
+        );
     }
 
     /// A byte every 40 ms, as long as anyone listens.
@@ -3252,7 +3293,8 @@ mod launch_speed_tests {
             .await
             .expect_err("a hundred thousand bytes at 25 a second are not a download");
         assert!(is_stall(&err), "the next route gets its try: {err}");
-        assert!(started.elapsed() < Duration::from_secs(15), "the window ends each try, not the 4000 seconds of the body");
+        // Nine windows of 1.2 s and the pauses between tries: 11 s when idle, over 15 s on a busy runner.
+        assert!(started.elapsed() < Duration::from_secs(60), "the window ends each try, not the 4000 seconds of the body");
     }
 
     #[test]

@@ -405,23 +405,33 @@ pub fn milli_snapshots(pdir: &Path) -> Vec<MilliSnap> {
     out
 }
 
+type SnapDir = (&'static str, &'static [&'static str]);
+
 fn capture(pdir: &Path, label: &str, auto: bool) -> Result<MilliSnap, String> {
     let id = new_snap_id(pdir);
     let dir = snaps_dir(pdir).join(&id);
-    let staging = snaps_dir(pdir).join(format!(".{}-part", id));
+    capture_to(pdir, &dir, &SNAPSHOT_DIRS, true, label, auto)
+}
+
+/// Captures `folders` of the build (and `options.txt` with `options`) into `dir`, which takes the
+/// place of what was there only when the new capture is complete.
+fn capture_to(pdir: &Path, dir: &Path, folders: &[SnapDir], options: bool, label: &str, auto: bool) -> Result<MilliSnap, String> {
+    let id = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let beside = dir.parent().unwrap_or(pdir);
+    let staging = beside.join(format!(".{}-part", id));
     // The snapshot draft is deleted before a new one is made: the .part folder inside this modpack.
     let _ = std::fs::remove_dir_all(&staging);
     let mut stats = CopyStats::default();
     let skip = snapshot_skip(pdir);
     let built = (|| -> Result<(), String> {
-        for (d, link_exts) in SNAPSHOT_DIRS {
+        for (d, link_exts) in folders {
             let src = pdir.join(d);
             if src.is_dir() {
                 mirror_tree(&src, &staging.join(d), link_exts, &skip, &mut stats)?;
             }
         }
         let opts = pdir.join(OPTIONS);
-        if opts.is_file() {
+        if options && opts.is_file() {
             std::fs::create_dir_all(&staging).map_err(|e| io_fail("Снимок сборки", &staging, &e))?;
             let len = std::fs::copy(&opts, staging.join(OPTIONS)).map_err(|e| io_fail("Снимок сборки", &opts, &e))?;
             stats.bytes += len;
@@ -435,7 +445,7 @@ fn capture(pdir: &Path, label: &str, auto: bool) -> Result<MilliSnap, String> {
             read_manifest(&pdir.join(CONTENT_MANIFEST))
         };
         if let Ok(entries) = live {
-            let dirs: Vec<&str> = SNAPSHOT_DIRS.iter().map(|(d, _)| *d).collect();
+            let dirs: Vec<&str> = folders.iter().map(|(d, _)| *d).collect();
             let part = owned_entries(entries.unwrap_or_default(), &dirs);
             std::fs::create_dir_all(&staging).map_err(|e| io_fail("Снимок сборки", &staging, &e))?;
             let path = staging.join(CONTENT_MANIFEST);
@@ -452,7 +462,7 @@ fn capture(pdir: &Path, label: &str, auto: bool) -> Result<MilliSnap, String> {
     }
     let label: String = label.trim().chars().filter(|c| !c.is_control()).take(MAX_LABEL_CHARS).collect();
     let snap = MilliSnap {
-        id: id.clone(),
+        id,
         label: if label.is_empty() { "Снимок".into() } else { label },
         at: now_secs(),
         bytes: stats.bytes,
@@ -460,10 +470,12 @@ fn capture(pdir: &Path, label: &str, auto: bool) -> Result<MilliSnap, String> {
         files: stats.files,
         mods: count_mods(&staging.join("mods")),
         auto,
-        dirs: SNAPSHOT_DIRS.iter().map(|(d, _)| d.to_string()).collect(),
+        dirs: folders.iter().map(|(d, _)| d.to_string()).collect(),
     };
-    let finished = write_json_atomic(&staging.join("meta.json"), &snap)
-        .and_then(|_| std::fs::rename(&staging, &dir).map_err(|e| io_fail("Снимок сборки", &dir, &e)));
+    let finished = write_json_atomic(&staging.join("meta.json"), &snap).and_then(|_| {
+        let _ = std::fs::remove_dir_all(dir);
+        std::fs::rename(&staging, dir).map_err(|e| io_fail("Снимок сборки", dir, &e))
+    });
     if let Err(e) = finished {
         let _ = std::fs::remove_dir_all(&staging);
         return Err(e);
@@ -510,6 +522,38 @@ pub fn milli_snapshot_restore(pdir: &Path, id: &str) -> Result<MilliSnap, String
     // Pruning waits until the swap is over: the extra "before" capture could
     // otherwise evict the very snapshot being restored.
     let before = capture(pdir, "Перед откатом", true)?;
+    let restored = swap_in_snapshot(pdir, &src, &meta);
+    prune(pdir);
+    restored.map(|()| before)
+}
+
+fn good_dir(pdir: &Path) -> PathBuf {
+    milli_dir(pdir).join("good")
+}
+
+/// The mods of the build as they are now, kept as the ones the game last ran well with. One copy
+/// per build, apart from the snapshots the player sees: pruning those must never take it away.
+pub(crate) fn keep_good_mods(pdir: &Path) -> Result<(), String> {
+    existing_build(pdir)?;
+    let _g = locked();
+    capture_to(pdir, &good_dir(pdir), &SNAPSHOT_DIRS[..1], false, "Последний удачный запуск", true).map(|_| ())
+}
+
+/// The mods folder of that copy; `None` until the build has had a good launch.
+pub(crate) fn good_mods_dir(pdir: &Path) -> Option<PathBuf> {
+    let dir = good_dir(pdir);
+    read_meta(&dir).map(|_| dir.join("mods"))
+}
+
+/// Puts those mods back. The mods the build had are captured first: the returned snapshot is the way
+/// back. Settings, packs and worlds are not touched.
+pub(crate) fn restore_good_mods(pdir: &Path) -> Result<MilliSnap, String> {
+    existing_build(pdir)?;
+    let src = good_dir(pdir);
+    let meta = read_meta(&src).ok_or("Удачных запусков у сборки ещё не было")?;
+    let _g = locked();
+    let dir = snaps_dir(pdir).join(new_snap_id(pdir));
+    let before = capture_to(pdir, &dir, &SNAPSHOT_DIRS[..1], false, "Перед откатом", true)?;
     let restored = swap_in_snapshot(pdir, &src, &meta);
     prune(pdir);
     restored.map(|()| before)
@@ -932,6 +976,41 @@ mod tests {
         milli_snapshot_restore(&pdir, &before.id).unwrap();
         assert!(pdir.join("mods/bad.jar").exists(), "restoring the 'before' snapshot must undo the rollback");
         assert!(!milli_dir(&pdir).join("restore").exists(), "staging must be cleaned up");
+    }
+
+    /// The updated Sodium broke the build: the old jar and its record come back although the update
+    /// deleted them, settings stay as the player has them, and the undo returns the update.
+    #[test]
+    fn the_mods_that_worked_come_back_and_nothing_else_moves() {
+        let pdir = tmp("good");
+        assert!(good_mods_dir(&pdir).is_none(), "no good launch yet");
+        assert!(restore_good_mods(&pdir).is_err());
+        std::fs::create_dir_all(pdir.join("mods")).unwrap();
+        std::fs::create_dir_all(pdir.join("config")).unwrap();
+        std::fs::write(pdir.join("mods/sodium-1.jar"), "1").unwrap();
+        std::fs::write(pdir.join("config/c.toml"), "v=1").unwrap();
+        std::fs::write(pdir.join(CONTENT_MANIFEST), serde_json::to_vec(&[manifest_entry("mod", "sodium-1.jar", "v1")]).unwrap()).unwrap();
+        keep_good_mods(&pdir).unwrap();
+        keep_good_mods(&pdir).unwrap();
+        assert!(milli_snapshots(&pdir).is_empty(), "the kept copy is not one of the player's snapshots");
+
+        std::fs::remove_file(pdir.join("mods/sodium-1.jar")).unwrap();
+        std::fs::write(pdir.join("mods/sodium-2.jar"), "2").unwrap();
+        std::fs::write(pdir.join("config/c.toml"), "v=2").unwrap();
+        std::fs::write(pdir.join(OPTIONS), "fov:1.0").unwrap();
+        std::fs::write(pdir.join(CONTENT_MANIFEST), serde_json::to_vec(&[manifest_entry("mod", "sodium-2.jar", "v2")]).unwrap()).unwrap();
+
+        let before = restore_good_mods(&pdir).unwrap();
+        assert_eq!(std::fs::read_to_string(pdir.join("mods/sodium-1.jar")).unwrap(), "1");
+        assert!(!pdir.join("mods/sodium-2.jar").exists());
+        assert_eq!(manifest_files(&pdir), [("mod".to_string(), "sodium-1.jar".to_string(), "v1".to_string())]);
+        assert_eq!(std::fs::read_to_string(pdir.join("config/c.toml")).unwrap(), "v=2", "settings are not a mod");
+        assert_eq!(std::fs::read_to_string(pdir.join(OPTIONS)).unwrap(), "fov:1.0");
+
+        milli_snapshot_restore(&pdir, &before.id).unwrap();
+        assert!(pdir.join("mods/sodium-2.jar").exists() && !pdir.join("mods/sodium-1.jar").exists());
+        assert_eq!(std::fs::read_to_string(pdir.join(OPTIONS)).unwrap(), "fov:1.0", "the undo is about the mods alone");
+        assert!(good_mods_dir(&pdir).unwrap().join("sodium-1.jar").exists(), "the good copy outlives both");
     }
 
     /// (folder, why it stays out). Pinned because each is hundreds of megabytes

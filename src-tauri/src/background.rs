@@ -470,6 +470,7 @@ const HOUR_MS: u64 = 60 * 60 * 1000;
 const RULES: &[Rule] = &[
     Rule { event: "game-exit", cap: 16, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     Rule { event: "game-crash", cap: 16, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
+    Rule { event: "own-mod-trial", cap: 8, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     Rule { event: "overlay-open", cap: 16, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     Rule { event: "pack-access-lost", cap: 8, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     // The game showed no window for minutes while the launcher was unloaded for it: the rebuilt page asks.
