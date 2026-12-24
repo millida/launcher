@@ -197,7 +197,7 @@ pub fn arm_selfheal(app: &AppHandle) {
             Err(e) => match unopened {
                 Some(reason) => tell_unopened(&app, reason).await,
                 // The window exists: say it inside it, with one button. A native dialog only if even that cannot be shown.
-                None if show_restart_overlay(&app) => {}
+                None if crate::webview_health::page_alive() && show_restart_overlay(&app) => {}
                 None if crate::webview_health::page_steps_spent() => tell_page_failed(&app, e).await,
                 None => offer_manual_download(&e).await,
             },

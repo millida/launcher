@@ -132,7 +132,7 @@ function PlusBundle({ tile }: { tile: PlusTile }) {
   const label = tile.sub || !tile.prices ? tile.label : t('Купить · {price}', { price: tile.prices[tier] })
   return (
     <div className={'pb pb2' + (dia ? ' is-diamond' : '')} ref={paused} data-kind="plus_offer" data-id="plus" data-tier={tier}>
-      <span className="pb-ribbon">{dia ? t('Всё сразу — в день покупки') : t('Выгоднее, чем просто рубины')}</span>
+      <span className="pb-ribbon">{dia ? t('Награды за все оплаченные дни — сразу') : t('Выгоднее, чем просто рубины')}</span>
       <div className="pb-top">
         <button className="pb-head" aria-label={'Millida ' + tier} data-track="plus_tile_art" onClick={buy}>
           <PlusMark tier={tier} height={dia ? 28 : 38} shine />

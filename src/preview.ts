@@ -84,7 +84,7 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
       () =>
         void Promise.all([import('./lib/demo'), import('./state/crash')]).then(([d, c]) => {
           const info = d.demoCrashInfo(crashDemo)
-          if (info) c.useCrash.getState().show(info, d.demoCrashVerdict(crashDemo))
+          if (info) c.useCrash.getState().show(info)
           else if (crashDemo.startsWith('guard-')) void d.demoCrashGuard(crashDemo.slice(6))
         }),
       900,

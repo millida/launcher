@@ -221,8 +221,9 @@ async fn mods_step(
                 }
                 Ok(ModPlaced::Absent(why)) => {
                     out.no_mod = why.telemetry_code();
-                    // Without a Millida login there are no purchases to miss.
-                    if millida_token().is_some() {
+                    // Without a Millida login there are no purchases to miss, but a trial changes
+                    // the menu of the game for everyone.
+                    if millida_token().is_some() || why == NoMod::Trial {
                         if let Some(text) = take_no_mod_notice(&profile, why) {
                             if why == NoMod::Quarantine {
                                 warn_own_mod_off(&app, &profile, text);
@@ -249,7 +250,9 @@ async fn mods_step(
         OwnMod::Place => out.no_mod = "vanilla",
         OwnMod::Leave => out.no_mod = "pack",
     }
-    if touch_mods && modded && !out.own_mod {
+    // The trial launch differs from the crashed one by our mod alone, so no skin mod takes its place.
+    let trial = out.no_mod == NoMod::Trial.code();
+    if touch_mods && modded && !out.own_mod && !trial {
         let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
         if want_skin && !csl_fits_game(&game_version) {
             drop_unfit_csl(&profile);
@@ -266,7 +269,7 @@ async fn mods_step(
                 Ok(_) => {}
             }
         }
-    } else if touch_mods && !out.own_mod {
+    } else if touch_mods && !out.own_mod && !trial {
         if let Some(why) = in_game_skin_blocker(&loader, !auth.token.is_empty(), want_skin) {
             warn(&app, why);
         }
@@ -299,6 +302,16 @@ async fn mods_step(
             );
         }
     }
+    // A resource pack made for newer versions stops this game while it loads (FreshLX in Avaloria,
+    // 20.12.2026): switched off in options.txt once, and the player is told which one.
+    if !running_games().iter().any(|p| p == &profile) {
+        let (who_plays, dir, version) = (profile.clone(), game_dir.clone(), game_version.clone());
+        if let Ok(off) = spawn_blocking_held(move |_| super::resourcepack_guard::switch_off_unreadable(&who_plays, &dir, &version)).await {
+            if !off.is_empty() {
+                warn(&app, &super::resourcepack_guard::switched_off_notice(&off));
+            }
+        }
+    }
     laps.lap("rest");
     out.laps = laps.list;
     Ok(Arc::new(out))
@@ -312,7 +325,7 @@ const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) -> Result<u32, String> {
     mods.get().await?;
     work_begins();
-    match tokio::time::timeout(DEPS_BUDGET, settle_launch_deps(&app, &profile)).await {
+    match tokio::time::timeout(DEPS_BUDGET, settle_launch_deps(&app, &profile, true)).await {
         Ok(found) if !found.removed_required.is_empty() => {
             let details = found.removed_required.iter()
                 .map(|(id, by)| format!("«{}» нужен моду «{}»", id, by))
@@ -619,6 +632,12 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         let ask = HorizonAsk { profile, nick: who.nick.clone(), auth: who.auth.clone(), settings, asset };
         return launch_horizon(app, ask, perf).await;
     }
+    if !survives_jar_url(&game_root()) {
+        return Err(GAME_ROOT_WITH_BANG.into());
+    }
+    if super::lost_packs::switch_on_lost_packs(&profile) {
+        perf.fix("packs");
+    }
     share_common_before_launch(&profile);
     fit_lang_to_version(&profile, &game_version);
     let game_dir = profile_dir(&profile);
@@ -718,6 +737,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     let done = g.done();
     let own_ms = |name: &str| done.iter().find(|d| d.name == name).map(|d| d.ended_ms.saturating_sub(d.began_ms));
+    if super::openal::swapped_in(&ready.classpath, &game_version) {
+        perf.fix("openal");
+    }
     perf.graph(GraphFacts {
         plan_ms,
         prep_ms: g.elapsed().as_millis() as u64,
@@ -727,6 +749,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         deps,
         auth_ms: own_ms("auth"),
         no_mod: mods.no_mod,
+        own_mod: own_mod_version(&mods.own_mod_jar),
         mod_token: "",
         mods_ms: own_ms("mods"),
         deps_ms: own_ms("deps"),
@@ -851,9 +874,11 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
             args,
             env,
             java,
+            java_major,
             settings,
             own_mod: mods.own_mod,
             own_mod_jar: mods.own_mod_jar.clone(),
+            own_mod_trial: mods.no_mod == NoMod::Trial.code(),
             quick_server,
             pack_watch: pack.filter(|s| s.needs_token && !s.slug.is_empty()).map(|s| s.slug),
             agent: held,

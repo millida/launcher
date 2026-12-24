@@ -365,6 +365,10 @@ pub fn page_boot_note(text: Option<String>) {
     }
 }
 
+pub fn page_alive() -> bool {
+    PAGE_ALIVE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// One paragraph for the crash file and the error box: enough to tell a page that never loaded from a script that
 /// fell over, and both from a WebView2 process that died.
 pub fn page_report() -> String {

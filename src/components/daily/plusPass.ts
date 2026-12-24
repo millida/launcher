@@ -7,6 +7,7 @@ export interface PlusPassView {
   chests: Partial<Record<ChestTier, number>>
   /** Всего сундуков. */
   count: number
+  rubies: number
   /** Дней в сезоне: 28 у обычного, 31 у новогоднего. */
   days: number
 }
@@ -16,9 +17,9 @@ const sum = (chests: Partial<Record<ChestTier, number>>) => Object.values(chests
 /** Итоги строки PLUS: по присланному сезону, а пока он не пришёл целиком — по таблице обычного (PLUS_PASS). */
 export function plusPassOf(status: DailyView | null | undefined): PlusPassView {
   const days = seasonDays(status)
-  if (!status?.track || status.track.length < days) return { chests: PLUS_PASS.chests, count: sum(PLUS_PASS.chests), days: TRACK_DAYS }
-  const chests = rowTotals(longTrack(status, days), 'plus').chests
-  return { chests, count: sum(chests), days }
+  if (!status?.track || status.track.length < days) return { chests: PLUS_PASS.chests, count: sum(PLUS_PASS.chests), rubies: PLUS_PASS.rubies, days: TRACK_DAYS }
+  const { chests, rubies } = rowTotals(longTrack(status, days), 'plus')
+  return { chests, count: sum(chests), rubies, days }
 }
 
 export interface SeasonTotals {

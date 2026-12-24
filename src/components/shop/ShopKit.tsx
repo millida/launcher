@@ -61,7 +61,9 @@ const EventFeed = lazy(() => import('./EventFeed'))
 import { useShopGift } from './giftState'
 import { Shard } from './parts'
 import { ShardsSection } from './Shards'
-import { PLUS_PASS } from '../daily/chestDrops'
+import { AlmostDoneSection } from './AlmostDoneSection'
+import { takeTopUpReturn, useTopUpReturn } from './almostDone'
+import { usePlusPass } from '../daily/passTotals'
 import { CreatorBanner, CreatorCode } from './CreatorCode'
 import { useDaily } from '../../state/daily'
 import { purchaseFlow } from '../../lib/purchaseTrack'
@@ -1000,13 +1002,14 @@ export function useShop(on: boolean) {
   }
 
   /** Дособрать начатую вещь за рубины: с карточки «За осколки» и из итога обмена. */
-  const doTopUpFragments = async (f: { item: ItemRef; topUp?: number }) => {
+  const doTopUpFragments = async (f: { item: ItemRef; topUp?: number; have?: number; need?: number }, from?: 'shop') => {
     if (!signedIn) return showLogin()
-    if (!f.topUp || f.topUp <= 0) return
+    if (!f.topUp || f.topUp <= 0 || busy === f.item.code) return
     useBuySheet.getState().close()
     setBusy(f.item.code)
     try {
-      const res = await topUpFragments(f.item, f.topUp)
+      const progress = f.have !== undefined && f.need !== undefined ? { have: f.have, need: f.need } : undefined
+      const res = await topUpFragments(f.item, f.topUp, progress, from ? { from, balance: day ? balance : null } : {})
       if (!res) return
       setDay((d) => (d ? { ...d, balance: res.balance } : d))
       loadWorkshop().then(setWorkshop).catch(() => undefined)
@@ -1037,7 +1040,7 @@ export function useShop(on: boolean) {
     const was = prevBal.current
     prevBal.current = balance
     // Первый баланс дня — только базовая точка: рост с нуля при загрузке магазина не считается.
-    if (was === null || balance <= was || pendingBuy.current || !affordNoticeOn() || affordNoticedToday(day.day.refreshAt)) return
+    if (was === null || balance <= was || pendingBuy.current || useTopUpReturn.getState().ret || !affordNoticeOn() || affordNoticedToday(day.day.refreshAt)) return
     const hit = nowAffordable(day, was)
     if (!hit) return
     markAffordNoticed(day.day.refreshAt)
@@ -1052,6 +1055,19 @@ export function useShop(on: boolean) {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [balance, !!day])
+
+  useEffect(() => {
+    if (!day) return
+    const back = takeTopUpReturn(balance)
+    if (!back) return
+    showToast(t('Теперь хватает на «{name}»', { name: back.name }), 'ok')
+    if (back.from === 'wardrobe') return wearNow([{ code: back.code }])
+    window.requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>('[data-almost="' + CSS.escape(back.code) + '"]')
+      card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      card?.querySelector<HTMLButtonElement>('.sh-card-foot .btn')?.focus({ preventScroll: true })
+    })
+  }, [balance, day])
 
   /** Покупка из окна выбора пакета: ведёт через то же окно подтверждения, что и пакет. */
   const doNeedBuy = (option: PickOption, need: PackNeed, recommended: boolean) =>
@@ -1071,13 +1087,14 @@ export function useShop(on: boolean) {
 
   /** Плитка подписки первой в рубинах: у подписчика — апгрейд или «Продлить».
    *  Апгрейд PLUS → Diamond показывает состав Diamond: плитка продаёт то, что на кнопке. */
+  const plusPass = usePlusPass()
   const plusTile = plus
     ? tier === 'DIAMOND'
-      ? { rubies: PLUS_PASS.rubies, label: t('Продлить Diamond'), onOpen: doManage, sub: true, diamond: true, onGift: giftPlus }
+      ? { rubies: plusPass.rubies, label: t('Продлить Diamond'), onOpen: doManage, sub: true, diamond: true, onGift: giftPlus }
       : tier === 'PLUS'
-        ? { rubies: PLUS_PASS.rubies, label: 'Diamond · ' + (plusPrice('DIAMOND') ?? ''), onOpen: () => doPlus('DIAMOND'), sub: true, diamond: true, onGift: giftPlus }
+        ? { rubies: plusPass.rubies, label: 'Diamond · ' + (plusPrice('DIAMOND') ?? ''), onOpen: () => doPlus('DIAMOND'), sub: true, diamond: true, onGift: giftPlus }
         : {
-            rubies: PLUS_PASS.rubies,
+            rubies: plusPass.rubies,
             label: t('Купить · {price}', { price: plusPrice('PLUS') ?? '' }),
             onOpen: () => doPlus('PLUS'),
             prices: { PLUS: plusPrice('PLUS') ?? '', DIAMOND: plusPrice('DIAMOND') ?? '' },
@@ -1192,6 +1209,10 @@ export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolea
             />
           </Guard>
         </section>
+
+        <Guard what="Почти собрано" silent>
+          <AlmostDoneSection s={s} />
+        </Guard>
 
         <Guard what="Пропуск" silent>
           <TasksSection

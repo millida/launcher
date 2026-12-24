@@ -11,6 +11,7 @@ export interface LookSkin {
   skin: string
   slim: boolean
   cape: string | null
+  skinFailed?: boolean
 }
 
 /**
@@ -51,7 +52,13 @@ export async function loadLookSkin(nick: string, signedIn: boolean): Promise<Loo
   if (!signedIn) return nickLookSkin(nick)
   // Скин только что применили здесь же (lib/lookHint) — берём ответ применения, гардероб не спрашиваем.
   const applied = lookHint(lookOwner())?.texture
-  const wardrobe = applied ? null : await loadWardrobe().catch(() => null)
+  let wardrobeFailed = false
+  const wardrobe = applied
+    ? null
+    : await loadWardrobe().catch(() => {
+        wardrobeFailed = true
+        return null
+      })
   const active = applied ?? wardrobe?.active
   // Мимо кэша — только после смены скина или плаща: адрес на аккаунте бывает тем же, а смена одних
   // вещей скин не меняет, и картинка берётся из памяти (lib/textureSource).
@@ -67,5 +74,6 @@ export async function loadLookSkin(nick: string, signedIn: boolean): Promise<Loo
     const skin = fresh(active.skinUrl)
     return { skin, slim: await wornSlim(skin, active.model === 'slim'), cape }
   }
-  return { ...(await nickLookSkin(nick)), cape }
+  const byNick = { ...(await nickLookSkin(nick)), cape }
+  return wardrobeFailed ? { ...byNick, skinFailed: true } : byNick
 }

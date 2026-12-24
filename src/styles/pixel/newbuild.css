@@ -88,6 +88,8 @@
 .nb2-ver.on span { color: inherit; opacity: 0.75; }
 .nb2-ver-skel { display: block; height: 40px; --px-n: 5px; clip-path: var(--px-5); }
 .nb2-none { grid-column: 1 / -1; align-self: center; text-align: center; font-size: 13px; color: var(--m-fg-subtle); }
+.nb2-nomod { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 13px; line-height: 17px; color: var(--m-warning); }
+.nb2-nomod > .icon { width: 16px; height: 16px; flex: none; }
 
 /* ---------- версия загрузчика и Буст FPS ---------- */
 .nb2-opts { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; }

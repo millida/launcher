@@ -5,6 +5,7 @@ import { showToast, useUi } from '../state/ui'
 import { t } from '../i18n'
 import { flushTelemetry } from './telemetry'
 import { flushPrefs } from './prefs'
+import { bisecting } from '../state/bisect'
 import { currentHold, watchHolds } from './unloadHold'
 
 const FLUSH_BUDGET_MS = 1500
@@ -156,7 +157,9 @@ export function hideLauncherToTray() {
 export function applyLaunchWindowMode() {
   if (!hasTauri()) return
   const mode = launchWindowMode()
-  if (mode === 'none') return
+  // Поиск мода-виновника: вылет этого запуска — ответ мастеру. Без страницы он уходил в окно вылета,
+  // и починка меняла моды посреди поиска.
+  if (mode === 'none' || bisecting()) return
   if (!trayReady) {
     minimizeWindow()
     return

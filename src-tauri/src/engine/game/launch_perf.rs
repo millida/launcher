@@ -29,6 +29,8 @@ struct Inner {
     since: Instant,
     bytes_since: u64,
     graph: Option<GraphFacts>,
+    /// Names of the fixes that took part in the launch (switches.rs).
+    fixes: Vec<&'static str>,
 }
 
 /// What the Prepare graph of a launch came to (`launch_graph`).
@@ -49,6 +51,8 @@ pub(crate) struct GraphFacts {
     pub auth_ms: Option<u64>,
     /// Why our mod is not in the build this launch; empty when it is.
     pub no_mod: &'static str,
+    /// Its version when it is: crashes with and without the mod are compared per launch.
+    pub own_mod: String,
     /// What the launch got for our mod (`ModToken::code`); empty when the mod is not in the build.
     pub mod_token: &'static str,
     /// Own time of the mods step and of the dependencies step after it, ms.
@@ -88,6 +92,7 @@ impl LaunchPerf {
                 since: now,
                 bytes_since: 0,
                 graph: None,
+                fixes: vec![],
             })),
             born: now,
             prep_ms,
@@ -131,6 +136,15 @@ impl LaunchPerf {
 
     pub(crate) fn graph(&self, facts: GraphFacts) {
         locked(&self.inner).graph = Some(facts);
+    }
+
+    /// A fix this launch goes with. The crashes of launches with it and without are compared.
+    pub(crate) fn fix(&self, name: &'static str) {
+        locked(&self.inner).fixes.push(name);
+    }
+
+    pub(crate) fn fixes(&self) -> String {
+        locked(&self.inner).fixes.join(",")
     }
 
     /// The token is asked for after the graph is done.
@@ -242,9 +256,16 @@ pub(crate) fn report(app: &tauri::AppHandle, perf: &LaunchPerf, ok: bool) {
     let total = perf.core_ms();
     let mut events = vec![stages_event(&stages, ok, total)];
     events.extend(bytes_event(&stages, total));
-    events.extend(perf.graph_facts().map(|g| graph_event(&g, ok)));
+    events.extend(perf.graph_facts().map(|g| with_fixes(graph_event(&g, ok), &perf.fixes())));
     events.extend(perf.graph_facts().and_then(|g| mods_steps_event(&g)));
     crate::background::send_perf(app, events);
+}
+
+fn with_fixes(mut event: Value, fixes: &str) -> Value {
+    if !fixes.is_empty() {
+        event["data"]["fixes"] = json!(fixes);
+    }
+    event
 }
 
 /// The `launch_graph` event: how the steps of the launch overlapped. Numbers and step names only.
@@ -262,6 +283,9 @@ pub(crate) fn graph_event(g: &GraphFacts, ok: bool) -> Value {
     }
     if !g.no_mod.is_empty() {
         data.insert("noMod".into(), json!(g.no_mod));
+    }
+    if !g.own_mod.is_empty() {
+        data.insert("ownMod".into(), json!(g.own_mod));
     }
     if !g.mod_token.is_empty() {
         data.insert("modToken".into(), json!(g.mod_token));

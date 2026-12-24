@@ -41,6 +41,8 @@ const PACKS_WITHOUT_PAID_PLACES: ReadonlySet<string> = new Set([ONEBLOCK_PACK])
 
 export const takesPaidPlaces = (packSlug: string | null): boolean => !packSlug || !PACKS_WITHOUT_PAID_PLACES.has(packSlug)
 
+const PLACES_FORGOTTEN_BY_OLDER_LAUNCHERS: readonly ServerEntry[] = [{ name: '', ip: 'mlld.skybars.me' }]
+
 const pinName = (e: AutoAddEntry): string => e.name || e.ip
 
 const PINNED_KEY = 'm-autoadd-pinned'
@@ -72,6 +74,19 @@ function rememberPinned(profile: string, places: ServerEntry[]): void {
   } catch {}
 }
 
+async function clearPaidPlaces(profile: string): Promise<void> {
+  const live = await loadAutoAdd(autoaddPath(getMarket())).catch((e): AutoAddEntry[] => {
+    console.warn('[autoadd] paid places', e)
+    return []
+  })
+  await unpinPaidServerDat(profile, [
+    ...live.map((e) => ({ name: pinName(e), ip: e.ip })),
+    ...pinnedBefore(profile),
+    ...PLACES_FORGOTTEN_BY_OLDER_LAUNCHERS,
+  ])
+  rememberPinned(profile, [])
+}
+
 /**
  * Paid «Автодобавление»: up to 3 servers of the player's market go to the top of the in-game list,
  * in a random order per launch (the server shuffles too). Servers we pinned earlier that are no
@@ -81,12 +96,11 @@ export async function pinAutoAdd(profile: string): Promise<void> {
   if (!hasTauri() || !profile) return
   try {
     const settings = await loadProfileSettings(profile)
-    const list = await loadAutoAdd(autoaddPath(getMarket()))
     if (!takesPaidPlaces(catalogPackSlug(settings))) {
-      await unpinPaidServerDat(profile, list.map((e) => ({ name: pinName(e), ip: e.ip })))
-      rememberPinned(profile, [])
+      await clearPaidPlaces(profile)
       return
     }
+    const list = await loadAutoAdd(autoaddPath(getMarket()))
     const now = list.map((e) => ({ name: pinName(e), ip: e.ip }))
     const expired = pinnedBefore(profile).filter((p) => !now.some((e) => e.ip === p.ip))
     if (expired.length) await unpinServerDat(profile, expired)

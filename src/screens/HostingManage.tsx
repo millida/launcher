@@ -621,7 +621,7 @@ export function HostingManage({
         </button>
         <span className="hsx-manage-top-r">
           <button className="btn sm secondary" data-track="host_refresh" onClick={refreshAll}>
-            <Icon id="i-restart" /> {t('Обновить')}
+            <Icon id="i-restart" /> {t('Обновить данные')}
           </button>
           <BalancePill />
         </span>

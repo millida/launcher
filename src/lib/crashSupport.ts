@@ -2,6 +2,7 @@
 // and the system diagnostics from diag.ts. Runs on the player's button.
 import { listLogs, shareLog } from '../ipc/commands'
 import type { CrashInfo } from '../ipc/events'
+import { isHang } from './crashWhy'
 import { buildDiagnostics } from './diag'
 
 const LAUNCH_LOG = 'logs/launcher-latest.log'
@@ -55,5 +56,5 @@ export async function buildCrashReport(info: CrashInfo): Promise<string> {
       (e) => 'Данные о системе собрать не вышло (' + e + ')',
     ),
   ])
-  return ['Игра вылетела.', 'Сборка: ' + info.profile, 'Причина: ' + info.reason, 'Лог: ' + log, '', diag].join('\n')
+  return [isHang(info.kind) ? 'Игра зависла.' : 'Игра вылетела.', 'Сборка: ' + info.profile, 'Причина: ' + info.reason, 'Лог: ' + log, '', diag].join('\n')
 }
