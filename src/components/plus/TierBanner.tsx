@@ -8,6 +8,7 @@ import { RewardArt } from '../daily/rewards'
 import { chestCount, diamondRowOf, paidTrackGrants } from '../daily/plusPass'
 import { ItemShot, type TodayActs } from '../shop/Today'
 import { CardBtn, ShopItemCard } from '../shop/ShopItemCard'
+import { OffBadge } from '../shop/OffBadge'
 import { CurrencyIcon } from '../CurrencyIcon'
 import { hoverTry, prefetchTry, tryCode } from '../../lib/shopTry'
 import { liveInterval } from '../../lib/liveInterval'
@@ -21,7 +22,7 @@ import { useMoney } from '../../lib/useMoney'
 import { PlusPrice } from './PlusPrice'
 import { PlusMainBtn, TIER_ACCENT, TierHead, type Tier } from './PlusV4'
 import { useSubData, type Entry } from './SubShop'
-import { lavkaShowcase, tierLooks } from './tierItems'
+import { alongWith, lavkaShowcase, tierLooks } from './tierItems'
 import '../../styles/pixel/plus-v4.css'
 import '../../styles/pixel/plus-offer.css'
 
@@ -95,18 +96,22 @@ export function IncludedItem({ item, selected, pick }: { item: ItemRef; selected
 }
 
 export function memberCard(e: Entry) {
-  return { item: e.ref, price: e.price, basePrice: e.price, discountPct: 0, owned: false, leavesAt: '' }
+  return { item: e.ref, price: e.price, basePrice: e.cut?.was ?? e.price, discountPct: e.cut?.pct ?? 0, owned: false, leavesAt: '' }
 }
 
-/** One loop per visible preview. Inspecting one item pauses the loop without resetting it. */
-export function useTierLook(included: Entry[], active: boolean, single?: ItemRef) {
-  const looks = useMemo(() => tierLooks(included.map((e) => e.ref)), [included])
+const NONE: ItemRef[] = []
+/** One loop per visible preview. Inspecting one item pauses the loop without resetting it. `pass` — награды сезона, которые даёт тот же тариф. */
+export function useTierLook(included: Entry[], active: boolean, single?: ItemRef, pass: ItemRef[] = NONE) {
+  const looks = useMemo(() => {
+    const own = included.map((e) => e.ref)
+    return tierLooks([...own, ...alongWith(own, pass)])
+  }, [included, pass])
   const [index, setIndex] = useState(0)
   useEffect(() => {
     if (!active || single || looks.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('m-lite')) return
     return liveInterval(() => setIndex((n) => (n + 1) % looks.length), 2800)
   }, [active, single, looks])
-  useEffect(() => { included.forEach((e) => prefetchTry(tryCode(e.ref))) }, [included])
+  useEffect(() => { [...included.map((e) => e.ref), ...pass].forEach((r) => prefetchTry(tryCode(r))) }, [included, pass])
   return useMemo(() => single ? [single] : looks[index % Math.max(1, looks.length)] ?? [], [looks, index, single])
 }
 
@@ -204,7 +209,8 @@ function Offer({ tier, acts, onBuy, onGift, season, data: d, selected, onSelect,
               <ShopItemCard key={tryCode(e.ref)} item={e.ref} name={e.ref.name} rarity={e.ref.rarity} index={i}
                 selected={active === tryCode(e.ref)} pressed={!buy ? active === tryCode(e.ref) : undefined} kind="lavka" dataId={e.ref.code}
                 extraProps={{ 'data-try': tryCode(e.ref) }}
-                act={payablePrice(e.price) ? <CardBtn track="lavka_tile_price" id={e.ref.code} onClick={go}>{canShop ? null : <PxIcon name="lock" size={16} />}<Ruby size={18} />{formatNumber(e.price)}</CardBtn> : undefined}
+                act={payablePrice(e.price) ? <CardBtn track="lavka_tile_price" id={e.ref.code} onClick={go}>{canShop ? null : <PxIcon name="lock" size={16} />}<Ruby size={18} />{formatNumber(e.price)}{e.cut ? <s>{formatNumber(e.cut.was)}</s> : null}</CardBtn> : undefined}
+                extra={e.cut ? <span className="ts-off"><OffBadge pct={e.cut.pct} /></span> : undefined}
                 onPick={go} />
             )
           })}

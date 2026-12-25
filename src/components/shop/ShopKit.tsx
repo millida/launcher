@@ -9,9 +9,12 @@ import {
   buyPack,
   buySet,
   buyShopCard,
+  cheapest,
   quoteWardrobeWhy,
+  shelfOffers,
   giftQuote,
   giftShopItem,
+  movedItemPrice,
   newRequestId,
   type GiftQuote,
   type QuoteWhy,
@@ -46,6 +49,7 @@ import {
   type PackPromo,
 } from '../../lib/rubies'
 import { loadCosmeticCatalog, type CosmeticItem, type PlusTier } from '../../lib/gameProfile'
+import { cardCut, quoteCut } from '../../lib/shopSale'
 import { useAccounts } from '../../state/accounts'
 import { showToast, useUi } from '../../state/ui'
 import { showReward, type RewardEntry } from '../reward/RewardReveal'
@@ -83,10 +87,12 @@ import { wearNow } from '../../state/wearIntent'
 import { questsToShow } from './packQuests'
 import { SocialTasks } from './SocialTasks'
 import { claimFailure, type TaskFailure, type TaskKind } from './taskRules'
+import { OffBadge } from './OffBadge'
 import { SetsSection, type SetActs } from './SetsV2'
-import { wornOf } from './setFit'
+import { setKey, wornOf } from './setFit'
 import { ShopStage } from './ShopStage'
 import { setLookBuyer, type Tried } from '../../state/shopLook'
+import { liveOffer } from './shelfPicks'
 import { useShopLook } from '../../state/shopLook'
 import { CaseOpening, CaseStageArt, CasesSection, casePriceOf, type CaseHow, type CaseMode, type CaseRun } from './Cases'
 import { BonusesSection, TasksSection } from './TasksSection'
@@ -110,6 +116,7 @@ import { topUpFragments } from './topUp'
 import { THEME_TONE } from './Sets'
 import { PriceRiseTag } from './priceRise'
 import { relatedCard } from './related'
+import { offerBases } from './showcase'
 import { usePlus } from '../../state/plus'
 import { usePremiumTheme } from '../../lib/premiumTheme'
 import { intlTag, t, useT } from '../../i18n'
@@ -474,15 +481,17 @@ export function useShop(on: boolean) {
     const others = ways.filter((w) => w.id !== shown.item.code).map((w) => w.id)
     const ask = source === 'wardrobe' ? [shown.item.code, ...others] : others
     const answer = ask.length ? await quoteWardrobeWhy(ask).catch(() => null) : { prices: new Map<string, number | null>(), why: new Map<string, QuoteWhy>() }
-    const quoted = answer?.prices ?? null
+    const shelves = shelfOffers(day)
+    const offers = answer ? new Map([...answer.prices].map(([code, price]) => [code, cheapest(shelves, code, price)] as const)) : null
     let card = shown
+    let from = source
     if (source === 'wardrobe') {
-      if (!quoted) {
+      if (!offers) {
         showToast(t('Не удалось узнать цену, попробуй ещё раз'), 'error')
         return
       }
-      const price = quoted.get(shown.item.code)
-      if (price == null) {
+      const best = offers.get(shown.item.code)
+      if (!best) {
         const reason = answer?.why.get(shown.item.code)
         showToast(
           reason === 'owned' ? t('Уже есть у тебя') : reason === 'calendar' ? t('Только в календаре') : reason === 'off' ? t('Снята с продажи') : t('Эта вещь уже твоя или снята с продажи'),
@@ -491,7 +500,8 @@ export function useShop(on: boolean) {
         void reloadShop()
         return
       }
-      card = { ...shown, price }
+      card = { ...shown, price: best.price }
+      from = best.source
     }
     if (!payablePrice(card.price)) {
       showToast(t('Цена этой вещи ещё не пришла — обновляю магазин'), 'error')
@@ -500,9 +510,9 @@ export function useShop(on: boolean) {
     }
     const result = purchaseFlow('item', card.item.code, card.price, 'rubies')
     // «Ещё к этому» ищется, пока человек читает окно; не нашлось — кнопки нет.
-    const nearby = relatedCard(card.item.code).catch(() => null)
+    const nearby = relatedCard(card.item.code, offerBases(day)).catch(() => null)
     const moreOf = async (got: ItemRef) => {
-      const near = await (got.code === card.item.code ? nearby : relatedCard(got.code).catch(() => null))
+      const near = await (got.code === card.item.code ? nearby : relatedCard(got.code, offerBases(day)).catch(() => null))
       return near ? { more: { label: t('Ещё к этому'), onClick: () => void doBuy(near[0], near[1]) } } : {}
     }
     // Герой на экране — вещь летит к нему и садится, «Ещё к этому» приходит следом; иначе результат показывает само окно.
@@ -514,14 +524,32 @@ export function useShop(on: boolean) {
     // Не хватает рубинов — «Докупить 40 рубинов за 100 ₽»: одна оплата, служба докупает рубины и сразу покупает вещь.
     // Сумму и остаток даёт служба (gapPay); без её ответа — пакет, который она возьмёт сама; не рубли — окно пакетов.
     const gaps = new Map<string, GapOffer>()
-    const lacks = [{ code: card.item.code, price: card.price, source }, ...others.map((code) => ({ code, price: quoted?.get(code) ?? 0, source: 'wardrobe' as ShopSource }))].filter((x) => x.price > balanceRef.current)
+    const lacks = [{ code: card.item.code, price: card.price, source: from }, ...others.map((code) => ({ code, price: offers?.get(code)?.price ?? 0, source: offers?.get(code)?.source ?? 'wardrobe' }))].filter((x) => x.price > balanceRef.current)
     await Promise.all(
       lacks.map(async (x) => {
         const gap = await loadGap({ code: x.code, source: x.source })
         if (gap?.offer && gap.price === x.price) gaps.set(x.code, gap.offer)
       }),
     )
+    // Цена до скидки: у карточки витрины её дала служба, у вещи каталога — каталог. Число покупки сюда не входит, его называет служба.
+    const list = (await loadCosmeticCatalog().catch(() => null))?.items ?? []
+    const cutOf = (item: ItemRef, price: number, from: ShopSource) => {
+      if (from === source && item.code === card.item.code && from !== 'wardrobe') return cardCut(card)
+      return quoteCut(list.find((x) => x.id === item.code), price)
+    }
+    // Скидка кончилась, пока окно было открыто: служба отказала и ничего не списала. То же окно встаёт с новой ценой, платят вторым нажатием.
+    const repriced = async (e: unknown, item: ItemRef, price: number): Promise<boolean> => {
+      if (!movedItemPrice(e)) return false
+      const now = (await quoteWardrobeWhy([item.code]).catch(() => null))?.prices.get(item.code)
+      if (!now || now === price) return false
+      result(false, 'cancel')
+      showToast(t('Цена изменилась — проверь и подтверди'), 'error')
+      void reloadShop()
+      await doBuy({ ...shown, item, price: now, basePrice: now, discountPct: 0 }, 'wardrobe', after)
+      return true
+    }
     const view = (item: ItemRef, price: number, from: ShopSource) => {
+      const cut = cutOf(item, price, from)
       const short = Math.max(0, price - balanceRef.current)
       const offer = gaps.get(item.code)
       const own = packGap(day?.packs ?? [], short)
@@ -533,11 +561,12 @@ export function useShop(on: boolean) {
       return {
       name: item.name,
       price,
+      was: cut?.was,
       gap: short && sum ? { short, track: short * 2 > price ? 'buy_gap_card' : 'buy_gap_topup', packs: () => openPackNeed({ target: price, from: 'item', title: item.name }) } : undefined,
       art: (
         <>
           <ItemStage item={item} />
-          <PriceRiseTag rise={item.priceRise} corner />
+          {cut ? <span className="sv-corner"><OffBadge pct={cut.pct} /></span> : <PriceRiseTag rise={item.priceRise} corner />}
         </>
       ),
       confirm: held ? t('Продолжить оплату') : short && sum ? <GapLabel short={short} sum={sum} /> : <BuyLabel price={price} />,
@@ -556,6 +585,7 @@ export function useShop(on: boolean) {
           try {
             start = offer ? await payGap({ code: item.code, source: from }, price) : pack ? await payItem(item.code, from, pack.code) : null
           } catch (e) {
+            if (await repriced(e, item, price)) return null
             result(false, 'error', e)
             showToast(apiErrorText(e, err()), 'error')
             throw e
@@ -580,7 +610,13 @@ export function useShop(on: boolean) {
                 void reloadShop()
                 if (!playBuyMoment({ items: [item] })) showToast(t('Вещь твоя: {item}', { item: item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems([item]) })
               },
-              () => showToast(t('Оплата не прошла'), 'error'),
+              (paid) => {
+                if (!paid || !cut) return showToast(t('Оплата не прошла'), 'error')
+                // Деньги дошли после конца скидки: вещь по прежней цене не продана, докупленные рубины у человека.
+                void refreshMoney()
+                void reloadShop()
+                showToast(t('Скидка кончилась, рубины на балансе'), 'ok')
+              },
             )
             if (how === 'browser') showToast(t('Оплати в браузере — вещь придёт сама'), 'ok')
             return null
@@ -602,6 +638,7 @@ export function useShop(on: boolean) {
           const got = res.granted[0] ?? item
           return settle(got)
         } catch (e) {
+          if (await repriced(e, item, price)) return null
           result(false, 'error', e)
           showToast(apiErrorText(e, err()), 'error')
           throw e
@@ -617,17 +654,17 @@ export function useShop(on: boolean) {
     const { tones, toneAt } = itemTones(
       ways,
       card.item.code,
-      (w) => quoted?.get(w.id),
+      (w) => offers?.get(w.id)?.price ?? null,
       (w, price) => {
-        if (price === null) return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(card.item, card.price, source) }
+        if (price === null) return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(card.item, card.price, from) }
         const item = { ...card.item, code: w.id, name: w.name, rarity: (w.rarity as ItemRef['rarity'] | undefined) ?? card.item.rarity, preview: w.preview ?? card.item.preview }
-        return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(item, price, 'wardrobe') }
+        return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(item, price, offers?.get(w.id)?.source ?? 'wardrobe') }
       },
     )
     const show = (at: number) =>
       openSheet({
         kind: 'item',
-        ...view(card.item, card.price, source),
+        ...view(card.item, card.price, from),
         onCancel: () => result(false, 'cancel'),
         tones,
         toneAt: at,
@@ -667,6 +704,7 @@ export function useShop(on: boolean) {
         name: fx.name,
         tone: RARITY_TONE[fx.rarity],
         art,
+        note: fx.note ? <p className="bs-since">{t(fx.note)}</p> : undefined,
         price: fx.price,
         gap: own ? { short, track: 'buy_gap_effect', packs } : undefined,
         confirm: held ? t('Продолжить оплату') : own ? <GapLabel short={short} sum={own.sum} /> : <BuyLabel price={fx.price} />,
@@ -750,37 +788,115 @@ export function useShop(on: boolean) {
       return
     }
     const result = purchaseFlow('bundle', set.id + (way.name ? '~' + way.name : ''), way.price, 'rubies')
-    if (short(way.price, result, { from: 'set', title: set.title })) return
     // «Новогодний набор»: на фигуре из каждого места одна вещь, купить и получить — все.
     const all = wornOf(set, way)
-    openSheet({
-      kind: 'set',
-      name: set.title,
-      tone: THEME_TONE[set.theme],
-      art: <ShopStage on items={all} />,
-      confirm: <BuyLabel price={way.price} />,
-      onCancel: () => result(false, 'cancel'),
-      run: async () => {
-        setBusy(set.id)
-        try {
-          const res = await buySet(set.id, way.name, way.price)
-          result(true)
-          setDay((d) => (d ? { ...d, balance: res.balance } : d))
-          void reloadSets()
-          void reloadShop()
-          if (playBuyMoment({ items: all, from: set.id })) return null
-          return { onWear: () => wearItems(all) }
-        } catch (e) {
-          result(false, 'error', e)
-          showToast(apiErrorText(e, err()), 'error')
-          void reloadSets()
-          throw e
-        } finally {
-          setBusy('')
-        }
-      },
-    })
+    const key = setKey(set, way)
+    const art = <ShopStage on items={all} />
+    const packs = () => openPackNeed({ target: way.price, from: 'set', title: set.title })
+    const ask = async () => {
+      const short = Math.max(0, way.price - balanceRef.current)
+      const target = { setId: set.id, ...(way.name ? { colorway: way.name } : {}) }
+      // Цену недостающего даёт служба; старая служба наборов не знает или опыт выключен — тот же пакет, что у вещи.
+      const quote = short ? await loadGap(target) : null
+      const offer = quote?.offer && quote.price === way.price ? quote.offer : null
+      const own = packGap(day?.packs ?? [], short)
+      const held = heldPay(key)
+      const sum = offer?.sum ?? own?.sum
+      const left = offer ? offer.left : own ? balanceRef.current + own.pack.rubies - way.price : null
+      openSheet({
+        kind: 'set',
+        name: set.title,
+        tone: THEME_TONE[set.theme],
+        art,
+        price: way.price,
+        gap: short && sum ? { short, track: 'buy_gap_set', packs } : undefined,
+        confirm: held ? t('Продолжить оплату') : short && sum ? <GapLabel short={short} sum={sum} /> : <BuyLabel price={way.price} />,
+        extra: short && sum && !held ? <AuthorCodeField /> : undefined,
+        onCancel: () => result(false, 'cancel'),
+        run: async () => {
+          if (held && short) {
+            usePayQr.getState().open(held)
+            return null
+          }
+          if (short && !sum) {
+            result(false, 'insufficient')
+            packs()
+            return null
+          }
+          setBusy(set.id)
+          try {
+            if (!short) {
+              const done = await settleSet(set, way)
+              result(true)
+              return done
+            }
+            await beforePayment()
+            const start = offer ? await payGap(target, way.price) : await payPack(own!.pack.code)
+            // Докупка службы покупает набор сама; рубины пакетом пришли на счёт — набор покупается, как только они видны.
+            const arrived = () => {
+              if (!offer) pendingSet.current = { set, way, at: Date.now() }
+              void refreshMoney()
+              void reloadSets()
+              void reloadShop()
+              if (offer && !playBuyMoment({ items: all, from: set.id })) showToast(t('Вещь твоя: {item}', { item: set.title }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems(all) })
+            }
+            if (start.status === 'bought') {
+              result(true)
+              arrived()
+              return null
+            }
+            const how = await startPay(start, { code: key, name: set.title, art, left, back: () => void ask() })
+            if (!how) return null
+            result(false, 'checkout')
+            track('pay_item_open', { item: key, pack: offer?.pack ?? own?.pack.code ?? '', kopecks: start.amountKopecks, gap: !!offer })
+            watchPay(
+              start.topupId,
+              () => {
+                track('pay_item_done', { item: key })
+                arrived()
+              },
+              () => showToast(t('Оплата не прошла'), 'error'),
+            )
+            if (how === 'browser') showToast(t('Оплати в браузере — вещь придёт сама'), 'ok')
+            return null
+          } catch (e) {
+            result(false, 'error', e)
+            showToast(apiErrorText(e, err()), 'error')
+            void reloadSets()
+            throw e
+          } finally {
+            setBusy('')
+          }
+        },
+      })
+    }
+    void ask()
   }
+  const settleSet = async (set: SetView, way: SetColorwayView): Promise<SheetDone | null> => {
+    const all = wornOf(set, way)
+    const res = await buySet(set.id, way.name, way.price)
+    setDay((d) => (d ? { ...d, balance: res.balance } : d))
+    void reloadSets()
+    void reloadShop()
+    if (playBuyMoment({ items: all, from: set.id })) return null
+    return { onWear: () => wearItems(all) }
+  }
+  /** Рубины за пакет пришли — набор, ради которого платили, покупается сам. */
+  const pendingSet = useRef<{ set: SetView; way: SetColorwayView; at: number } | null>(null)
+  useEffect(() => {
+    const p = pendingSet.current
+    if (!p || !day) return
+    if (Date.now() - p.at > 600_000) {
+      pendingSet.current = null
+      return
+    }
+    if (balance < p.way.price) return
+    pendingSet.current = null
+    settleSet(p.set, p.way)
+      .then((done) => done && showToast(t('Вещь твоя: {item}', { item: p.set.title }), 'ok', undefined, { label: t('Надеть'), run: () => done.onWear?.() }))
+      .catch((e) => showToast(apiErrorText(e, err()), 'error'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [balance, !!day])
   const doWearSet = (set: SetView, way: SetColorwayView) => wearItems(wornOf(set, way))
 
   /**
@@ -792,7 +908,9 @@ export function useShop(on: boolean) {
     if (!signedIn) return showLogin()
     const answer = await quoteWardrobeWhy(list.map((x) => x.item.code)).catch(() => null)
     if (!answer) return void showToast(t('Не удалось узнать цену, попробуй ещё раз'), 'error')
-    const bill = list.filter((x) => answer.prices.get(x.item.code) != null)
+    const shelves = shelfOffers(day)
+    const offerOf = (x: Tried) => cheapest(shelves, x.item.code, answer.prices.get(x.item.code))
+    const bill = list.filter((x) => offerOf(x))
     const skipped = list.filter((x) => !bill.includes(x))
     const why = (x: Tried) => {
       const r = answer.why.get(x.item.code)
@@ -803,8 +921,18 @@ export function useShop(on: boolean) {
       void reloadShop()
       return
     }
-    const priceOf = (x: Tried) => answer.prices.get(x.item.code) ?? 0
+    const cardOf = (x: Tried) => liveOffer(day, x.item.code, offerOf(x)?.source)
+    // Одна вещь с полки дня: то же окно, что у кнопки на её карточке.
+    const lone = list.length === 1 ? cardOf(bill[0]!) : null
+    if (lone) return doBuy(lone[0], lone[1])
+    const priceOf = (x: Tried) => offerOf(x)?.price ?? 0
     const total = bill.reduce((sum, x) => sum + priceOf(x), 0)
+    const catalog = (await loadCosmeticCatalog().catch(() => null))?.items ?? []
+    const cuts = bill.map((x) => {
+      const card = cardOf(x)
+      return card ? cardCut(card[0]) : quoteCut(catalog.find((c) => c.id === x.item.code), priceOf(x))
+    })
+    const cut = cuts.every(Boolean) ? { was: cuts.reduce((sum, c) => sum + c!.was, 0), pct: cuts[0]!.pct } : null
     if (!payablePrice(total)) return void showToast(t('Цена этой вещи ещё не пришла — обновляю магазин'), 'error')
     const result = purchaseFlow('bundle', 'look:' + bill.length, total, 'rubies')
     // Не хватает на весь образ: сразу пополнение на недостающую сумму, после оплаты покупка стартует сама (см. эффект ниже).
@@ -816,24 +944,40 @@ export function useShop(on: boolean) {
     openSheet({
       kind: 'set',
       name: bill.length === 1 ? all[0]!.name : t('Купить {n} вещей за {price}', { n: bill.length, price: total.toLocaleString('ru-RU') }),
-      art: <ShopStage on items={all} />,
+      art: (
+        <>
+          {all.length === 1 ? <ItemStage item={all[0]!} /> : <ShopStage on loader still={<ItemShot item={all[0]!} big chip={false} still />} items={all} />}
+          {cut ? <span className="sv-corner"><OffBadge pct={cut.pct} /></span> : null}
+        </>
+      ),
+      ...(cut ? { price: total, was: cut.was } : null),
       confirm: <BuyLabel price={total} />,
       onCancel: () => result(false, 'cancel'),
       run: async () => {
         setBusy('look')
         const got: ItemRef[] = []
         const failed: { name: string; why: string }[] = skipped.map((x) => ({ name: x.item.name, why: why(x) }))
+        const moved: Tried[] = []
         let left = balanceRef.current
         try {
           // Покупка по одной вещи тем же buyShopCard: упала одна — остальные идут дальше, купленное не трогаем.
           for (const x of bill) {
             try {
-              const res = await buyShopCard(x.item.code, 'wardrobe', undefined, priceOf(x))
+              const res = await buyShopCard(x.item.code, offerOf(x)?.source ?? 'wardrobe', undefined, priceOf(x))
               got.push(res.granted[0] ?? x.item)
               left = res.balance
             } catch (e) {
+              if (movedItemPrice(e)) moved.push(x)
               failed.push({ name: x.item.name, why: apiErrorText(e, err()) })
             }
+          }
+          // Скидка кончилась, пока окно было открыто: ничего не куплено и не списано — окно встаёт с новой ценой.
+          if (moved.length && !got.length) {
+            result(false, 'cancel')
+            showToast(t('Цена изменилась — проверь и подтверди'), 'error')
+            void reloadShop()
+            await doBuyLook(moved)
+            return null
           }
           result(got.length > 0, got.length ? undefined : 'error')
           setDay((d) => (d ? { ...d, balance: left } : d))
@@ -1422,7 +1566,7 @@ export function useShop(on: boolean) {
   const todayActs: TodayActs = { balance, busy, sub: !!tier, onBuy: (card, source) => void doBuy(card, source), onWear: (it) => wearItems([it]), onBuyFx: doBuyFx, onTopUp: toPacks }
   const doBuySetItem = (item: ItemRef, price: number) =>
     void doBuy({ item, price, basePrice: price, discountPct: 0, owned: false, leavesAt: '' }, 'wardrobe', () => void reloadSets())
-  const setActs: SetActs = { balance, busy, onBuy: doBuySet, onWear: doWearSet, sub: !!tier, onBuyItem: doBuySetItem }
+  const setActs: SetActs = { balance, packs: day?.packs ?? [], busy, onBuy: doBuySet, onWear: doWearSet, sub: !!tier, onBuyItem: doBuySetItem }
   /** Привычка: 4+ дня подряд — задания ниже ящиков; новичку — сразу под героем. */
   const streak = useDaily((st) => st.status?.streak ?? 0)
   const habit = streak >= 4
@@ -1500,7 +1644,7 @@ export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: 
           </button>
         </section>
         <Guard what="Коллекции" silent>
-          <CollectionsSection acts={s.todayActs} />
+          <CollectionsSection acts={s.todayActs} day={s.day} />
         </Guard>
       </div>
     )
@@ -1605,7 +1749,7 @@ const FeedRest = memo(function FeedRest({ rest, part }: { rest: FeedRestProps | 
       ) : null}
 
       {sh('collections') ? <Guard what="Коллекции" silent>
-        <CollectionsSection acts={todayActs} />
+        <CollectionsSection acts={todayActs} day={day} />
       </Guard> : null}
 
       {sh('trend') ? <LazyGate slots={[{ id: 'shop-trend', section: 'trend', guess: 520 }]}><Guard what="В тренде" silent>

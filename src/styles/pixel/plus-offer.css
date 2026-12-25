@@ -51,7 +51,16 @@
 @keyframes pvo-flash { from { opacity:.28; transform:translateY(4px) } to { opacity:.95; transform:translateY(-5px) } }
 .pvo-compare { display: grid; grid-template-columns: minmax(0, 1fr) clamp(254px,26vw,420px); gap: 18px; align-items: start; }
 .pvo-stage { position: sticky; top: 0; height: clamp(410px,calc(100vh - 156px),780px); display: flex; overflow: hidden; clip-path: var(--px-10); background: var(--sh-tone); }
-.pvo-stage .sv-stage .sv-glow { inset: var(--feet) auto auto 50%; width: 55%; height: 6%; transform: translate(-50%, calc(-50% + var(--fig-drop, 0px))); border-radius: 50%; }
+/* Знак у ника — каким его увидят другие игроки. Полосой под сценой: на героя ничего не ложится. */
+.pvo-stage { flex-direction: column; }
+.pvo-stage > .sv-stage { flex: 1 1 0; min-height: 0; }
+.pvo-name { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 11px 16px 13px; font: 800 17px/1.1 var(--m-font); color: #fff; white-space: nowrap; background: rgb(0 0 0 / .42); }
+.pvo-stage > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--sh-tone); position: absolute; inset: 0; z-index: 4; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+/* Сцена — как у фигуры в магазине: тёмный задник в цвет тарифа, лучи и круг под ногами. */
+.pvo-stage .sv-stage .sv-scene { background: color-mix(in srgb, var(--sh-tone) 38%, #15181d); }
+.pvo-stage .sv-stage .sv-rays { display: block; opacity: .42; }
+.pvo-stage .sv-stage .sv-glow { inset: var(--feet) auto auto 50%; width: 74%; height: 8.5%; transform: translate(-50%, calc(-50% + var(--fig-drop, 0px))); border-radius: 50%; opacity: 1; background: color-mix(in srgb, var(--sh-tone) 62%, #15181d); }
+.pvo-stage .sv-stage .sv-glow::after { content: ''; position: absolute; inset: 22% 20%; border-radius: 50%; background: color-mix(in srgb, var(--sh-tone) 78%, #fff); opacity: .55; }
 .pvo-plans { min-width: 0; display: grid; gap: 14px; }
 .pvo-tiers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .pvo-tiers .pv.pv-offer { grid-template-columns:minmax(0,1fr); grid-template-areas:'head' 'tiles' 'samples' 'order'; grid-template-rows:auto 1fr auto auto; align-items: stretch; }

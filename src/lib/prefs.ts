@@ -72,7 +72,6 @@ const DURABLE = [
   'm-wp-mode',
   'm-wp-custom',
   'm-wp-gallery',
-  'm-edition',
   'm-bedrock-hint',
   // Читает и ядро: одни options.txt на все сборки, пока не выключено (common_share.rs).
   'm-sync-options',

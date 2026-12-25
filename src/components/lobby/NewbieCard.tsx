@@ -6,7 +6,7 @@ import { useT } from '../../i18n'
 import { useHasMillida } from '../../state/auth'
 import { openAccountAdd } from '../../state/accountAdd'
 import { claimReady, loadNewbie, startNewbieWatch, useNewbie } from '../../state/newbie'
-import { GUEST_CLOSED, goStep, hideFirstSteps, offerFirstSteps, showGain, useFirstSteps, type StepId } from '../../state/firstSteps'
+import { GUEST_CLOSED, dropFirstSteps, goStep, hideFirstSteps, offerFirstSteps, showGain, useFirstSteps, type StepId } from '../../state/firstSteps'
 import { Hotbar } from './Hotbar'
 import { useSettled, useStepFacts } from './stepFacts'
 
@@ -41,6 +41,7 @@ export function NewbieCard() {
   }, [answer, t])
   // Новичок, прошедший прежний мастер: путь ждёт его в лобби, сам не открывается.
   useEffect(() => {
+    if (answer && !answer.eligible) return dropFirstSteps()
     if (phase === 'off' && answer?.eligible && facts.bare !== null && facts.gift !== 'asking') offerFirstSteps(facts)
   }, [phase, answer, facts])
 

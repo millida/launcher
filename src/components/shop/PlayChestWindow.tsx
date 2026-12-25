@@ -26,6 +26,11 @@ export function PlayChestWindow({ onClose }: { onClose: () => void }) {
     playContents(theme).then(setData, () => setFailed(true))
   }
   useEffect(load, [theme])
+  // Смотрят, что внутри, — ролик открытия уже едет.
+  const ready = !!view?.ready
+  useEffect(() => {
+    if (ready) void import('../chest/ChestFilm').then((m) => m.warmFilm(theme === 'newyear' ? 'newyear' : 'COMMON')).catch(() => {})
+  }, [ready, theme])
   if (!view) return null
   const winter = theme === 'newyear'
   const left = view.nextInS === null ? null : Math.max(0, view.nextInS - Math.floor((Date.now() - at) / 1000))

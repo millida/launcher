@@ -497,7 +497,7 @@ export function WeeklyPathBlock({
           {owned ? (
             <span className="sh-owned md">
               <Icon id="i-check" />
-              {t('Твоя')}
+              {t('Твоё')}
             </span>
           ) : done ? (
             <button className="btn md primary" disabled={busy === 'weekly'} data-track="weekly_claim" onClick={() => prizeStep && onClaim(prizeStep.at)}>

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { loadBoughtCase, loadCases, seenBoughtCase, type CaseOpened } from '../../lib/rubies'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { loadBoughtCase, loadCases, opensOf, seenBoughtCase, type CaseOpened } from '../../lib/rubies'
 import { showLogin } from '../../lib/session'
 import { bumpLook } from '../../lib/gameProfile'
 import { useHasMillida } from '../../state/auth'
@@ -10,7 +10,10 @@ import { useDaily } from '../../state/daily'
 import { MILLIDA_USER_KEY, useAccounts } from '../../state/accounts'
 import { Overlay } from '../v8/Overlay'
 import { CaseOpening, type CaseRun } from './Cases'
+import { reelOf } from '../chest/reel/reels'
 import { useT } from '../../i18n'
+
+const GamePrize = lazy(() => import('./GamePrize'))
 
 type Ready = { view: CaseRun; result: CaseOpened }
 
@@ -76,6 +79,11 @@ export function GameChest() {
     )
   if (!ready) return null
 
+  // Вещь одна — развязка с героем; осколки без вещи и открытия пачкой показывает прежняя сцена.
+  const opens = opensOf(ready.result)
+  const rewards = opens.length === 1 ? opens[0]!.rewards : []
+  const prize = rewards.find((r) => r.kind === 'item' && r.item)?.item
+
   const done = (seen: boolean) => {
     if (!seen || shown.current) return
     shown.current = true
@@ -84,6 +92,21 @@ export function GameChest() {
     bumpLook()
     void useDaily.getState().load()
   }
+  if (prize)
+    return (
+      <Suspense fallback={null}>
+        <GamePrize
+          reel={reelOf(link.caseId)}
+          item={prize}
+          coins={rewards.flatMap((r) => (r.item || !r.amount || (r.kind !== 'rubies' && r.kind !== 'shards') ? [] : [{ kind: r.kind, amount: r.amount }]))}
+          title={ready.view.title}
+          onShown={() => done(true)}
+          onWear={() => (done(true), wearNow([{ code: prize.code, variant: prize.variant }]), void backToGame())}
+          onBack={game ? () => (done(true), void backToGame()) : undefined}
+          onClose={() => void backToGame()}
+        />
+      </Suspense>
+    )
   return (
     <CaseOpening
       view={ready.view}

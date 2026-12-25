@@ -1,5 +1,5 @@
 import { sharedAudio } from '../../lib/audioHub'
-import { soundEnabled, soundVolume } from '../../lib/sound'
+import { effectsEnabled, soundVolume } from '../../lib/sound'
 
 /**
  * Свои звуки сундуков, которых нет среди образцов игры: гул огня, раскат грома, удар сердца, вдох темноты,
@@ -30,7 +30,7 @@ const ride = (p: AudioParam, t: number, curve: Curve) => {
 
 export function synth(s: Own): void {
   const vol = soundVolume() / 100
-  if (!soundEnabled() || vol <= 0) return
+  if (!effectsEnabled() || vol <= 0) return
   const ac = sharedAudio.context()
   if (!ac || ac.state !== 'running') return void ac?.resume().catch(() => {})
   const t = ac.currentTime

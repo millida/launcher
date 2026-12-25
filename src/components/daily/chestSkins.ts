@@ -55,7 +55,8 @@ export const paintSkin = (theme: Theme): Paint => {
 const png = (w: number, data: Uint8ClampedArray): string => {
   const c = document.createElement('canvas')
   c.width = c.height = w
-  c.getContext('2d')!.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, w), 0, 0)
+  // The canvas is read back at once: kept on the graphics card, the read waits for its whole queue and the window freezes.
+  c.getContext('2d', { willReadFrequently: true })!.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, w), 0, 0)
   return c.toDataURL('image/png')
 }
 

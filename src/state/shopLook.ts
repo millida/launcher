@@ -11,6 +11,10 @@ export interface Tried {
   slot: LookSlot
   item: ItemRef
   price: number
+  /** Прежняя цена, пока идёт скидка магазина. */
+  was?: number
+  /** Скидка у самой вещи (предложение дня), а не у магазина: со скидкой магазина она не кончается. */
+  offer?: boolean
   owned: boolean
   /** Аура — эффект, а не модель: рисуется холстом вокруг игрока. */
   fx?: { kind: string; style: string }
@@ -54,6 +58,18 @@ export const useShopLook = create<{
 /** Что придётся купить: примеренное и ещё не своё (аура покупается отдельно, в «Эффектах»). */
 export const toBuy = (tried: Partial<Record<LookSlot, Tried>>): Tried[] =>
   [...LOOK_SLOTS, ...CLOTHES_SLOTS].map((k) => tried[k]).filter((t): t is Tried => !!t && !t.fx && !t.owned && t.price > 0)
+
+/** Сумма примеренного и она же без скидок. Скидка магазина кончилась, пока вещь стоит на фигуре, — прежняя цена; у предложения дня скидка своя. */
+export function lookTotal(bill: readonly Pick<Tried, 'price' | 'was' | 'offer'>[], sale: boolean): { total: number; was: number } {
+  let total = 0
+  let was = 0
+  for (const x of bill) {
+    const cut = x.was !== undefined && (sale || !!x.offer)
+    total += cut ? x.price : (x.was ?? x.price)
+    was += x.was ?? x.price
+  }
+  return { total, was }
+}
 
 /** Покупку образа регистрирует ShopKit (общий путь: цена службы, пополнение, окно подтверждения). */
 let buyer: ((list: Tried[]) => void) | null = null

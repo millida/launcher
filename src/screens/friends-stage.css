@@ -36,6 +36,8 @@
 .fps-body { position: relative; z-index: 1; margin-top: 14px; }
 .fps-body .v8-sec + .v8-sec { margin-top: 22px; }
 .fps-count { font-style: normal; color: rgb(255 255 255 / .5); }
+/* Сетки плиток от заголовка держит свой отступ, у этой его не было: плашка прилипала к строке. */
+.v8-sec-head + .fps-grid { margin-top: 12px; }
 .fps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); gap: 12px; }
 .fps-tile { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 72px; padding: 0 12px; color: #fff; text-align: start; cursor: pointer; background: hsl(var(--scene-h, 206) 18% 13%); border: 0; --px-n: 10px; clip-path: var(--px-10); }
 .fps-tile:focus-visible { outline: none; }
@@ -51,7 +53,9 @@
 .fps-place { flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; font: 800 12px/1 var(--m-font); font-style: normal; color: #2a1d00; background: #f2c230; clip-path: var(--px-4); }
 .fps-place.p2 { background: #c5ccd3; }
 .fps-place.p3 { background: #c98a4b; }
-.fps-reqs { display: grid; grid-template-columns: repeat(auto-fill, minmax(370px, 1fr)); gap: 10px; }
+.fps-reqs { display: grid; grid-template-columns: repeat(auto-fill, minmax(370px, 1fr)); gap: 10px; margin-top: 10px; }
+.fps-reqs .fp-row { transition: opacity 160ms linear; }
+.fps-reqs .fp-row.is-out { opacity: 0; pointer-events: none; }
 .fps-reqs .fp-row { background: hsl(var(--scene-h, 206) 18% 13%); }
 .fps-reqs .fp-row > .mk-px-ring { display: none; }
 .fps-reqs .fp-x { width: 36px; min-width: 36px; padding: 0; justify-content: center; }

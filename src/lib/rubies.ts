@@ -494,10 +494,10 @@ export function openChest(id: string, clientSeed: string) {
  * дня (без источника отвечала «Этой вещи сейчас нет на витрине»). Служба до
  * этой правки источник не знает («Неизвестная витрина») — тогда прежний запрос.
  */
-export const buyCosmetic = (code: string, expect?: number) =>
+export const buyCosmetic = (code: string, expect?: number, source: ShopSource = 'wardrobe') =>
   api<{ balance: number; granted?: ItemRef[] }>('/rubies/shop/buy', {
     method: 'POST',
-    body: JSON.stringify(expect && expect > 0 ? { code, source: 'wardrobe', expect } : { code, source: 'wardrobe' }),
+    body: JSON.stringify(expect && expect > 0 ? { code, source, expect } : { code, source }),
   }).catch((e) => {
     if (!/неизвестная витрина/i.test(String((e as { message?: string } | null)?.message ?? e))) throw e
     return api<{ balance: number; granted?: ItemRef[] }>('/rubies/shop/buy', { method: 'POST', body: JSON.stringify({ code }) })
@@ -831,6 +831,48 @@ export async function quoteWardrobeWhy(codes: string[]): Promise<{ prices: Map<s
 
 export const quoteWardrobe = async (codes: string[]): Promise<Map<string, number | null>> => (await quoteWardrobeWhy(codes)).prices
 
+/** Цена вещи и витрина, на которой служба её по этой цене продаст. */
+export interface Offer {
+  price: number
+  source: ShopSource
+}
+
+/** Самая дешёвая полка магазина для каждой вещи; ушедшие и купленные карточки не в счёт. */
+export function shelfOffers(shop: ShopDay | null | undefined, now = Date.now()): Map<string, Offer> {
+  const out = new Map<string, Offer>()
+  const put = (source: ShopSource, cards: (ShopCard | null | undefined)[] | undefined) => {
+    for (const c of cards ?? []) {
+      if (!c || c.owned || !payablePrice(c.price) || (c.leavesAt && Date.parse(c.leavesAt) <= now)) continue
+      const best = out.get(c.item.code)
+      if (!best || c.price < best.price) out.set(c.item.code, { price: c.price, source })
+    }
+  }
+  put('featured', [shop?.day?.featured])
+  put('deal', [shop?.day?.deal])
+  put('day', shop?.day?.items)
+  put('forYou', shop?.day?.forYou)
+  put('night', shop?.nightMarket?.cards)
+  return out
+}
+
+/**
+ * Вещь из гардероба и примерки стоит столько же, сколько на своей карточке в магазине: скидку дня
+ * гардероб не знает и брал за вещь дня полную цену (700 вместо 490). null — не продаётся.
+ */
+export const cheapest = (shelves: ReadonlyMap<string, Offer>, code: string, wardrobe: number | null | undefined): Offer | null => {
+  if (!payablePrice(wardrobe)) return null
+  const shelf = shelves.get(code)
+  return shelf && shelf.price < wardrobe ? shelf : { price: wardrobe, source: 'wardrobe' }
+}
+
+export const loadShelves = () => api<ShopDay>('/rubies/shop').then((shop) => shelfOffers(shop))
+
+/** Витрина не ответила — остаётся цена гардероба: покупка от неё не зависит. */
+export async function quoteFitting(codes: string[]): Promise<Map<string, Offer | null>> {
+  const [wardrobe, shelves] = await Promise.all([quoteWardrobe(codes), loadShelves().catch(() => new Map<string, Offer>())])
+  return new Map([...wardrobe].map(([code, price]) => [code, cheapest(shelves, code, price)] as const))
+}
+
 /** Цену меньше единицы рубина за платную вещь не показываем и не продаём: это сбой данных, а не подарок. */
 export const payablePrice = (price: number | null | undefined): price is number =>
   typeof price === 'number' && Number.isFinite(price) && price > 0
@@ -1147,6 +1189,8 @@ export function movedCasePrice(e: unknown): { price: number | null } | null {
   const m = /^(?:Error: )?http 409: Цена изменилась: (\d{1,9})/.exec(String(x && x.message ? x.message : e ?? ''))
   return m ? { price: Number(m[1]) } : null
 }
+/** Служба не продала вещь, потому что её цена уже другая (скидка кончилась), и ничего не списала. Новую цену называет `shop/quote`. */
+export const movedItemPrice = (e: unknown): boolean => /Цена вещи изменилась/.test(String((e as { message?: string } | null)?.message ?? e ?? ''))
 /** Ящики ответа по одному: из `opens`, иначе один ящик из старых плоских полей. */
 export function opensOf(res: CaseOpened): CaseOpenView[] {
   if (res.opens && res.opens.length) return res.opens

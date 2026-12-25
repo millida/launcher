@@ -1,5 +1,6 @@
 import type { CosmeticItem } from '../../lib/gameProfile'
 import type { ItemRef, ShopCard, ShopDay, ShopSource } from '../../lib/rubies'
+import { priceCut } from '../../lib/shopSale'
 import { chestOf } from './chestOnly'
 import { normRarity } from './rarity'
 
@@ -25,6 +26,10 @@ export function dayOffers(day: Pick<ShopDay, 'day' | 'nightMarket'>): Offer[] {
   })
 }
 
+/** Карточка полки дня, по которой вещь продаётся сейчас. Гардероб — не полка: его цену даёт служба. */
+export const liveOffer = (day: Pick<ShopDay, 'day' | 'nightMarket'> | null, code: string, source: ShopSource | undefined): Offer | null =>
+  !day || !source || source === 'wardrobe' ? null : (dayOffers(day).find(([c, s]) => c.item.code === code && s === source) ?? null)
+
 const sold = (c: CosmeticItem) => c.sold30d ?? c.sales30d ?? 0
 
 /** Самые продаваемые: только то, что можно купить любому, без своего и без вещей полки выше. */
@@ -44,7 +49,8 @@ export function bestsellers(items: readonly CosmeticItem[], owned: ReadonlySet<s
 
 export const itemCard = (c: CosmeticItem): ShopCard => {
   const item: ItemRef = { code: c.id, name: c.name, slot: c.slot, rarity: normRarity(c.rarity) ?? 'COMMON', preview: c.preview ?? null }
-  return { item, price: c.priceRubies ?? 0, basePrice: c.priceRubies ?? 0, discountPct: 0, owned: false, leavesAt: '' }
+  const cut = priceCut(c)
+  return { item, price: c.priceRubies ?? 0, basePrice: cut?.was ?? c.priceRubies ?? 0, discountPct: cut?.pct ?? 0, owned: false, leavesAt: '' }
 }
 
 /** Опыт с порядком полок: контрольной группе остаётся прежний порядок, без опыта полки видят все. */

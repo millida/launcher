@@ -29,6 +29,10 @@ export interface Plan {
   slow: number
   beam: boolean
   bolt: boolean
+  /** Толчки — удары самого игрока: `ms` тогда — самый короткий промежуток до следующего. */
+  hand: boolean
+  /** Вещь выходит на героя: он ловит её и надевает. */
+  worn: boolean
 }
 
 const ROWS: Record<Rarity, { knocks: number[]; hush: number; squash: number; stop: number; fly: number; shade: number; shake: number; cubes: number; slow: number }> = {
@@ -41,11 +45,29 @@ const ROWS: Record<Rarity, { knocks: number[]; hush: number; squash: number; sto
   RELIC: { knocks: [420, 380, 350, 320, 290], hush: 460, squash: 420, stop: 170, fly: 720, shade: 820, shake: 2.6, cubes: 140, slow: 280 },
 }
 
+/** Сундуки, которые разбивает сам игрок. Остальные открываются сами, пока владелец не посмотрел первый. */
+export const HAND: ReadonlySet<Theme> = new Set<Theme>(['mythic'])
+/**
+ * Ударов всегда три. Не открылся с третьего — внутри легендарная или выше: сундук повис на последней цепи и ждёт
+ * четвёртого. `hush` — тишина, когда держать уже нечему, `squash` — падение, `slow` — время после взрыва.
+ */
+const HAND_ROWS: typeof ROWS = {
+  COMMON: { knocks: [130, 130, 150], hush: 0, squash: 130, stop: 50, fly: 420, shade: 0, shake: 0.9, cubes: 26, slow: 0 },
+  UNCOMMON: { knocks: [130, 130, 160], hush: 0, squash: 130, stop: 55, fly: 440, shade: 0, shake: 1.1, cubes: 34, slow: 0 },
+  RARE: { knocks: [140, 140, 180], hush: 100, squash: 140, stop: 70, fly: 480, shade: 0, shake: 1.5, cubes: 48, slow: 140 },
+  EPIC: { knocks: [150, 150, 210], hush: 240, squash: 140, stop: 95, fly: 560, shade: 260, shake: 2, cubes: 74, slow: 300 },
+  LEGENDARY: { knocks: [160, 160, 460, 240], hush: 460, squash: 140, stop: 130, fly: 640, shade: 480, shake: 2.6, cubes: 104, slow: 480 },
+  MYTHIC: { knocks: [170, 170, 520, 280], hush: 640, squash: 140, stop: 165, fly: 680, shade: 560, shake: 3.3, cubes: 130, slow: 660 },
+  RELIC: { knocks: [170, 170, 560, 300], hush: 780, squash: 140, stop: 185, fly: 740, shade: 680, shake: 3.6, cubes: 140, slow: 780 },
+}
+/** Игрок не бьёт: через столько небо бьёт само. Первый удар ждём дольше — человек ещё смотрит. */
+export const AUTO_MS = [1900, 900, 900, 1300]
+
 /** Падение сундука. Повторное открытие в том же сеансе — короче. */
 const ARRIVE = 360
 /** У своего сундука ящика появление длиннее: это его выход. Обычная вещь всё равно укладывается в 1,5 с. */
 const ARRIVE_BY: Record<Theme, number> = {
-  flame: 520, dark: 560, mythic: 640, future: 560, wings: 560, pets: 600, emotes: 560, starter: 580, capes: 520,
+  flame: 520, dark: 560, mythic: 1120, future: 560, wings: 560, pets: 600, emotes: 560, starter: 580, capes: 520,
   hats: 540, effects: 540, shards: 560, newyear: 520, cozy: 520, banners: 560,
 }
 /** Скорость сцены в замедлении. */
@@ -60,12 +82,34 @@ export interface PlanOpts {
   first?: boolean
   repeat?: boolean
   theme?: Theme
+  /** Не главная награда ящика: сундук отдаёт её с одного удара. */
+  short?: boolean
+  /** Случай 0…1: каким путём цвет поднимается к редкости. */
+  luck?: number
 }
 
 /** Цвета толчков: последние ступени лестницы, последний — всегда сама редкость. */
 export function knockColors(rarity: Rarity, n: number): Rarity[] {
   const at = RARITY_ORDER.indexOf(rarity)
   return Array.from({ length: n }, (_, i) => RARITY_ORDER[Math.max(1, at - (n - 1 - i))]!)
+}
+
+/**
+ * Цвет удара игрока. До последнего он занижает: может стоять на месте, может прыгнуть через ступень на самом конце.
+ * Выше самой вещи не светит никогда — сцена не обещает того, чего нет.
+ */
+export function hitColors(rarity: Rarity, n: number, luck = 0.5): Rarity[] {
+  const at = RARITY_ORDER.indexOf(rarity)
+  // Сколько ступеней остаётся на последний удар: чаще одна, изредка две.
+  const jump = Math.min(at, n > 1 && luck > 0.72 ? 2 : 1)
+  const before = at - jump
+  const out: Rarity[] = []
+  for (let i = 0; i < n - 1; i++) {
+    const back = n - 2 - i
+    const lag = luck < 0.4 ? Math.max(0, back - 1) : back
+    out.push(RARITY_ORDER[Math.max(0, before - lag)]!)
+  }
+  return [...out, rarity]
 }
 
 /** Чем выглядит награда на сцене. */
@@ -84,13 +128,15 @@ const capped = (r: Rarity, max: Rarity): Rarity => (rarityRank(r) > rarityRank(m
 
 export function planOf(r: CaseReward, opts: PlanOpts = {}): Plan {
   const rarity = stageRarity(r)
-  const row = ROWS[rarity]
+  const hand = !!opts.theme && HAND.has(opts.theme)
+  const row = (hand ? HAND_ROWS : ROWS)[rarity]
   const k = opts.repeat ? REPEAT_K : 1
   const ms = (n: number) => Math.round(n * k)
-  const colors = knockColors(rarity, row.knocks.length)
+  const steps = hand && opts.short ? row.knocks.slice(-1) : row.knocks
+  const colors = hand ? hitColors(rarity, steps.length, opts.luck) : knockColors(rarity, steps.length)
   return {
     arrive: opts.first ? ms(opts.theme ? ARRIVE_BY[opts.theme] : ARRIVE) : 0,
-    knocks: row.knocks.map((n, i) => ({ ms: ms(n), rarity: colors[i]! })),
+    knocks: steps.map((n, i) => ({ ms: ms(n), rarity: colors[i]! })),
     hush: ms(row.hush),
     squash: ms(row.squash),
     stop: row.stop,
@@ -100,7 +146,9 @@ export function planOf(r: CaseReward, opts: PlanOpts = {}): Plan {
     cubes: row.cubes,
     slow: ms(row.slow),
     beam: rarityRank(rarity) >= rarityRank('LEGENDARY'),
-    bolt: rarity === 'MYTHIC',
+    bolt: !hand && rarity === 'MYTHIC',
+    hand,
+    worn: hand && !opts.short && showOf(r) === 'item' && rarityRank(rarity) >= rarityRank('MYTHIC'),
   }
 }
 

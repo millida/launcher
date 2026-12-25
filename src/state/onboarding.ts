@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { hydratePrefs, readPref, writePref } from '../lib/prefs'
 import { startTour } from './tour'
-import { openFirstSteps } from './firstSteps'
+import { hasPlayedOnce } from '../components/daily/playedOnce'
+import { finishFirstSteps, openFirstSteps } from './firstSteps'
 import { GRAPHICS_PRESETS_PUBLIC } from '../lib/graphicsRelease'
 
 const DONE = 'm-onb-done'
@@ -38,6 +39,8 @@ export const onboardingDone = (): boolean => readPref(DONE, '') === '1'
 export async function maybeStartOnboarding() {
   await hydratePrefs()
   if (onboardingDone() || useOnboarding.getState().open) return
+  // Уже играл: мастер прошлых версий бросали на середине, метки «пройден» нет, а новичком человек давно не является.
+  if (hasPlayedOnce()) return finishFirstSteps()
   openFirstSteps()
 }
 

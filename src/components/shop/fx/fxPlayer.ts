@@ -1,5 +1,6 @@
 import { onLiteChange } from '../../../lib/liteMode'
 import { FEED_REST_MS, onRenderGate, renderLive, requestSceneryFrame } from '../../../lib/renderGate'
+import { onStrain, strained } from '../../../lib/strain'
 
 /**
  * Один цикл requestAnimationFrame на все превью эффектов. Играют не больше CAP холстов:
@@ -70,6 +71,7 @@ function wire() {
   wired = true
   onRenderGate(() => (renderLive() ? wake() : rest()))
   onLiteChange(invalidate)
+  onStrain(invalidate)
   window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', invalidate)
 }
 
@@ -113,7 +115,7 @@ function tick(now: number) {
   if (stood >= FEED_REST_MS) for (const s of slots.values()) if (s.playing) s.start += stood
   if (!renderLive()) return
   const visible = [...slots.values()].filter((s) => s.visible)
-  if (motionOff()) {
+  if (motionOff() || strained()) {
     for (const s of visible)
       if (!s.still) {
         s.playing = false

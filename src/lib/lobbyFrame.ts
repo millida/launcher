@@ -12,6 +12,8 @@ const LOBBY_MAX_FILL_Y = 0.56
 /** Над макушкой: ник (~25px) и зазор до края сцены. */
 // Ника над головой больше нет (владелец 24.09.2026, 13:23) — место под рост.
 const LOBBY_HEAD_ROOM_PX = 150
+/** В низком окне (Windows с масштабом 125–150 %) место над головой отдаём телу. */
+const LOBBY_HEAD_ROOM = 0.2
 /** Герой виден целиком (lib/heroRoom), рост — как в выпущенной 2.27.0. */
 const WHOLE_MAX_FILL_Y = 0.5
 
@@ -23,7 +25,7 @@ export function lobbyFrame(h: number, top: number, scene: number, feetAt?: numbe
   const line = feetAt === undefined ? Math.min(LOBBY_FEET_AT * scene, scene - LOBBY_DOCK_PX) : feetAt * scene
   const feetPx = Math.min(h - 4, Math.max(0, line - top))
   const feet = 1 - (2 * feetPx) / h
-  const head = 1 - (2 * LOBBY_HEAD_ROOM_PX) / h
+  const head = 1 - (2 * (k === undefined ? LOBBY_HEAD_ROOM_PX : Math.min(LOBBY_HEAD_ROOM_PX, LOBBY_HEAD_ROOM * scene))) / h
   const fillY = Math.max(0.3, Math.min(k === undefined ? LOBBY_MAX_FILL_Y : WHOLE_MAX_FILL_Y, (head - feet) / 2)) * (k ?? 1)
   return { fillY, offsetY: feet + fillY }
 }

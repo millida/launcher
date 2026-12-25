@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { CosmeticItem } from '../../lib/gameProfile'
 import type { ItemRef } from '../../lib/rubies'
-import { lavkaShowcase, tierItems, tierLooks } from './tierItems'
+import { alongWith, lavkaShowcase, tierItems, tierLooks } from './tierItems'
 
 const puppy = (name: string): CosmeticItem => ({ id: 'PUPPY~' + name, baseId: 'PUPPY', slot: 'PET', name, access: 'PURCHASE', texture: 'saintbernard', variants: [{ name, texture: name }] })
 const item = (code: string, slot: string): ItemRef => ({ code, name: code, slot, rarity: 'EPIC', preview: null })
@@ -9,7 +9,7 @@ const item = (code: string, slot: string): ItemRef => ({ code, name: code, slot,
 describe('subscription try-on', () => {
   const dog = puppy('saintbernard')
   const white = puppy('white')
-  test('demo picks the base coat in either order; no fallback outside demo', () => {
+  test('a catalog without marks falls back to the known codes, the base coat in either order', () => {
     for (const list of [[white, dog], [dog, white]]) {
       expect(tierItems(list, 'subOnly', 'PLUS', ['PUPPY'])).toEqual([dog])
       expect(tierItems(list, 'subOnly', 'PLUS')).toEqual([])
@@ -21,6 +21,19 @@ describe('subscription try-on', () => {
     expect(tierItems(list, 'subShop', 'DIAMOND', ['PUPPY'])).toEqual([])
     expect(tierItems([dog, white].map((i) => ({ ...i, subShop: 'PLUS' })), 'subShop', 'PLUS')).toHaveLength(2)
   })
+  test('one mark in the catalog is enough: the known codes are not mixed in', () => {
+    const list = [dog, { ...item('CAPE', 'CAPE'), id: 'CAPE', access: 'PURCHASE', subShop: 'DIAMOND' } as unknown as CosmeticItem]
+    expect(tierItems(list, 'subOnly', 'PLUS', ['PUPPY'])).toEqual([])
+  })
+  // вещи подписки, награды пропуска -> что герой наденет сверху
+  const at = (slot: string) => item(slot, slot)
+  const over: [string, ItemRef[], ItemRef[], string[]][] = [
+    ['the free places are taken by the rewards of the season', [at('HAT')], [at('CAPE'), at('EFFECT')], ['CAPE', 'EFFECT']],
+    ['a cape is not seen under wings', [at('HAT'), at('WINGS')], [at('CAPE'), at('EFFECT')], ['EFFECT']],
+    ['two things do not share one place, the puppy sits on the head', [item('PUPPY', 'PET')], [at('HAT'), at('CAPE')], ['CAPE']],
+    ['with no things of the plan the season still dresses the hero', [], [at('CAPE'), at('EFFECT')], ['CAPE', 'EFFECT']],
+  ]
+  for (const [name, own, pass, want] of over) test(name, () => expect(alongWith(own, pass).map((i) => i.code)).toEqual(want))
   test('puppy and sombrero alternate; wings and hat stay together', () => {
     const pet = item(dog.id, 'PET'), hat = item('SOMBRERO', 'HAT'), wings = item('WINGS', 'WINGS')
     expect(tierLooks([pet, hat])).toEqual([[pet], [hat]])

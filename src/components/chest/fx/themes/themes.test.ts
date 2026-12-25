@@ -4,7 +4,8 @@ import type { Rarity } from '../../../../lib/rubies'
 import { THEMES, type Theme } from '../../../daily/chestThemes'
 import { Clock, outCubic } from '../clock'
 import { Props, Swarm } from '../cubes'
-import { planOf } from '../plan'
+import { Chains } from '../chains'
+import { HAND, planOf } from '../plan'
 import { Room } from '../room'
 import { shadedCube } from '../voxels'
 import type { Kit, Pose } from './kit'
@@ -27,7 +28,8 @@ function stage(id: Theme) {
     clock, room, st, air, skin, rnd,
     bits: new Swarm(shadedCube(), mat, 340, rnd),
     bone: () => null,
-    shake() {}, punch() {}, flare() {}, sound() {}, bolt() {}, boltOff() {}, beam() {},
+    shake() {}, punch() {}, flare() {}, sound() {}, layer() {}, hit() {}, bolt() {}, boltOff() {}, beam() {},
+    chains: HAND.has(id) ? new Chains() : null, cracks: null, cam: { roll: 0, orbit: 0, push: 0 },
     num: (key, to, ms, ease = outCubic) => {
       const from = st[key]
       return clock.tween(ms, (k) => (st[key] = from + (to - from) * k), ease)
@@ -61,7 +63,7 @@ function stage(id: Theme) {
     for (; !done && ms < 6000; ms += 1000 / 60) await step()
     return ms
   }
-  return { acts, st, most, tones, step, time }
+  return { acts, st, most, tones, step, time, chains: kit.chains }
 }
 
 const item = (rarity: Rarity) => ({ kind: 'item' as const, item: { code: 'X', name: 'X', rarity, slot: 'HAT' } }) as never
@@ -71,9 +73,13 @@ describe('темы сундуков держат общий ритм', () => {
     test(id, async () => {
       const s = stage(id)
       const plan = planOf(item('MYTHIC'), { first: true, theme: id })
-      const near = (got: number, want: number, what: string) => expect(Math.abs(got - want), what + ': ' + Math.round(got) + ' вместо ' + want).toBeLessThan(110)
+      // Удар игрока тяжелее толчка изнутри: последний держит стоп-кадр дольше.
+      const near = (got: number, want: number, what: string) => expect(Math.abs(got - want), what + ': ' + Math.round(got) + ' вместо ' + want).toBeLessThan(plan.hand ? 140 : 110)
       near(await s.time(s.acts.arrive(plan.arrive)), plan.arrive, 'появление')
-      for (const k of ['x', 'y', 'z', 'roll', 'lid', 'gone', 'lidOff'] as const) expect(Math.abs(s.st[k]), 'после появления ' + k).toBeLessThan(k === 'y' ? 2 : 0.01)
+      // Свой сундук игрока висит на цепях и покачивается, остальные стоят на полу.
+      const hangs = HAND.has(id)
+      for (const k of ['x', 'y', 'z', 'roll', 'lid', 'gone', 'lidOff'] as const) expect(Math.abs(s.st[k]), 'после появления ' + k).toBeLessThan(hangs ? { x: 1.5, y: 11, z: 0.01, roll: 0.12, lid: 0.01, gone: 0.01, lidOff: 0.01 }[k] : k === 'y' ? 2 : 0.01)
+      if (hangs) expect(s.st.y, 'цепи подняли его над полом').toBeGreaterThan(4)
       for (let i = 0; i < plan.knocks.length; i++) near(await s.time(s.acts.knock(plan.knocks[i]!.rarity, plan.knocks[i]!.ms, i, plan.knocks.length)), plan.knocks[i]!.ms, 'толчок ' + i)
       expect(s.tones, 'лестница цвета — ровно ступени плана').toEqual(plan.knocks.map((k) => k.rarity))
       near(await s.time(s.acts.charge(plan.hush, plan.squash, 5, false)), plan.hush + plan.squash, 'замах')
@@ -86,4 +92,25 @@ describe('темы сундуков держат общий ритм', () => {
       expect(s.most.air, 'деталей в комнате меньше запаса').toBeLessThan(260)
       expect(s.most.skin, 'деталей на сундуке меньше запаса').toBeLessThan(150)
     })
+})
+
+test('цепи рвутся по одной, порванная ложится на пол и не улетает', async () => {
+  const s = stage('mythic')
+  const plan = planOf(item('MYTHIC'), { first: true, theme: 'mythic' })
+  await s.time(s.acts.arrive(plan.arrive))
+  const held = () => s.chains!.held
+  expect(held()).toBe(4)
+  for (let i = 0; i < 4; i++) {
+    await s.time(s.acts.knock(plan.knocks[i]!.rarity, plan.knocks[i]!.ms, i, 4))
+    expect(held()).toBe(3 - i)
+  }
+  for (let i = 0; i < 240; i++) {
+    await s.step()
+    s.chains!.update(1000 / 60, i * 16, (a, b) => void b.copy(a))
+  }
+  for (const c of s.chains!.list)
+    for (let i = 0; i < c.at.length; i++) {
+      expect(Number.isFinite(c.at[i]!)).toBe(true)
+      expect(Math.abs(c.at[i]!)).toBeLessThan(140)
+    }
 })

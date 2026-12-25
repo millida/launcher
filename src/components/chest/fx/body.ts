@@ -1,4 +1,4 @@
-import { AdditiveBlending, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, type Material, type Texture } from 'three'
+import { AdditiveBlending, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, type Material, type Texture, type Vector3 } from 'three'
 import { buildBbRig, type BbModel, type BbRig } from '../../daily/bbModel'
 import { Props, writeBox } from './cubes'
 import { pixelTexture, shadedCube } from './voxels'
@@ -70,6 +70,17 @@ export class Body {
 
     this.skin = new Props(DETAILS, shadedCube(), cubes)
     this.body.add(this.skin.mesh)
+  }
+
+  /** Свет и тень: в чёрно-белый кадр удара не попадают. */
+  get soft(): Mesh[] {
+    return [this.pool, this.shafts, this.shadow]
+  }
+
+  /** Точка на сундуке — в мир. */
+  point(local: Vector3, out: Vector3) {
+    this.root.updateMatrixWorld()
+    return this.body.localToWorld(out.copy(local))
   }
 
   tone(c: Color, hot: Color) {

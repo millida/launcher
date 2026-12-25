@@ -1979,6 +1979,13 @@ export const millidaModFits = (version: string, loader: string) => invoke<boolea
 export const millidaModInstall = (profile: string) => invoke<MillidaModState>('millida_mod_install', { profile })
 export const millidaModEnabled = () => invoke<boolean>('millida_mod_enabled')
 export const setMillidaModEnabled = (on: boolean) => invoke<void>('set_millida_mod_enabled', { on })
+/** «Обычное меню Minecraft»: `ready` — мод сборок слушает выключатель на всех экранах. */
+export interface GameMenu {
+  vanilla: boolean
+  ready: boolean
+}
+export const gameMenu = (profile: string) => invoke<GameMenu>('game_menu', { profile })
+export const setGameMenu = (vanilla: boolean) => invoke<void>('set_game_menu', { vanilla })
 export const setGameTelemetry = (on: boolean) => invoke<void>('set_game_telemetry', { on })
 export const pvpHudDefault = () => invoke<boolean>('pvp_hud_default')
 export const setPvpHudDefault = (on: boolean) => invoke<void>('set_pvp_hud_default', { on })

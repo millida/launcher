@@ -42,7 +42,6 @@
 .fs-x:hover, .fs-x:focus-visible { color: #fff; background: #14462a; }
 .fs-x svg { width: 22px; height: 22px; }
 
-.fs-flash { position: absolute; inset: 0; background: #7a34ea; opacity: 0; animation: fs-flash 900ms linear both; }
 
 /* Без WebGL: плоские фигуры рядом, герой — выбранная. */
 .fs-flat { position: absolute; inset-inline: 96px; top: 26%; bottom: 30%; display: flex; align-items: flex-end; justify-content: center; gap: 28px; }
@@ -105,7 +104,6 @@ html.fs-plain .lobby-char { visibility: hidden; }
 .hb-dock .hb-row::before { background: #1b2420; }
 
 @keyframes fs-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes fs-flash { 0%, 34% { opacity: 0; } 54% { opacity: .92; } 100% { opacity: 0; } }
 @keyframes hb-pop { 0% { transform: scale(.4); } 70% { transform: scale(1.18); } 100% { transform: scale(1); } }
 @keyframes hb-level { from { transform: translate(-50%, 6px) scale(.6); } to { transform: translate(-50%, 0) scale(1); } }
 @keyframes hb-gain { 0% { opacity: 0; transform: translate(-50%, 10px); } 14%, 70% { opacity: 1; transform: translate(-50%, -14px); } 100% { opacity: 0; transform: translate(-50%, -30px); } }
@@ -125,8 +123,6 @@ html.fs-plain .lobby-char { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .fs-head, .fs-acts, .hb-cell.done .hb-item, .hb-xp > b { animation: none; }
   .hb-xp > span { transition: none; }
-  .fs-flash { animation: none; }
 }
 html.m-lite :is(.fs-head, .fs-acts, .hb-cell.done .hb-item, .hb-xp > b) { animation: none; }
 html.m-lite .hb-xp > span { transition: none; }
-html.m-lite .fs-flash { animation: none; }

@@ -28,8 +28,7 @@ import { pickFriendsTab } from '../components/friends/friendsView'
 import { parseInstallLink, parseOpenLink } from './millidaCatalog'
 import { parseChestLink } from './chestLink'
 import { loadCatalogPacks } from '../components/playhub/data'
-import { arcania2Live, arcaniaLead, isArcania2, isArcaniaLegacy } from './arcaniaRelease'
-import { enterArcania } from '../components/arcania/transition'
+import { arcania2Live, arcaniaLead, isArcaniaLegacy } from './arcaniaRelease'
 import { installFromCatalog } from './catalogInstall'
 import { openGameFromLink } from './gameInvite'
 import { t } from '../i18n'
@@ -352,10 +351,6 @@ async function openPackFromLink(requested: string): Promise<void> {
     showToast(packs.length ? t('Сборки «{name}» нет в каталоге Millida', { name: slug }) : t('Каталог не ответил — повтори'), 'error')
     return
   }
-  const open = () => {
-    useLobby.setState({ hubTarget: { pack: slug } })
-    setScreen('playhub')
-  }
-  if (isArcania2(slug, live)) enterArcania(open)
-  else open()
+  useLobby.setState({ hubTarget: { pack: slug } })
+  setScreen('playhub')
 }

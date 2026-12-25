@@ -23,9 +23,10 @@ import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
 import { HubTile } from '../components/lobby/HubTile'
 import { LobbyStrip, ModeArt } from '../components/lobby/LobbyStrip'
 import { useScene } from '../stage/scenes'
+import { openHubTab } from '../components/playhub/hubTab'
 import { ServersTile } from '../components/lobby/ServersTile'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
-import { LOADER_NAME, fmtN, fmtPlaytime } from '../lib/format'
+import { LOADER_NAME, fmtN, fmtPlaytimeShort } from '../lib/format'
 import { VIDEOS } from '../lib/wallpaper'
 import { loaderTitle } from '../lib/versionBuild'
 import { hasTauri } from '../ipc/tauri'
@@ -197,7 +198,7 @@ export function Play({ on }: { on: boolean }) {
     mode?.kind === 'build' && sel ? (
       <>
         <span>{LOADER_NAME(sel) + ' · ' + sel.version}</span>
-        {selHours && selHours.seconds >= 60 ? <strong>{fmtPlaytime(selHours.seconds)}</strong> : null}
+        {selHours && selHours.seconds >= 60 ? <strong>{fmtPlaytimeShort(selHours.seconds)}</strong> : null}
       </>
     ) : mode?.kind === 'version' ? (
       <span>{loaderTitle(mode.version)}</span>
@@ -209,12 +210,6 @@ export function Play({ on }: { on: boolean }) {
         {liveServer ? <strong>{t('{n} играют', { n: fmtN(liveServer.online) })}</strong> : null}
       </>
     ) : null
-  /** Нажали на плиту: своя сборка — её страница, премиум — её страница в «Сборках», сервер — серверы, остальное — «Сборки». */
-  const openMode = () => {
-    if (sel) return openBuildSettings(sel.name, 'content')
-    if (mode?.kind === 'premium' && mode.slug) useLobby.setState({ hubTarget: { pack: mode.slug } })
-    setScreen(mode?.kind === 'server' && !targetsAnarchy(mode) ? 'servers' : 'playhub')
-  }
 
   return (
     <section className={'screen lobby' + (social ? ' lobby-social' : '') + (on ? ' on' : '')} id="s-play">
@@ -285,7 +280,8 @@ export function Play({ on }: { on: boolean }) {
               ) : undefined
             }
             strip={social ? null : <LobbyStrip mode={mode} profiles={profiles} />}
-            onOpen={openMode}
+            onOpen={() => openHubTab('builds')}
+            onSettings={sel && !partyOther ? () => openBuildSettings(sel.name, 'content') : undefined}
             track={{ 'data-track': 'today', 'data-kind': mode?.kind, 'data-id': modeId, 'data-private': mode?.kind === 'build' ? '' : undefined }}
           />
           {/* Кнопка запуска стоит на постоянном месте и видна на первом кадре:

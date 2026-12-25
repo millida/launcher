@@ -81,7 +81,10 @@ pub use launch_guard::*;
 pub use launch_perf::note_launch_prep;
 pub(crate) use own_mod_trial::{forget_own_mod_trial, own_mod_trial_begins, own_mod_trial_due};
 pub(crate) use earlyexit::*;
-pub(crate) use ansi_path::{ansi_readable_as_is, ansi_safe_args, ansi_safe_path, survives_jar_url, GAME_ROOT_WITH_BANG};
+pub(crate) use ansi_path::{
+    ansi_readable_as_is, ansi_safe_args, ansi_safe_path, jvm_opens, jvm_reads_long_name, repoint_args, survives_jar_url, GAME_ROOT_UNREADABLE,
+    GAME_ROOT_WITH_BANG,
+};
 pub use pack_keep::*;
 pub use pack_launch::*;
 pub(crate) use native_launch::*;

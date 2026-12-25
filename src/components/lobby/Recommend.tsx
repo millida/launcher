@@ -26,7 +26,6 @@ import { t, useLocale, useMarket, useMarketOffers, useT, type Market } from '../
 import '../../styles/pixel/playhub.css'
 import { arcaniaLead, isArcania2, useArcania2Live } from '../../lib/arcaniaRelease'
 import { ArcaniaCover, ArcaniaFx, ArcaniaName } from '../arcania/ArcaniaCard'
-import { enterArcania } from '../arcania/transition'
 import { liveInterval } from '../../lib/liveInterval'
 import { ABONENT_SLUG } from '../abonent/content'
 import { collectionMembers, loadCollections } from '../shop/collectionData'
@@ -82,7 +81,6 @@ export function Recommend({ on }: { on: boolean }) {
     setWasOn(on)
     if (on && gift) setStep(0)
   }
-  const wrap = useRef<HTMLDivElement>(null)
   const slides = packs && !giftPending ? promoSlides({ arcania: !!packs.arcania, invite: true, gift, collection: !!coll, tgReward: rewards.telegram > 0 && ruContent, host: afterGameOpen }): null
   const seed = promoSeed()
   const start = slides ? (leadOpens(slides) ? 0 : promoStart(slides.length, seed.day, seed.salt)) : 0
@@ -101,6 +99,8 @@ export function Recommend({ on }: { on: boolean }) {
   useEffect(() => {
     if (!shown) return
     let alive = true
+    // Каталог молчит (нет сети, служба лежит): карусель идёт со слайдами, которым он не нужен, а не пустым местом.
+    const late = window.setTimeout(() => setPacks((p) => p ?? { prison: null, arcania: null, arcaniaSlug: ARCANIA_SLUG, abonent: null }), PACKS_WAIT_MS)
     const face = (p: { title: string; cover: string | null; online?: number | null } | undefined): PackFace | null =>
       p ? { title: p.title, coverUrl: p.cover, online: typeof p.online === 'number' ? p.online : null } : null
     void loadCatalogPacks().then((list) => {
@@ -111,13 +111,12 @@ export function Recommend({ on }: { on: boolean }) {
     })
     return () => {
       alive = false
+      window.clearTimeout(late)
     }
   }, [shown, arc2, locale])
 
   useEffect(() => {
     if (!on || !shown || !slide) return
-    // В низком окне карусель скрыта стилями: нимб, которого не видно, показом не считается.
-    if (slide === 'gift' && !wrap.current?.offsetParent) return
     const id = slide === 'gift' ? 'gift:' + WELCOME_CODE : slide === 'collection' ? 'collection:' + (coll?.id ?? '') : slide === 'anarchy' ? 'own_server:' + ANARCHY.mode : slide === 'abonent' ? 'pack:' + ABONENT_SLUG : slide === 'prisonrpg' || slide === 'arcania' ? 'pack:' + (slide === 'arcania' ? (packs?.arcaniaSlug ?? ARCANIA_SLUG) : PRISON_SLUG) : 'promo:' + slide
     trackImpression('recommend', [id], 'play')
   }, [on, shown, slide])
@@ -156,7 +155,6 @@ export function Recommend({ on }: { on: boolean }) {
     ) : null}
     <div
       className="lrec-wrap"
-      ref={wrap}
       onPointerEnter={() => {
         hovered.current = true
       }}
@@ -209,6 +207,8 @@ export function Recommend({ on }: { on: boolean }) {
 
 /** Сколько карусель ждёт ответа о подарке: дольше пустого места в лобби не держим. */
 const GIFT_WAIT_MS = 1500
+/** То же про каталог сборок: ради одной Аркании баннер не ждёт дольше. */
+const PACKS_WAIT_MS = 1500
 
 /** Истина, пока о подарке не ответили, но не дольше GIFT_WAIT_MS: иначе первым мелькал чужой слайд. */
 function useGiftPending(waiting: boolean): boolean {
@@ -608,12 +608,8 @@ function PackPromo({ slug, pack, hover, dots }: { slug: string; pack: PackFace; 
   const t = useT()
   const arc = isArcania2(slug, useArcania2Live())
   const open = () => {
-    const go = () => {
-      useLobby.setState({ hubTarget: { pack: slug } })
-      setScreen('playhub')
-    }
-    if (arc) enterArcania(go)
-    else go()
+    useLobby.setState({ hubTarget: { pack: slug } })
+    setScreen('playhub')
   }
   return (
     <button

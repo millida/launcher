@@ -90,7 +90,8 @@ let stop: (() => void) | null = null
  * Ждёт, пока оплаченное пополнение закончится покупкой. Один ожидатель на лаунчер: новая оплата
  * заменяет прежнюю. Опрос идёт только пока окно видно (liveInterval) и не дольше 20 минут.
  */
-export function watchPay(topupId: string, onDone: () => void, onFail: () => void): void {
+/** `onFail(paid)`: true — деньги пришли, а покупка не прошла (скидка кончилась): рубины остались у человека. */
+export function watchPay(topupId: string, onDone: () => void, onFail: (paid: boolean) => void): void {
   stop?.()
   const until = Date.now() + WATCH_LIMIT_MS
   let busy = false
@@ -121,7 +122,7 @@ export function watchPay(topupId: string, onDone: () => void, onFail: () => void
         } else if (s.failed) {
           end()
           closePayQr(topupId)
-          onFail()
+          onFail(s.paid === true)
         }
       })
       .catch(() => undefined)

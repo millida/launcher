@@ -3,9 +3,31 @@
  * Чистая часть: ключи и разбор, без сети и DOM.
  */
 
-/** Адрес превью без этой части — ключ в пачке; у чужих адресов ключ — адрес целиком. */
-export const PACK_BASE = 'https://cdn.millida.net/cosmetics/previews/'
-export const previewKey = (url: string): string => (url.startsWith(PACK_BASE) ? url.slice(PACK_BASE.length) : url)
+/** Our previews lie on two hosts of the CDN and move between them; the name of a file carries the hash of its bytes. */
+const PACK_HOME = /^https:\/\/cdn\.millida\.(?:net(?:\/t)?|trade)\/cosmetics\/previews\//
+/** Адрес превью без общей части — ключ в пачке; у чужих адресов ключ — адрес целиком. */
+export const previewKey = (url: string): string => url.replace(PACK_HOME, '')
+/** A preview of ours: only such pictures can be in a pack. */
+export const isPackKey = (key: string): boolean => !key.includes('://')
+
+/** The name of a picture across packs: a shot is known by its thing and the preview it was taken with. */
+export const pictureId = (kind: 'p' | 'a', key: string, of?: string | null): string => kind + previewKey(key) + (kind === 'a' && of ? ' ' + previewKey(of) : '')
+
+/**
+ * Packs taken after the build (scripts/item-art-pack.mjs, DELTA): each holds only what changed, a file never changes once it is
+ * out. The index next to them says which picture lies in which file.
+ */
+export interface FreshIndex {
+  v: 1
+  packs: { file: string; rows: [key: string, kind: 'p' | 'a', of?: string][] }[]
+}
+/** Picture → file; a later pack wins. */
+export function freshFiles(index: FreshIndex): Map<string, string> {
+  const files = new Map<string, string>()
+  if (index?.v !== 1 || !Array.isArray(index.packs)) return files
+  for (const { file, rows } of index.packs) if (/^[\w-]+\.bin$/.test(file)) for (const [key, kind, of] of rows) files.set(pictureId(kind, key, of), file)
+  return files
+}
 
 /**
  * [ключ, байт, вид, превью]: «p» — превью каталога, «a» — объёмный снимок; у снимка четвёртым — превью, с которым он снят.

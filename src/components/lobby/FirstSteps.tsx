@@ -56,8 +56,6 @@ const LINES: readonly (readonly string[])[] = [
 ].map((l) => l.map(skinFile))
 /** Сколько ждём 3D-сцену, прежде чем показать плоские фигуры. */
 const FLAT_AFTER_MS = 6000
-/** Прыжок в портал (firstStepsStage): запуск начинается, когда герой скрылся. */
-const JUMP_MS = 520
 /** Сделанный шаг виден: предмет лёг в ячейку, герой отозвался. */
 const NEXT_AFTER_MS = 1100
 const NONE: readonly StepId[] = []
@@ -94,10 +92,9 @@ function useStage(): { stage: FirstStepsStage | null; flat: boolean } {
   const engine = useSyncExternalStore(subscribe, () => keep.engine)
   const [stage, setStage] = useState<FirstStepsStage | null>(null)
   const [flat, setFlat] = useState(false)
-  useLayoutEffect(() => {
-    useHeroStage.setState({ held: true })
-    return () => useHeroStage.setState({ held: false, skin: null })
-  }, [])
+  useLayoutEffect(() => useHeroStage.setState({ held: true }), [])
+  // Отпускаем вместе с разборкой сцены (эффект ниже), а не раньше: иначе лобби успевало взять кадр с чужим реквизитом.
+  useEffect(() => () => useHeroStage.setState({ held: false, skin: null }), [])
   useEffect(() => {
     if (engine) return setFlat(false)
     const id = window.setTimeout(() => setFlat(true), FLAT_AFTER_MS)
@@ -566,49 +563,19 @@ function PlayStep({ stage }: StepProps) {
   const prelaunch = useUi((s) => s.prelaunch)
   const { mode, title, online } = useFirstTarget()
   const [gone, setGone] = useState(false)
-  const started = useRef(false)
-  const [jump, setJump] = useState(false)
-  const timer = useRef(0)
-  useEffect(() => void stage?.openPortal(), [stage])
+  useEffect(() => void stage?.solo(), [stage])
   useEffect(() => {
-    const go = () => {
-      started.current = true
-      setGone(true)
-    }
+    const go = () => setGone(true)
     window.addEventListener('mc-started', go)
-    return () => {
-      window.removeEventListener('mc-started', go)
-      window.clearTimeout(timer.current)
-    }
+    return () => window.removeEventListener('mc-started', go)
   }, [])
   const btn = playButtonState({ modeKind: mode.kind, selected: mode.kind === 'build' ? mode.name : null, running, prelaunch })
   const busy = btn.kind === 'installing'
-  // Запуск отменён или сорвался — герой возвращается из портала.
-  const back = () => {
-    if (started.current) return
-    setJump(false)
-    stage?.leave()
-  }
-  const was = useRef(false)
-  useEffect(() => {
-    if (was.current && !busy) back()
-    was.current = busy
-  }, [busy])
-  const press = () => {
-    if (busy) return cancelPrelaunch()
-    if (!stage?.lively) return start()
-    setJump(true)
-    stage.enter()
-    timer.current = window.setTimeout(start, JUMP_MS)
-  }
   const start = () => {
     useLobby.getState().pick(mode)
     // Без ядра играть нечем: превью в браузере проходит те же этапы по таймеру.
     if (!hasTauri()) return startPrelaunch(title)
-    // До загрузки могло не дойти (нет входа, отказ): герой не остаётся в портале.
-    void Promise.resolve(playMode(mode, profiles))
-      .catch(noted('first-steps-play'))
-      .then(() => window.setTimeout(() => !useUi.getState().prelaunch.open && back(), 400))
+    void Promise.resolve(playMode(mode, profiles)).catch(noted('first-steps-play'))
   }
   return (
     <>
@@ -633,7 +600,7 @@ function PlayStep({ stage }: StepProps) {
           )
         }
         main={
-          <button className={'btn lg fs-main fs-play ' + (busy ? 'secondary' : 'primary')} data-track="play" data-src="first_steps" data-kind={mode.kind} disabled={gone || (jump && !busy)} onClick={press}>
+          <button className={'btn lg fs-main fs-play ' + (busy ? 'secondary' : 'primary')} data-track="play" data-src="first_steps" data-kind={mode.kind} disabled={gone} onClick={busy ? cancelPrelaunch : start}>
             {busy ? null : <Icon id="i-play" flat />}
             {busy ? t('Отмена') : t('Играть')}
           </button>
@@ -646,7 +613,6 @@ function PlayStep({ stage }: StepProps) {
           )
         }
       />
-      {jump ? <i className="fs-flash" /> : null}
     </>
   )
 }

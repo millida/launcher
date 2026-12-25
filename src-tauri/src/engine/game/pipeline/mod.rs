@@ -816,13 +816,13 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     }
     let platform = Platform::host();
     let quick_server = quick.server.clone();
-    let runtime = if skin.agent.is_some() {
+    let java_major = runtime_major(&ready.java);
+    let runtime = if skin.agent.is_some() || java_major.is_some_and(|m| m <= 8) {
         let bin = ready.java.clone();
-        tokio::task::spawn_blocking(move || runtime_for_agent(&bin)).await.map_err(|e| e.to_string()).and_then(|made| made)
+        tokio::task::spawn_blocking(move || runtime_for_agent(&bin, java_major)).await.map_err(|e| e.to_string()).and_then(|made| made)
     } else {
         Ok(ready.java.clone())
     };
-    let java_major = java_major_of_bin(&ready.java);
     // Java 8 takes the agent only from a plain ASCII path (authlib.rs, needs_ascii_agent).
     let java8_copy = match skin.held.as_ref().filter(|h| skin.agent.is_some() && needs_ascii_agent(&h.path, java_major)) {
         Some(h) => {
@@ -856,6 +856,22 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         Some(sv) => Some(server_join_target(&game_version, sv).await),
         None => None,
     };
+    let natives_dir = if ready.natives_dir == game_dir {
+        ready.natives_dir.clone()
+    } else {
+        let laid_out = ready.natives_dir.clone();
+        match tokio::task::spawn_blocking(move || natives_for_java(&laid_out, java_major)).await.map_err(|e| e.to_string()).and_then(|made| made) {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("[launch] {e}");
+                warn(&app, GAME_ROOT_UNREADABLE);
+                ready.natives_dir.clone()
+            }
+        }
+    };
+    if ![game_dir.clone(), game_root()].iter().all(|dir| jvm_opens(dir, java_major)) {
+        warn(&app, GAME_ROOT_UNREADABLE);
+    }
     let mut args = jvm_args(&ArgsInput {
         v: &ready.v,
         main_class: &ready.main_class,
@@ -863,7 +879,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         nick: &who.nick,
         game_dir: &game_dir,
         assets_root: &ready.assets_root,
-        natives_dir: &ready.natives_dir,
+        natives_dir: &natives_dir,
         libraries_dir: &ready.libraries_dir,
         auth: &auth,
         agent,
@@ -877,6 +893,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         java_major,
         platform: &platform,
     });
+    if natives_dir != ready.natives_dir {
+        repoint_args(&mut args, &ready.natives_dir, &natives_dir);
+    }
     // The class archive of the JVM (Java 19+): the game reads it on every start after the first.
     // A catalogue pack keeps its own arguments and is left alone.
     if pack.is_none()
@@ -902,6 +921,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     check_cancel()?;
     let party = mod_token.as_ref().and_then(|_| crate::engine::party_voice::bound_party());
+    if mods.own_mod {
+        crate::engine::carry_game_menu(&profile, &game_dir);
+    }
     // Our mod is the one reader of the account list; a game without it gets no channel back.
     let bridge = if mods.own_mod { AccountBridge::start(&app, &profile, &account_kind, &account_id) } else { None };
     let mut env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));

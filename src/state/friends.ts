@@ -220,6 +220,22 @@ async function restoreCopy(owner: string): Promise<void> {
   })
 }
 
+/** Заявки, которые человек уже убрал с экрана: пока служба не ответила, опрос не возвращает их назад. */
+const hidden = new Set<string>()
+const seen = (l: FriendRequest[]) => l.filter((r) => !hidden.has(r.id))
+
+/** Убрать заявку с экрана сразу. Возвращает «поставить обратно» на то же место. */
+export function hideRequest(r: FriendRequest): () => void {
+  const { reqIn, reqOut } = useFriends.getState()
+  hidden.add(r.id)
+  useFriends.setState({ reqIn: seen(reqIn), reqOut: seen(reqOut) })
+  return () => {
+    hidden.delete(r.id)
+    useFriends.setState({ reqIn: seen(reqIn), reqOut: seen(reqOut) })
+    void loadFriends()
+  }
+}
+
 const retry = quietRetry(() => void loadFriends())
 
 const fetchFriends = coalesce(async () => {
@@ -234,7 +250,7 @@ const fetchFriends = coalesce(async () => {
   try {
     const [f, req] = await Promise.all([api('/friends'), api('/friends/requests')])
     if (listOwner !== owner) return
-    const fresh: FriendsCopy = { friends: f.friends || [], reqIn: req.incoming || [], reqOut: req.outgoing || [] }
+    const fresh: FriendsCopy = { friends: f.friends || [], reqIn: seen(req.incoming || []), reqOut: seen(req.outgoing || []) }
     set({ ...fresh, failed: false })
     retry.stop()
     void idbSet(copyKey(owner), fresh)

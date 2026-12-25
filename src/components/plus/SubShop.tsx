@@ -5,6 +5,7 @@ import { Ruby } from '../Ruby'
 import { TierMark } from '../TierMark'
 import { loadCosmeticCatalog, type CosmeticItem } from '../../lib/gameProfile'
 import type { ItemRef, ShopCard } from '../../lib/rubies'
+import { priceCut } from '../../lib/shopSale'
 import type { TodayActs } from '../shop/Today'
 import { usePlus } from '../../state/plus'
 import { formatNumber, t, useT } from '../../i18n'
@@ -12,8 +13,8 @@ import type { Tier } from './PlusV4'
 import { tierItems } from './tierItems'
 import '../../styles/pixel/plus-v4.css'
 
-/** Пока служба не шлёт subShop / subOnly, в DEV-демо стоят коды владельца (18.12.2026); в проде без поля блоков нет. */
-const DEMO = {
+/** Вещи подписки (владелец 18.12.2026). Каталог приходит и без пометок subOnly / subShop: тогда экран PLUS стоял пустым, а герой голым (25.12.2026). */
+const KNOWN = {
   free: { PLUS: ['PUPPY', 'MILLIDA_CANDLE_SOMBRERO'], DIAMOND: ['MILLIDA_GREAT_DRAGON_WINGS', 'MILLIDA_STELLAR_HAT'] },
   shop: {
     PLUS: ['MILLIDA_GHOST_PIRATE_HAT', 'MILLIDA_FIREWORK_HAT', 'MILLIDA_TIGER_HELMET', 'MILLIDA_LUNAR_DRAGON_HELMET', 'MILLIDA_ORBIT_HELMET', 'MAGMA'],
@@ -24,6 +25,8 @@ const DEMO = {
 export interface Entry {
   ref: ItemRef
   price: number
+  /** Идёт скидка магазина: прежняя цена и процент. */
+  cut?: { was: number; pct: number } | null
   /** Продажи за 30 дней: порядок витрины лавки при равной редкости и цене. */
   sales?: number
 }
@@ -41,6 +44,7 @@ function refOf(i: CosmeticItem): Entry {
       ...(v?.name ? { variant: v.name } : {}),
     },
     price: i.priceRubies ?? v?.price ?? 0,
+    cut: priceCut(i),
     sales: i.sales30d ?? 0,
   }
 }
@@ -54,7 +58,7 @@ export interface SubData {
 
 const EMPTY: SubData = { free: { PLUS: [], DIAMOND: [] }, shop: { PLUS: [], DIAMOND: [] }, ready: false }
 
-/** Вещи блоков «Бесплатно с подпиской» и «Лавка»: по полям службы subOnly / subShop, в DEV — по кодам владельца. */
+/** Вещи блоков «Бесплатно с подпиской» и «Лавка»: по полям службы subOnly / subShop, без них — по кодам владельца. */
 export function useSubData() {
   const [d, setD] = useState<SubData>(EMPTY)
   const [request, retry] = useState(0)
@@ -67,10 +71,10 @@ export function useSubData() {
         if (!alive) return
         if (!c.items.length) throw new Error('Empty catalog')
         const pick = (field: 'subOnly' | 'subShop', tier: Tier, codes: readonly string[]) =>
-          tierItems(c.items, field, tier, import.meta.env.DEV ? codes : []).map(refOf)
+          tierItems(c.items, field, tier, codes).map(refOf)
         setD({
-          free: { PLUS: pick('subOnly', 'PLUS', DEMO.free.PLUS), DIAMOND: pick('subOnly', 'DIAMOND', DEMO.free.DIAMOND) },
-          shop: { PLUS: pick('subShop', 'PLUS', DEMO.shop.PLUS), DIAMOND: pick('subShop', 'DIAMOND', DEMO.shop.DIAMOND) },
+          free: { PLUS: pick('subOnly', 'PLUS', KNOWN.free.PLUS), DIAMOND: pick('subOnly', 'DIAMOND', KNOWN.free.DIAMOND) },
+          shop: { PLUS: pick('subShop', 'PLUS', KNOWN.shop.PLUS), DIAMOND: pick('subShop', 'DIAMOND', KNOWN.shop.DIAMOND) },
           ready: true,
         })
       }).catch(() => {
@@ -128,7 +132,7 @@ export function SubBlocks({ acts, onSubscribe, onShop }: { acts?: TodayActs; onS
   const own = usePlus((s) => s.tier)
   const has = (need: Tier) => (need === 'PLUS' ? own === 'PLUS' || own === 'DIAMOND' : own === 'DIAMOND')
   if (!d.ready) return null
-  const card = (e: Entry): ShopCard => ({ item: e.ref, price: e.price, basePrice: e.price, discountPct: 0, owned: false, leavesAt: '' })
+  const card = (e: Entry): ShopCard => ({ item: e.ref, price: e.price, basePrice: e.cut?.was ?? e.price, discountPct: e.cut?.pct ?? 0, owned: false, leavesAt: '' })
   const hasFree = d.free.PLUS.length || d.free.DIAMOND.length
   return (
     <div className="pv-subs">
@@ -170,6 +174,7 @@ export function SubBlocks({ acts, onSubscribe, onShop }: { acts?: TodayActs; onS
                       <button className="pv-sc-btn" data-track={'sub_shop_buy_' + tier.toLowerCase()} disabled={!!acts?.busy} onClick={() => (acts ? acts.onBuy(card(e), 'wardrobe') : onShop?.())}>
                         <Ruby size={18} />
                         {formatNumber(e.price)}
+                        {e.cut ? <s>{formatNumber(e.cut.was)}</s> : null}
                       </button>
                     ) : (
                       <>

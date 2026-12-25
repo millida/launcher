@@ -15,6 +15,10 @@ export interface EffectCard {
   equipped: boolean
   /** Свой по подписке PLUS, а не покупкой. */
   viaPlus: boolean
+  /** Строка до покупки: на каких версиях игры эффект виден целиком. */
+  note?: string
+  /** Строка у своего вида: откуда он взялся, если его не покупали («вместо «Молнии»»). */
+  ownedNote?: string
 }
 
 export interface EffectShelf {
@@ -44,7 +48,7 @@ export function readShelves(raw: unknown): EffectShelf[] {
       const style = str(c.style)
       const price = c.price
       if (!code || !style || typeof price !== 'number' || !Number.isSafeInteger(price) || price <= 0) return []
-      return [{ code, style, name: str(c.name) || style, rarity: (RARITIES.includes(str(c.rarity)) ? str(c.rarity) : 'COMMON') as Rarity, price, plus: c.plus === true, owned: c.owned === true, equipped: c.equipped === true, viaPlus: c.viaPlus === true }]
+      return [{ code, style, name: str(c.name) || style, rarity: (RARITIES.includes(str(c.rarity)) ? str(c.rarity) : 'COMMON') as Rarity, price, plus: c.plus === true, owned: c.owned === true, equipped: c.equipped === true, viaPlus: c.viaPlus === true, note: str(c.note) || undefined, ownedNote: str(c.ownedNote) || undefined }]
     })
     if (!items.length) return []
     return [{ kind, title: str(row.title) || kind, items, equipped: str(row.equipped) || null }]
@@ -76,7 +80,7 @@ export const buyEffect = (code: string, expect: number) =>
 export const EFFECTS_CHANGED = 'm-effects-changed'
 
 /** Эффект мода как товар: что показать в окне и чем купить. */
-export type EffectGoods = Pick<EffectCard, 'code' | 'style' | 'name' | 'rarity' | 'price'> & { kind: EffectKind }
+export type EffectGoods = Pick<EffectCard, 'code' | 'style' | 'name' | 'rarity' | 'price' | 'note'> & { kind: EffectKind }
 
 /** code: null снимает эффект, и действует то, что выбрано в настройках мода. */
 export const equipEffect = (kind: EffectKind, code: string | null) =>

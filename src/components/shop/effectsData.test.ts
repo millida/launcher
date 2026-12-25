@@ -26,6 +26,13 @@ describe('effectsData', () => {
     expect(readShelves(null)).toEqual([])
   })
 
+  it('строки о версиях игры и о замене берутся из ответа службы', () => {
+    const item = { code: 'FX_KILL_HAMMER', style: 'hammer', name: 'Громовой молот', rarity: 'EPIC', price: 1400, note: 'С 1.15.2', ownedNote: 'Есть — вместо «Молнии»' }
+    const read = (it: object) => readShelves({ shelves: [{ kind: 'kill_effect', items: [it] }] })[0].items[0]
+    expect(read(item)).toMatchObject({ note: 'С 1.15.2', ownedNote: 'Есть — вместо «Молнии»' })
+    expect(read({ ...item, note: 7, ownedNote: '' })).toMatchObject({ note: undefined, ownedNote: undefined })
+  })
+
   it('куплено - своё, и сразу надето, если просили', () => {
     const bought = withBought(readShelves(raw), 'FX_KILL_ANGEL', true)
     expect(bought[0].items[0]).toMatchObject({ owned: true, equipped: true })

@@ -48,20 +48,19 @@
 
 .sq-task {
   --sq-brand: #2aabee;
-  --sq-edge: transparent;
+  --sq-edge: var(--sq-brand);
   display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-areas: 'logo title prize' 'logo line line' 'foot foot foot';
   column-gap: 14px; row-gap: 4px; align-items: center;
   padding: 18px 16px 16px; min-width: 0;
 }
 .sq-task.is-discord { --sq-brand: #5865f2; }
 
-/* Грани плитки: сверху цвет сервиса (как «Предмет дня»), снизу тень подложки;
-   цвет состояния — сплошная обводка по всему силуэту. */
+/* Обводка по всему силуэту: цвет сервиса, у состояния — свой. Полоса только сверху читалась как рваная рамка (25.12.2026). */
 :root:root .sq-task.card {
   background-color: var(--m-surface);
   --px-n: 10px;
   --px-ol: var(--sq-edge); --px-ol-w: 2px;
-  --px-ft: var(--sq-brand); --px-ft-w: 5px; --px-fb: var(--px-plate-b); --px-fb-w: 3px;
+  --px-ft: transparent; --px-fb: transparent;
   --px-fl: transparent; --px-fr: transparent;
   transition-property: background-color;
 }
@@ -69,7 +68,6 @@
 :root:root .sq-task.card.is-bad { --sq-edge: var(--m-danger); }
 :root:root .sq-task.card.is-done {
   --sq-edge: var(--m-accent);
-  --px-ft: var(--m-accent);
   background-color: color-mix(in srgb, var(--m-accent) 18%, var(--m-surface));
 }
 

@@ -10,6 +10,7 @@ mock.module('../lib/prefs', () => ({
 const {
   GUEST_CLOSED,
   completeStep,
+  dropFirstSteps,
   firstStepsPlayed,
   goStep,
   hideFirstSteps,
@@ -144,3 +145,15 @@ const saved: Array<{ raw: string; want: unknown; why: string }> = [
   { raw: '{"phase":"on","step":"halo","marks":{"skin":"done","halo":"what"}}', want: { phase: 'on', step: 'halo', marks: { skin: 'done' } }, why: 'an unknown mark is dropped' },
 ]
 for (const c of saved) test('saved place: ' + c.why, () => expect(parseSaved(c.raw) as unknown).toEqual(c.want))
+
+test('брошенный путь: место под хотбар держится на старте, но не дольше ответа службы', () => {
+  openFirstSteps()
+  restart()
+  expect([stepsAhead(1000), stepsAhead(20_000)]).toEqual([true, false])
+  dropFirstSteps()
+  expect(stepsAhead(1000)).toBe(false)
+  openFirstSteps()
+  dropFirstSteps()
+  expect(now().phase, 'идущий путь ответ службы не обрывает').toBe('on')
+  expect(stepsAhead(20_000)).toBe(true)
+})

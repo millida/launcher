@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useT } from '../i18n'
 import { usePlus } from '../state/plus'
 import { backFromPlus, showPlus, usePlusFlow } from '../state/plusFlow'
 import { useTopBar } from '../state/topbar'
 import { useDaily } from '../state/daily'
 import { useOfferTotals } from '../components/daily/passTotals'
+import { paidTrackGrants } from '../components/daily/plusPass'
+import { TierMark } from '../components/TierMark'
+import { getAccount } from '../state/accounts'
 import { hasMillidaAccount } from '../lib/api'
 import { showLogin } from '../lib/session'
 import { tryCode } from '../lib/shopTry'
@@ -12,7 +15,8 @@ import { loadRules, type ItemRef, type Rules } from '../lib/rubies'
 import { openProductGift } from '../components/shop/giftPick'
 import { GiftPickerHost } from '../components/shop/giftPickerHost'
 import { BuySheetHost } from '../components/shop/BuySheet'
-import { ShopStage, StageGhost } from '../components/shop/ShopStage'
+import { ShopStage } from '../components/shop/ShopStage'
+import { PLUS_FILL } from '../lib/shopFrame'
 import { LoadFail } from '../components/loadfail/LoadFail'
 import { useSubData } from '../components/plus/SubShop'
 import { TierBanner, useTierLook } from '../components/plus/TierBanner'
@@ -27,10 +31,15 @@ function Compare({ tier }: { tier: Tier }) {
   const data = useSubData()
   const [season, setSeason] = useState<Rules['season']>()
   const [ask, setAsk] = useState({ n: 0, failed: false })
-  const known = !!useOfferTotals(season)
+  const totals = useOfferTotals(season)
+  const known = !!totals
   const [inspect, setInspect] = useState<{ tier: Tier; item?: ItemRef } | null>(null)
   const active = inspect?.tier ?? tier
-  const items = useTierLook(data.free[active], true, inspect?.item)
+  const pass = useMemo<ItemRef[]>(
+    () => (totals ? paidTrackGrants(totals, active).items : []).map(({ code, name, slot, rarity, preview, variant }) => ({ code, name, slot: slot ?? '', rarity: rarity ?? 'COMMON', preview, ...(variant ? { variant } : {}) })),
+    [totals, active],
+  )
+  const items = useTierLook(data.free[active], true, inspect?.item, pass)
   useEffect(() => {
     let live = true
     void loadRules().then((r) => { if (live) setSeason(r.season) }).catch(() => { if (live) setAsk((a) => ({ ...a, failed: true })) })
@@ -60,7 +69,12 @@ function Compare({ tier }: { tier: Tier }) {
         </div>
       </div>
       <aside className="pv-stage pvo-stage" aria-label={t('Примерить') + ': ' + active} data-tier={active} data-look={items.map(tryCode).join(',')} style={{ '--sh-tone': TIER_ACCENT[active].a } as CSSProperties}>
-        <ShopStage on items={items} loader still={<StageGhost />} />
+        <ShopStage on items={items} fill={PLUS_FILL} loader />
+        <b className="pvo-name">
+          <TierMark tier={active} size={24} />
+          {getAccount()?.nick ?? 'Millida'}
+        </b>
+        <span className="mk-px-ring" aria-hidden="true" />
       </aside>
     </div>
   )

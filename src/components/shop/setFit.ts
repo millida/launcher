@@ -41,3 +41,6 @@ export function wornOf(set: Pick<SetView, 'bundle'> | undefined, way: SetColorwa
 
 /** Цена недостающих вещей поштучно. Свои не в счёт: `fullPrice` службы их считает, и рядом с «−20%» зачёркнутое давало −41%. */
 export const apartSum = (way: SetColorwayView) => way.items.reduce((a, x) => a + (x.owned ? 0 : x.price), 0)
+
+/** Код оплаты набора: по нему незавершённая оплата узнаёт свой набор и расцветку. */
+export const setKey = (set: SetView, way: SetColorwayView) => 'set:' + set.id + (way.name ? '~' + way.name : '')

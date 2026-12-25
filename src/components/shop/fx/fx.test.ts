@@ -4,11 +4,17 @@ import { LAND, part, rng, stateAt } from './fxCore'
 import { killScene } from './fxKill'
 import { CAP, choosePlaying, type Candidate } from './fxPlayer'
 import { KNOWN_STYLES, sceneFor } from './fxScenes'
+import { killFilmed } from './KillFilm'
 
 describe('превью эффектов', () => {
-  it('у каждого вида из каталога службы своя сцена', () => {
+  it('у каждого вида из каталога службы своя сцена: рисунок или съёмка из игры', () => {
     for (const shelf of demoEffectShelves().shelves)
-      for (const item of shelf.items) expect(KNOWN_STYLES[shelf.kind], shelf.kind + ':' + item.style).toContain(item.style)
+      for (const item of shelf.items) {
+        // Сцены с версией игры сняты в самой игре: холст их не рисует, показывает ролик.
+        if ('note' in item) expect(killFilmed(item.style), item.style).toBe(true)
+        else expect(KNOWN_STYLES[shelf.kind], shelf.kind + ':' + item.style).toContain(item.style)
+      }
+    expect(killFilmed('lightning')).toBe(false)
   })
 
   // Короткий удар (молния 0,6 с) держит петлю от 0,8 с — без пустых кадров (fix 6b005ec7b, 18.12.2026).

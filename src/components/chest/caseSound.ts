@@ -39,7 +39,21 @@ export type CaseSound =
   | { t: 'coin'; i: number }
   | { t: 'crumble' }
   | { t: 'slam'; rank: number }
+  | Hand
   | Own
+
+/** Сундук, который разбивает игрок: у каждого шага свой записанный слой (fx/bank.ts). */
+export type Hand =
+  | { t: 'fall' | 'drop'; ms: number }
+  | { t: 'land' | 'last' | 'jump' | 'grab' | 'thud' }
+  | { t: 'latch' | 'snap'; i: number }
+  | { t: 'bolt'; i: number; of: number; rarity: Rarity }
+  | { t: 'hush'; ms: number; rank: number }
+  | { t: 'boom'; rank: number }
+  /** Нарастание к вещи и её аккорд; `ms` — сколько до аккорда. */
+  | { t: 'rise'; rarity: Rarity; ms: number }
+  | { t: 'chord'; rarity: Rarity }
+  | { t: 'gem' }
 
 /** Один звук: образец, высота, задержка (мс). */
 export interface Cue {
@@ -124,6 +138,21 @@ export function cues(s: CaseSound): Cue[] {
       return [cue('chest_card', 1.9)]
     case 'pop':
       return [cue('chest_hit', 1.1 * s.k)]
+    case 'fall':
+    case 'drop':
+    case 'land':
+    case 'last':
+    case 'jump':
+    case 'grab':
+    case 'thud':
+    case 'latch':
+    case 'snap':
+    case 'bolt':
+    case 'hush':
+    case 'boom':
+    case 'rise':
+    case 'chord':
+    case 'gem':
     case 'gust':
     case 'scan':
     case 'beat':

@@ -113,23 +113,33 @@
 .rp-case { container-type: inline-size; padding: 0 13px 13px; gap: 0; }
 .rp-case > .rcs-top { position: absolute; z-index: 4; top: 13px; left: 13px; right: 13px; height: auto; min-height: 0; pointer-events: none; }
 .rp-case > .rp-art { flex: 1 1 auto; margin: 0 -13px; width: auto; overflow: hidden; }
-.rp-case .rcs { height: 100%; min-height: 264px; }
+.rp-case .rcs { height: 100%; min-height: 284px; }
 .rp-case .rcs-glow { top: 66%; }
 .rp-case .rcs-glow > i { width: calc(150px + var(--k) * 74px); height: calc((150px + var(--k) * 74px) * 0.8); }
 .rp-case .rcs-chest { margin-bottom: 0; transform: translateY(-20px) scale(.86); transform-origin: 50% 100%; }
-.rp-case .rp-name { min-height: 0; margin: 10px 0; font-size: 19px; text-wrap: balance; }
+/* Не сетка и без text-wrap: balance: в системном движке Мака имя в одну строку уезжало вправо (владелец 25.12.2026). */
+.rp-case .rp-name { display: block; min-height: 0; margin: 10px 0; font-size: 19px; text-align: center; }
 .rp-case > .rcs-prog { margin-bottom: 10px; }
 .rp-case > .rcs-sub { height: auto; margin-top: 8px; }
 .rp-case > .rcs-sub:empty { display: none; }
-.rcs-rot { top: 14px; width: 116px; height: 116px; margin-left: -58px; animation: rcs-float 2.8s ease-in-out infinite; }
+/* Место вещи кончается там, где начинается самая высокая крышка: сундук стоит впереди и закрывал вещи снизу. */
+.rcs-rot { top: 14px; width: 108px; height: 108px; margin-left: -54px; animation: rcs-float 2.8s ease-in-out infinite; }
 .rcs-rit { clip-path: none; }
+.rcs-rit.next { opacity: 0; }
 .rcs-rit .ica { background: transparent; overflow: visible; }
 .rcs-rit .ica::before { display: none; }
 .rcs-rit .ica:not(.ica-fx) img { width: 100%; height: 100%; filter: drop-shadow(0 0 1px rgb(10 12 16 / .9)) drop-shadow(0 3px 0 rgb(10 12 16 / .4)); }
+/* У плаща голова манекена срезана clip-path самой картинки, и контур сверху пропадал: контур — у обёртки. */
+.rcs-rit .ica[data-cut='head'] { filter: drop-shadow(0 0 1px rgb(10 12 16 / .9)) drop-shadow(0 3px 0 rgb(10 12 16 / .4)); }
+.rcs-rit .ica[data-cut='head']:not(.ica-fx) img { filter: none; }
 @keyframes rcs-float { 50% { transform: translateY(-5px); } }
 @media (prefers-reduced-motion: reduce) { .rcs-rot { animation: none; } }
 .m-lite .rcs-rot { animation: none; }
-@container (max-width: 159px) { .rp-case .rp-name { font-size: 17px; } }
-/* Игрок с эффектом мельче своего кадра: здесь он той же величины, что крылья. */
-.rcs-rit .ica-fx { transform: scale(1.8); }
+@container (max-width: 159px) {
+  .rp-case .rp-name { font-size: 17px; }
+  /* На узкой карточке перья и свечи крышки не выходят за рамку. */
+  .rp-case .rcs-chest { transform: translateY(-20px) scale(.78); }
+}
+/* Игрок с эффектом мельче своего кадра: здесь он той же величины, что крылья. В прыжке голова не выходит за карточку. */
+.rcs-rit .ica-fx { transform: translateY(5px) scale(1.5); }
 

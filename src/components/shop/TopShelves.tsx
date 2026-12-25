@@ -5,11 +5,14 @@ import { loadCosmeticCatalog, loadCosmeticOwned, type CosmeticItem } from '../..
 import { hoverFx, hoverTry, hoverTryProps, tryAway, tryCode, tryNow } from '../../lib/shopTry'
 import { lookSlotOf, useShopLook } from '../../state/shopLook'
 import { useShopPick } from '../../state/shopPick'
+import { useShopSale } from '../../state/shopSale'
+import { cardCut } from '../../lib/shopSale'
 import type { ShopDay } from '../../lib/rubies'
 import type { TodayActs } from './Today'
 import { CardBtn, ShopItemCard } from './ShopItemCard'
 import { DayClock, OffBadge } from './SetsV2'
 import { bestsellers, dayOffers, itemCard, shelvesOn, type Offer } from './shelfPicks'
+import { faceFirst, offerBases } from './showcase'
 import '../../styles/pixel/shop-items.css'
 
 const ROWS = 2
@@ -44,7 +47,7 @@ const ShelfCard = memo(function ShelfCard({ offer, index, on, busy, hand }: { of
   const t = useT()
   const [card, source] = offer
   const code = tryCode(card.item)
-  const off = card.discountPct > 0 && card.basePrice > card.price
+  const off = cardCut(card)
   // Начатая вещь: цена на кнопке — за недостающие фрагменты, процент скидки дня её не описывает.
   const part = card.fragments && card.fragments.have > 0 ? card.fragments : null
   return (
@@ -57,7 +60,7 @@ const ShelfCard = memo(function ShelfCard({ offer, index, on, busy, hand }: { of
         <CardBtn track={'shelf_buy_' + source} id={card.item.code} disabled={busy} onClick={() => hand.buy(offer)}>
           <Ruby size={18} />
           {card.price.toLocaleString(intlTag())}
-          {off && !part ? <s>{card.basePrice.toLocaleString(intlTag())}</s> : null}
+          {off ? <s>{off.was.toLocaleString(intlTag())}</s> : null}
         </CardBtn>
       }
       extra={part ? <span className="ts-off"><span className="sv-off is-part">{t('собрано {n} из {m}', { n: part.have, m: part.need })}</span></span> : off ? <span className="ts-off"><OffBadge pct={card.discountPct} /></span> : null} />
@@ -67,6 +70,7 @@ const ShelfCard = memo(function ShelfCard({ offer, index, on, busy, hand }: { of
 /** Верх магазина (24.12.2026): «Предложения дня» со временем до смены и «Чаще всего берут» по покупкам за 30 дней. */
 export function TopShelves({ day, acts, onEnd }: { day: ShopDay | null; acts: TodayActs; onEnd: () => void }) {
   const t = useT()
+  const sale = useShopSale()
   const [items, setItems] = useState<CosmeticItem[]>([])
   const [owned, setOwned] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
@@ -81,23 +85,24 @@ export function TopShelves({ day, acts, onEnd }: { day: ShopDay | null; acts: To
     return () => {
       alive = false
     }
-  }, [acts.balance])
+  }, [acts.balance, sale])
   const deals = useMemo(() => (day ? dayOffers(day) : []), [day])
-  const top = useMemo(() => bestsellers(items, owned, new Set(deals.map(([c]) => c.item.code)), MOST).map((c): Offer => [itemCard(c), 'wardrobe']), [items, owned, deals])
+  const top = useMemo(() => bestsellers(faceFirst(items, owned, offerBases(day)), owned, new Set(deals.map(([c]) => c.item.code)), MOST).map((c): Offer => [itemCard(c), 'wardrobe']), [items, owned, day, deals])
   const picked = useShopPick((s) => s.pick?.id)
   const live = useRef(acts)
   live.current = acts
   const buy = useCallback((o: Offer) => live.current.onBuy(o[0], o[1]), [])
   const pick = useCallback(
     (o: Offer) => {
-      const [{ item, price }] = o
+      const [{ item, price }, source] = o
+      const was = cardCut(o[0])?.was
       const slot = lookSlotOf(item.slot, item.name)
       const store = useShopPick.getState()
       store.release?.()
       hoverFx(null)
       hoverTry(tryCode(item))
-      if (slot) useShopLook.getState().put({ slot, item, price, owned: false })
-      store.set({ id: item.code, name: item.name, rarity: item.rarity, price, owned: false, worn: false, busy: false, onBuy: () => buy(o) })
+      if (slot) useShopLook.getState().put({ slot, item, price, was, offer: source !== 'wardrobe', owned: false })
+      store.set({ id: item.code, name: item.name, rarity: item.rarity, price, was, owned: false, worn: false, busy: false, onBuy: () => buy(o) })
     },
     [buy],
   )

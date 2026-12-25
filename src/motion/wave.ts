@@ -1,4 +1,5 @@
 import { backdropLive, onRenderGate } from '../lib/renderGate'
+import { onStrain, strained } from '../lib/strain'
 import { useViewPrefs } from '../state/viewPrefs'
 import { motionLevel, onLevel } from './level'
 import { requestBeat } from '../lib/beat'
@@ -127,7 +128,7 @@ export function coverWave(on: boolean) {
   covered = on
   if (!on) wake()
 }
-const awake = () => !covered && !still() && backdropLive() && performance.now() - touchedAt < SLEEP_MS
+const awake = () => !covered && !still() && !strained() && backdropLive() && performance.now() - touchedAt < SLEEP_MS
 
 function tick(ts: number) {
   raf = 0
@@ -170,6 +171,7 @@ export function mountWave(host: HTMLElement) {
   wake()
   for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus']) window.addEventListener(e, wake, { passive: true, capture: true })
   onRenderGate(wake)
+  onStrain(wake)
   onLevel(wake)
   useViewPrefs.subscribe(wake)
 }

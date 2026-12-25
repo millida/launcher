@@ -8,6 +8,8 @@ interface ShopTabState {
   tab: ShopTab
   /** Раздел ленты под полосой (id якоря): его кнопка горит, полоса сама подъезжает к ней. */
   at: string
+  /** Коллекция, за которой пришли с баннера лобби: стоит первой, пока магазин не закрыли. */
+  coll: string
   /** Поиск по названию: разделы вещей показывают только найденное. */
   q: string
   /** Порядок ленты вещей (одна строка с фильтрами). */
@@ -24,6 +26,7 @@ interface ShopTabState {
 export const useShopTab = create<ShopTabState>((set) => ({
   tab: 'shop',
   at: '',
+  coll: '',
   q: '',
   sort: 'rec',
   setSort: (sort) => set({ sort }),

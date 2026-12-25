@@ -3,7 +3,8 @@ import '../../styles/pixel/shop-card.css'
 import type { ItemRef, Rarity } from '../../lib/rubies'
 import { RARITY_PALETTE } from '../../lib/rarityPalette'
 import { useT } from '../../i18n'
-import { playUiSound } from '../../lib/uiSound'
+import { twoLineWidth } from '../../lib/twoLines'
+import { playUiSound, tapSound } from '../../lib/uiSound'
 import { ItemCardArt } from './ItemCardArt'
 import { RarityPlate } from './rarityUi'
 
@@ -79,6 +80,7 @@ export function ShopItemCard(p: ShopItemCardProps) {
   const step = RARITY_PALETTE[p.rarity] ?? RARITY_PALETTE.COMMON
   const style = { ['--sic-tone' as string]: step.tone, ['--sic-solid' as string]: step.solid, ['--sic-ink' as string]: step.ink, ['--i' as string]: p.index ?? 0 } as CSSProperties
   const tall = !p.compact && !p.row
+  const long = tall ? twoLineWidth(p.name) : 0
   const price = p.price != null && !p.compact && !(tall && p.act)
   const inner = (
     <>
@@ -86,7 +88,7 @@ export function ShopItemCard(p: ShopItemCardProps) {
         {p.art ?? (p.item ? <ItemCardArt item={p.item} /> : null)}
         {p.hint && !p.static ? <span className="btn sm primary wear-on sic-try" aria-hidden="true">{p.hint}</span> : null}
       </span>
-      {p.compact ? null : <span className="sic-name">{p.name}</span>}
+      {p.compact ? null : <span className="sic-name" style={long ? ({ ['--sic-n' as string]: long } as CSSProperties) : undefined}>{p.name}</span>}
       {p.noRarity ? null : (
         <span className="sic-rar" title={p.compact ? step.hint() : undefined}>
           <RarityPlate rarity={p.rarity} small />
@@ -115,7 +117,7 @@ export function ShopItemCard(p: ShopItemCardProps) {
           aria-label={p.name}
           data-nosound
           onClick={() => {
-            playUiSound('select')
+            tapSound('select')
             p.onPick?.()
           }}
         >

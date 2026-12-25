@@ -7,8 +7,12 @@ import { create } from 'zustand'
 export interface ShopPick {
   id: string
   name: string
+  /** Строка под именем: на каких версиях виден эффект или откуда он взялся. */
+  note?: string
   rarity: string
   price: number
+  /** Прежняя цена, пока идёт скидка магазина. */
+  was?: number
   owned: boolean
   worn: boolean
   busy: boolean

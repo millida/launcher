@@ -3,6 +3,8 @@ import { ShopFigure } from '../components/shop/ShopFigure'
 import { useShopTab } from '../state/shopTab'
 import { ItemsCatalog } from '../components/shop/ItemsCatalog'
 import { AlmostDoneSection } from '../components/shop/AlmostDoneSection'
+import { SaleLine } from '../components/shop/SaleLine'
+import { CollectionsSection } from '../components/shop/Collections'
 import { TopShelves } from '../components/shop/TopShelves'
 import { shelvesOn } from '../components/shop/shelfPicks'
 import { WelcomeGiftPlate } from '../components/shop/WelcomeGiftPlate'
@@ -64,6 +66,10 @@ export function Rubies({ on }: { on: boolean }) {
   }, [on])
   const tab = useShopTab((x) => x.tab)
   const skins = tab === 'skins'
+  const coll = useShopTab((x) => x.coll)
+  useEffect(() => {
+    if (!on) useShopTab.setState({ coll: '' })
+  }, [on])
   // Смена кнопки «Гардероба» — новая лента: наверх, фильтры и примерка прошлой ленты сброшены (QA-2 N7).
   useEffect(() => {
     useShopTab.getState().setQ('')
@@ -103,6 +109,8 @@ export function Rubies({ on }: { on: boolean }) {
   const feed = (
     <ShopShelfCtx.Provider value="full">
       <ShopGridCtx.Provider value>
+        {tab === 'shop' ? <SaleLine /> : null}
+        {tab === 'shop' && coll ? <CollectionsSection acts={s.todayActs} day={day} only={coll} /> : null}
         {tab === 'shop' ? <TopShelves day={day} acts={s.todayActs} onEnd={() => void reloadShop()} /> : null}
         {tab === 'shop' ? <AlmostDoneSection s={s} /> : null}
         {tab === 'shop'
@@ -119,7 +127,7 @@ export function Rubies({ on }: { on: boolean }) {
         ) : null}
         {skins ? null : (
           <div className="v8-shop-panel">
-            <ItemsCatalog acts={s.todayActs} bySales={shelvesOn(day?.experiments)} />
+            <ItemsCatalog acts={s.todayActs} day={day} bySales={shelvesOn(day?.experiments)} />
           </div>
         )}
       </ShopGridCtx.Provider>
@@ -147,10 +155,11 @@ export function Rubies({ on }: { on: boolean }) {
                 </section>
               ) : (
                 <>
+                  <SaleLine />
                   <ShopFeed s={s} />
                   <ShopGridCtx.Provider value>
                     <div className="v8-shop-panel">
-                      <ItemsCatalog acts={s.todayActs} bySales={shelvesOn(day?.experiments)} />
+                      <ItemsCatalog acts={s.todayActs} day={day} bySales={shelvesOn(day?.experiments)} />
                     </div>
                   </ShopGridCtx.Provider>
                 </>

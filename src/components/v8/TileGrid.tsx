@@ -55,10 +55,10 @@ export function TileGrid({
 }
 
 /** Ряд целиком: заголовок, две строки плиток, «Показать все» появляется, когда есть что показать. */
-export function TileShelf({ title, items, lead, leadN, rows, loading, onAll, track, data, attrs, action, min, arrow }: { arrow?: boolean; title: ReactNode; items: ReactNode[]; lead?: ReactNode; leadN?: number; rows?: number; loading?: boolean; onAll: () => void; track?: string; data?: string; attrs?: Record<string, string>; action?: ReactNode; min?: number }) {
+export function TileShelf({ id, title, items, lead, leadN, rows, loading, onAll, track, data, attrs, action, min, arrow }: { id?: string; arrow?: boolean; title: ReactNode; items: ReactNode[]; lead?: ReactNode; leadN?: number; rows?: number; loading?: boolean; onAll: () => void; track?: string; data?: string; attrs?: Record<string, string>; action?: ReactNode; min?: number }) {
   const [over, setOver] = useState(false)
   return (
-    <Section title={title} onAll={over ? onAll : undefined} track={track} action={action} arrow={arrow}>
+    <Section id={id} title={title} onAll={over ? onAll : undefined} track={track} action={action} arrow={arrow}>
       <TileGrid items={items} lead={lead} leadN={leadN} rows={rows} loading={loading} onOverflow={setOver} data={data} attrs={attrs} min={min} />
     </Section>
   )

@@ -507,6 +507,8 @@ pub fn run() {
             commands::content::lift_millida_mod_quarantine,
             commands::content::millida_mod_enabled,
             commands::content::set_millida_mod_enabled,
+            commands::content::game_menu,
+            commands::content::set_game_menu,
             commands::content::set_game_telemetry,
             commands::content::pvp_hud_default,
             commands::content::set_pvp_hud_default,

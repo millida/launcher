@@ -4,6 +4,7 @@ import { usePlayerSkin } from '../ShopStage'
 import { defaultFigure, loadFigure } from './fxFigure'
 import { addSlot, hoverSlot, refreshSlot, removeSlot } from './fxPlayer'
 import { sceneFor } from './fxScenes'
+import { KillFilm, killFilmed } from './KillFilm'
 
 /**
  * Петля карточки без пустого хвоста: после убийства сцена до секунды стоит пустой, и в ленте это выглядит карточкой
@@ -30,7 +31,19 @@ function fullLoop(key: string, loop: number, size: number, g: CanvasRenderingCon
  * холст виден; в лёгком режиме и при «меньше движения» — самый эффектный кадр.
  * Наведение на карточку (`[data-fx-hover]`) проигрывает петлю сначала.
  */
-export function FxCanvas({ kind, style, big = false, bare = false }: { kind: EffectKind; style: string; big?: boolean; bare?: boolean }) {
+interface Props {
+  kind: EffectKind
+  style: string
+  big?: boolean
+  bare?: boolean
+}
+
+export function FxCanvas(p: Props) {
+  const drawn = <FxDrawn {...p} />
+  return p.kind === 'kill_effect' && killFilmed(p.style) ? <KillFilm key={p.style} style={p.style} big={!!p.big} fallback={drawn} /> : drawn
+}
+
+function FxDrawn({ kind, style, big = false, bare = false }: Props) {
   const lo = useRef<HTMLCanvasElement>(null)
   const hi = useRef<HTMLCanvasElement>(null)
   const scene = sceneFor(kind, style)

@@ -1,14 +1,9 @@
 import {
-  BoxGeometry,
   CanvasTexture,
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
-  NearestFilter,
   PlaneGeometry,
-  PointLight,
-  SRGBColorSpace,
   Vector3,
   type Object3D,
 } from 'three'
@@ -24,7 +19,7 @@ import { heroSpot, type HeroSpot } from './lobbyKeep'
 /**
  * Сцена первых шагов — та же, что в лобби: движок и герой её, здесь только то, что стоит вокруг.
  * Скин — ряд героев по бокам, выбранный выбегает в центр, прежний встаёт на его место; нимб висит над головой и садится;
- * друг — второй рядом; игра — портал из обсидиана. Лёгкий режим и reduced motion: всё сразу на местах.
+ * друг — второй рядом; игра — герой один. Лёгкий режим и reduced motion: всё сразу на местах.
  */
 export interface Fighter {
   skin: HTMLImageElement
@@ -62,17 +57,6 @@ const LINE: readonly HeroSpot[] = [
   { x: 56, y: 0, z: -28, yaw: -0.52 },
 ]
 
-/** Портал рядом с героем, там, где стоял друг: ниже заголовка, проём в рост героя, порог вровень с полом. */
-const BLOCK = 7.4
-const COLS = 5
-const ROWS = 6
-const SILL = 3
-/** Меньше натурального: на 1280 и 1440 перемычка заходила на строку под заголовком. */
-const PORTAL = { x: 11, z: -10, yaw: -0.16, size: 0.88 }
-const AT_PORTAL: HeroSpot = { x: -21, y: 0, z: 0, yaw: 0.1 }
-/** Столько же ждёт кнопка «Играть» (FirstSteps). */
-const JUMP_MS = 520
-
 const smooth = (u: number) => u * u * (3 - 2 * u)
 const out = (u: number) => 1 - (1 - u) ** 3
 /** Посадка с одним лёгким отскоком. */
@@ -83,53 +67,6 @@ const mix = (a: HeroSpot, b: HeroSpot, u: number): HeroSpot => ({
   z: a.z + (b.z - a.z) * u,
   yaw: a.yaw + (b.yaw - a.yaw) * u,
 })
-
-function noise(seed: number) {
-  let s = seed
-  return () => ((s = (s * 9301 + 49297) % 233280) / 233280)
-}
-
-function pixels(w: number, h: number): { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; map: CanvasTexture } {
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  const g = canvas.getContext('2d')!
-  const map = new CanvasTexture(canvas)
-  map.magFilter = NearestFilter
-  map.minFilter = NearestFilter
-  map.generateMipmaps = false
-  map.colorSpace = SRGBColorSpace
-  return { canvas, g, map }
-}
-
-/** Обсидиан: почти чёрный с фиолетовыми сколами. */
-function obsidian(seed: number): CanvasTexture {
-  const { g, map } = pixels(16, 16)
-  const rnd = noise(seed)
-  const tones = ['#0d0816', '#150e24', '#1f1534', '#2c1e49', '#46307a']
-  for (let y = 0; y < 16; y++)
-    for (let x = 0; x < 16; x++) {
-      const r = rnd()
-      const edge = x === 0 || y === 0
-      g.fillStyle = r > 0.95 ? tones[4]! : r > 0.82 || (edge && r > 0.4) ? tones[3]! : r > 0.52 ? tones[2]! : r > 0.2 ? tones[1]! : tones[0]!
-      g.fillRect(x, y, 1, 1)
-    }
-  return map
-}
-
-const VEIL = ['#3b0f8f', '#5a1fc4', '#7a34ea', '#a05cff', '#d3adff']
-function veilFrame(g: CanvasRenderingContext2D, w: number, h: number, t: number) {
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const v =
-        Math.sin(x * 0.42 + t * 1.5 + Math.sin(y * 0.3 + t)) +
-        Math.sin(y * 0.36 - t * 1.9 + Math.sin(x * 0.24 - t * 0.7) * 1.6) +
-        Math.sin((x + y) * 0.21 + t * 1.1)
-      const i = Math.min(4, Math.max(0, Math.round(((v + 3) / 6) * 4.6 - 0.2)))
-      g.fillStyle = VEIL[i]!
-      g.fillRect(x, y, 1, 1)
-    }
-}
 
 let blotMap: CanvasTexture | null = null
 /** Мягкое пятно под ногами: штатная тень движка стоит в центре и за героем не ходит. */
@@ -171,18 +108,15 @@ export class FirstStepsStage {
   private readonly root = new Group()
   private readonly heroBlot = blot()
   private readonly blots: Mesh[] = []
-  private readonly glow = new PointLight(0x9a4dff, 0, 90, 1.1)
   private spots: HeroSpot[] = []
   private swap: { i: number; old: Fighter; wear: () => void; worn: boolean; back: boolean } | null = null
   private halo: { piece: CosmeticPiece; base: number }[] = []
   /** Номер показа: шаг сменился, пока грузился прежний, — прежний на сцену уже не выходит. */
   private show = 0
-  private portal: { group: Group; veil: Mesh; g: CanvasRenderingContext2D; map: CanvasTexture; w: number; h: number } | null = null
   private readonly tweens = new Map<string, { from: number; ms: number; step: (u: number) => void; done?: () => void }>()
   private raf = 0
   private late: ReturnType<typeof setTimeout> | undefined
   private rest: ReturnType<typeof setTimeout> | undefined
-  private veilAt = 0
   private bob = false
   private closed = false
   /** Куда сообщать места фигур: кнопки над ними. */
@@ -197,8 +131,7 @@ export class FirstStepsStage {
     stand(engine, 'face', 0)
     engine.setContactShadowVisible(false)
     engine.addStageProp(this.root)
-    this.root.add(this.heroBlot, this.glow)
-    this.glow.position.set(PORTAL.x, 4, PORTAL.z + 12)
+    this.root.add(this.heroBlot)
     this.hero(HOME)
     this.pose('idle')
   }
@@ -275,12 +208,7 @@ export class FirstStepsStage {
       for (const h of this.halo) h.piece.object.position.y = h.base + HALO_UP + Math.sin(now / 420) * 0.5
       this.hideTwin()
     }
-    if (this.portal && now - this.veilAt > 80) {
-      this.veilAt = now
-      veilFrame(this.portal.g, this.portal.w, this.portal.h, now / 1000)
-      this.portal.map.needsUpdate = true
-    }
-    if (this.tweens.size || this.bob || (this.portal && !this.still)) this.raf = requestAnimationFrame(this.tick)
+    if (this.tweens.size || this.bob) this.raf = requestAnimationFrame(this.tick)
   }
 
   /** Места фигур на экране: после расстановки и смены размера окна. */
@@ -337,7 +265,6 @@ export class FirstStepsStage {
   private async clear() {
     this.settlePick()
     this.dropHalo()
-    this.dropPortal()
     this.spots = []
     this.onBoxes?.([])
     for (const b of this.blots.splice(0)) free(b, blotMap)
@@ -350,7 +277,7 @@ export class FirstStepsStage {
 
   async line(list: Fighter[]) {
     const show = ++this.show
-    if (this.halo.length || this.portal || (heroSpot.at?.x ?? 0) !== 0) await this.clear()
+    if (this.halo.length || (heroSpot.at?.x ?? 0) !== 0) await this.clear()
     if (this.stale(show)) return
     const k = this.fit()
     const spots = LINE.slice(0, list.length).map((s) => ({ ...s, x: s.x * k }))
@@ -512,7 +439,6 @@ export class FirstStepsStage {
     const show = ++this.show
     this.settlePick()
     this.dropHalo()
-    this.dropPortal()
     const from = heroSpot.at ?? HOME
     const to: HeroSpot = { x: -PAIR, y: 0, z: 0, yaw: 0.14 }
     if (from.x !== to.x) this.tween('hero', STEP_MS, (u) => this.hero(mix(from, to, smooth(u))))
@@ -529,107 +455,12 @@ export class FirstStepsStage {
     setTimeout(() => !this.closed && this.spots.length === 1 && this.engine.setExtraAnimation(0, this.m3d.createSkinAnimation('idle')), 2400)
   }
 
-  // ── портал ─────────────────────────────────────────────────────────────────
+  // ── игра ───────────────────────────────────────────────────────────────────
 
-  async openPortal() {
-    const show = ++this.show
+  /** Шаг «Играть»: герой один, по центру. Портал здесь был и ушёл 25.12.2026: остался в лобби у того, кто давно играет. */
+  async solo() {
+    ++this.show
     await this.clear()
-    if (this.stale(show)) return
-    const from = heroSpot.at ?? HOME
-    this.tween('hero', STEP_MS, (u) => this.hero(mix(from, AT_PORTAL, smooth(u))))
-    const group = new Group()
-    const maps = [obsidian(17), obsidian(53), obsidian(91)]
-    const mats = maps.map((map) => new MeshStandardMaterial({ map, roughness: 0.7, metalness: 0.05 }))
-    const box = new BoxGeometry(BLOCK, BLOCK, BLOCK)
-    const blocks: Mesh[] = []
-    const add = (cx: number, cy: number) => {
-      const m = new Mesh(box, mats[(cx * 2 + cy) % 3])
-      const y = cy ? -FEET + (cy - 0.5) * BLOCK : -FEET - SILL / 2
-      m.position.set((cx - (COLS - 1) / 2) * BLOCK, y, 0)
-      m.userData.tall = cy ? 1 : SILL / BLOCK
-      m.castShadow = true
-      m.receiveShadow = true
-      group.add(m)
-      blocks.push(m)
-    }
-    // Уменьшен от пола: порог остаётся там же.
-    group.position.set(PORTAL.x, -FEET * (1 - PORTAL.size), PORTAL.z)
-    group.scale.setScalar(PORTAL.size)
-    group.rotation.y = PORTAL.yaw
-    // Снизу вверх обеими стойками, перемычка последней: так портал и строят.
-    for (let x = 0; x < COLS; x++) add(x, 0)
-    for (let y = 1; y < ROWS - 1; y++) {
-      add(0, y)
-      add(COLS - 1, y)
-    }
-    for (let x = 0; x < COLS; x++) add(x, ROWS - 1)
-    const w = (COLS - 2) * 16
-    const h = (ROWS - 2) * 16
-    const { g, map } = pixels(w, h)
-    veilFrame(g, w, h, 0.6)
-    const veil = new Mesh(
-      new PlaneGeometry((COLS - 2) * BLOCK, (ROWS - 2) * BLOCK),
-      new MeshBasicMaterial({ map, transparent: true, opacity: 0, toneMapped: false }),
-    )
-    veil.position.set(0, -FEET + ((ROWS - 2) * BLOCK) / 2, 0)
-    veil.renderOrder = 2
-    group.add(veil)
-    this.root.add(group)
-    this.portal = { group, veil, g, map, w, h }
-    const stagger = 26
-    const grow = 130
-    const total = blocks.length * stagger + grow
-    this.tween(
-      'portal',
-      total,
-      (u) => {
-        blocks.forEach((b, i) => {
-          const k = Math.min(1, Math.max(0, (u * total - i * stagger) / grow))
-          const size = Math.max(0.001, out(k))
-          b.scale.set(size, size * (b.userData.tall as number), size)
-        })
-      },
-      () =>
-        this.tween('light', 260, (u) => {
-          ;(veil.material as MeshBasicMaterial).opacity = 0.92 * u
-          this.glow.intensity = 46 * u
-        }),
-    )
-  }
-
-  /** «Играть»: герой запрыгивает в портал, лицом к игроку, и уходит за завесу. */
-  enter() {
-    if (!this.portal) return
-    clearTimeout(this.rest)
-    this.engine.setAnimation(this.m3d.createSkinAnimation('victory'))
-    this.tween('hero', JUMP_MS, (u) => this.hop(u))
-  }
-
-  /** Запуск отменили или он не удался: герой выпрыгивает обратно. */
-  leave() {
-    if (!this.portal || !heroSpot.at?.z) return
-    this.tween('hero', JUMP_MS, (u) => this.hop(1 - u), () => this.pose('idle'))
-  }
-
-  /** Сначала вбок перед стойкой, потом вглубь: сквозь обсидиан герой не проходит. */
-  private hop(u: number) {
-    const side = smooth(Math.min(1, u / 0.62))
-    const deep = smooth(Math.max(0, (u - 0.5) / 0.5))
-    this.hero({
-      x: AT_PORTAL.x + (PORTAL.x - AT_PORTAL.x) * side,
-      y: 10 * Math.sin(Math.min(1, u / 0.8) * Math.PI),
-      z: (PORTAL.z - 8) * deep,
-      yaw: AT_PORTAL.yaw * (1 - side),
-    })
-  }
-
-  private dropPortal() {
-    this.tweens.delete('portal')
-    this.tweens.delete('light')
-    this.glow.intensity = 0
-    if (!this.portal) return
-    free(this.portal.group)
-    this.portal = null
   }
 
   // ── уход ───────────────────────────────────────────────────────────────────
@@ -637,7 +468,6 @@ export class FirstStepsStage {
   close() {
     if (this.closed) return
     this.dropHalo()
-    this.dropPortal()
     this.closed = true
     this.onBoxes = null
     cancelAnimationFrame(this.raf)

@@ -3,6 +3,7 @@ import { throttleTail } from '../../lib/throttleTail'
 import { ACCENT_EVENT, accentBase, shade } from '../../lib/accent'
 import { currentDeviceTier, currentSceneFpsCap, fieldPixelRatio } from '../../lib/deviceTier'
 import { backdropLive, onRenderGate, requestSceneryFrame } from '../../lib/renderGate'
+import { onStrain, strained } from '../../lib/strain'
 import { gpuLite } from '../../lib/gpuLite'
 import { liteOn, onLiteChange } from '../../lib/liteMode'
 import { showToast } from '../../state/ui'
@@ -363,6 +364,8 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
     const run = () => {
       cancelAnimationFrame(raf)
       raf = 0
+      // Видеокарте тесно: фон замирает на том кадре, что стоит, а не меняется на глазах.
+      if (scene && !still() && strained()) return
       if (scene && !still() && !document.hidden && backdropLive(cv)) raf = requestSceneryFrame(tick)
       else if (scene) {
         // Анимацию фона выключили — оставляем статичный кадр без волны и искр.
@@ -386,6 +389,7 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
     document.addEventListener('visibilitychange', run)
     window.addEventListener(VIEW_PREFS_EVENT, run)
     const offGate = onRenderGate(run)
+    const offStrain = onStrain(run)
     const offLite = onLiteChange(run)
     // Цвет кнопок сменили в Настройках — сцена перекрашивается целиком. Пока
     // тянут ползунок, событие летит десятки раз в секунду: перерисовка — через
@@ -405,6 +409,7 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
       document.removeEventListener('visibilitychange', run)
       window.removeEventListener(VIEW_PREFS_EVENT, run)
       offGate()
+      offStrain()
       offLite()
       window.removeEventListener(ACCENT_EVENT, onAccent)
     }

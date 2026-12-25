@@ -6,8 +6,9 @@ import { catalogNow, loadCosmeticCatalog, type CosmeticItem } from '../../lib/ga
 import { textureSource } from '../../lib/textureSource'
 import { Ruby } from '../Ruby'
 import { PxIcon } from '../PxIcon'
-import { useT } from '../../i18n'
+import { intlTag, useT } from '../../i18n'
 import { useShopPick } from '../../state/shopPick'
+import { useShopSale } from '../../state/shopSale'
 import { useShopSetBuy } from '../../state/shopSetBuy'
 import { lookSlotOf, toBuy, useShopLook } from '../../state/shopLook'
 import { normRarity, RARITY_TONE, rarityProps, rarityRank } from './rarity'
@@ -15,6 +16,7 @@ import { useShopTab } from '../../state/shopTab'
 import { SceneBack, ShopStage, STAGE_FEET, StageGhost } from './ShopStage'
 import { useWorn, WearBtn, WORN_UNKNOWN } from './WearBtn'
 import { FxCanvas } from './fx/FxCanvas'
+import { killFilmed } from './fx/KillFilm'
 import type { EffectKind } from './effectsData'
 import '../../styles/pixel/effects.css'
 
@@ -135,13 +137,14 @@ export function ShopFigure({ on }: { on: boolean }) {
   const rarity = near ?? Object.values(tried).slice(-1)[0]?.item.rarity
   const t = useT()
   const pick = useShopPick((s) => s.pick)
+  const sale = useShopSale()
   const setBuy = useShopSetBuy((s) => s.node)
   return (
     <div className="v8-shop-figcol">
     <FigScene rarity={rarity} tier={tone} look={codes.join(',')}>
-      {begin ? <ShopStage on={on} items={items} skin={skin} lead={codes.length === 1 ? codes[0] : ''} loader still={<StageGhost />} /> : <div className="sv-stage is-loading"><SceneBack feet={STAGE_FEET} /><StageGhost /></div>}
+      {begin ? <ShopStage on={on} items={items} skin={skin} lead={codes.length === 1 ? codes[0] : ''} loader /> : <div className="sv-stage is-loading"><SceneBack feet={STAGE_FEET} /><StageGhost skin={skin} /></div>}
       {shownFx && !tone ? (
-        <div className="fx-stage fg-fx" data-fxkind={shownFx.kind}>
+        <div className="fx-stage fg-fx" data-fxkind={shownFx.kind} data-film={(shownFx.kind === 'kill_effect' && killFilmed(shownFx.style)) || undefined}>
           <FxCanvas kind={shownFx.kind as EffectKind} style={shownFx.style} big bare={shownFx.kind === 'kill_effect'} />
         </div>
       ) : null}
@@ -159,6 +162,7 @@ export function ShopFigure({ on }: { on: boolean }) {
           {pick.name}
           <i className="si-dot" aria-hidden="true" />
         </b>
+        {pick.note ? <span className="si-since">{t(pick.note)}</span> : null}
         {pick.onChest ? (
           <button className="btn md danger si-act si-chest" disabled={pick.busy} data-track="shop_items_chest" onClick={pick.onChest}>
             <PxIcon name="chest" size={18} />
@@ -167,7 +171,8 @@ export function ShopFigure({ on }: { on: boolean }) {
         ) : null}
         {pick.onBuy && !toBuy(tried).length ? (
           <button className="btn md danger si-act" disabled={pick.busy} data-track="shop_items_buy" onClick={pick.onBuy}>
-            {t('Купить')} · <Ruby size={16} /> {pick.price.toLocaleString('ru-RU')}
+            {t('Купить')} · <Ruby size={16} /> {((!sale && pick.was) || pick.price).toLocaleString(intlTag())}
+            {sale && pick.was ? <s>{pick.was.toLocaleString(intlTag())}</s> : null}
           </button>
         ) : null}
         {pick.onWear ? (

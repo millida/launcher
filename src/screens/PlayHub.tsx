@@ -1,5 +1,4 @@
 import '../styles/15-hub-grid.css'
-import { Under } from '../motion/Under'
 import { HubStage } from '../stage/HubStage'
 import { useListShade } from '../stage/scenes'
 import type { StageItem } from '../stage/store'
@@ -37,7 +36,7 @@ import {
 } from '../components/playhub/data'
 import type { FeedSort, HubPack, LiveMode, ModeStats, ServerModeDef } from '../components/playhub/data'
 import { HeroSkel } from '../components/playhub/HubTop'
-import { PackPage, isPromoPage, prefetchPackPage } from '../components/playhub/PackPage'
+import { PackPage, prefetchPackPage } from '../components/playhub/PackPage'
 import { diskGet, diskSet } from '../lib/diskCache'
 import { backfillPackIcons } from '../lib/packIcons'
 import { setPackPrefetcher } from '../components/catalog/packPrefetch'
@@ -71,9 +70,9 @@ import { LoadFail } from '../components/loadfail/LoadFail'
 import { Section } from '../components/v8/Section'
 import { Tile } from '../components/v8/Tile'
 import { TileShelf } from '../components/v8/TileGrid'
-import { ARCANIA2_SLUG, ARCANIA_SLUG, isArcania2, useArcania2Live, withoutArcaniaLegacy } from '../lib/arcaniaRelease'
-import { enterArcania } from '../components/arcania/transition'
-import { BEDROCK_PLATFORM, useEdition } from '../state/edition'
+import { ARCANIA2_SLUG, ARCANIA_SLUG, useArcania2Live, withoutArcaniaLegacy } from '../lib/arcaniaRelease'
+import { BEDROCK_PLATFORM } from '../lib/bedrock'
+import { readPref } from '../lib/prefs'
 import { searchQ } from '../lib/searchQuery'
 
 /**
@@ -324,6 +323,7 @@ const isArcania = (p: HubPack) => /arcania/i.test(p.slug || p.title)
 const HubOmni = lazy(() => import('../components/playhub/HubOmni'))
 const HubServerTiles = lazy(() => import('../components/playhub/HubServerTiles'))
 const HubMapsFeed = lazy(() => import('../components/playhub/HubMapsFeed'))
+const BEDROCK_TITLE = 'Minecraft Bedrock'
 const BedrockPanel = lazy(() => import('../components/playhub/BedrockPanel').then((m) => ({ default: m.BedrockPanel })))
 
 export function PlayHub({ on }: { on?: boolean }) {
@@ -355,8 +355,7 @@ export function PlayHub({ on }: { on?: boolean }) {
   const all = useHubTab((s) => s.all)
   const setAll = useHubTab((s) => s.setAll)
   const section = useHubTab((s) => s.section)
-  const edition = useEdition((s) => s.edition)
-  const setEdition = useEdition((s) => s.set)
+  const [bedrock, setBedrock] = useState(false)
   // Ушли с экрана — следующий заход снова сверху. Layout-эффект: его
   // очистка идёт раньше, чем `Mods` при переходе `setScreen('mods')` успеет
   // выставить вкладку, — обычный useEffect затирал бы её.
@@ -440,16 +439,17 @@ export function PlayHub({ on }: { on?: boolean }) {
   useEffect(() => {
     // «Каталог Millida» — вкладка переключателя, а не подстраница: наверху
     // остаётся «Лобби» (владелец 24.09.2026, 16:52).
-    if (on === false || !(openCat || pageId)) {
+    if (on === false || !(openCat || pageId || bedrock)) {
       setBack(null)
       return
     }
     setBack(() => {
-      if (openCat) setOpenCat(null)
+      if (bedrock) setBedrock(false)
+      else if (openCat) setOpenCat(null)
       else if (pageId) setPageId(null)
     })
     return () => setBack(null)
-  }, [on, openCat, pageId])
+  }, [on, openCat, pageId, bedrock])
 
   /** «Играть» на этом экране — сразу запуск, как и ждёт человек от этой кнопки. */
   const launch = (m: LobbyMode) => {
@@ -502,15 +502,6 @@ export function PlayHub({ on }: { on?: boolean }) {
   const page: HubPack | null = pageId
     ? premiumPacks.find((p) => p.id === pageId) || catalogPacks.find((p) => p.id === pageId) || null
     : null
-
-  // Обычная страница сборки встаёт поверх окна, лента под ней не меняется; промо (Arcania) — на месте ленты.
-  const inPlace = !!page && isPromoPage(page.slug || '', arc2)
-  useLayoutEffect(() => {
-    if (shownPage.current === inPlace) return
-    shownPage.current = inPlace
-    const c = document.querySelector('.content')
-    if (c) c.scrollTop = inPlace || all ? 0 : hubY.current
-  }, [inPlace])
 
   useEffect(() => {
     setPackServer(null)
@@ -570,19 +561,19 @@ export function PlayHub({ on }: { on?: boolean }) {
     }
   }, [hubTarget, allPacks])
   useEffect(() => {
-    if (section && edition === 'bedrock') setEdition('java')
-  }, [section, edition])
+    if (section) setBedrock(false)
+  }, [section])
   // Вход снаружи к разделу (openHubTab('modes'), openHubTab('builds')) — прокрутка к нему.
   useEffect(() => {
-    if (!section || all || openCat || pageId || edition === 'bedrock') return
+    if (!section || all || openCat || pageId || bedrock) return
     // «Мой сервер» и «Arcania Labs» теперь карточки «Для тебя».
     const id = section === 'server' || section === 'try' ? 'foryou' : section
     requestAnimationFrame(() => document.getElementById('hub-sec-' + id)?.scrollIntoView({ block: 'start' }))
     useHubTab.setState({ section: null })
-  }, [section, all, openCat, pageId, edition])
+  }, [section, all, openCat, pageId, bedrock])
 
   // Страница сборки каталога, режим, Bedrock: сцены на экране нет — арт под ними в тени. У каталога сцена своя (SiteCatalog).
-  useListShade('playhub', !!openCat || inPlace || edition === 'bedrock')
+  useListShade('playhub', !!openCat || bedrock)
   // Режим из лобби, а режимы ещё грузятся — заглушка, а не мелькание «Каталога».
   if (openCat && modes === null) return wrap(<HeroSkel />)
   if (openMode)
@@ -595,8 +586,7 @@ export function PlayHub({ on }: { on?: boolean }) {
       />,
     )
 
-  // Страница сборки ложится рядом с хабом, а хаб под ней прячется, но не снимается: «Назад» складывает её в ту же
-  // плитку на том же месте прокрутки и ничего не рисует заново.
+  // Страница сборки встаёт поверх окна, лента под ней не меняется.
   const under = (child: ReactNode) =>
     wrap(
       <>
@@ -611,20 +601,14 @@ export function PlayHub({ on }: { on?: boolean }) {
             onServer={(s) => launch(serverMode(s))}
           />
         ) : null}
-        <Under key="under" off={inPlace}>
-          {child}
-        </Under>
+        {child}
       </>,
     )
 
 
   const openPack = (p: HubPack) => {
-    const open = () => {
-      rememberHub()
-      setPageId(p.id)
-    }
-    if (isArcania2(p.slug || p.id, arc2)) enterArcania(open)
-    else open()
+    rememberHub()
+    setPageId(p.id)
   }
   const pickMode = (cat: string, source: 'hub' | 'search' | 'foryou' = 'hub') => {
     track('mode_open', { mode: cat, source })
@@ -783,20 +767,22 @@ export function PlayHub({ on }: { on?: boolean }) {
       </>,
     )
 
-  const editionSwitch = BEDROCK_PLATFORM ? (
-    <div className="segs" role="group" aria-label={t('Издание Minecraft')}>
-      {(['java', 'bedrock'] as const).map((e) => (
-        <button key={e} className={'seg' + (edition === e ? ' on' : '')} aria-pressed={edition === e} data-sound="nav" data-track={'edition_' + e} onClick={() => setEdition(e)}>
-          {e === 'java' ? 'Java' : 'Bedrock'}
-        </button>
-      ))}
-    </div>
-  ) : null
+  /** Bedrock — такая же карточка: кто в него играл, видит её сразу за последней сборкой, остальные — в конце ряда. */
+  const openBedrock = () => {
+    setBedrock(true)
+    top0()
+  }
+  const withBedrock = (cards: ReactNode[]) => {
+    if (!BEDROCK_PLATFORM) return cards
+    const at = readPref('m-bedrock-hint', '') === '1' ? 1 : cards.length
+    const scene = { src: '/games/bedrock/hero.jpg', at: '50% 40%' }
+    const item: StageItem = { title: BEDROCK_TITLE, meta: <span>{t('Та же игра, что на телефоне и консоли')}</span>, scene, enter: openBedrock }
+    return [...cards.slice(0, at), <Tile key="bedrock" title={BEDROCK_TITLE} art={scene.src} action={t('Открыть')} track="bedrock_open" onClick={openBedrock} stage={{ key: 'bedrock', item }} />, ...cards.slice(at)]
+  }
 
-  if (edition === 'bedrock')
+  if (bedrock)
     return under(
       <div className="hub-pane" ref={paneRef}>
-        {editionSwitch}
         <Suspense fallback={<HeroSkel />}>
           <BedrockPanel on={!!on} />
         </Suspense>
@@ -805,7 +791,6 @@ export function PlayHub({ on }: { on?: boolean }) {
 
   return under(
     <div className="hub-pane has-stage" ref={paneRef}>
-      {editionSwitch}
       <HubStage on={!!on && !page} home={lastBuild ? 'build:' + lastBuild.name : null} empty={firstStage} />
       {/* Первый экран (владелец 30.09.2026), как на millida.net/katalog: поле,
           крупная «Найти». Текст поля — запрос каталога. */}
@@ -813,6 +798,7 @@ export function PlayHub({ on }: { on?: boolean }) {
           версий Minecraft, как было. */}
       {/* 1. «Мои сборки» — TileShelf кита v8: «+ Создать» первой, две строки, «Показать все» появляется, когда не влезло. */}
       <TileShelf
+        id="hub-sec-builds"
         title={t('Мои сборки')}
         min={176}
         data="my_builds"
@@ -834,16 +820,18 @@ export function PlayHub({ on }: { on?: boolean }) {
             <OwnServerTile />
           </>
         }
-        items={myOrder.map((p, i) => (
-          <MyBuildCard
-            key={p.name}
-            p={p}
-            pos={i}
-            on={!!current && current.kind === 'build' && current.name === p.name}
-            onPick={() => openBuildSettings(p.name, 'content')}
-            onPlay={() => launch({ kind: 'build', name: p.name })}
-          />
-        ))}
+        items={withBedrock(
+          myOrder.map((p, i) => (
+            <MyBuildCard
+              key={p.name}
+              p={p}
+              pos={i}
+              on={!!current && current.kind === 'build' && current.name === p.name}
+              onPick={() => openBuildSettings(p.name, 'content')}
+              onPlay={() => launch({ kind: 'build', name: p.name })}
+            />
+          )),
+        )}
       />
       {mine.length ? null : <VersionsView />}
       {/* 3. Рекомендуем: хостинг, эксклюзивы, OneBlock, дальше лента в четыре ряда. */}

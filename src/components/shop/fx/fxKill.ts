@@ -504,6 +504,61 @@ const ragdollDust: Build = (r, L) => {
   return out
 }
 
+/** Искра, столб и разлом — сцены мода Spark, MillaPillar и Rift. */
+const spark: Build = (r, L) => {
+  const out: Particle[] = [flash(pick(L, 0), 1.7, MID), ...shockS(L, 1.4, 0, 0.05)]
+  const n = 18 + 5
+  for (let i = 0; i < n; i++) {
+    const u = spread(r)
+    const a = r() * TAU
+    const q = Math.sqrt(1 - u * u)
+    const sp = between(r, 3.2, 6.6)
+    const c = pick(L, i / n)
+    out.push(part({ kind: 'streak', life: between(r, 480, 800), y: MID, vx: Math.cos(a) * q * sp, vy: Math.abs(u) * sp * 0.8 + 0.6, vz: Math.sin(a) * q * sp, drag: 2.6, grav: -4, s0: 0.07, s1: 0.02, c0: hot(c, 0.85), c1: c, fade: 0.4, glow: Math.max(0.85, L.glow) }))
+  }
+  return out
+}
+
+const millaPillar: Build = (r, L) => {
+  const rows = 14
+  const rowMs = 38
+  const step = 0.32
+  const out: Particle[] = shockS(L, 2.2, 0, 0.03)
+  for (let row = 0; row < rows; row++) {
+    const up = row / rows
+    const c = pick(L, up)
+    const side = 0.5 * (1 - up * 0.6)
+    for (let cell = 0; cell < 4; cell++) {
+      const a = (TAU * (cell + r() * 0.5)) / 4 + row * 0.4
+      out.push(part({ kind: 'sprite', shape: 'square', born: row * rowMs, life: between(r, 520, 680), x: Math.cos(a) * side * 0.5, y: 0.1 + row * step, z: Math.sin(a) * side * 0.5, vy: 0.5 + up * 1.2, s0: 0.2 * (1 - up * 0.5), s1: 0.04, c0: hot(c, 0.5), c1: c, fade: 0.3, glow: Math.max(0.5, L.glow) }))
+    }
+  }
+  for (let i = 0; i < 12 + 5 * 2; i++) {
+    const c = pick(L, r())
+    out.push(part({ kind: 'sprite', shape: 'square', born: r() * rows * rowMs, life: between(r, 900, 1400), x: spread(r) * 0.35, y: 0.1, z: spread(r) * 0.35, vx: spread(r) * 0.3, vy: between(r, 2.4, 4.4), vz: spread(r) * 0.3, drag: 0.6, s0: 0.06, s1: 0.015, c0: hot(c, 0.6), c1: c, glow: L.glow, flags: TWINKLE }))
+  }
+  out.push(flash(pick(L, 0), 1.2, rows * step, rows * rowMs))
+  return out
+}
+
+const rift: Build = (r, L) => {
+  const steps = 6
+  const out: Particle[] = [flash(pick(L, 0), 1.5, 0.2), ...shockS(L, 3.2, 0, 0.03)]
+  for (let crack = 0; crack < 8; crack++) {
+    const a = (TAU * crack) / 8
+    for (let s = 0; s < steps; s++) {
+      const born = s * 55
+      const d = 0.5 + s * 0.45
+      const c = pick(L, s / steps)
+      const x = Math.cos(a) * d
+      const z = Math.sin(a) * d
+      out.push(part({ kind: 'sprite', shape: 'square', born, life: 420, x, y: 0.05, z, s0: 0.11, s1: 0.11, c0: hot(c, 0.5), c1: c, fade: 0.3, glow: Math.max(0.5, L.glow) }))
+      out.push(part({ kind: 'sprite', shape: 'square', born, life: between(r, 520, 720), x, y: 0.1, z, vx: spread(r) * 0.5, vy: between(r, 2, 3.8), vz: spread(r) * 0.5, grav: -7, s0: 0.07, s1: 0.02, c0: hot(c, 0.4), c1: c, glow: 0.7 * L.glow }))
+    }
+  }
+  return out
+}
+
 /** Когда рэгдолл крошится (в моде 2 с лежит; в петле магазина — раньше, иначе петля длиннее 2,5 с). */
 export const RAGDOLL_CRUMBLE = 1000
 
@@ -537,6 +592,9 @@ const DEFS: Record<string, Def> = {
   freeze: { build: freeze, body: 'freeze', dur: 1500, peak: 760 },
   flame: { build: flame, body: 'fall', dur: 1700, peak: 640 },
   combo: { build: combo, body: 'fall', dur: 1700, peak: 420 },
+  spark: { build: spark, body: 'fall', dur: 800, peak: 130 },
+  millaPillar: { build: millaPillar, body: 'fall', dur: 1700, peak: 520 },
+  rift: { build: rift, body: 'fall', dur: 1000, peak: 330 },
 }
 
 export const KILL_STYLES = Object.keys(DEFS)

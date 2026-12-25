@@ -15,15 +15,17 @@ export interface OpenSpan {
 const SAMPLES = 32
 /** Крыло раскрыто, пока его ширина не меньше этой доли от самой большой. */
 const OPEN_SHARE = 0.72
+/** Награда из сундука: крылья стоят раскрытыми и только дышат. */
+export const BREATH_SHARE = 0.93
 /** Быстрее этого крылья в витрине не качаются, рад/с. */
 const CALM = 2.2
 
 /** Отрезок цикла вокруг самого широкого кадра; null — крылья раскрыты весь цикл или не раскрываются вовсе. */
-export function openSpan(width: readonly number[], length: number): OpenSpan | null {
+export function openSpan(width: readonly number[], length: number, share = OPEN_SHARE): OpenSpan | null {
   const n = width.length
   const top = Math.max(...width)
   if (!n || !(top > 0) || !(length > 0)) return null
-  const open = (i: number) => width[((i % n) + n) % n]! >= top * OPEN_SHARE
+  const open = (i: number) => width[((i % n) + n) % n]! >= top * share
   const best = width.indexOf(top)
   let a = best
   let b = best
@@ -68,9 +70,10 @@ function narrower(pieces: readonly CosmeticPiece[]): number {
 const known = new Map<string, OpenSpan | null>()
 
 /** Звать до того, как вещь прикреплена к фигуре: ширина меряется в её собственных осях. */
-export function keepWingsOpen(key: string, pieces: readonly CosmeticPiece[]): void {
+export function keepWingsOpen(name: string, pieces: readonly CosmeticPiece[], share = OPEN_SHARE): void {
   const first = pieces[0]
   if (!first?.length) return
+  const key = name + '|' + share
   let span = known.get(key)
   if (span === undefined) {
     const width: number[] = []
@@ -80,7 +83,7 @@ export function keepWingsOpen(key: string, pieces: readonly CosmeticPiece[]): vo
       first.pose()
       width.push(narrower(pieces))
     }
-    span = openSpan(width, first.length)
+    span = openSpan(width, first.length, share)
     known.set(key, span)
   }
   const kept = span

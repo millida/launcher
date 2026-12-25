@@ -58,6 +58,23 @@ function readTile(el: HTMLElement): StageItem | null {
 }
 
 /**
+ * Новое встаёт справа и проявляется; ближний план — предмет — едет дальше. Движение — только на смену вещи: CSS-анимация
+ * повторялась на каждом возврате к экрану, а WebKit порой оставлял текст невидимым.
+ */
+export function useStageSwap(id: string) {
+  const box = useRef<HTMLDivElement>(null)
+  const was = useRef(id)
+  useLayoutEffect(() => {
+    if (was.current === id) return
+    was.current = id
+    if (motionLevel() === 'off') return
+    const x = motionLevel() === 'full' ? 14 : 0
+    for (const el of Array.from(box.current?.children ?? []) as HTMLElement[]) void glide(el, REST, { from: { o: 0, x: el.classList.contains('hst-obj') ? x * 2 : x }, ms: 200 })
+  }, [id])
+  return box
+}
+
+/**
  * Сцена экрана с плитками («Сборки», серверы, хостинг): то, на чём стоит рамка, — крупно и во весь экран. Плитка выбирает, сцена показывает и запускает.
  * `home` — что на сцене, пока ничего не выбрали: сборка, в которую играли последней.
  */
@@ -96,17 +113,7 @@ export function HubStage({
   const last = useMemo(() => ({ scene: undefined as StageItem['scene'] | undefined }), [])
   if (item?.scene) last.scene = item.scene
   useScene(screen, last.scene)
-  // Новое встаёт справа и проявляется; ближний план — предмет — едет дальше. Движение — только на смену плитки: CSS-анимация
-  // повторялась на каждом возврате к экрану, а WebKit порой оставлял текст невидимым.
-  const box = useRef<HTMLDivElement>(null)
-  const was = useRef(id)
-  useLayoutEffect(() => {
-    if (was.current === id) return
-    was.current = id
-    if (motionLevel() === 'off') return
-    const x = motionLevel() === 'full' ? 14 : 0
-    for (const el of Array.from(box.current?.children ?? []) as HTMLElement[]) void glide(el, REST, { from: { o: 0, x: el.classList.contains('hst-obj') ? x * 2 : x }, ms: 200 })
-  }, [id])
+  const box = useStageSwap(id)
   return (
     <header className="hst" data-stage-host data-section={screen + '_stage'}>
       {item ? (

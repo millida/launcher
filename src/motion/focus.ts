@@ -1,8 +1,8 @@
 import { useUi } from '../state/ui'
-import { playUiSound } from '../lib/uiSound'
+import { playUiSound, tapSound } from '../lib/uiSound'
 import { motionLevel } from './level'
 import { REST, after, glide } from './play'
-import { onScreen } from './Under'
+import { onScreen } from './onScreen'
 import { Ring, inflate, type Rect } from './plate'
 
 /**
@@ -44,6 +44,16 @@ let last: HTMLElement | null = null
 let host: HTMLElement | null = null
 let shown = false
 let stopLinger: (() => void) | null = null
+/** Выбирают стрелками, Tab или геймпадом. Мышь свою рамку уносит с собой, у клавиш рамка стоит, пока мышью не повели. */
+let keys = false
+let mouse = { x: 0, y: 0 }
+/** Где мышь лежала, когда взялись за клавиши. Она вздрагивает на столе: рамку геймпада такое движение не гасит. */
+let rest = mouse
+const NUDGE_PX = 8
+function byKeys() {
+  keys = true
+  rest = mouse
+}
 const rings = new Map<number, Ring>()
 let ring: Ring | null = null
 let seen: ResizeObserver | null = null
@@ -161,7 +171,7 @@ function show(el: HTMLElement, grow = growOf(el)) {
 /** Раскладка сдвинулась (пришли данные, окно потянули) — рамка на месте плитки, без полёта. */
 function resync() {
   if (!cur || !shown || !ring || !host) return
-  if (!cur.isConnected) return setFocus(null)
+  if (!cur.isConnected || !onScreen(cur)) return setFocus(null)
   if (clipped(cur)) return hide(60)
   ring.place(spot(cur, host, growOf(cur)))
 }
@@ -201,9 +211,10 @@ export function dropFocus() {
   last = null
 }
 
-/** Вернулись на экран: рамка снова на той же плитке. */
+/** Вернулись на экран: стрелки продолжат с той же плитки. Рамку на неё ставим, только если выбирают клавишами. */
 export function refocus(el: HTMLElement) {
-  setFocus(el, false)
+  if (keys) setFocus(el, false)
+  else last = el
 }
 
 // ---------- стрелки и геймпад ----------
@@ -228,6 +239,7 @@ function move(dir: Dir): boolean {
   if (blocked()) return false
   const all = tilesInView()
   if (!all.length) return false
+  byKeys()
   const act = document.activeElement
   const was = cur?.isConnected ? cur : last?.isConnected && onScreen(last) ? last : act instanceof HTMLElement && act.matches(TILE + ',' + STOP) ? act : null
   // Выбранное уехало за край окна (колесом, кнопкой «вверх») — начинаем с того, что видно.
@@ -346,23 +358,36 @@ const startPad = () => void (padTimer ||= window.setInterval(padTick, 16))
 const SCROLL_REST_MS = 120
 let scrolledAt = -SCROLL_REST_MS
 
+/** Мышь ушла с плитки. На экране со сценой остаётся сама сцена (stage/HubStage), рамка и рост уходят с любого. */
+function leave() {
+  if (cur && !keys) stopLinger ??= after(LINGER_MS, () => setFocus(null))
+}
+
 export function initFocus() {
   const tileAt = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>(TILE) : null)
   // Только настоящее движение мыши: границы, которые браузер досылает после прокрутки, рамку не уводят.
   document.addEventListener(
     'pointermove',
     (e) => {
-      if (e.pointerType !== 'mouse' || performance.now() - scrolledAt < SCROLL_REST_MS) return
+      if (e.pointerType !== 'mouse') return
+      mouse = { x: e.clientX, y: e.clientY }
+      if (performance.now() - scrolledAt < SCROLL_REST_MS) return
+      if (keys && Math.hypot(mouse.x - rest.x, mouse.y - rest.y) < NUDGE_PX) return
+      keys = false
       const el = tileAt(e)
       if (el) setFocus(el)
-      // У экрана со сценой выбор не пропадает: мышь ушла к кнопке, а сцена и рамка остались на плитке.
-      else if (cur && !stopLinger && !host?.querySelector('[data-stage-host]')) stopLinger = after(LINGER_MS, () => setFocus(null))
+      else leave()
     },
     { capture: true, passive: true },
   )
+  // Мышь ушла из окна: движения больше не придёт, и рамка стояла бы на плитке до следующего захода.
+  document.documentElement.addEventListener('mouseleave', leave)
   document.addEventListener('focusin', (e) => {
     const el = tileAt(e)
-    if (el && el === e.target && el.matches(':focus-visible')) setFocus(el)
+    if (el && el === e.target && el.matches(':focus-visible')) {
+      byKeys()
+      setFocus(el)
+    }
     // Tab ушёл с плитки или кнопки дальше — рамка не остаётся там, где фокуса уже нет.
     else if (cur && e.target !== cur && cur.matches(STOP)) setFocus(null)
   })
@@ -371,7 +396,7 @@ export function initFocus() {
     'click',
     (e) => {
       if (!tileAt(e)) return
-      playUiSound('select')
+      tapSound('select')
       // Плитка открыла страницу на своём же экране и спряталась под ней — рамка не остаётся висеть поверх.
       for (const ms of [60, 320]) after(ms, () => cur && !onScreen(cur) && dropFocus())
     },

@@ -1,13 +1,14 @@
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { Ruby } from '../Ruby'
-import { useT } from '../../i18n'
+import { intlTag, useT } from '../../i18n'
 import { useEffect, useState } from 'react'
 import { LOOK_EVENT, loadWardrobe } from '../../lib/gameProfile'
 import { CapeFace } from './CapeFace'
 import { ItemCardArt } from './ItemCardArt'
 import { rarityProps } from './rarity'
-import { CLOTHES_SLOTS, LOOK_SLOTS, buyLook, toBuy, useShopLook, type LookSlot } from '../../state/shopLook'
+import { CLOTHES_SLOTS, LOOK_SLOTS, buyLook, lookTotal, toBuy, useShopLook, type LookSlot } from '../../state/shopLook'
+import { useShopSale } from '../../state/shopSale'
 import '../../styles/pixel/try-tabs.css'
 
 const ICON: Record<LookSlot, string> = { body: 'shirt', top: 'shirt', pants: 'shirt', shoes: 'shirt', arms: 'shirt', cape: 'cape', wings: 'wings', back: 'backpack', hat: 'hat', pet: 'paw', aura: 'flame' }
@@ -45,7 +46,8 @@ export default function TryTabs() {
   const room = Math.max(0, empty.length - clothes.length)
   const slots = [...LOOK_SLOTS.filter((k) => held(k) || empty.indexOf(k) < room), ...clothes]
   const bill = toBuy(tried)
-  const total = bill.reduce((sum, x) => sum + x.price, 0)
+  const sale = useShopSale()
+  const { total, was } = lookTotal(bill, !!sale)
   return (
     <div className="tt">
       <div className="tt-tabs" role="tablist" aria-label={t('Образ')}>
@@ -78,7 +80,8 @@ export default function TryTabs() {
       </div>
       {bill.length >= 1 ? (
         <button className="btn md danger tt-take" data-track="shop_try_take" onClick={() => buyLook(bill)}>
-          {t('Купить за')} <Ruby size={16} /> {total.toLocaleString('ru-RU')}
+          {t('Купить за')} <Ruby size={16} /> {total.toLocaleString(intlTag())}
+          {was > total ? <s>{was.toLocaleString(intlTag())}</s> : null}
         </button>
       ) : null}
     </div>

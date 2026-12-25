@@ -125,9 +125,7 @@
 .si-group + .si-group, .v8-shop-panel > .sv-sec + .sv-sec { margin-top: 28px; }
 /* Страница не схлопывается, когда поиск оставил пару карточек (QA-2 N1). */
 .si-sec { min-height: calc(100vh + 40px); }
-.ts-off { position: absolute; z-index: 3; top: 12px; left: 12px; pointer-events: none; }
-.ts-shelf .sic-buy > s { font-size: 12px; font-weight: 800; color: rgb(255 255 255 / .6); }
+.si-act > s, .tt-take > s { font-size: 13px; font-weight: 800; color: rgb(255 255 255 / .75); }
 .ts { display: flex; flex-direction: column; gap: 44px; }
 :root .v8-shop-body .ts + .v8-shop-panel { margin-top: 44px; }
-.ts-off .sv-off { height: 26px; padding: 0 8px; font-size: 15px; }
 .ts-off .is-part { height: 24px; padding: 0 7px; font-size: 12px; font-weight: 800; letter-spacing: 0; gap: 5px; background: color-mix(in srgb, #000 62%, transparent); font-variant-numeric: tabular-nums; }

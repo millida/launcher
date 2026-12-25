@@ -34,8 +34,6 @@ export interface Promo {
   serverList: readonly ListedServer[]
   /** Arcania 2.0 page and card skin are released; only an explicit true turns them on. */
   arcania2: boolean
-  /** Stops lib/animGate: WebKit keeps finished animations, and memory, as it did before. */
-  keepAnimations: boolean
 }
 
 export const DEFAULT_PROMO: Promo = {
@@ -45,7 +43,6 @@ export const DEFAULT_PROMO: Promo = {
   modesLead: ANARCHY_ID,
   serverList: [],
   arcania2: false,
-  keepAnimations: false,
 }
 
 const HOST = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::\d{1,5})?$/
@@ -111,7 +108,6 @@ export function readPromo(raw: unknown): Promo {
     modesLead: 'modesLead' in v ? readSlot(v.modesLead, DEFAULT_PROMO.modesLead) : DEFAULT_PROMO.modesLead,
     serverList: readServerList(v.serverList),
     arcania2: v.arcania2 === true,
-    keepAnimations: v.keepAnimations === true,
   }
 }
 

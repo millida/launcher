@@ -1,3 +1,4 @@
+import { OffBadge } from './OffBadge'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { loadCosmeticCatalog } from '../../lib/gameProfile'
 import { useShopTab } from '../../state/shopTab'
@@ -6,10 +7,10 @@ import { OwnBadge, useWorn, WearBtn } from './WearBtn'
 import { takeOff } from '../../lib/takeOff'
 import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
-import type { ItemRef, Rarity, SetColorwayView, SetView } from '../../lib/rubies'
+import type { ItemRef, Rarity, SetColorwayView, SetView, ShopPack } from '../../lib/rubies'
 import { payablePrice } from '../../lib/rubies'
 import { Dots, THEME_TONE, defaultWay } from './Sets'
-import { apartSum, wornOf } from './setFit'
+import { apartSum, setKey, wornOf } from './setFit'
 import { SetShot, ShopStage } from './ShopStage'
 import { warmOutfitShots } from '../../lib/outfitShotLazy'
 import { Countdown, Head } from './parts'
@@ -19,6 +20,9 @@ import { useShopPick } from '../../state/shopPick'
 import { useShopSetBuy } from '../../state/shopSetBuy'
 import { CardBtn, ShopItemCard } from './ShopItemCard'
 import { rarityRank } from './rarity'
+import { GapLabel } from './BuySheet'
+import { useGapSum } from './useGap'
+import { heldPay } from '../../lib/payQr'
 import '../../styles/pixel/shop-items.css'
 import { intlTag, useT } from '../../i18n'
 
@@ -31,6 +35,7 @@ import { intlTag, useT } from '../../i18n'
 
 export interface SetActs {
   balance: number
+  packs: readonly ShopPack[]
   busy: string
   /** Купить: открывает окно подтверждения. */
   onBuy: (set: SetView, way: SetColorwayView) => void
@@ -75,10 +80,7 @@ export function pageShopRail(rail: React.RefObject<HTMLDivElement | null>, dir: 
 }
 
 /** «−40%» в углу картинки. */
-export function OffBadge({ pct }: { pct: number }) {
-  if (!pct) return null
-  return <span className="sv-off">−{pct}%</span>
-}
+export { OffBadge }
 
 /** Часы + «10ч»: только у «дня». */
 export function DayClock({ to, onEnd }: { to: string; onEnd?: () => void }) {
@@ -268,6 +270,8 @@ export function SetBuy({ set, way, acts, onPick }: { set: SetView; way: SetColor
   const pct = !own && way.price > 0 && sum > way.price ? Math.round((1 - way.price / sum) * 100) : 0
   const noPrice = !own && !payablePrice(way.price)
   const wear = useSetWear(set, way, acts)
+  const target = useMemo(() => (own || noPrice ? null : { setId: set.id, ...(way.name ? { colorway: way.name } : {}) }), [own, noPrice, set.id, way.name])
+  const gap = useGapSum(target, way.price, acts.balance, acts.packs)
   return (
     <div className="sd-buyblock" style={{ ['--sh-tone' as string]: THEME_TONE[set.theme] }}>
       <b className="sd-bname">{set.title}</b>
@@ -283,7 +287,7 @@ export function SetBuy({ set, way, acts, onPick }: { set: SetView; way: SetColor
         <WearBtn worn={wear.worn} size="lg" className="sd-buy" track="set_wear" onClick={wear.go} />
       ) : (
         <button className="btn lg sd-buy primary" disabled={noPrice || acts.busy === set.id} data-track="set_buy" onClick={() => acts.onBuy(set, way)}>
-          {noPrice ? t('Цена уточняется') : t('Купить набор')}
+          {noPrice ? t('Цена уточняется') : heldPay(setKey(set, way)) ? t('Продолжить оплату') : gap ? <GapLabel short={gap.short} sum={gap.sum} /> : t('Купить набор')}
         </button>
       )}
     </div>

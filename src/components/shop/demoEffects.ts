@@ -14,7 +14,7 @@ const TITLE: Record<Kind, string> = { kill_effect: 'Убийство', streak_ba
 const IN_PLUS: Record<Kind, boolean> = { kill_effect: true, aura: true, streak_banner: false, swing_trail: false }
 const TAG: Record<Kind, string> = { kill_effect: 'KILL', streak_banner: 'STREAK', swing_trail: 'TRAIL', aura: 'AURA' }
 
-const d = (kind: Kind, style: string, name: string, rarity: Rarity) => ({ kind, style, name, rarity })
+const d = /*@__NO_SIDE_EFFECTS__*/ (kind: Kind, style: string, name: string, rarity: Rarity) => ({ kind, style, name, rarity })
 
 const EFFECTS = [
   d('kill_effect', 'lightning', 'Молния', 'COMMON'),
@@ -39,6 +39,17 @@ const EFFECTS = [
   d('kill_effect', 'combo', 'Комбо', 'UNCOMMON'),
   d('kill_effect', 'freeze', 'Заморозка', 'RARE'),
   d('kill_effect', 'galaxy', 'Галактика', 'EPIC'),
+  d('kill_effect', 'dragon', 'Дракон', 'LEGENDARY'),
+  d('kill_effect', 'warden', 'Страж глубин', 'LEGENDARY'),
+  d('kill_effect', 'skulls', 'Три черепа', 'LEGENDARY'),
+  d('kill_effect', 'hammer', 'Громовой молот', 'EPIC'),
+  d('kill_effect', 'knight', 'Тёмный рыцарь', 'EPIC'),
+  d('kill_effect', 'endPortal', 'Портал в Край', 'EPIC'),
+  d('kill_effect', 'ascend', 'Вознесение', 'EPIC'),
+  d('kill_effect', 'mimic', 'Сундук-мимик', 'EPIC'),
+  d('kill_effect', 'toll', 'Колокол судьбы', 'RARE'),
+  d('kill_effect', 'ko', 'Нокаут', 'RARE'),
+  d('kill_effect', 'anvil', 'Наковальня', 'RARE'),
   d('aura', 'spiral', 'Спираль', 'COMMON'),
   d('aura', 'rings', 'Кольца', 'COMMON'),
   d('aura', 'orbit', 'Орбиты', 'UNCOMMON'),
@@ -63,8 +74,12 @@ const EFFECTS = [
 
 const codeOf = (kind: Kind, style: string) => 'FX_' + TAG[kind] + '_' + style.toUpperCase()
 
-const owned = new Set<string>()
-const worn = new Map<Kind, string>()
+/** Сцены мода 0.3.43: служба подписывает их версией игры, а «Громовой молот» — свой у купивших «Молнию». */
+const SCENES = ['dragon', 'warden', 'skulls', 'hammer', 'knight', 'endPortal', 'ascend', 'mimic', 'toll', 'ko', 'anvil']
+const notes = (style: string) => (SCENES.includes(style) ? { note: 'С 1.15.2. Старее — распад на пиксели', ...(style === 'hammer' ? { ownedNote: 'Есть — вместо «Молнии»' } : {}) } : {})
+
+const owned = /*@__PURE__*/ new Set<string>(['FX_KILL_HAMMER'])
+const worn = /*@__PURE__*/ new Map<Kind, string>()
 const plusOn = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('fxplus') === '1'
 
 export function demoEffectShelves() {
@@ -78,7 +93,7 @@ export function demoEffectShelves() {
         const code = codeOf(kind, e.style)
         const bought = owned.has(code)
         const viaPlus = !bought && plus && IN_PLUS[kind]
-        return { code, style: e.style, name: e.name, rarity: e.rarity, price: PRICE[e.rarity], plus: IN_PLUS[kind], owned: bought || viaPlus, viaPlus, equipped: worn.get(kind) === code }
+        return { code, style: e.style, name: e.name, rarity: e.rarity, price: PRICE[e.rarity], plus: IN_PLUS[kind], owned: bought || viaPlus, viaPlus, equipped: worn.get(kind) === code, ...(kind === 'kill_effect' ? notes(e.style) : {}) }
       }),
     })),
   }

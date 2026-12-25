@@ -6,6 +6,7 @@ import { currentDeviceTier } from '../../lib/deviceTier'
 import { festiveActive, useFestive, type FestiveScene } from '../../lib/festiveStore'
 import { useSnowOn } from '../../lib/festiveSnow'
 import { backdropLive, onRenderGate } from '../../lib/renderGate'
+import { onStrain, strained } from '../../lib/strain'
 import { useUi } from '../../state/ui'
 import { liveInterval } from '../../lib/liveInterval'
 import { cancelBeat, requestBeat } from '../../lib/beat'
@@ -46,7 +47,7 @@ function useFrames(draw: (t: number, dt: number) => void, deps: unknown[]) {
       draw(t, dt)
     }
     const start = () => {
-      if (raf || still || blurred || !backdropLive()) return
+      if (raf || still || blurred || strained() || !backdropLive()) return
       last = 0
       raf = requestBeat(tick)
     }
@@ -68,11 +69,13 @@ function useFrames(draw: (t: number, dt: number) => void, deps: unknown[]) {
     draw(performance.now(), 0)
     start()
     const off = onRenderGate(() => (backdropLive() ? start() : stop()))
+    const offStrain = onStrain((on) => (on ? stop() : start()))
     window.addEventListener('blur', onBlur)
     window.addEventListener('focus', onFocus)
     window.addEventListener('resize', onResize)
     return () => {
       off()
+      offStrain()
       stop()
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('focus', onFocus)

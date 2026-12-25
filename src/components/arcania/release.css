@@ -7,11 +7,8 @@
 }
 
 .arc-eyebrow {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: rgb(255 255 255 / 0.5);
+  font: 800 24px/1.15 var(--m-font);
+  color: #fff;
 }
 
 .arc-rel-drum {
@@ -19,7 +16,6 @@
   height: calc(var(--row) * var(--vis));
   margin-top: 14px;
   overflow: hidden;
-  mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
 }
 
 .arc-rel-drum ol {
@@ -80,7 +76,7 @@
 .arc-rel-bar {
   display: block;
   width: 160px;
-  height: 2px;
+  height: 4px;
   margin-top: 18px;
   background: rgb(255 255 255 / 0.08);
 }
@@ -105,32 +101,11 @@
   justify-self: center;
 }
 
-.arc-rel-glow {
-  position: absolute;
-  inset: 8% 6% -4%;
-  opacity: 0.6;
-  filter: blur(48px) saturate(1.5);
-  pointer-events: none;
-}
-
-.arc-rel-glow img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  transition: opacity 700ms ease;
-}
-
-.arc-rel-glow img[data-on] { opacity: 1; }
-
 .arc-rel-frame {
   position: relative;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.07);
-  border-radius: 18px;
+  clip-path: var(--px-10);
   background: #151615;
 }
 
@@ -220,11 +195,7 @@
   font-size: clamp(22px, 3vw, 40px);
   font-weight: 800;
   line-height: 1;
-  background: linear-gradient(180deg, #fff3c4, #ffb23a);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 14px rgb(255 178 58 / 0.45));
+  color: var(--m-gold);
 }
 
 .arc-mosaic-more small {
@@ -241,14 +212,13 @@
   justify-content: center;
   gap: 0;
   padding: 0 4% 3%;
-  background: radial-gradient(70% 70% at 50% 100%, rgb(123 211 90 / 0.18), transparent 70%), #121312;
+  background: #121312;
 }
 
 .arc-lineup img {
   height: 70%;
   width: auto;
   margin: 0 -3%;
-  filter: drop-shadow(0 10px 22px color-mix(in srgb, var(--c) 45%, transparent));
 }
 
 @media (max-width: 900px) {

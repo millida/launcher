@@ -1,9 +1,20 @@
 import { describe, expect, test } from 'bun:test'
-import { Clock } from './clock'
+import { Clock, stretch } from './clock'
 
 const flush = () => new Promise<void>((ok) => setTimeout(ok, 0))
 
 describe('часы сцены', () => {
+  test('замедление разгоняется обратно, и его длину видно заранее', () => {
+    const c = new Clock()
+    let end = 0
+    void c.tween(700, () => {}).then(() => (end = 1))
+    c.slow(0.13, 660, 300)
+    let real = 0
+    while (c.now < 700) c.tick(1), real++
+    expect(Math.abs(real - stretch(700, 0.13, 660, 300))).toBeLessThan(4)
+    expect(real).toBeGreaterThan(1000)
+    expect(end).toBe(0)
+  })
   test('стоп-кадр останавливает всё, остаток времени кадра не теряется', () => {
     const c = new Clock()
     let k = 0

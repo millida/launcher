@@ -18,7 +18,9 @@ import { rarityRank } from './rarity'
 import { ChestPop } from '../chest/ChestPop'
 import type { RevealData } from '../chest/revealData'
 import { caseOpenKeys } from '../chest/answerDeadline'
+import { forgetOpening, noteOpening, offerUnseen } from '../chest/unseenOpen'
 import { caseCoins, prizeRanges } from './casePrizes'
+import { whenIdle } from '../../lib/idle'
 import { useOffscreenPause } from './useOffscreen'
 import { intlTag, t, useT } from '../../i18n'
 import { Section as V8Section } from '../v8/Section'
@@ -35,12 +37,25 @@ import { caseTheme, caseTopRarity } from './caseTheme'
 import { GapLabel } from './BuySheet'
 import { useGapSum } from './useGap'
 import { demoCase, demoDelay, demoOpens, demoRun } from './caseDemo'
+import { filmOf } from '../chest/filmGate'
 
 /** Окно открытия и витрина состава грузятся лениво вместе со своими стилями. */
-const stageCode = () => import('../chest/CaseStage')
-const CaseStage = lazy(stageCode)
-/** Указатель на ящике: код сцены едет заранее, к нажатию он уже здесь. */
-const warmStage = () => void stageCode().then((m) => m.warmCaseScene()).catch(() => {})
+const filmCode = () => import('../chest/ChestFilm')
+const ChestFilm = lazy(filmCode)
+const warmFilm = (id: string, head = false) => void (filmOf(id) && (filmed = true) && filmCode().then((m) => m.warmFilm(id, head)).catch(() => {}))
+/** Плеер мог и не грузиться: тогда забывать нечего. */
+let filmed = false
+const coolFilms = () => void (filmed && filmCode().then((m) => m.coolFilms()).catch(() => {}))
+/** Мышь проехала по витрине мимо — ролик не нужен: он едет, когда рука на плитке задержалась. */
+const HAND_MS = 180
+let hand: ReturnType<typeof setTimeout> | undefined
+const onTile = (id: string) => ({
+  onPointerEnter: () => {
+    clearTimeout(hand)
+    hand = setTimeout(() => warmFilm(id, true), HAND_MS)
+  },
+  onPointerLeave: () => clearTimeout(hand),
+})
 const RelicBanner = lazy(() => import('./RelicBanner'))
 
 /**
@@ -205,7 +220,7 @@ function CasePrice({ view, balance, busy, sub, size = 'md', onOpen }: { view: Ca
 export function HeroCase({ view, balance, busy, sub, refreshAt, ofDayPct, onOpen }: { view: CaseView; balance: number; busy: boolean; sub?: boolean; refreshAt?: string; ofDayPct: number; onOpen: () => void }) {
   const t = useT()
   return (
-    <div className="card cs3-hero" style={tint(view)} data-kind="case_day" data-id={view.id} onPointerEnter={warmStage}>
+    <div className="card cs3-hero" style={tint(view)} data-kind="case_day" data-id={view.id} {...onTile(view.id)}>
       <button className="cs3-hero-stage" aria-label={caseTitle(view)} data-track="case_hero" disabled={busy} onClick={onOpen}>
         <span className="sv-scene cs3-scene" aria-hidden="true">
           <i className="sv-rays" />
@@ -261,7 +276,10 @@ export function CaseStageArt({ view, size = 160 }: { view: CaseView; size?: numb
     const id = window.setInterval(() => setAt((n) => { setPrev(n); return (n + 1) % list.length }), 1800)
     return () => window.clearInterval(id)
   }, [seen, calm, list.length])
-  const shown = [prev >= 0 && prev !== at ? list[prev] : undefined, list[at % Math.max(1, list.length)]].filter(Boolean) as ItemRef[]
+  // Следующая вещь стоит заранее, невидимой: без этого на смене место над сундуком пустело, пока её картинка едет.
+  const n = Math.max(1, list.length)
+  const cur = list[at % n]
+  const shown = [prev >= 0 && prev !== at ? list[prev % n] : undefined, cur, seen && n > 1 ? list[(at + 1) % n] : undefined].filter((it, i, all): it is ItemRef => !!it && all.findIndex((x) => x?.code === it.code) === i)
   return (
     <span ref={box} className="rcs" style={{ ...rarityVars(r), ['--ct' as string]: caseTheme(view) } as CSSProperties}>
       <span className="rcs-glow" aria-hidden="true">
@@ -272,7 +290,7 @@ export function CaseStageArt({ view, size = 160 }: { view: CaseView; size?: numb
       {shown.length ? (
         <span className="rcs-rot" aria-hidden="true">
           {shown.map((it) => (
-            <span key={it.code} className={'rcs-rit ' + (it === list[at % list.length] ? 'on' : 'off')} style={{ ['--pz' as string]: RARITY_PALETTE[it.rarity].tone } as CSSProperties}>
+            <span key={it.code} className={'rcs-rit ' + (it === cur ? 'on' : it === list[prev % n] ? 'off' : 'next')} style={{ ['--pz' as string]: RARITY_PALETTE[it.rarity].tone } as CSSProperties}>
               <ItemCardArt item={it} />
             </span>
           ))}
@@ -322,7 +340,7 @@ function CaseCard({
       data-kind="case"
       data-id={view.id}
       data-ofday={view.ofDay ? '' : undefined}
-      onPointerEnter={warmStage}
+      {...onTile(view.id)}
       onClick={(e) => {
         // Клик по карточке открывает окно ящика; кнопки цены (открыть, ×10) живут своей логикой.
         if (!(e.target as HTMLElement).closest('button')) onOdds()
@@ -337,7 +355,7 @@ function CaseCard({
           </span>
         ) : null}
       </div>
-      <button className="rp-art" aria-label={caseTitle(view)} data-track="case_contents" onClick={onOdds}>
+      <button className="rp-art" aria-label={caseTitle(view)} data-notip data-track="case_contents" onClick={onOdds}>
         <CaseStageArt view={view} />
       </button>
       <b className="rp-name">{view.title}</b>
@@ -470,6 +488,9 @@ export function CasesSection({
 }) {
   const t = useT()
   const [look, setLook] = useState<CaseView | null>(null)
+  // Ушёл из магазина — ролики, которые ехали впрок, не нужны.
+  useEffect(() => () => (clearTimeout(hand), coolFilms()), [])
+  useEffect(() => void offerUnseen(), [])
   // «Открыть сундук» у вещи только из ящиков (shop/chestOnly): окно её ящика, как по нажатию на карточку.
   const asked = useChestAsk((s) => s.code)
   useEffect(() => {
@@ -481,9 +502,23 @@ export function CasesSection({
   // Только DEV: ?casedemo=1 открывает окно открытия сразу, с выдуманными наградами (без входа и оплаты).
   const [demo, setDemo] = useState(() => import.meta.env.DEV && demoRun())
   const paused = useOffscreenPause<HTMLElement>()
+  const shown = cases ? SHOWCASE.flatMap((id) => cases.filter((c) => c.id === id)) : cases
+  // Раздел показался — ролики его сундуков едут заранее, в простое.
+  const ids = shown?.map((c) => c.id).join(',') ?? ''
+  useEffect(() => {
+    const el = paused.current
+    if (!ids || !el) return
+    let cancel = () => {}
+    const io = new IntersectionObserver((seen) => {
+      if (!seen.some((e) => e.isIntersecting)) return
+      io.disconnect()
+      cancel = whenIdle(() => void ((filmed = true), filmCode().then((m) => m.warmShelf(ids.split(','))).catch(() => {})))
+    })
+    io.observe(el)
+    return () => (io.disconnect(), cancel())
+  }, [ids, paused])
   // За игру — отдельная карточка только после получения статуса от службы.
   const hasPlayChest = usePlayChests((s) => !!s.view)
-  const shown = cases ? SHOWCASE.flatMap((id) => cases.filter((c) => c.id === id)) : cases
   // ×N на карточке ящика — только у купленного и не открытого ящика с тем же id; сундуки пропуска, наград и за игру — отдельные карточки.
   const { groups: ownGroups, busy: ownBusy, open: ownOpenReal, demo: ownDemo } = useOwnChests()
   // DEV `?casedemo=own`: свои сундуки открывают демо-сцену (в бою — openChestFlow, при сбое виден тост).
@@ -589,6 +624,8 @@ function ContentsModal({ view, balance, busy, sub, packs, onOpen, onClose, own, 
     caseContents(view.id).then(setData, () => setFailed(true))
   }
   useEffect(load, [])
+  // Открыл карточку — ролик едет целиком: пока читает состав и платит, он уже здесь.
+  useEffect(() => warmFilm(view.id), [view.id])
   const gap = useGapSum(own || next || view.currency === 'shards' ? null : { caseId: view.id, count: 1 }, view.price, balance, packs)
   // Код автора набрали и сразу нажали «Докупить»: окно закроется вместе с полем, поэтому код применяем до оплаты.
   const [binding, setBinding] = useState(false)
@@ -611,7 +648,7 @@ function ContentsModal({ view, balance, busy, sub, packs, onOpen, onClose, own, 
       onRetry={load}
       retryKey={'case:' + view.id}
       onClose={onClose}
-      onWarm={warmStage}
+      onWarm={() => warmFilm(view.id)}
       foot={
         own ? (
           <>
@@ -650,10 +687,10 @@ function ContentsModal({ view, balance, busy, sub, packs, onOpen, onClose, own, 
   )
 }
 
-/* ── Открытие: общая сцена (components/chest/CaseStage) ─────────────────── */
+/* ── Открытие: общее для всех сундуков (components/chest/ChestFilm) ─────── */
 
 /**
- * Открытие ящика (18.12.2026): сцена Minecraft, сундук трясётся, награды по одной, итог (components/chest/CaseStage).
+ * Открытие ящика: ролик его сундука, живой герой в выпавшей вещи (components/chest/ChestFilm).
  * «Ещё раз» — новое открытие тем же способом (после бесплатного — обычное).
  */
 export function CaseOpening({
@@ -687,65 +724,75 @@ export function CaseOpening({
   const [run, setRun] = useState(0)
   const openKey = useRef(caseOpenKeys(newRequestId))
   const [mode, setMode] = useState<CaseMode>(view.mode ?? 'one')
-  const c = chestOf(view.id)
   const shards = view.currency === 'shards'
   const nextMode: CaseMode = mode === 'free' ? 'one' : mode
   const nextPrice = casePriceOf(view, nextMode)
+  const asked = useRef<{ run: number; answer: Promise<RevealData> } | null>(null)
+  // Номер открытия ждёт на диске, пока приз не показан.
+  const paid = useRef<{ id: string; known: boolean } | null>(null)
+  const put = (): string => {
+    const id = run === 0 && view.paidAs ? view.paidAs : openKey.current.at(view, run)
+    paid.current = { id, known: false }
+    noteOpening(view.id, id)
+    return id
+  }
+  const settled = () => {
+    if (paid.current?.known) forgetOpening(paid.current.id)
+  }
+  useEffect(() => settled, [])
+  const ask = (): Promise<RevealData> =>
+    bought
+      ? bought.result().then((r) => ({ opens: opensOf(r) }))
+      : demo
+        ? new Promise((ok) => window.setTimeout(() => ok({ opens: demoOpens() }), demoDelay()))
+        : openCase(view.id, put(), { ...(mode === 'free' ? { free: true } : {}), expectedPrice: casePriceOf(view, mode) }).then(
+            (r) => {
+              if (paid.current) paid.current.known = true
+              onBalance(r.balance)
+              return { opens: opensOf(r) }
+            },
+            (e) => {
+              // Служба отказала — списания не было. Молчит — номер остаётся: сундук мог и открыться.
+              if (paid.current && /http 4\d\d/.test(String(e))) forgetOpening(paid.current.id)
+              throw e
+            },
+          )
+  const request = (attempt: number): Promise<RevealData> => {
+    if (attempt) return ask()
+    if (asked.current?.run !== run) asked.current = { run, answer: ask() }
+    return asked.current.answer
+  }
+  const again = bought
+    ? bought.back
+      ? { primary: true, onClick: bought.back, node: <><Icon id="i-play" flat /> {t('Вернуться в игру')}</> }
+      : undefined
+    : own
+      ? own.left > 0
+        ? { primary: true, onClick: () => { own.next(); setRun((n) => n + 1) }, node: <>{t('Открыть ещё (осталось {n})', { n: own.left })}</> }
+        : undefined
+      : {
+          primary: nextPrice <= balance,
+          onClick: () => {
+            if (nextPrice > balance && !demo) return onFail('insufficient')
+            setMode(nextMode)
+            setRun((n) => n + 1)
+          },
+          node: shardsShort(view, balance) ? (
+            <>
+              {t('Задания')}
+              <ShardsHave view={view} balance={balance} size={18} />
+            </>
+          ) : (
+            <>
+              {t('Открыть ещё за')}
+              {shards ? <Shard size={18} /> : <Ruby size={18} />}
+              {nextPrice.toLocaleString(intlTag())}
+            </>
+          ),
+        }
   return (
     <Suspense fallback={null}>
-      <CaseStage
-        key={run}
-        title={view.title}
-        tier={c.tier}
-        tint={c.tint}
-        theme={c.theme}
-        color={caseHex(view)}
-        fan={(view.cover ?? []).slice(0, 4)}
-        request={(): Promise<RevealData> =>
-          bought
-            ? bought.result().then((r) => ({ opens: opensOf(r) }))
-            : demo
-            ? new Promise((ok) => window.setTimeout(() => ok({ opens: demoOpens() }), demoDelay()))
-            : openCase(view.id, run === 0 && view.paidAs ? view.paidAs : openKey.current.at(view, run), { ...(mode === 'free' ? { free: true } : {}), expectedPrice: casePriceOf(view, mode) }).then((r) => {
-                onBalance(r.balance)
-                return { opens: opensOf(r) }
-              })
-        }
-        again={
-          bought
-            ? bought.back
-              ? { primary: true, onClick: bought.back, node: <><Icon id="i-play" flat /> {t('Вернуться в игру')}</> }
-              : undefined
-            : own
-            ? own.left > 0
-              ? { primary: true, onClick: () => { own.next(); setRun((n) => n + 1) }, node: <>{t('Открыть ещё (осталось {n})', { n: own.left })}</> }
-              : undefined
-            : {
-                primary: nextPrice <= balance,
-                onClick: () => {
-                  if (nextPrice > balance && !demo) return onFail('insufficient')
-                  setMode(nextMode)
-                  setRun((n) => n + 1)
-                },
-                node: shardsShort(view, balance) ? (
-                  <>
-                    {t('Задания')}
-                    <ShardsHave view={view} balance={balance} size={18} />
-                  </>
-                ) : (
-                  <>
-                    {t('Открыть ещё за')}
-                    {shards ? <Shard size={18} /> : <Ruby size={18} />}
-                    {nextPrice.toLocaleString(intlTag())}
-                  </>
-                ),
-              }
-        }
-        onFail={onFail}
-        onDone={onDone}
-        onClose={onClose}
-        onWear={onWear}
-      />
+      <ChestFilm key={run} chest={view.id} title={view.title} color={caseHex(view)} again={again} request={request} onFail={onFail} onDone={onDone} onClose={onClose} onWear={onWear} />
     </Suspense>
   )
 }

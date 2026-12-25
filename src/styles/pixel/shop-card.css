@@ -13,6 +13,8 @@ div.sic-pick { cursor: default; }
 .sic-art .ica::before { display: none; }
 /* Набор: лучи и крапинки за героем — цвета редкости, как у большой сцены справа. */
 .sic .sv-shot { --sh-tone: var(--sic-tone); }
+/* Раздел входит в окно целиком, сорок карточек за раз: сцена внутри картинки собирается, когда до неё доехали. Рамка картинки и так режет по своему краю. */
+.sic-art > .sv-shot { content-visibility: auto; }
 .sic .sv-shot .sv-scene { background: color-mix(in srgb, var(--sic-tone) 46%, #15181d); }
 .sic[data-rar='RELIC'] .sv-shot .sv-scene { background: #9c6a04; }
 .sic-art .px-icon { color: rgba(255, 255, 255, 0.92); }
@@ -109,6 +111,10 @@ div.sic-pick { cursor: default; }
 .sic[data-kind="set"] .sic-corner > * { height: 24px; font-size: 13px; padding-inline: 6px; white-space: nowrap; }
 @container (max-width: 159px) { .sic[data-kind="set"] .sic-corner > .sv-clock > svg { display: none; } }
 .sic[data-kind="set"] .sic-corner > .sv-clock:first-child { margin-left: auto; }
+/* Цена до скидки рядом с новой; метка скидки в левом углу картинки. */
+.sic-buy > s { font-size: 12px; font-weight: 800; color: rgb(255 255 255 / .6); }
+.ts-off { position: absolute; z-index: 3; top: 12px; left: 12px; pointer-events: none; }
+.ts-off .sv-off { height: 26px; padding: 0 8px; font-size: 15px; }
 .sic .sv-was { font-size: 12px; font-weight: 700; color: var(--m-fg-faint); }
 .sic[data-kind="set"] .sic-art { position: relative; }
 .sic[data-kind="set"] .sic-art > * { position: absolute; inset: 0; }
@@ -135,6 +141,8 @@ div.sic-pick { cursor: default; }
 .sic-v .sic-art { position: relative; flex: 1 1 0; min-height: 0; aspect-ratio: auto; box-sizing: border-box; padding: var(--sic-in) var(--sic-in) 0; }
 .sic-v:has(> .si-badge) .sic-art { padding-top: 39px; }
 .sic-v .sic-name { flex: none; margin: 10px var(--sic-in) 0; }
+/* Длинное имя целиком в две строки: --sic-n — знаков в длинной строке (lib/twoLines), знак этого шрифта шириной до 0,6 кегля. */
+.sic-v .sic-name[style] { font-size: clamp(10.5px, calc((100cqi - 2 * var(--sic-in)) / (var(--sic-n) * 0.6)), 14px); overflow-wrap: normal; }
 .sic-v .sic-rar { flex: none; height: 20px; margin: 8px var(--sic-in) 0; padding: 0; }
 .sic-v .sic-rar > .rar-plate { box-sizing: border-box; height: 20px; padding-block: 0; }
 .sic-v .sic-price { flex: none; height: var(--sic-ctl); min-height: 0; margin: 12px var(--sic-in) var(--sic-in); padding: 0; font-size: 17px; }

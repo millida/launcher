@@ -806,6 +806,8 @@ button.sv-ci:disabled { cursor: default; }
 
 /* ---------- Записка к подарку ---------- */
 .bs-note { display: grid; }
+/* На каких версиях игры виден эффект: одна строка под ценой, до кнопки. */
+.bs-since { margin: 0; text-align: center; font-size: 14px; line-height: 20px; color: var(--m-fg-muted); text-wrap: balance; }
 .gift-note { display: flex; align-items: center; gap: 8px; width: 100%; }
 .gift-note > input { flex: 1; min-width: 0; }
 .gift-note-n { flex: none; font-size: 12px; font-weight: 700; color: var(--m-fg-faint); font-variant-numeric: tabular-nums; }
@@ -900,8 +902,8 @@ button.sv-ci:disabled { cursor: default; }
 .cs3 > .cs3-foot .btn { min-width: 0; }
 /* Вещь без модели в окне примерки: игрок на месте, превью вещей — в углу. */
 /* Без 3D: плоская фигура на том же пьедестале. */
-.sv-stage > .skel.sv-ghost { position: absolute; left: 50%; top: 33%; z-index: 1; height: 51%; aspect-ratio: 1 / 2; transform: translateX(-50%); background: color-mix(in srgb, var(--m-bg) 30%, transparent); border-radius: 0; clip-path: none; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 320'%3E%3Cpath d='M42 0h76v74H42zM42 80h76v116H42zM0 80h36v104H0zM0 190h36v8H0zM124 80h36v104h-36zM124 190h36v8h-36zM42 202h35v96H42zM42 304h35v16H42zM83 202h35v96H83zM83 304h35v16H83z'/%3E%3C/svg%3E") center / contain no-repeat; }
-.sv-flat { position: absolute; left: 50%; z-index: 1; height: 56%; transform: translateX(-50%); pointer-events: none; }
+.sv-stage > .skel.sv-ghost { position: absolute; left: 50%; top: 33%; z-index: 1; height: 51%; aspect-ratio: 1 / 2; transform: translateX(-50%); background: color-mix(in srgb, var(--sh-tone, var(--fig-tone, var(--m-surface-2))) 34%, var(--m-bg)); border-radius: 0; clip-path: none; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 320'%3E%3Cpath d='M42 0h76v74H42zM42 80h76v116H42zM0 80h36v104H0zM0 190h36v8H0zM124 80h36v104h-36zM124 190h36v8h-36zM42 202h35v96H42zM42 304h35v16H42zM83 202h35v96H83zM83 304h35v16H83z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.sv-flat { position: absolute; left: 50%; z-index: 1; height: var(--fig-fill, 56%); transform: translateX(-50%); pointer-events: none; }
 .sv-flat > .flat-figure { height: 100%; width: auto; image-rendering: pixelated; }
 .sv-fb-note { position: absolute; left: 10px; bottom: 10px; z-index: 2; width: 30%; max-width: 120px; aspect-ratio: 1; pointer-events: none; }
 .sv-fb-note > .sv-fb { position: static; width: 100%; height: 100%; padding: 0; }

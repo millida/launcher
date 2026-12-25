@@ -16,6 +16,8 @@ mock.module('../lib/prefs', () => ({
     if (diskDone) prefs.set('m-onb-done', diskDone)
   },
 }))
+let played = false
+mock.module('../components/daily/playedOnce', () => ({ hasPlayedOnce: () => played }))
 mock.module('./ui', () => ({ setScreen: (s: string) => void screens.push(s) }))
 
 const { closeOnboardingStep, finishOnboarding, markMillidaEver, maybeStartOnboarding, millidaEver, onboardingBack, onboardingNext, useOnboarding } = await import(
@@ -29,6 +31,7 @@ beforeEach(() => {
   screens.length = 0
   diskDone = ''
   hydrated = 0
+  played = false
   useOnboarding.setState({ open: false, step: 0 })
   useFirstSteps.setState({ phase: 'off', marks: {}, settled: false })
   useTour.setState({ active: false, index: 0 })
@@ -42,6 +45,13 @@ test('the first run opens the first steps in the lobby, not the old wizard; a fi
   diskDone = '1'
   await maybeStartOnboarding()
   expect(useFirstSteps.getState().phase).toBe('off')
+})
+
+test('a person who has already played is not a newcomer, even without the mark of the old wizard', async () => {
+  played = true
+  await maybeStartOnboarding()
+  expect(useFirstSteps.getState().phase).toBe('off')
+  expect(prefs.get('m-onb-done')).toBe('1')
 })
 
 /// Web storage is cleared by every "reset the launcher" advice on the internet;

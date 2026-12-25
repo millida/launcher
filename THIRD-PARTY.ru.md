@@ -135,6 +135,26 @@ OFL 1.1 совместима с GPL: шрифты — самостоятельн
 
 </details>
 
+## Звуки сундуков
+
+Звуки открытия сундука (`public/sounds/chest/`) собраны из записей CC0 ниже и синтеза в `scripts/chest-sound/forge.py`.
+
+| Запись | Автор | Лицензия | Ссылка |
+|---|---|---|---|
+| 100 CC0 SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx |
+| 100 CC0 SFX #2 | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx-2 |
+| 75 CC0 breaking / falling / hit SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx |
+| 80 CC0 RPG SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/80-cc0-rpg-sfx |
+| 25 CC0 bang / firework SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/25-cc0-bang-firework-sfx |
+| Chain Winch Sounds | bart | CC0 1.0 | https://opengameart.org/content/chain-winch-sounds |
+| Chunky Explosion | Joth | CC0 1.0 | https://opengameart.org/content/chunky-explosion |
+| Metal Impact Sounds | BMacZero | CC0 1.0 | https://opengameart.org/content/metal-impact-sounds |
+| Impact | qubodup | CC0 1.0 | https://opengameart.org/content/impact |
+| RPG Sound Pack | artisticdude | CC0 1.0 | https://opengameart.org/content/rpg-sound-pack |
+| Wood and Metal Sound Effects Volume 2 | Ogrebane | CC0 1.0 | https://opengameart.org/content/wood-and-metal-sound-effects-volume-2 |
+
+Изменения: обрезаны, сдвинуты по высоте, отфильтрованы, сведены вместе и перекодированы в Ogg Vorbis.
+
 ## Dependencies
 
 ### Rust (crates.io)

@@ -654,7 +654,7 @@ function SiteRowImpl(props: RowProps) {
           {starrable && !arc && isExclusive(card.slug) ? <span className="mr-prem excl">{t('Эксклюзив')}</span> : null}
           {card.ru ? <RuMark className="mr-prem ru" by={card.ruBy} /> : null}
           {card.author ? (
-            <span className="mr-by" title={card.author}>
+            <span className="mr-by">
               {t('от {author}', { author: shortAuthor(card.author) })}
               <SourceMark card={card} />
             </span>
@@ -791,7 +791,7 @@ function SiteGalleryCardImpl(props: RowProps) {
             <span className="mr-gal-names">
               <h3 className="mr-gal-title">{arc ? <ArcaniaName /> : name}</h3>
               <span className="mr-gal-author">
-                <span className="mr-gal-by" title={card.author || undefined}>
+                <span className="mr-gal-by">
                   {card.author ? t('от {author}', { author: shortAuthor(card.author) }) : sec.title}
                   {card.author ? <SourceMark card={card} /> : null}
                 </span>

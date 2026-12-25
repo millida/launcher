@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { CHEST_DROPS, CHEST_ODDS, demoOpen, fragmentCap, fragmentOff, fragmentPrice, fragmentTopUp, FRAGMENTS_NEED, ODDS_TOTAL, RARITY_ORDER, TIER_ORDER, viewOf } from './chestDrops'
+import { CHEST_DROPS, CHEST_ODDS, fragmentCap, fragmentOff, fragmentPrice, fragmentTopUp, FRAGMENTS_NEED, ODDS_TOTAL, RARITY_ORDER, TIER_ORDER, viewOf } from './chestDrops'
+import { demoOpen } from './chestDemo'
 import { showcasePrice, subPrice } from '../shop/showcasePrice'
 import type { ChestOpenResult } from '../../lib/rubies'
 

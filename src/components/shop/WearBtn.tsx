@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { loadWornCosmetics, wornBefore, type WornCosmetic } from '../../lib/gameProfile'
+import { loadCosmeticCatalog, loadWornCosmetics, wornBefore, type WornCosmetic } from '../../lib/gameProfile'
 import { playerUuid } from '../../lib/playerUuid'
 import { intlTag, useT } from '../../i18n'
 import { TierMark } from '../TierMark'
@@ -62,8 +62,9 @@ export function useWorn(): ReadonlySet<string> {
   useEffect(() => {
     let alive = true
     const read = () =>
-      void playerUuid()
-        .then((u) => (u ? loadWornCosmetics(u) : []))
+      // Цвет надетой вещи известен только с каталогом: без него в списке остался бы один базовый код.
+      void Promise.all([playerUuid(), loadCosmeticCatalog().catch(() => null)])
+        .then(([u]) => (u ? loadWornCosmetics(u) : []))
         .then((w) => alive && setWorn(codesOf(w)))
         .catch(() => alive && setWorn((was) => (was === WORN_UNKNOWN ? new Set<string>() : was)))
     read()

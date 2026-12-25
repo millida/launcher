@@ -66,7 +66,6 @@ import { configureSkinCanvasTexture, erasedParts, sanitizeSkinCanvas } from "./s
 import {
   fitObjectToFrame,
   measureObjectFrame,
-  measureParts,
   type FrameFitOptions,
   type FrameFitResult,
   type FrameMeasure,
@@ -109,6 +108,7 @@ import { StudioAtmosphere, STUDIO_CLEAR_COLOR } from "./studio-atmosphere";
 import { StudioPostFx } from "./studio-postfx";
 import { currentDeviceTier, currentSceneFpsCap, maxCanvasPixelRatio, noteWebviewGpu } from "../../../lib/deviceTier";
 import { requestSceneryFrame, windowPace } from "../../../lib/renderGate";
+import { onStrain, strained } from "../../../lib/strain";
 import { trackSharedParts } from "./shared-parts";
 import {
   DEFAULT_SKIN_DEBUG_OPTIONS,
@@ -368,6 +368,8 @@ export class SkinViewEngine {
   /** Поправка позы после анимации, до кадра (взгляд за мышкой — src/lib/headLook.ts) */
   private _poseHook: ((ctx: PoseHookContext) => void) | null = null;
   private _qualityLevel = 0;
+  private _strained = false;
+  private _offStrain: () => void = () => {};
   private _qualityElapsed = 0;
   /** Клик по модели: запомнить попадание и точку, чтобы отличить от вращения */
   private _nudgePointerId: number | null = null;
@@ -434,6 +436,8 @@ export class SkinViewEngine {
       premultipliedAlpha: options.premultipliedAlpha === true,
       powerPreference: "high-performance",
     });
+    // The check asks every new program for its logs, and that waits for the driver on the main thread.
+    this.renderer.debug.checkShaderErrors = false;
     this._releaseShared = trackSharedParts(this.renderer);
     // Имя видеокарты нужно до выбора плотности и частоты кадров: по нему
     // встроенная графика получает облегчённую сцену с первого же кадра.
@@ -477,6 +481,8 @@ export class SkinViewEngine {
     this.scene.add(this.playerWrapper);
     this.scene.add(this._particles.group);
     if (this._enableEffects) this._particles.keepReady();
+    // Снимки карточек (без эффектов) всегда в полном качестве: картинка остаётся надолго.
+    if (this._enableEffects) this._offStrain = onStrain((on) => this._strain(on));
 
     // ===== Орбита камеры =====
     this.controls = new OrbitControls(this.camera, this.canvas);
@@ -513,6 +519,7 @@ export class SkinViewEngine {
 
     if (options.transparent) this.setTransparentBackground(true);
     if (options.presentation === "bust") this.setPresentationMode("bust");
+    if (this._enableEffects && strained()) this._strain(true);
   }
 
   /** Текущая анимация персонажа */
@@ -674,7 +681,7 @@ export class SkinViewEngine {
     this._transparent = enabled;
     // Прозрачный кадр идёт мимо SMAA — плотность рендера пересчитываем, иначе
     // после переключения силуэт остаётся с лесенкой.
-    if (this._qualityLevel === 0) this._applyPixelRatio(this._targetPixelRatio(enabled));
+    if (this._qualityLevel === 0 && !this._strained) this._applyPixelRatio(this._targetPixelRatio(enabled));
     if (enabled) {
       this.scene.background = null;
       this.renderer.setClearColor(0x000000, 0);
@@ -1493,17 +1500,6 @@ export class SkinViewEngine {
     }
   }
 
-  /** Части героя с вещами и всех, кто стоит рядом; площадки пати — не фигуры. */
-  private _figureParts(): NdcBox[] {
-    const shown = this._props.filter((prop) => prop.visible);
-    for (const prop of shown) prop.visible = false;
-    try {
-      return measureParts(this.playerWrapper, this.camera);
-    } finally {
-      for (const prop of shown) prop.visible = true;
-    }
-  }
-
   /**
    * Кадрирование модели под текущий размер канваса: персонаж целиком, по центру
    * и на заданную долю кадра. Направление обзора (орбита) сохраняется —
@@ -1512,7 +1508,7 @@ export class SkinViewEngine {
    * Перед замером кратко ставится нейтральная стойка (без смещений анимации),
    * иначе бег/плащ уводят центр кадра. После замера поза восстанавливается.
    */
-  fitPlayerToFrame(options: FrameFitOptions = {}): (FrameFitResult & { outfit: NdcBox; parts: NdcBox[] }) | null {
+  fitPlayerToFrame(options: FrameFitOptions = {}): (FrameFitResult & { outfit: NdcBox }) | null {
     const savedPose = capturePose(this.playerObject);
     const savedProgress = this._animation?.progress ?? 0;
     const savedBlend = this._blendFrom;
@@ -1541,7 +1537,6 @@ export class SkinViewEngine {
     // Габарит вместе с вещами — в той же нейтральной стойке: по нему ставят
     // ник над самой высокой вещью, но кадр от него не зависит.
     const outfit = result ? measureObjectFrame(this.playerWrapper, this.camera) : null;
-    const parts = result && options.parts ? this._figureParts() : [];
 
     applyPose(this.playerObject, savedPose);
     if (this._animation) this._animation.progress = savedProgress;
@@ -1557,7 +1552,7 @@ export class SkinViewEngine {
     if (result.distance < this.controls.minDistance) this.controls.minDistance = result.distance;
     this.controls.target.copy(this.lookTarget);
     this.controls.update();
-    return { ...result, outfit: outfit ? outfit.ndc : result.ndc, parts };
+    return { ...result, outfit: outfit ? outfit.ndc : result.ndc };
   }
 
   // ===== Освещение =====
@@ -1631,7 +1626,29 @@ export class SkinViewEngine {
     return this._qualityLevel;
   }
 
+  /**
+   * Видеокарте тесно (lib/strain): герой рисуется точка в точку и без искр. Отпустило — всё назад, вместе с тем, что
+   * успел снять _adaptQuality: он тормозил по той же причине. Холст нового размера пуст, поэтому кадр ставим сразу же.
+   */
+  private _strain(on: boolean): void {
+    if (this._disposed) return;
+    if (!on && this._qualityLevel >= 2) {
+      this.lighting.setCastShadows(true);
+      this._contactShadow.visible = !this._transparent;
+    }
+    this._qualityLevel = 0;
+    this._strained = on;
+    this._fpsSamples.length = 0;
+    this._qualityElapsed = 0;
+    this._particlesEnabled = !on;
+    this._particles.group.visible = !on;
+    const full = this._targetPixelRatio(this._transparent);
+    this._applyPixelRatio(on ? Math.min(1, full) : full);
+    if (this._skinLoaded) this._renderFrame();
+  }
+
   private _adaptQuality(deltaTime: number): void {
+    if (this._strained) return;
     if (this._qualityLevel >= 2) return;
     // Общий такт 30 кадров/с (окно без рук или герой в покое) — не слабый ПК, качество не трогаем.
     if (this._pace || windowPace() !== "full") {
@@ -1731,7 +1748,7 @@ export class SkinViewEngine {
 
   /** Искры «переоделся», когда сменилась только вещь: белая вспышка скина на каждой примерке закрывала бы её на треть секунды. */
   redress(): void {
-    if (!this._skinLoaded || !this._enableEffects || (this._debugEnabled && !this._debugOpts.particles)) return;
+    if (!this._skinLoaded || !this._enableEffects || !this._particlesEnabled || (this._debugEnabled && !this._debugOpts.particles)) return;
     bodyWorldPosition(this.playerObject, this._feetWorld);
     this._particles.spawnSparkles(this._feetWorld, 24);
   }
@@ -1774,6 +1791,7 @@ export class SkinViewEngine {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this._offStrain();
     this.stop();
     this._nudgeUnbind?.();
     this._nudgeUnbind = null;
@@ -2342,7 +2360,7 @@ export class SkinViewEngine {
     this._dressElapsed = 0;
     bodyWorldPosition(this.playerObject, this._feetWorld);
     // Одна вспышка при смене скина (без второго mid-burst)
-    this._particles.spawnSparkles(this._feetWorld, 24);
+    if (this._particlesEnabled) this._particles.spawnSparkles(this._feetWorld, 24);
   }
 
   private _updateDressEffect(deltaTime: number): void {

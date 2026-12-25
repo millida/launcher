@@ -78,6 +78,7 @@ export function Chest3D({
           tint,
           theme,
           onOpened: () => openedRef.current?.(),
+          onShown: () => alive && setState('ready'),
           onLost: () => {
             if (!alive) return
             sceneRef.current?.dispose()
@@ -100,7 +101,6 @@ export function Chest3D({
         // Сундук за краем ленты магазина не жжёт кадры.
         io = new IntersectionObserver((es) => scene.setVisible(es.some((e) => e.isIntersecting)))
         io.observe(el)
-        setState('ready')
       })
       .catch(() => alive && setState('failed'))
     return () => {

@@ -10,9 +10,9 @@ const base = (i: CosmeticItem) => i.baseId || i.id.split('~')[0]!
 
 /** A grant is per base item. Keep the texture supplied by the catalog, not the last colorway.
  * Purchasable colorways, in contrast, have independent prices and codes. */
-export function tierItems(items: CosmeticItem[], field: 'subOnly' | 'subShop', tier: PlusTier, demo: readonly string[] = []) {
+export function tierItems(items: CosmeticItem[], field: 'subOnly' | 'subShop', tier: PlusTier, known: readonly string[] = []) {
   const marked = items.some((i) => i.subOnly || i.subShop)
-  const candidates = items.filter((i) => !i.staffOnly && (marked ? i[field] === tier : demo.includes(base(i))))
+  const candidates = items.filter((i) => !i.staffOnly && (marked ? i[field] === tier : known.includes(base(i))))
   if (field === 'subShop') return candidates
   const unique = new Map<string, CosmeticItem>()
   const rank = (i: CosmeticItem) => i.id === base(i) ? 3 : i.texture && i.variants?.[0]?.texture === i.texture ? 2 : i.id === 'PUPPY~saintbernard' ? 1 : 0
@@ -32,6 +32,13 @@ export function tierLooks(items: ItemRef[]): ItemRef[][] {
   if (heads.length < 2) return items.length ? [items] : []
   const rest = items.filter((i) => !onHead(i))
   return heads.map((head) => [head, ...rest])
+}
+
+/** Награды пропуска, которые герой наденет к вещам подписки: место не занято, а под крыльями плащ не виден. */
+export function alongWith(items: ItemRef[], pass: ItemRef[]): ItemRef[] {
+  const taken = new Set(items.map((i) => (onHead(i) ? 'HEAD' : i.slot)))
+  const free = (i: ItemRef) => !taken.has(onHead(i) ? 'HEAD' : i.slot) && !(i.slot === 'CAPE' && taken.has('WINGS'))
+  return pass.filter(free)
 }
 
 const RANK = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']

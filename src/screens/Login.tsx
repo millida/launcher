@@ -116,7 +116,22 @@ export function Login({ on }: { on: boolean }) {
   const t = useT()
   const login = useLogin()
   const step = useFirstRun((s) => s.open)
-  const why = useLoginWhy((s) => s.why)
+  const { why, back } = useLoginWhy()
+  const busy = login.webBusy
+  // Вход открыли из работающего лаунчера — можно передумать, ничего не теряя.
+  const leave = () => {
+    if (busy) cancelWebLogin()
+    useLoginWhy.setState({ why: null, back: false })
+    useUi.getState().setLogged(true)
+  }
+  useEffect(() => {
+    if (!on || !back) return
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) leave()
+    }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  })
 
   return (
     <div id="scr-login" className={'lg3' + (on ? ' on' : '')}>
@@ -166,20 +181,13 @@ export function Login({ on }: { on: boolean }) {
                   <Icon id={why ? 'i-send' : 'i-login'} flat />
                   {why ? t('Войти через Telegram') : login.webLabel}
                 </button>
-                {why ? (
-                  // Пришёл из лаунчера за сервером, а не выкинут сессией: можно вернуться, ничего не теряя.
-                  <button
-                    className="btn lg secondary"
-                    data-track="login_hosting_back"
-                    onClick={() => {
-                      useLoginWhy.setState({ why: null })
-                      useUi.getState().setLogged(true)
-                    }}
-                  >
+                {back ? (
+                  <button className="btn lg secondary" data-track="login_back" onClick={leave}>
                     {t('Назад')}
                   </button>
-                ) : null}
-                <OfflineEntryBlock />
+                ) : (
+                  <OfflineEntryBlock />
+                )}
               </div>
               {login.hintShown ? (
                 <p className="lg3-hint" id="tgHint">

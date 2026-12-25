@@ -112,7 +112,7 @@ function Play({ m, wear }: { m: BuyMoment; wear: (items: ItemRef[]) => void }) {
       const tone = RARITY_PALETTE[flying[i]!.rarity].tone
       if (hero) hero.dataset.moment = big ? 'big' : 'small'
       landOnHero({ tone, power: big ? 2 : 1 })
-      playUiSound(last ? 'success' : 'select')
+      playUiSound(last ? 'success' : 'select', true)
       setHits(i + 1)
       if (last) wear(m.items)
     }

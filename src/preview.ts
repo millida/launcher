@@ -180,6 +180,29 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
     )
   if (empty === 'chat') void import('./state/friends').then((m) => setInterval(() => m.useFriends.setState({ chatWith: '', chatRoom: '' } as never), 200))
   if (empty === 'builds') void import('./state/profiles').then((m) => setInterval(() => m.useProfiles.setState({ profiles: [] }), 200))
+  // `&builds=site` — полная полка сборок с названиями на языке показа: снимки для сайта (scripts/site-shots.mjs).
+  if (q.get('builds') === 'site')
+    void import('./state/profiles').then((m) => {
+      const ru = (q.get('lang') ?? 'ru') === 'ru'
+      const row = (name: [string, string], loader: string, version: string, icon: string) => ({ name: name[ru ? 0 : 1], version, loader, fabric: loader === 'fabric', icon })
+      const block = (n: number, bg: string) => `/block-icons/Block${n}Millida.png#bg=${bg}`
+      m.useProfiles.setState({
+        profiles: [
+          row(['Выживание', 'Survival'], 'fabric', '1.21.4', '/build-icons/grass.png#bg=1f3b22'),
+          row(['Техно', 'Tech'], 'forge', '1.20.1', block(30, '16304a')),
+          row(['Скайблок', 'Skyblock'], 'forge', '1.20.1', block(12, '2a1f45')),
+          row(['Приключения', 'Adventures'], 'forge', '1.19.2', block(25, '3b321c')),
+          row(['Магия', 'Magic'], 'forge', '1.20.1', block(22, '2b1540')),
+          row(['Хардкор', 'Hardcore'], 'fabric', '1.21.1', block(19, '3f1616')),
+          row(['С друзьями', 'With friends'], 'neoforge', '1.21.1', block(38, '40261a')),
+          row(['PvP 1.8.9', 'PvP 1.8.9'], 'forge', '1.8.9', block(20, '123c42')),
+          row(['Стройка', 'Building'], 'fabric', '1.21.11', block(51, '33241a')),
+          row(['Подземелья', 'Dungeons'], 'forge', '1.20.1', block(45, '25282e')),
+          row(['Ферма', 'Farming'], 'fabric', '1.21.4', block(36, '3d2f14')),
+          row(['Космос', 'Space'], 'neoforge', '1.21.1', block(23, '1b1838')),
+        ],
+      })
+    })
 }
 
 // Тишина при разработке: VITE_NO_MUSIC=1 в .env.local выключает автозапуск
@@ -219,6 +242,17 @@ if (import.meta.env.DEV) {
 // `&topup=1` — сразу окно пополнения рубинов (показ владельцу, 18.12.2026).
 if (import.meta.env.DEV && new URLSearchParams(location.search).get('topup') === '1') {
   setTimeout(() => void import('./state/rubyTopup').then((m) => m.openRubyTopup()), 3200)
+}
+
+// `&inst=1` — в лобби карточки загрузок и сообщение разом: они выходят в одном углу и ложились друг на друга (25.12.2026).
+if (import.meta.env.DEV && new URLSearchParams(location.search).get('inst') === '1') {
+  setTimeout(() => {
+    void import('./state/installs').then(({ useInstalls }) => {
+      const base = { label: '', msg: '', pct: 100 }
+      useInstalls.setState({ tasks: { a: { ...base, key: 'a', title: 'Косметика', state: 'done' }, b: { ...base, key: 'b', title: 'Sodium', state: 'run', pct: 42, msg: 'Скачиваем' } } })
+    })
+    setTimeout(() => void import('./state/ui').then((m) => m.showToast('Игра запущена')), 1500)
+  }, 4000)
 }
 
 // Только DEV: замер карточек (`window.__perf`, с `&perf`: сам он ходит по странице 50 раз в секунду и портил замеры покоя) и `&tab=mine&cat=Питомцы` — «Мои вещи» с нужной категорией.

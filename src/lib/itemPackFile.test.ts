@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { ART_VER } from './itemArtStore'
-import { PACK_BASE, packReader, previewKey, type PackHead, type PackRow } from './itemPackFile'
+import { freshFiles, isPackKey, packReader, pictureId, previewKey, type FreshIndex, type PackHead, type PackRow } from './itemPackFile'
 
 const pack = (rows: PackRow[], body: number[]): Uint8Array => {
   const head = new TextEncoder().encode(JSON.stringify({ v: 1, art: ART_VER, rows } satisfies PackHead))
@@ -40,8 +40,25 @@ describe('пачка картинок магазина', () => {
   })
 
   test('ключ превью — адрес без общей части CDN', () => {
-    expect(previewKey(PACK_BASE + 'CAP.1a2b.png')).toBe('CAP.1a2b.png')
+    for (const home of ['https://cdn.millida.net/', 'https://cdn.millida.trade/', 'https://cdn.millida.net/t/']) expect(previewKey(home + 'cosmetics/previews/CAP.1a2b.png')).toBe('CAP.1a2b.png')
     expect(previewKey('https://example.org/x.png')).toBe('https://example.org/x.png')
+    expect([isPackKey('CAP.1a2b.png'), isPackKey('https://example.org/x.png')]).toEqual([true, false])
+  })
+
+  test('packs on the CDN: a shot belongs to its preview, a later pack wins, a strange file is not asked for', () => {
+    const of = (hash: string) => 'https://cdn.millida.trade/cosmetics/previews/WINGS.' + hash + '.png'
+    const index: FreshIndex = {
+      v: 1,
+      packs: [
+        { file: 'aa11.bin', rows: [['WINGS', 'a', 'WINGS.1.png'], ['WINGS.1.png', 'p'], ['CAP.1.png', 'p']] },
+        { file: '../x.bin', rows: [['HAT.1.png', 'p']] },
+        { file: 'bb22.bin', rows: [['WINGS', 'a', 'WINGS.2.png'], ['CAP.1.png', 'p']] },
+      ],
+    }
+    const files = freshFiles(index)
+    expect([files.get(pictureId('a', 'WINGS', of('1'))), files.get(pictureId('a', 'WINGS', of('2'))), files.get(pictureId('a', 'WINGS', of('3')))]).toEqual(['aa11.bin', 'bb22.bin', undefined])
+    expect([files.get('pCAP.1.png'), files.get('pHAT.1.png')]).toEqual(['bb22.bin', undefined])
+    expect(freshFiles({ v: 2 } as unknown as FreshIndex).size).toBe(0)
   })
 })
 

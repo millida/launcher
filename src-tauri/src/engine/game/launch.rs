@@ -789,6 +789,8 @@ fn app_control_blocked(low: &str) -> bool {
     })
 }
 
+pub(crate) const MOD_OFFLINE_REASON: &str = "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.";
+
 const HEAP_EXHAUSTION_MARKERS: [&str; 3] = ["outofmemoryerror", "java heap space", "gc overhead limit exceeded"];
 
 fn java_heap_exhausted(low: &str) -> bool {
@@ -1032,6 +1034,8 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         return verdict(format!("В папке mods лежит мод для другого загрузчика: {}. Поставь версию под загрузчик сборки или убери его.", file), "wrong_loader");
     } else if let Some((a, b)) = package_clash {
         return verdict(format!("Моды «{}» и «{}» не могут стоять вместе: в них одна и та же часть.", a, b), "conflict");
+    } else if super::crashcause::mod_lost_the_network(text) {
+        (MOD_OFFLINE_REASON, "network")
     } else if low.contains("duplicate mod")
         || low.contains("incompatible mods found")
         || low.contains("incompatible mod set")
@@ -1923,7 +1927,7 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
     let logs = game_dir.join("logs");
     std::fs::create_dir_all(&logs).ok();
     let log_path = logs.join("launcher-latest.log");
-    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()]);
+    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()], java_major);
     /*
      * Сборка со своим classpath не влезает в командную строку Windows: четыреста
      * jar дают 80 000 символов при пределе в 32 767, и процесс не стартует
@@ -2520,7 +2524,7 @@ mod tests {
         // On the way to the process the list passes the chosen Java's filter and the path fixer.
         let mut fitted = args.clone();
         fit_jvm_args(&mut fitted, Some(25));
-        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")]);
+        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")], Some(25));
         assert_eq!(own(&fitted), args, "on Java 25 nothing the manifest lists is lost, reordered or rewritten");
 
         // The older line asks for the flag 26.1 removed: kept on a Java that knows it, taken out on one that does not.
@@ -3054,6 +3058,15 @@ java.lang.IllegalStateException: true
                 assert_eq!(v.reason == API_MISMATCH_GAME_REASON, game, "{why}: reason {:?}", v.reason);
             }
         }
+    }
+
+    #[test]
+    fn a_mod_that_lost_the_connection_is_not_offered_for_an_update() {
+        let log = "[main/ERROR]: Mod loading has failed\n---- Minecraft Crash Report ----\nDescription: Initializing game\n\njavax.net.ssl.SSLHandshakeException: Remote host terminated the handshake\n\tat TRANSFORMER/gml@4.0.11/org.groovymc.gml.mappings.MappingsProvider.checkAndUpdateMCPConfigFile(MappingsProvider.java:90)\nCaused by: java.net.SocketException: Connection reset\n\tat java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:328)";
+        let v = crash_verdict(log);
+        assert_eq!((v.kind, v.reason.as_str()), ("network", MOD_OFFLINE_REASON));
+        let kinds: Vec<String> = super::super::crashfix::diagnose("Test-no-such-profile", &v.reason, "", log).actions.into_iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, ["repair", "share-log"], "no button changes the mods of the build");
     }
 
     /// Частые вылеты 30.11.2026 получают свой класс вместо «unknown», а сетевой шум не становится причиной.

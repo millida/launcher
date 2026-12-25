@@ -12,7 +12,7 @@ import { chestsToReplay, forgetUnseen, markUnseen, readUnseen } from './unseenCh
 import { showToast } from '../../state/ui'
 import { TIER_ORDER, viewOf } from './chestDrops'
 import { CHEST_NAME } from './rewards'
-import type { Gift } from '../chest/CaseStage'
+import type { Gift } from '../chest/ChestFilm'
 import '../../styles/pixel/chestopen.css'
 import { topUpFragments } from '../shop/topUp'
 import { wearNow } from '../../state/wearIntent'
@@ -21,8 +21,8 @@ import { loadCosmeticOwned, bumpLook } from '../../lib/gameProfile'
 import { missingGrantedCodes, grantedCodes } from './rewardOwnership'
 
 /*
- * Очередь и запрос открытия сундуков бонуса, пропуска, за игру и подарков. Сама сцена — chest/CaseStage,
- * одна на весь лаунчер. Запрос к службе уходит сразу при показе (у подарка — по «Открыть»).
+ * Очередь и запрос открытия сундуков бонуса, пропуска, за игру и подарков. Само открытие — chest/ChestFilm,
+ * одно на весь лаунчер. Запрос к службе уходит сразу при показе (у подарка — по «Открыть»).
  */
 
 
@@ -72,7 +72,7 @@ useDaily.subscribe((s, prev) => {
   if (s.pending !== prev.pending) replayUnseen(s.pending)
 })
 
-/** Выпадение сундука → награда общего открытия (chest/CaseStage). */
+/** Выпадение сундука → награда общего открытия (chest/ChestFilm). */
 export function dropReward(d: ChestDrop): CaseReward {
   if (d.kind === 'SHARDS') return { kind: 'shards', amount: d.amount }
   if (d.kind === 'RUBIES') return { kind: 'rubies', amount: d.amount }
@@ -98,7 +98,8 @@ export function dropReward(d: ChestDrop): CaseReward {
   return d.duplicate ? { kind: 'item', item, dup: true, amount: d.rubies || d.shards } : { kind: 'item', item }
 }
 
-const winterTint = (chest: PendingChest): string | undefined => (chest.theme === 'newyear' && chest.tier === 'COMMON' ? '#e9eeff' : undefined)
+/** Ролик сундука — по его уровню; новогодний сундучок открывается в новогодней деревне. */
+export const filmKeyOf = (chest: Pick<PendingChest, 'theme' | 'tier'>): string => (chest.theme === 'newyear' && chest.tier === 'COMMON' ? 'newyear' : chest.tier)
 
 /** Цвет сундука до ударов — его уровень. */
 const TIER_TONE: Record<ChestTier, string> = {
@@ -109,11 +110,11 @@ const TIER_TONE: Record<ChestTier, string> = {
 }
 
 /**
- * Одно открытие сундука бонуса, пропуска, за игру и т.п. — та же сцена,
- * что у ящиков магазина (chest/CaseStage). Фрагменты в итоге можно докупить.
+ * Одно открытие сундука бонуса, пропуска, за игру и т.п. — такое же,
+ * как у ящиков магазина (chest/ChestFilm). Фрагменты в итоге можно докупить.
  */
-/** Одна сцена открытия на весь лаунчер: та же, что у ящиков магазина (грузится лениво вместе со стилями). */
-const CaseStage = lazy(() => import('../chest/CaseStage'))
+/** Одно открытие на весь лаунчер: то же, что у ящиков магазина (грузится лениво вместе со стилями). */
+const ChestFilm = lazy(() => import('../chest/ChestFilm'))
 
 function Opening({ chest, gift, left, onDone, onNext }: { chest: PendingChest; gift?: Gift; left: number; onDone: () => void; onNext: () => void }) {
   const t = useT()
@@ -158,11 +159,10 @@ function Opening({ chest, gift, left, onDone, onNext }: { chest: PendingChest; g
   }
   return (
     <Suspense fallback={null}>
-    <CaseStage
+    <ChestFilm
+      chest={filmKeyOf(chest)}
       title={t('{tier} сундук', { tier: CHEST_NAME[tier] })}
       gift={gift}
-      tier={tier}
-      tint={winterTint(chest)}
       color={TIER_TONE[tier]}
       request={request}
       onFail={(e) => {
@@ -181,7 +181,7 @@ function Opening({ chest, gift, left, onDone, onNext }: { chest: PendingChest; g
         // «Докупить» — только у фрагментов, с объяснением одной строкой: остаток за рубины, и вещь твоя сразу (владелец 20.12).
         return bought.has(i) ? (
           <span className="co-topup-done">
-            <Icon id="i-check" /> {t('Собрана — твоя')}
+            <Icon id="i-check" /> {t('Твоё')}
           </span>
         ) : (
           <span className="co-topup-row">

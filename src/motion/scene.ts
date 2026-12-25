@@ -1,14 +1,17 @@
 import type { Scene } from '../lib/sceneArt'
 import { motionLevel } from './level'
 import { colorsOf } from './palette'
-import { REST, after, glide, motionNow } from './play'
+import { REST, after, glide } from './play'
 
 /**
  * Задник во всё окно — про то, что выбрано. Картинка проявляется поверх прежней только раскодированной, поэтому
  * пустого кадра нет; прежняя снимается, когда новая встала. Меняется только непрозрачность: растущая картинка во всё окно перерисовывалась каждый кадр.
+ * Цвет перетекает медленно (владелец 25.12.2026: «очень быстро отсвет меняется»): тень со своим тоном лежит внутри сцены и проявляется вместе с ней.
  */
-const IN_MS = 230
-/** Мышь идёт по карточкам: чаще этого картинка во всё окно не меняется, встаёт последняя выбранная. */
+const IN_MS = 700
+/** Ушли от сцен к волне и обратно, лента встала в тень. */
+const OUT_MS = 230
+/** Мышь идёт по карточкам: фон ждёт, пока она остановится, и встаёт на последнюю выбранную. */
 const GAP_MS = 150
 /** Крупнее фон не бывает: огромная обложка держала десятки мегабайт и мешала прокрутке. */
 const MAX_W = 1600
@@ -16,7 +19,6 @@ const MAX_W = 1600
 let box: HTMLElement | null = null
 let top: { el: HTMLElement } | null = null
 let asked = ''
-let changedAt = -GAP_MS
 let queued: (() => void) | null = null
 let dusk: HTMLElement | null = null
 
@@ -25,7 +27,8 @@ export function mountScene(host: HTMLElement) {
   box.className = 'mo-scenes'
   dusk = document.createElement('i')
   dusk.className = 'mo-dusk'
-  host.append(box, dusk)
+  // Тень под сценами — для волны; у каждой сцены своя.
+  host.append(dusk, box)
 }
 
 export const sceneOn = () => !!asked
@@ -98,7 +101,7 @@ function drawn(from: CanvasImageSource, w: number, h: number): HTMLCanvasElement
   return c
 }
 
-export async function showScene(scene: Scene | null) {
+export async function showScene(scene: Scene | null, now = false) {
   const src = scene?.src ?? ''
   // Та же картинка, но под плотным экраном, — другая сцена: тень у неё своя.
   const key = src + (scene?.dim ? '#dim' : '') + (scene?.soft ? '#soft' : '')
@@ -106,22 +109,21 @@ export async function showScene(scene: Scene | null) {
   queued?.()
   queued = null
   if (key === asked) return
-  const wait = GAP_MS - (motionNow() - changedAt)
-  if (wait > 0) {
-    queued = after(wait, () => {
+  // Выбор среди карточек ждёт остановки мыши; первая сцена и уход к волне — сразу.
+  if (scene && asked && !now) {
+    queued = after(GAP_MS, () => {
       queued = null
-      void showScene(scene)
+      void showScene(scene, true)
     })
     return
   }
-  changedAt = motionNow()
   asked = key
   const was = top
   if (!scene) {
     top = null
     hue = WAVE_HUE
     tint()
-    if (was) void glide(was.el, { o: 0 }, { ms: IN_MS, hold: true }).then(() => was.el.remove())
+    if (was) void glide(was.el, { o: 0 }, { ms: OUT_MS, hold: true }).then(() => was.el.remove())
     return
   }
   try {
@@ -134,13 +136,18 @@ export async function showScene(scene: Scene | null) {
     if (scene.at) pic.style.objectPosition = scene.at
     const scrim = document.createElement('i')
     scrim.className = 'mo-scrim'
-    el.append(pic, scrim)
+    const shade = document.createElement('i')
+    shade.className = 'mo-dusk'
+    shade.style.opacity = String(deep)
+    el.append(pic, scrim, shade)
     box.append(el)
     top = { el }
     hue = ink.split(' ')[0]!
-    dusk?.style.setProperty('--ink', ink)
-    tint()
-    await glide(el, REST, { from: { o: 0 }, ms: motionLevel() === 'off' ? 100 : IN_MS })
+    // Плашкам тон меняем посреди перехода: сразу — они вспыхивали новым цветом на прежнем фоне.
+    const ms = motionLevel() === 'off' ? 100 : was ? IN_MS : OUT_MS
+    if (was) after(ms / 2, () => asked === key && tint())
+    else tint()
+    await glide(el, REST, { from: { o: 0 }, ms })
     // Быстрый выбор: под верхним слоем могло накопиться несколько прежних.
     if (top?.el === el) for (const x of Array.from(box.children)) if (x !== el) x.remove()
   } catch {
@@ -160,6 +167,8 @@ export function setDusk(k: number, smooth = false) {
   if (!dusk) return
   const was = deep
   deep = Math.max(0, Math.min(1, k)) * DUSK
-  dusk.style.opacity = String(deep)
-  if (smooth && was !== deep && motionLevel() !== 'off') dusk.animate([{ opacity: was }, { opacity: deep }], { duration: IN_MS, easing: 'linear' })
+  for (const el of [dusk, ...(box?.querySelectorAll<HTMLElement>('.mo-dusk') ?? [])]) {
+    el.style.opacity = String(deep)
+    if (smooth && was !== deep && motionLevel() !== 'off') el.animate([{ opacity: was }, { opacity: deep }], { duration: OUT_MS, easing: 'linear' })
+  }
 }

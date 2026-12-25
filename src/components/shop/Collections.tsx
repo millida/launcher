@@ -3,16 +3,19 @@ import { loadCosmeticCatalog, loadCosmeticOwned, type CosmeticItem } from '../..
 import { CardRail, catalogCards, type TodayActs } from './Today'
 import { DayClock } from './SetsV2'
 import { collectionMembers, loadCollections, type ShopCollection } from './collectionData'
+import { useShopSale } from '../../state/shopSale'
 import { useLocale, useT } from '../../i18n'
 import { plural } from '../../lib/format'
 import { RARITY_TONE, normRarity, rarityRank } from './rarity'
 import { ItemShot } from './Today'
-import type { ShopCard, ShopSource } from '../../lib/rubies'
+import { faceFirst, offerBases } from './showcase'
+import type { ShopCard, ShopDay, ShopSource } from '../../lib/rubies'
 
 const MIN_ITEMS = 3
 
-export function CollectionsSection({ acts }: { acts: TodayActs }) {
+export function CollectionsSection({ acts, day, only }: { acts: TodayActs; day: ShopDay | null; /** Одна коллекция вместо всех. */ only?: string }) {
   const locale = useLocale()
+  const sale = useShopSale()
   const [collections, setCollections] = useState<ShopCollection[]>([])
   const [catalog, setCatalog] = useState<CosmeticItem[]>([])
   const [owned, setOwned] = useState<ReadonlySet<string>>(new Set())
@@ -28,7 +31,7 @@ export function CollectionsSection({ acts }: { acts: TodayActs }) {
     return () => {
       alive = false
     }
-  }, [locale])
+  }, [sale, locale])
   useEffect(() => {
     if (acts.busy || !collections.length) return
     let alive = true
@@ -39,8 +42,10 @@ export function CollectionsSection({ acts }: { acts: TodayActs }) {
       alive = false
     }
   }, [acts.busy, collections.length])
+  const faces = faceFirst(catalog, owned, offerBases(day))
   const shown = collections
-    .map((c) => ({ c, cards: catalogCards(collectionMembers(c, catalog), owned) }))
+    .filter((c) => !only || c.id === only)
+    .map((c) => ({ c, cards: catalogCards(collectionMembers(c, faces), owned) }))
     .filter((x) => x.cards.length >= MIN_ITEMS)
   if (!shown.length) return null
   return (

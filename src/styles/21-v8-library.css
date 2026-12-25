@@ -6,9 +6,15 @@
 :root:root:root:root:root:root:root:root #s-playhub .hub-grid { --lib-ink: #06200e; }
 
 /* ---------- кольцо по ступеням среза у особых плиток (на фокусе его заменяет белая рамка PS) ---------- */
-:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > :is(.v8-add, .v8-imp, .v8-srv, .v8-cta):not([data-ps='focus'])::after {
+/* Вход из лобби к разделу: он встаёт под верхней строкой, а не под неё. */
+#s-playhub [id^='hub-sec-'] { scroll-margin-top: 72px; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > :is(.v8-add, .v8-imp, .v8-srv, .v8-cta, .ph-mine.on):not([data-ps='focus'])::after {
   content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none; --px-n: 10px; background: var(--lib-ring, #fff); clip-path: var(--px-ring-10);
 }
+
+/* Сборка, которая стоит в лобби: видна сразу, когда пришли её сменить (владелец 25.12.2026). */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-mine.on { background: color-mix(in srgb, var(--m-gold) 30%, #000); --lib-ring: var(--m-gold); }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-mine.on > .ph-card-body b { color: var(--m-gold); }
 
 /* «Создать»: тёмно-зелёная подложка и светлая зона значка — как устроена синяя «Импорт» */
 :root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-add { background: color-mix(in srgb, var(--m-accent) 34%, #000); --lib-ring: var(--m-accent); }

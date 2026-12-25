@@ -3,10 +3,10 @@ import { isPayStart, type PayStart } from './nyPay'
 import { formatMoney } from './money'
 
 /**
- * «Докупить недостающее» (24.12.2026): рубинов не хватает — одна оплата на недостающее, и вещь или сундук приходят сразу.
+ * «Докупить недостающее» (24.12.2026): рубинов не хватает — одна оплата на недостающее, и вещь, сундук или набор приходят сразу.
  * Сумму и рубины считает служба. Старая служба ручки не знает — null, остаётся оплата пакетом (`payItem`).
  */
-export type GapTarget = { code: string; source: string } | { caseId: string; count?: number }
+export type GapTarget = { code: string; source: string } | { caseId: string; count?: number } | { setId: string; colorway?: string }
 
 export interface GapOffer {
   pack: string

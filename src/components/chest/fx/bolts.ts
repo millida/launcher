@@ -1,4 +1,4 @@
-import { AdditiveBlending, BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, RepeatWrapping, type Scene, type Texture } from 'three'
+import { AdditiveBlending, BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, RepeatWrapping, type Scene, type Texture, type Vector3 } from 'three'
 import type { Clock } from './clock'
 import { Props } from './cubes'
 import { pixelTexture, shadedCube } from './voxels'
@@ -35,6 +35,9 @@ export class Bolts {
   private readonly beamGeo = new BoxGeometry(1, 110, 1)
   private readonly bolt: Props
   private readonly boltMat = new MeshBasicMaterial({ color: 0xffffff })
+  /** Цветная оболочка молнии вокруг белой середины. */
+  private readonly aura: Props
+  private readonly auraMat = new MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false, blending: AdditiveBlending })
   private readonly flareMap = flareTexture()
   private readonly flareMat: MeshBasicMaterial
   private readonly flareMesh: Mesh
@@ -56,12 +59,18 @@ export class Bolts {
     skin.scale.set(7, 1, 7)
     this.beam.add(core, skin)
     this.beam.visible = false
-    this.bolt = new Props(24, shadedCube(), this.boltMat)
+    this.bolt = new Props(110, shadedCube(), this.boltMat)
+    this.aura = new Props(110, shadedCube(), this.auraMat)
     this.flareMat = new MeshBasicMaterial({ map: this.flareMap, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending })
     this.flareMesh = new Mesh(new PlaneGeometry(1, 1), this.flareMat)
     this.flareMesh.renderOrder = 5
     this.flareMesh.visible = false
-    scene.add(this.beam, this.bolt.mesh, this.flareMesh)
+    scene.add(this.beam, this.aura.mesh, this.bolt.mesh, this.flareMesh)
+  }
+
+  /** Всё, что рисует небо: столб, молния, вспышка. */
+  get all(): Mesh[] {
+    return [...(this.beam.children as Mesh[]), this.aura.mesh, this.bolt.mesh, this.flareMesh]
   }
 
   light(core: string, skin: string, y: number, z: number, w = 1) {
@@ -100,8 +109,57 @@ export class Bolts {
     this.bolt.end()
   }
   strikeOff() {
+    for (const p of [this.bolt, this.aura]) (p.begin(), p.end())
+  }
+
+  /** Молния точно в точку удара: ствол, ветки и столько стволов, сколько в ударе силы. */
+  hit(to: Vector3, tone: Color, power: number, thin = 1) {
+    this.boltMat.color.set('#ffffff')
+    this.auraMat.color.copy(tone)
     this.bolt.begin()
+    this.aura.begin()
+    const trunks = power > 2.5 ? 3 : power > 1.5 ? 2 : 1
+    for (let i = 0; i < trunks; i++) this.trunk(to, (i ? 0.6 : 1) * thin * (0.8 + power * 0.22), i ? (i % 2 ? -26 : 26) : 0)
     this.bolt.end()
+    this.aura.end()
+  }
+
+  private trunk(to: Vector3, w: number, lean: number) {
+    const top = 62
+    let x = to.x + lean + (this.rnd() - 0.5) * 22
+    let y = top
+    let z = to.z - 8
+    let way = this.rnd() > 0.5 ? 1 : -1
+    while (y > to.y + 0.5) {
+      const len = Math.min(y - to.y, 3.5 + this.rnd() * 6)
+      const left = Math.max(0, (y - len - to.y) / (top - to.y))
+      way = -way
+      const nx = left < 0.04 ? to.x : to.x + (x - to.x) * (left / Math.max(0.02, (y - to.y) / (top - to.y))) + way * (2 + this.rnd() * 5) * Math.min(1, left * 4)
+      const nz = to.z - 8 * left
+      this.bar(x, y, nx, y - len, (z + nz) / 2, w)
+      if (this.rnd() > 0.6 && left > 0.1) this.twig(nx, y - len, nz, way, w * 0.5)
+      x = nx
+      z = nz
+      y -= len
+    }
+  }
+
+  private twig(x: number, y: number, z: number, way: number, w: number) {
+    const n = 2 + Math.floor(this.rnd() * 3)
+    for (let i = 0; i < n; i++) {
+      const nx = x + way * (3 + this.rnd() * 5)
+      const ny = y - 2 - this.rnd() * 6
+      this.bar(x, y, nx, ny, z, w * (1 - i / (n + 1)))
+      x = nx
+      y = ny
+    }
+  }
+
+  private bar(x: number, y: number, nx: number, ny: number, z: number, w: number) {
+    const tall = Math.hypot(nx - x, y - ny) + w * 0.7
+    const turn = Math.atan2(nx - x, y - ny)
+    this.bolt.box((x + nx) / 2, (y + ny) / 2, z, w, tall, w, this.white, 0, turn)
+    this.aura.box((x + nx) / 2, (y + ny) / 2, z - 0.4, w * 2.8, tall + w, w, this.white, 0, turn)
   }
 
   flare(size: number, color: Color, x: number, y: number, z: number) {
@@ -128,8 +186,9 @@ export class Bolts {
   dispose() {
     this.beamGeo.dispose()
     this.bolt.dispose()
+    this.aura.dispose()
     this.flareMesh.geometry.dispose()
-    for (const m of [this.core, this.skin, this.boltMat, this.flareMat]) m.dispose()
+    for (const m of [this.core, this.skin, this.boltMat, this.auraMat, this.flareMat]) m.dispose()
     this.map.dispose()
     this.flareMap.dispose()
   }

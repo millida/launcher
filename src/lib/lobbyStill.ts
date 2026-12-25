@@ -66,8 +66,7 @@ export interface StillPlace {
  */
 export function stillPlacement(was: StageGeom, now: StageGeom): StillPlace | null {
   const a = lobbyFigureBox(was.h, was.top, was.scene, was.feetAt, was.k)
-  // Вещи на герое те же, что на снимке: и рост ему достанется тот же.
-  const b = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k === undefined ? undefined : (was.k ?? now.k))
+  const b = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k)
   if (a.tall <= 0 || b.tall <= 0) return null
   const scale = b.tall / a.tall
   if (scale < MIN_SCALE || scale > MAX_SCALE) return null

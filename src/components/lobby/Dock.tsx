@@ -8,7 +8,7 @@ import '../../stage/lobby-dock.css'
 import '../../stage/lobby-around.css'
 
 /**
- * Полка «Сегодня играем» внизу лобби (владелец 24.12.2026): плита выбранной сборки с пятью последними, «Играть» и сундук за
+ * Полка «Сегодня играем» внизу лобби (владелец 24.12.2026): плита выбранной сборки с последними, «Играть» и сундук за
  * игру. Над ней — «Найти друзей» и «Каталог» (DockTop). Один вырез угла на всём, рамка слоями —
  * сплошная и по ступенькам.
  */
@@ -29,8 +29,9 @@ export const PlayArrow = () => (
   </svg>
 )
 
-/** Плита сборки: нажал — провалился на её страницу; маленькие внутри меняют её на месте. */
-export function DockBuild({ label, title, art, meta, note, strip, onOpen, track }: { label: string; title: string; art: ReactNode; meta: ReactNode; note?: ReactNode; strip: ReactNode; onOpen: () => void; track: Record<string, string | undefined> }) {
+/** Плита сборки: нажал — раздел «Сборки», где её меняют (владелец 25.12.2026); маленькие внутри меняют её на месте, шестерёнка ведёт на страницу сборки. */
+export function DockBuild({ label, title, art, meta, note, strip, onOpen, onSettings, track }: { label: string; title: string; art: ReactNode; meta: ReactNode; note?: ReactNode; strip: ReactNode; onOpen: () => void; onSettings?: () => void; track: Record<string, string | undefined> }) {
+  const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const was = useRef(title)
   useLayoutEffect(() => {
@@ -40,10 +41,10 @@ export function DockBuild({ label, title, art, meta, note, strip, onOpen, track 
     for (const el of box.current?.querySelectorAll<HTMLElement>('.dk-art > *, .dk-name') ?? []) void glide(el, REST, { from: { y: 26, o: 0 }, ms: 260, curve: 'spring' })
   }, [title])
   return (
-    <div className="dk-build" ref={box}>
+    <div className={'dk-build' + (onSettings ? ' has-set' : '')} ref={box}>
       <Plate />
       {/* Кнопка — вся плита, ряд сборок лежит поверх: кнопка в кнопке не бывает. */}
-      <button className="dk-hit lnow-t" aria-label={title} data-sound="open" data-section="today" data-src="today" {...track} onClick={onOpen} />
+      <button className="dk-hit lnow-t" aria-label={t('Сменить сборку') + ': ' + title} data-sound="nav" data-section="today" data-src="today" {...track} onClick={onOpen} />
       <span className="dk-art" aria-hidden="true">
         {art}
       </span>
@@ -51,8 +52,19 @@ export function DockBuild({ label, title, art, meta, note, strip, onOpen, track 
         <small>{label}</small>
         <b className={'dk-name' + (title.length > 22 ? ' xs' : title.length > 14 ? ' sm' : '')}>{title}</b>
         {note ?? <span className="dk-meta">{meta}</span>}
-        {strip}
+        <span className="dk-row">
+          {strip}
+          <span className="dk-swap" aria-hidden="true">
+            <b>{t('Сменить')}</b>
+            <Icon id="i-chev-r" />
+          </span>
+        </span>
       </span>
+      {onSettings ? (
+        <button className="dk-set" aria-label={t('Настроить сборку')} title={t('Настроить сборку')} data-sound="open" data-track="build_settings" data-section="today" onClick={onSettings}>
+          <Icon id="i-settings" />
+        </button>
+      ) : null}
     </div>
   )
 }

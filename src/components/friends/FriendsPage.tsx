@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { api } from '../../lib/api'
@@ -6,6 +7,7 @@ import { showToast } from '../../state/ui'
 import { loadFriends } from '../../state/friends'
 import type { FriendRequest } from '../../state/friends'
 import { newFriend } from './RequestsTab'
+import { cancelRequest, declineRequest } from './requestOps'
 import { useT } from '../../i18n'
 import '../../styles/pixel/friends-page.css'
 
@@ -16,11 +18,24 @@ const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-r
 export const scrollToSection = (id: FpSection) =>
   document.getElementById('fp-' + id)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' })
 
+const OUT_MS = 160
+/** Плашка гаснет, потом уходит из списка: нажатие видно сразу, а не после ответа службы. */
+function useLeave() {
+  const [out, setOut] = useState(false)
+  const leave = (then: () => void) => {
+    if (out) return
+    setOut(true)
+    window.setTimeout(then, reduced() ? 0 : OUT_MS)
+  }
+  return { out, leave }
+}
+
 /** Входящая заявка одной строкой: принять или отклонить. */
 export function ReqRow({ r }: { r: FriendRequest }) {
   const t = useT()
+  const { out, leave } = useLeave()
   return (
-    <div className="fp-row req" data-private>
+    <div className={'fp-row req' + (out ? ' is-out' : '')} data-private>
       <span className="mk-px-ring" />
       <Head nick={r.nickname} src={r.avatarUrl || undefined} size={36} />
       <span className="fp-txt">
@@ -43,7 +58,7 @@ export function ReqRow({ r }: { r: FriendRequest }) {
         className="btn sm secondary fp-x"
         aria-label={t('Отклонить')}
         data-track="friend_decline"
-        onClick={() => void api('/friends/decline', { method: 'POST', body: JSON.stringify({ id: r.id }) }).catch(() => {}).finally(() => void loadFriends())}
+        onClick={() => leave(() => declineRequest(r))}
       >
         <Icon id="i-x" />
       </button>
@@ -54,8 +69,9 @@ export function ReqRow({ r }: { r: FriendRequest }) {
 /** Отправленная заявка: ждёт ответа, можно отменить. */
 export function SentRow({ r }: { r: FriendRequest }) {
   const t = useT()
+  const { out, leave } = useLeave()
   return (
-    <div className="fp-row req off" data-private>
+    <div className={'fp-row req off' + (out ? ' is-out' : '')} data-private>
       <span className="mk-px-ring" />
       <Head nick={r.nickname} src={r.avatarUrl || undefined} size={36} />
       <span className="fp-txt">
@@ -65,7 +81,7 @@ export function SentRow({ r }: { r: FriendRequest }) {
       <button
         className="btn sm secondary"
         data-track="friend_request_cancel"
-        onClick={() => void api('/friends/cancel', { method: 'POST', body: JSON.stringify({ id: r.id }) }).catch(() => {}).finally(() => void loadFriends())}
+        onClick={() => leave(() => cancelRequest(r))}
       >
         <Icon id="i-x" />
         {t('Отменить')}

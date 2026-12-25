@@ -37,62 +37,7 @@
 
 /* ---------- поиск: слой на весь экран ---------- */
 .tb-search svg { width: 20px; height: 20px; }
-.omni-layer {
-  position: fixed; inset: 0; z-index: 960; overflow-y: auto; padding: 72px 32px 48px; background: #050b07;
-  scrollbar-width: none; animation: omni-in 120ms linear both;
-}
-.omni-layer::-webkit-scrollbar { display: none; }
-@keyframes omni-in { from { opacity: 0; } to { opacity: 1; } }
-html.m-lite .omni-layer { animation: none; }
-@media (prefers-reduced-motion: reduce) { .omni-layer { animation: none; } }
-.omni-col { width: min(1040px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
-.omni-x { position: absolute; right: 24px; top: 24px; width: 44px; height: 44px; display: grid; place-items: center; color: #fff; background: #0e2a17; border: 0; outline: 0; clip-path: var(--px-5); cursor: pointer; }
-.omni-x:hover { color: #06200e; background: var(--m-accent); }
-.omni-x svg { width: 20px; height: 20px; }
-.omni-field { display: flex; align-items: center; gap: 16px; height: 80px; padding: 0 22px; color: rgba(255, 255, 255, .7); background: #0e2a17; clip-path: var(--px-10); cursor: text; }
-.omni-field svg { width: 28px; height: 28px; flex: none; }
-.omni-field input { flex: 1; min-width: 0; height: 100%; padding: 0; color: #fff; font: 700 28px/1 var(--m-font); background: none; border: 0; outline: 0; }
-.omni-field input::placeholder { color: rgba(255, 255, 255, .45); }
-.omni-field kbd { flex: none; height: 26px; padding: 0 10px; display: grid; place-items: center; font: 700 12px/1 var(--m-font); color: rgba(255, 255, 255, .7); background: rgba(255, 255, 255, .12); clip-path: var(--px-5); }
-.omni-where { margin-top: -10px; font: 700 13px/1.3 var(--m-font); color: rgba(255, 255, 255, .6); }
-.omni-h { margin: 0; font: 800 13px/1 var(--m-font); letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .55); }
-.omni-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.omni-chip { height: 34px; padding: 0 14px; color: #fff; font: 700 14px/1 var(--m-font); background: #0e2a17; border: 0; clip-path: var(--px-5); cursor: pointer; }
-.omni-chip:hover { color: #06200e; background: var(--m-accent); }
-.omni-grp { display: flex; flex-direction: column; gap: 10px; }
-.omni-gh { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.omni-all { height: 28px; padding: 0 12px; color: rgba(255, 255, 255, .8); font: 700 13px/1 var(--m-font); background: rgba(255, 255, 255, .08); clip-path: var(--px-5); cursor: pointer; }
-.omni-all:hover { color: #06200e; background: var(--m-accent); }
-.omni-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
-.omni-chip.is-on { color: #06200e; background: var(--m-accent); }
-.omni-list { display: flex; flex-direction: column; gap: 6px; }
-.omni-row { display: flex; align-items: center; gap: 14px; min-width: 0; height: 64px; padding: 0 12px 0 10px; color: #fff; background: #0a1c10; cursor: pointer; clip-path: var(--px-5); }
-.omni-row.skel { border-radius: 0; }
-.omni-row.on { color: #06200e; background: var(--m-accent); }
-.omni-art { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; background: rgba(255, 255, 255, .08); }
-.omni-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.omni-art .bi { position: static; }
-.omni-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.omni-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 750 15px/1.2 var(--m-font); }
-.omni-txt > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12.5px/1.2 var(--m-font); opacity: .7; }
-.omni-act { flex: none; display: flex; align-items: center; }
-.omni-act .mr-actions { display: flex; gap: 6px; margin: 0; }
-.omni-act .mr-actions > :not(:first-child) { display: none; }
-.omni-cat { align-self: flex-start; }
-.omni-empty { display: flex; flex-direction: column; gap: 8px; padding: 28px 0; color: rgba(255, 255, 255, .6); }
-.omni-empty b { font: 800 20px/1 var(--m-font); color: #fff; }
-.omni-empty span { font: 500 14px/1.3 var(--m-font); }
 
 /* ---------- «Все серверы»: добавить и раскрутить — в конце строки поиска ---------- */
 .srv2-own { display: inline-flex; gap: 8px; flex: none; }
 
-.omni-mark { color: var(--m-accent); background: none; }
-.omni-row.on .omni-mark { color: #06200e; text-decoration: underline; }
-.omni-wave { position: fixed; inset: 0; width: 100%; height: 100%; opacity: .55; filter: blur(10px); pointer-events: none; }
-.omni-col, .omni-x { position: relative; z-index: 1; }
-.omni-x { position: fixed; }
-/* Подсказки поиска (16.12.2026): «Возможно: …» выделено, «Искать везде» — тихая в конце. */
-.omni-suggest { flex-wrap: wrap; }
-.omni-chip.is-alt { color: #06200e; background: var(--m-accent); }
-.omni-chip.is-all { color: rgba(255, 255, 255, .8); background: rgba(255, 255, 255, .08); }
-.omni-chip.is-all:hover { color: #06200e; background: var(--m-accent); }

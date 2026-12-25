@@ -12,25 +12,29 @@ import { useShopPick } from '../../state/shopPick'
 import { lookSlotOf, useShopLook, type LookSlot } from '../../state/shopLook'
 import { useShopTab, type ItemSort } from '../../state/shopTab'
 import { WardrobeIcon, WardrobeSearch } from './WardrobeBar'
-import { CAT_OF, catAnchor, ITEM_CATEGORIES, type Cat } from './wardrobeLayout'
+import { catAnchor, ITEM_CATEGORIES, type Cat } from './wardrobeLayout'
 import { showToast } from '../../state/ui'
-import { EFFECTS_CHANGED, equipEffect, loadEffects, withWorn, type EffectCard, type EffectKind, type EffectShelf } from './effectsData'
+import { EFFECTS_CHANGED, equipEffect, loadEffects, withWorn, type EffectCard, type EffectShelf } from './effectsData'
 import { normRarity, rarityRank } from './rarity'
 import { recommend } from '../../lib/recommend'
 import { CardBtn, ShopItemCard } from './ShopItemCard'
 import { OwnBadge, SubBadge, useWorn, WearBtn } from './WearBtn'
 import { showPlus } from '../../state/plusFlow'
 import { usePlus } from '../../state/plus'
+import { useShopSale } from '../../state/shopSale'
+import { OffBadge } from './OffBadge'
 import { hasMillidaAccount } from '../../lib/api'
 import { showLogin } from '../../lib/session'
-import { chestOf, openChest } from './chestOnly'
+import { openChest } from './chestOnly'
 import { FxCanvas } from './fx/FxCanvas'
 import { CapeFace } from './CapeFace'
 import { FlatFigure } from '../character/FlatFigure'
 import { loadMojangCapes } from '../../lib/capeText'
 import '../../styles/pixel/rarity-ladder.css'
-import type { ItemRef, Rarity, ShopSource } from '../../lib/rubies'
+import type { ItemRef, Rarity, ShopDay, ShopSource } from '../../lib/rubies'
 import { buyWay } from './buyWay'
+import { entriesOf, type Entry, type Owned } from './catalogEntries'
+import { offerBases } from './showcase'
 import type { TodayActs } from './Today'
 import '../../styles/pixel/shop-items.css'
 
@@ -43,33 +47,6 @@ import '../../styles/pixel/shop-items.css'
 const TRY_SLOT: Partial<Record<Cat, LookSlot>> = { cape: 'cape', wings: 'wings', back: 'back', hat: 'hat', pet: 'pet', fx: 'aura' }
 /** Куда вещь встаёт при примерке: по месту на теле, а не по категории (плащ в слоте «Спина» надевается как спинной). */
 const trySlot = (e: { cat: Cat; name?: string; item?: { slot: string }; fx?: unknown }): LookSlot | undefined => (e.item ? lookSlotOf(e.item.slot, e.name) ?? TRY_SLOT[e.cat] : TRY_SLOT[e.cat])
-
-interface Entry {
-  id: string
-  /** Код для надевания и сравнения с надетым. */
-  base: string
-  cat: Cat
-  name: string
-  rarity: Rarity
-  price: number
-  owned: boolean
-  preview: string | null
-  released: string
-  /** Покупки за 30 дней (служба); нет поля — 0. */
-  sales: number
-  plus: boolean
-  newyear: boolean
-  item?: CosmeticItem
-  fx?: { kind: EffectKind; style: string }
-  /** Плащ из каталога Mojang или Millida: надевается отдельным путём, без модели. */
-  cape?: { id: string; url: string }
-  /** Только из ящиков (shop/chestOnly): код ящика вместо цены; '' — ящик не назван. */
-  chest?: string | null
-  /** Лавка подписки: какому тарифу продаётся. */
-  lavka?: 'PLUS' | 'DIAMOND'
-  /** Вещь подписки: чья она и до какого числа твоя; `ended` — подписка кончилась, вещь ушла. */
-  sub?: { tier: 'PLUS' | 'DIAMOND'; until?: string; ended?: boolean }
-}
 
 const SORTS: { id: ItemSort; name: () => string }[] = [
   { id: 'rec', name: () => t('Рекомендуем') },
@@ -153,8 +130,6 @@ function SortSelect({ sort, onSort }: { sort: ItemSort; onSort: (s: ItemSort) =>
   )
 }
 
-const NEWYEAR = /new.?year|winter|xmas|christmas|holiday/i
-
 /** Цена для сортировки: вещь из ящика дороже любой продажной («Цена ↑» — в конце, «Цена ↓» — в начале). */
 const cost = (e: Entry) => (e.chest != null ? Infinity : e.price)
 
@@ -215,10 +190,11 @@ const CatalogCard = memo(function CatalogCard({ e, index, on, worn, mine, locked
           <CardBtn track="shop_tile_buy" id={e.id} onClick={() => hand.buy(e)}>
             {locked ? <PxIcon name="lock" size={16} /> : <Ruby size={18} />}
             {e.price.toLocaleString(intlTag())}
+            {e.cut ? <s>{e.cut.was.toLocaleString(intlTag())}</s> : null}
           </CardBtn>
         )
       }
-      extra={e.sub?.until ? <SubBadge tier={e.sub.tier} until={e.sub.until} /> : worn || (e.owned && !mine) ? <OwnBadge worn={worn} /> : null}
+      extra={e.sub?.until ? <SubBadge tier={e.sub.tier} until={e.sub.until} /> : worn || (e.owned && !mine) ? <OwnBadge worn={worn} /> : e.cut ? <span className="ts-off"><OffBadge pct={e.cut.pct} /></span> : null}
     />
   )
 })
@@ -249,10 +225,19 @@ const lockedFor = (e: Entry, own: string | null | undefined) => !!e.lavka && own
 
 const chestFor = (code: string) => (hasMillidaAccount() ? openChest(code) : showLogin())
 
+/** Надет ли именно этот цвет: у вещи с цветами сверяется полный код. */
+const wornIs = (worn: ReadonlySet<string>, e: Entry) => worn.has(e.item?.baseId ? e.id : e.base)
+
+/** «Мои вещи» открываются с полученного последним. */
+const firstSort = (mine: boolean, bySales: boolean): ItemSort => (mine ? 'new' : bySales ? 'pop' : 'rec')
+
 /** `bySales` — новый порядок магазина: внутри разделов по продажам. Контрольной группе опыта остаётся «Рекомендуем». */
-export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySales?: boolean }) {
+export function ItemsCatalog({ acts, day, bySales = true }: { acts: TodayActs; day: ShopDay | null; bySales?: boolean }) {
   const t = useT()
-  const [items, setItems] = useState<Entry[] | null>(null)
+  const [got, setGot] = useState<{ items: CosmeticItem[]; own: Owned } | null>(null)
+  const offers = useMemo(() => offerBases(day), [day])
+  const items = useMemo(() => got && entriesOf(got.items, got.own, offers), [got, offers])
+  const sale = useShopSale()
   const [shelves, setShelves] = useState<EffectShelf[]>([])
   const [fxIn, setFxIn] = useState(false)
   const [capes, setCapes] = useState<MojangCape[]>([])
@@ -264,12 +249,12 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
   const setCounts = useShopTab((s) => s.setCounts)
   const q = useShopTab((s) => s.q)
   const setQ = useShopTab((s) => s.setQ)
-  const [sort, setSort] = useState<ItemSort>(mine || !bySales ? 'rec' : 'pop')
+  const [sort, setSort] = useState<ItemSort>(firstSort(mine, bySales))
   const [sel, setSel] = useState('')
   // Смена кнопки «Гардероба»: выбранная вещь прошлой ленты не тянется в панель (P2-1).
   useEffect(() => {
     setSel('')
-    setSort(mine || !bySales ? 'rec' : 'pop')
+    setSort(firstSort(mine, bySales))
     useShopLook.setState({ tried: {} })
     useShopPick.getState().set(null)
   }, [mine, bySales])
@@ -283,54 +268,13 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
       Promise.all([loadCosmeticCatalog(), loadCosmeticOwned().catch((): Awaited<ReturnType<typeof loadCosmeticOwned>> => ({ items: [] }))])
         .then(([cat0, own]) => {
           if (!alive) return
-          const owned = new Set(own.items)
-          const ended = new Set(own.ended)
-          const seen = new Set<string>()
-          const out: Entry[] = []
-          for (const c of cat0.items || []) {
-            const base = c.baseId ?? c.id
-            // Всё, что названо плащом, лежит в «Плащах», даже если слот «Спина» (QA-1 п.19).
-            const cc0 = CAT_OF[c.slot]
-            // Крылья по названию, даже если слот «Спина» (QA-2 N14), плащи — так же.
-            const cc = cc0 === 'back' && /плащ|накидк|мантия|\bcape\b|cloak/i.test(c.name) ? ('cape' as Cat) : cc0 === 'back' && /крыль|wings?\b/i.test(c.name) ? ('wings' as Cat) : cc0
-            if (!cc && import.meta.env.DEV && c.model && c.slot !== 'EFFECT' && c.slot !== 'BANNER') console.warn('[wardrobe] вещь без категории:', c.id, c.slot)
-            if (!cc || c.staffOnly || (!c.model && c.slot !== 'EMOTE') || seen.has(base)) continue
-            seen.add(base)
-            const have = (cat0.items || []).some((x) => (x.baseId ?? x.id) === base && owned.has(x.id)) || owned.has(base)
-            // Вещь с моделью, но без текстуры рисуется серой болванкой (плащи MILLIDA_*): в продаже её нет, у владельца — остаётся (как в службе, PR #507).
-            if (!c.texture && c.model && c.slot !== 'EMOTE' && c.slot !== 'EFFECT' && !have) {
-              if (import.meta.env.DEV) console.warn('[wardrobe] платная вещь без текстуры скрыта:', c.id, c.name)
-              continue
-            }
-            const free = c.channel === 'FREE' || c.access === 'FREE'
-            // Реликвия и «только из ящиков» не продаются: цены нет, вместо «Купить» — «Открыть сундук».
-            const chest = chestOf({ rarity: normRarity(c.rarity), caseOnly: c.caseOnly, caseCode: c.caseCode, channel: c.channel, access: c.access })
-            out.push({
-              id: c.id,
-              base,
-              cat: cc,
-              name: c.name,
-              rarity: normRarity(c.rarity) ?? 'COMMON',
-              price: free || chest !== null ? 0 : c.priceRubies ?? 0,
-              chest,
-              owned: have || free,
-              preview: c.preview ?? c.variants?.find((v) => v.preview)?.preview ?? null,
-              released: c.releasedAt ?? '',
-              sales: c.sold30d ?? c.sales30d ?? 0,
-              plus: /PLUS/i.test(c.access + ' ' + (c.channel ?? '')) || !!c.calendar,
-              newyear: (c.tags ?? []).some((x) => NEWYEAR.test(x)),
-              item: c,
-              lavka: c.subShop,
-              sub: c.subOnly && !free && (have ? !!own.until?.[base] : ended.has(base)) ? { tier: c.subOnly, until: own.until?.[base], ended: !have } : undefined,
-            })
-          }
-          setItems(out)
+          setGot({ items: cat0.items || [], own })
         })
         .catch(() => {
           if (!alive) return
           // Сеть моргнула: каталог не остаётся пустым навсегда (в ленте оставались одни эффекты) — три повтора, дальше «Не удалось загрузить».
           if (tries++ < 3) retry = setTimeout(() => void load(), 1500 * tries)
-          else setItems((was) => was ?? [])
+          else setGot((was) => was ?? { items: [], own: { items: [] } })
         })
     void load()
     void loadEffects().then((l) => alive && setShelves(l)).catch(() => {}).finally(() => alive && setFxIn(true))
@@ -344,7 +288,7 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
       window.removeEventListener('m-look-changed', again)
       window.removeEventListener(EFFECTS_CHANGED, fxAgain)
     }
-  }, [acts.balance])
+  }, [acts.balance, sale])
 
   // «Мои вещи»: плащи Mojang и Millida с аккаунта среди плащей; надетый плащ видно по текстуре.
   useEffect(() => {
@@ -363,19 +307,19 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
   const all = useMemo<Entry[]>(() => {
     const fx: Entry[] = shelves.flatMap((s) =>
       s.items.map((c: EffectCard) => ({
-        id: 'fx:' + c.code, base: c.code, cat: 'fx' as Cat, name: c.name, rarity: c.rarity, price: c.price || 0, owned: c.owned || !c.price, preview: null, released: '', sales: 0, plus: c.plus, newyear: false, fx: { kind: s.kind, style: c.style },
+        id: 'fx:' + c.code, base: c.code, cat: 'fx' as Cat, name: c.name, rarity: c.rarity, price: c.price || 0, owned: c.owned || !c.price, preview: null, released: '', got: 0, sales: 0, plus: c.plus, newyear: false, fx: { kind: s.kind, style: c.style, note: c.note, ownedNote: c.ownedNote },
       })),
     )
-    const cp: Entry[] = !mine || items === null ? [] : capes.map((c) => ({ id: 'cape:' + c.id, base: 'cape:' + c.id, cat: 'cape' as Cat, name: c.name, rarity: 'EPIC' as Rarity, price: 0, owned: true, preview: null, released: '', sales: 0, plus: false, newyear: false, cape: { id: c.id, url: c.url } }))
+    const cp: Entry[] = !mine || items === null ? [] : capes.map((c) => ({ id: 'cape:' + c.id, base: 'cape:' + c.id, cat: 'cape' as Cat, name: c.name, rarity: 'EPIC' as Rarity, price: 0, owned: true, preview: null, released: '', got: 0, sales: 0, plus: false, newyear: false, cape: { id: c.id, url: c.url } }))
     return [...(items ?? []), ...fx, ...cp]
   }, [items, shelves, capes, mine])
   const wornFx = useMemo(() => new Set(shelves.flatMap((s) => s.items.filter((i) => i.equipped).map((i) => 'fx:' + i.code))), [shelves])
-  const isWorn = useCallback((e: Entry) => (e.cape ? !!capeOn && capeOn === e.cape.url : e.fx ? wornFx.has(e.id) : worn.has(e.base)), [worn, wornFx, capeOn])
+  const isWorn = useCallback((e: Entry) => (e.cape ? !!capeOn && capeOn === e.cape.url : e.fx ? wornFx.has(e.id) : wornIs(worn, e)), [worn, wornFx, capeOn])
 
   // Магазин — только то, что продаётся; бесплатное (визуалы и т.п.) выдано всем и лежит в «Моих вещах» (владелец 18.12.2026).
   // Бесплатные визуальные эффекты в продаже не лежат: платными остаются только убийства и серии (владелец 18.12.2026).
   // «Мои вещи»: дубли убираются только по одному коду (seen по базе при загрузке); вещи с одним названием и разными кодами — разные покупки, различает плашка редкости.
-  const inSeg = useMemo(() => all.filter((e) => (mine ? e.owned || !!e.sub?.ended : (e.price > 0 || e.chest != null) && (!e.fx || /^FX_(KILL|STREAK)_/.test(e.base)))), [all, mine])
+  const inSeg = useMemo(() => all.filter((e) => (mine ? e.owned || !!e.sub?.ended : !e.also && (e.price > 0 || e.chest != null) && (!e.fx || /^FX_(KILL|STREAK)_/.test(e.base)))), [all, mine])
   const counts = useMemo(() => {
     const m: Partial<Record<Cat, number>> = {}
     for (const e of inSeg) m[e.cat] = (m[e.cat] ?? 0) + 1
@@ -390,7 +334,7 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
   // везёт к разделу, а не прячет остальные. Поиск и порядок действуют внутри каждого.
   const needle = q.trim().toLowerCase()
   const groups = useMemo(() => {
-    const fresh = (a: Entry, b: Entry) => b.released.localeCompare(a.released)
+    const fresh = (a: Entry, b: Entry) => (mine ? b.got - a.got : 0) || b.released.localeCompare(a.released)
     const pop = (a: Entry, b: Entry) => b.sales - a.sales || fresh(a, b)
     const order = (f: Entry[]) => {
       if (sort === 'rec') return recommend(f, { sales: (e) => e.sales, released: (e) => e.released, rank: (e) => rarityRank(e.rarity), epicRank: rarityRank('EPIC') })
@@ -401,7 +345,7 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
     // Эффекты убийства и серий — первыми в своём разделе: продаж по ним служба не считает, и за 35 частицами их не видно.
     const lead = (f: Entry[]) => (sort === 'rec' || sort === 'pop' ? [...f.filter((e) => e.fx), ...f.filter((e) => !e.fx)] : f)
     return ITEM_CATEGORIES.map((c) => ({ ...c, list: lead(order(inSeg.filter((e) => e.cat === c.id && (!needle || e.name.toLowerCase().includes(needle))))) }))
-  }, [inSeg, needle, sort])
+  }, [inSeg, needle, sort, mine])
   // Пока вещи едут, разделы витрины уже стоят скелетонами: к ним можно прыгнуть.
   const shown = groups.filter((g) => g.list.length || (!mine && !needle && (items === null || (g.id === 'fx' && !fxIn))))
 
@@ -424,7 +368,7 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
     showOn(e)
     // Нажатие ставит вещь в её слот примерочной под фигурой (крылья, за спиной, шапка, питомец, аура).
     const slot = e.fx && e.fx.kind !== 'aura' ? undefined : trySlot(e)
-    if (slot && (e.item || e.fx?.kind === 'aura')) useShopLook.getState().put({ slot, item: e.item ? ref(e.item) : { code: e.id, name: e.name, slot: 'AURA', rarity: e.rarity, preview: null }, price: e.price, owned: e.owned, fx: e.fx })
+    if (slot && (e.item || e.fx?.kind === 'aura')) useShopLook.getState().put({ slot, item: e.item ? ref(e.item) : { code: e.id, name: e.name, slot: 'AURA', rarity: e.rarity, preview: null }, price: e.price, was: e.cut?.was, owned: e.owned, fx: e.fx })
   }
 
   // «Мои вещи»: клик по своей вещи надевает её (можно несколько, разные места на теле), повторный клик снимает.
@@ -460,9 +404,7 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
     dressedFromWorn.current = true
     for (const e of items) {
       const slot = e.fx ? undefined : trySlot(e)
-      // Надетая расцветка лежит в списке как «КОД~цвет»: сверяем и по базе, и по расцветке.
-      const on = worn.has(e.base) || worn.has(e.id) || [...worn].some((w) => w.startsWith(e.base + '~'))
-      if (slot && e.item && on && !useShopLook.getState().tried[slot]) useShopLook.getState().put({ slot, item: ref(e.item), price: e.price, owned: true })
+      if (slot && e.item && wornIs(worn, e) && !useShopLook.getState().tried[slot]) useShopLook.getState().put({ slot, item: ref(e.item), price: e.price, owned: true })
     }
   }, [mine, items, worn])
 
@@ -488,8 +430,8 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
     const way = buyWay({ ...e, locked: lockedFor(e, tier) })
     if (way === 'sub') return showPlus(e.lavka!)
     if (way === 'chest') chestFor(e.chest!)
-    else if (way === 'effect') acts.onBuyFx({ code: e.base, style: e.fx!.style, kind: e.fx!.kind, name: t(e.name), rarity: e.rarity, price: e.price })
-    else if (way === 'item') acts.onBuy({ item: ref(e.item!), price: e.item!.priceRubies ?? 0, basePrice: e.item!.priceRubies ?? 0, discountPct: 0, owned: false, leavesAt: '' }, 'wardrobe' as ShopSource)
+    else if (way === 'effect') acts.onBuyFx({ code: e.base, style: e.fx!.style, kind: e.fx!.kind, name: t(e.name), rarity: e.rarity, price: e.price, note: e.fx!.note })
+    else if (way === 'item') acts.onBuy({ item: ref(e.item!), price: e.item!.priceRubies ?? 0, basePrice: e.cut?.was ?? e.item!.priceRubies ?? 0, discountPct: e.cut?.pct ?? 0, owned: false, leavesAt: '' }, 'wardrobe' as ShopSource)
   }
   const buy = (e: Entry) => {
     choose(e)
@@ -522,8 +464,10 @@ export function ItemsCatalog({ acts, bySales = true }: { acts: TodayActs; bySale
     setPick({
       id: picked.id,
       name: picked.name,
+      note: picked.owned ? (picked.fx?.ownedNote ?? picked.fx?.note) : picked.fx?.note,
       rarity: picked.rarity,
       price: picked.price,
+      was: picked.owned ? undefined : picked.cut?.was,
       owned: picked.owned,
       worn: pickWorn,
       busy: pickBusy,

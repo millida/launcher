@@ -2,13 +2,13 @@ import { describe, expect, test } from 'bun:test'
 import type { CaseOpenView, CaseReward, Rarity } from '../../../lib/rubies'
 import { RARITY_ORDER } from '../../shop/rarity'
 import { THEMES } from '../../daily/chestThemes'
-import { batchBeats, batchOf, fragPieces, gemCount, isBatch, knockColors, msToItem, planOf, rowOf, showOrder, stageRarity } from './plan'
+import { batchBeats, batchOf, fragPieces, gemCount, HAND, hitColors, isBatch, knockColors, msToItem, planOf, rowOf, showOrder, stageRarity } from './plan'
 
 const last = <T,>(list: readonly T[]): T => list[list.length - 1]!
 
 const item = (rarity: Rarity, more: Partial<CaseReward> = {}): CaseReward => ({ kind: 'item', item: { code: rarity, name: rarity, slot: 'HAT', rarity, preview: null }, ...more })
-/** Самый долгий из сундуков: у каждого своё появление. */
-const full = (r: CaseReward) => Math.max(...[undefined, ...THEMES].map((theme) => msToItem(planOf(r, { first: true, theme }))))
+/** Самый долгий из сундуков, что открываются сами: у каждого своё появление. */
+const full = (r: CaseReward) => Math.max(...[undefined, ...THEMES.filter((t) => !HAND.has(t))].map((theme) => msToItem(planOf(r, { first: true, theme }))))
 
 describe('сценарий открытия', () => {
   test('обычная вещь — не дольше полутора секунд от нажатия', () => {
@@ -43,6 +43,40 @@ describe('сценарий открытия', () => {
     expect(stageRarity(item('MYTHIC', { dup: true }))).toBe('RARE')
     expect(stageRarity(item('LEGENDARY', { kind: 'fragments', frag: { have: 2, need: 10 } }))).toBe('UNCOMMON')
     expect(stageRarity(item('LEGENDARY', { kind: 'fragments', frag: { have: 10, need: 10, done: true } }))).toBe('EPIC')
+  })
+})
+
+describe('сундук, который разбивает игрок', () => {
+  const hand = (rarity: Rarity, more = {}) => planOf(item(rarity), { first: true, theme: 'mythic', ...more })
+  test('три удара; четвёртый — только у легендарной и выше', () => {
+    expect(RARITY_ORDER.map((r) => hand(r).knocks.length)).toEqual([3, 3, 3, 3, 4, 4, 4])
+    expect(hand('RELIC', { short: true }).knocks).toHaveLength(1)
+  })
+  test('цвет удара никогда не обещает больше, чем внутри, и на последнем называет редкость', () => {
+    for (const r of RARITY_ORDER)
+      for (const luck of [0, 0.2, 0.39, 0.4, 0.6, 0.73, 0.99]) {
+        const ranks = hitColors(r, r === 'COMMON' ? 3 : 4, luck).map((x) => RARITY_ORDER.indexOf(x))
+        expect(last(ranks)).toBe(RARITY_ORDER.indexOf(r))
+        ranks.forEach((k, i) => i && expect(k).toBeGreaterThanOrEqual(ranks[i - 1]!))
+      }
+    // До последнего удара он занижает — иначе ждать нечего.
+    expect(hitColors('MYTHIC', 4, 0.5)[2]).not.toBe('MYTHIC')
+    expect(hitColors('MYTHIC', 4, 0.9)[2]).toBe('EPIC')
+  })
+  test('обычная вещь — меньше секунды после последнего удара, Реликвия — событие', () => {
+    const after = (r: Rarity) => {
+      const p = hand(r)
+      return msToItem(p) - p.arrive - p.knocks.slice(0, -1).reduce((a, k) => a + k.ms, 0)
+    }
+    expect(after('COMMON')).toBeLessThan(1000)
+    expect(after('RELIC')).toBeGreaterThan(2500)
+    expect(after('RELIC')).toBeLessThan(4200)
+  })
+  test('героя ждёт только мифическая и Реликвия, и только главной наградой', () => {
+    expect(RARITY_ORDER.filter((r) => hand(r).worn)).toEqual(['MYTHIC', 'RELIC'])
+    expect(hand('MYTHIC', { short: true }).worn).toBe(false)
+    expect(planOf(item('MYTHIC', { dup: true }), { theme: 'mythic' }).worn).toBe(false)
+    expect(planOf(item('MYTHIC'), { theme: 'flame' }).hand).toBe(false)
   })
 })
 

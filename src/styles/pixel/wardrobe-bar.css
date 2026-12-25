@@ -1,6 +1,6 @@
 /* Разделы одной строкой (владелец 23.12.2026): кнопки полного размера, ничего не ужимается. Не влезло — строка листается
    вбок (колесо, тачпад, перетаскивание, стрелки; WardrobeBar), влезло — стоит слева подряд. Зелёная ровно одна: раздел сейчас. */
-.wd-bar { position: relative; width: fit-content; max-width: 100%; height: 50px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); pointer-events: auto; }
+.wd-bar { position: relative; width: 100%; height: 50px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); pointer-events: auto; }
 .wd-bar > .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: color-mix(in srgb, var(--m-fg) 16%, transparent); z-index: 2; }
 .wd-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; height: 100%; padding: 0 8px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; user-select: none; -webkit-user-select: none; }
 .wd-chips::-webkit-scrollbar { display: none; }
@@ -27,8 +27,8 @@
   .wd-edge:hover > span { background: var(--m-accent); color: var(--px-on-accent); }
 }
 
-/* Полоса стоит под верхним рядом на любой прокрутке, раздел встаёт сразу под ней (владелец 23.12.2026). Лента срезается
-   в 12 px под полосой маской прокрутки (19-v8-shop.css), поэтому вокруг полосы виден фон окна, а не карточки. */
+/* Полоса стоит под верхним рядом на любой прокрутке, раздел встаёт сразу под ней (владелец 23.12.2026). Она на всю ширину:
+   лента уходит под неё, срез спрятан за полосой (19-v8-shop.css). */
 .v8-shop-main { --wd-under: calc(var(--tb-float, 56px) + 62px); }
 /* Полоса — на всю ширину окна, над лентой и над фигурой: так помещаются все разделы. Место и ширину даёт пустой .wd-slot
    в ленте (WardrobeBar.tsx ставит их полосе), сама полоса стоит рядом с верхней строкой, вне прокрутки. */

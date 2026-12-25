@@ -31,6 +31,7 @@ export class Clock {
   dt = 0
   private slowMs = 0
   private slowK = 1
+  private slowTail = 0
   /** Шаги этого кадра: доигранный зовёт следующий, поэтому список снимается заранее — в один и тот же массив. */
   private readonly turn: (Tween | null)[] = []
   private tweens = new Set<Tween>()
@@ -48,11 +49,12 @@ export class Clock {
     return this.frozen > 0
   }
 
-  /** Замедление на миг после удара: `ms` настоящего времени сцена идёт в `rate` раза медленнее. */
-  slow(rate: number, ms: number) {
+  /** Замедление на миг после удара: `ms` настоящего времени сцена идёт в `rate` раза медленнее. За последние `tail` мс ход возвращается к обычному. */
+  slow(rate: number, ms: number, tail = 0) {
     if (this.rushing || !ms) return
     this.slowK = rate
     this.slowMs = ms
+    this.slowTail = tail
   }
 
   tick(realMs: number) {
@@ -67,8 +69,9 @@ export class Clock {
     }
     if (this.slowMs > 0) {
       const eat = Math.min(this.slowMs, ms)
+      const back = this.slowTail ? Math.max(0, 1 - this.slowMs / this.slowTail) : 0
       this.slowMs -= eat
-      ms -= eat * (1 - this.slowK)
+      ms -= eat * (1 - this.slowK) * (1 - back * back)
     }
     this.now += ms
     this.dt = ms
@@ -137,4 +140,16 @@ export class Clock {
     this.dead = true
     this.tweens.clear()
   }
+}
+
+/** Сколько настоящих миллисекунд займут `ms` времени сцены, если она начинается с замедления `slow(rate, slowMs, tail)`. */
+export function stretch(ms: number, rate: number, slowMs: number, tail = 0): number {
+  let real = 0
+  let left = slowMs
+  for (let at = 0; at < ms; real++) {
+    const back = left > 0 && tail ? Math.max(0, 1 - left / tail) : 0
+    at += left > 0 ? 1 - (1 - rate) * (1 - back * back) : 1
+    left--
+  }
+  return real
 }

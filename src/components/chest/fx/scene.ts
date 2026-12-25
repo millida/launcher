@@ -23,14 +23,17 @@ import { noteContextCreated, noteContextLost } from '../../../lib/gpuLite'
 import { onRenderGate, renderLive } from '../../../lib/renderGate'
 import { chestModel, themeModel } from '../../daily/chestModels'
 import type { Theme as ThemeId } from '../../daily/chestThemes'
-import { playCase, type CaseSound } from '../caseSound'
+import { playCase, type CaseSound, type Hand } from '../caseSound'
+import { Bank, CHORD_LEAD, loadBank } from './bank'
 import { Body } from './body'
 import { Bolts } from './bolts'
-import { Clock, inOut, inQuad, linear, outBack, outCubic, type Ease } from './clock'
+import { Chains } from './chains'
+import { Clock, inOut, inQuad, linear, outBack, outCubic, stretch, type Ease } from './clock'
+import { Cracks } from './cracks'
 import { Props, Swarm } from './cubes'
 import { giftSteps, forceOf, type DropHooks, type DropInput, type Look } from './gift'
-import { loadItem3D, voxItem, type Item3D } from './item3d'
-import { batchBeats, BOLT_MS, fragPieces, FRAG_STEP_MS, gemCount, SLOW_RATE, stageRarity, showOf, type Place, type Plan } from './plan'
+import { loadItem3D, loadWorn, voxItem, type Item3D, type Worn } from './item3d'
+import { AUTO_MS, batchBeats, BOLT_MS, fragPieces, FRAG_STEP_MS, gemCount, HAND, SLOW_RATE, stageRarity, showOf, type Place, type Plan } from './plan'
 import { patternOf, Room, EYE } from './room'
 import { actsOf, THEME, type Kit, type Pose } from './themes'
 import { blockVox, pixelTexture, rubyVox, shadedCube, shardVox, voxGeometry } from './voxels'
@@ -54,6 +57,12 @@ const SWAY = 0.09
 /** Доля полёта, на которой вещь уже видно целиком: имя называем здесь, а не когда она замерла. */
 const NEAR = 0.65
 const HERO_SIZE = 19.5
+/** Рост героя, который ловит вещь: вдвое выше сундука, как в игре. */
+const WORN_SIZE = 29
+/** Кадр удара: сцена вспыхивает чёрным по белому, следом белым по чёрному. Одна вспышка, не мигание. */
+const IMPACT_MS = 84
+/** Сколько взрыв летит до замедления. */
+const BLAST_MS = 110
 /** Свет редкости. У Реликвии заливка тёмная — светит она фиолетом, а искрит золотом. */
 const LIGHT: Record<Rarity, Look> = {
   COMMON: { tone: '#c3c9d1', spark: ['#eef1f5', '#9da3aa', '#6d737b'], beam: ['#dfe4ea', '#c3c9d1'] },
@@ -88,6 +97,12 @@ export interface Hooks {
   onCrumble?: () => void
   /** Вещь видна в цвете: можно показывать имя. */
   onSeen?: () => void
+  /** Сундук ждёт удара игрока; false — бить больше не нужно. */
+  onTurn?: (on: boolean) => void
+  /** Рубины и осколки, что лежали вместе с вещью: 0…1 суммы. */
+  onCoins?: (k: number) => void
+  /** Герой надел вещь; true — она широкая, подписи нужно подвинуться. */
+  onWorn?: (wide: boolean) => void
 }
 
 export interface ShowInput {
@@ -95,6 +110,10 @@ export interface ShowInput {
   plan: Plan
   item: Promise<Item3D | null>
   back?: number
+  /** Валюта того же ящика: высыпается вместе с главной вещью. */
+  coins?: CaseReward[]
+  /** Герой, на котором эта вещь надета: он её ловит. */
+  worn?: Promise<Worn | null>
 }
 
 export interface CellInput {
@@ -134,6 +153,8 @@ export interface Opening {
   lineup(row: Place[], rewardOf: (i: number) => CaseReward): Promise<void>
   batch(cells: CellInput[], plan: Plan, repeat: boolean, onOpen: (i: number) => void, onStar: (on: boolean) => void): Promise<void>
   rush(until: Promise<unknown>): Promise<void>
+  /** Удар игрока в точку окна, px; без точки — по середине. false — бить некого. */
+  hit(x?: number, y?: number): boolean
   /** Где на экране подпись вещи в ряду или клетке. */
   place(i: number): Spot
   /** Насколько вещь сдвинута от середины окна под подпись: доля ширины влево, доля высоты вверх. */
@@ -195,7 +216,10 @@ export function createOpening(canvas: HTMLCanvasElement, opts: SceneOptions): Op
   let seed = 7
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
   const timers: number[] = []
+  const bank = opts.theme && HAND.has(opts.theme) && !opts.calm && !opts.bare ? new Bank() : null
   const sound = (s: CaseSound) => !clock.hurry && !opts.calm && playCase(s, timers)
+  /** Слои своего сундука; у остальных этих шагов нет. */
+  const layer = (s: Hand) => void (clock.hurry || bank?.cue(s))
 
   const scene = new Scene()
   const camera = new PerspectiveCamera(FOV, 1, 1, 500)
@@ -228,19 +252,25 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   const { root: chest, shadow } = body
   scene.add(chest, shadow)
   const bolts = new Bolts(scene, clock, rnd)
+  /** Сундук разбивает сам игрок: цепи, трещины и чёрно-белый кадр удара есть только у него. */
+  const hand = !!opts.theme && HAND.has(opts.theme) && !opts.calm && !opts.bare
+  const chains = hand ? new Chains() : null
+  const cracks = hand ? new Cracks(body.rig.root) : null
+  if (chains) scene.add(chains.mesh)
+  if (cracks) scene.add(cracks.rays)
 
   /* ── Кубики и камни ── */
   const bits = new Swarm(shadedCube(), cubes, 340, rnd)
   const air = new Props(260, shadedCube(), cubes)
   scene.add(bits.mesh, air.mesh)
-  let gems: Swarm | null = null
+  const gems: Swarm[] = []
 
   /* ── Блоки ×10 ── */
   let mystery: { geo: BoxGeometry; map: Texture; mats: MeshBasicMaterial[]; cubes: Mesh[] } | null = null
 
   /* ── Состояние кадра ── */
   const st: Pose = { x: 0, y: 0, z: 0, squash: 1, roll: 0, turn: 0, lid: 0, slit: 0, jitter: 0, lamp: 0, lidUp: 0, lidBack: 0, lidTurn: 0, lidRoll: 0, lidOff: 0, gone: 0, heat: 1, key: theme?.key ?? 1 }
-  const cam = { pos: new Vector3(0, 21, 74), look: new Vector3(0, 11, 0), side: 0, punch: 0 }
+  const cam = { pos: new Vector3(0, 21, 74), look: new Vector3(0, 11, 0), side: 0, punch: 0, roll: 0, orbit: 0, push: 0 }
   const shift = { x: 0, y: 0 }
   /** Подарок и награда стоят посередине: тихое место у них своё, размер окна его не трогает. */
   let centred = false
@@ -261,6 +291,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     room.slitTone.copy(hot).lerp(c, 0.6)
     lamp.color.copy(c)
     body.tone(c, hot)
+    cracks?.tone.copy(c)
     heatTone.copy(room.slitTone)
   }
   /** Серый свет обычной вещи у своего сундука подкрашен темой: комната не гаснет в разгар огня. */
@@ -286,13 +317,16 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     giftRow: { pos: new Vector3(0, 30, 116), look: new Vector3(0, 3, 8) },
     giftGrid: { pos: new Vector3(0, 28, 136), look: new Vector3(0, 14, 14) },
     row: { pos: new Vector3(0, 30, 112), look: new Vector3(0, 11, 8) },
+    hang: { pos: new Vector3(0, 19, 78), look: new Vector3(0, 14.5, 0) },
+    boom: { pos: new Vector3(0, 15, 86), look: new Vector3(0, 19, 0) },
+    worn: { pos: new Vector3(0, 19, 74), look: new Vector3(0, 15.5, 0) },
     grid: { pos: new Vector3(0, 26, 122), look: new Vector3(0, 21, 14) },
   }
   const move = (to: keyof typeof FRAMES, ms: number, ease = inOut) => {
     const a = cam.pos.clone()
     const b = cam.look.clone()
     const s = cam.side
-    const side = to === 'hero' ? 1 : 0
+    const side = to === 'hero' || to === 'worn' ? 1 : 0
     void roomTo('quiet', to === 'gift' || to === 'row' ? 1 : side, ms)
     return clock.tween(
       ms,
@@ -326,7 +360,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
 
   /* ── Шаги ── */
   const kit: Kit = {
-    clock, room, st, bits, air, rnd, shake, punch, sound, num, roomTo,
+    clock, room, st, bits, air, rnd, shake, punch, sound, layer, num, roomTo,
     skin: body.skin,
     bone: (name) => body.rig.bone(name),
     flare: (size, c, y = 11) => bolts.flare(size, c, 0, y, 9),
@@ -336,13 +370,148 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     bolt: (c) => bolts.strike(c),
     boltOff: () => bolts.strikeOff(),
     beam: (l, w) => (l ? lightBeam(l, 0, -3, w) : void (bolts.beam.visible = false)),
+    chains, cracks, cam,
+    hit: (to, c, power, thin) => bolts.hit(to, c, power, thin),
   }
   const acts = actsOf(opts.theme, kit)
 
   async function arrive(ms: number) {
     if (opts.calm || ms <= 0) return
+    // Первое открытие за сеанс: звук падения раскодирован раньше самого падения.
+    if (bank) await Promise.race([loadBank(), new Promise((ok) => window.setTimeout(ok, 400))])
+    if (dead) return
     chest.visible = true
+    if (hand) {
+      cam.pos.copy(FRAMES.chest.pos)
+      void clock.wait(ms * 0.5).then(() => move('hang', ms * 0.5))
+      gate.open = true
+    }
     await acts.arrive(ms)
+  }
+
+  /* ── Удары игрока ── */
+  /** Ударил раньше, чем сундук готов, — удар не пропадает, но больше двух впрок не копим. */
+  const gate = { open: false, queue: [] as (Vector3 | null)[], ask: null as (() => void) | null }
+  const ray = new Vector3()
+  function aimAt(x: number, y: number): Vector3 {
+    camera.updateMatrixWorld()
+    ray.set((x / size.w) * 2 - 1, 1 - (y / size.h) * 2, 0.5).unproject(camera).sub(camera.position)
+    const k = (8 - camera.position.z) / Math.min(-0.001, ray.z)
+    const wx = camera.position.x + ray.x * k
+    const wy = camera.position.y + ray.y * k
+    // Мимо сундука не промахнуться: молния бьёт в ближайшее к курсору место на нём.
+    return new Vector3(Math.max(st.x - 6.5, Math.min(st.x + 6.5, wx)), Math.max(st.y + 3, Math.min(st.y + 15, wy)), 8)
+  }
+  function hit(x?: number, y?: number): boolean {
+    if (!gate.open) return false
+    if (gate.queue.length < 2) gate.queue.push(x === undefined || y === undefined ? null : aimAt(x, y))
+    gate.ask?.()
+    return true
+  }
+  async function nextHit(i: number, hooks: Hooks): Promise<Vector3 | undefined> {
+    if (!gate.queue.length && !clock.hurry) {
+      hooks.onTurn?.(true)
+      await Promise.race([new Promise<void>((ok) => (gate.ask = ok)), clock.wait(AUTO_MS[Math.min(i, AUTO_MS.length - 1)]!)])
+      gate.ask = null
+    }
+    return gate.queue.shift() ?? undefined
+  }
+
+  /** Сундук, который разбивает игрок: удары, тишина, падение и взрыв. */
+  async function smash(plan: Plan, rarity: Rarity, light: Look, hooks: Hooks, coins: CaseReward[]) {
+    const c = col(light.tone)
+    const rank = rarityRank(rarity)
+    const n = plan.knocks.length
+    gate.open = true
+    for (let i = 0; i < n; i++) {
+      const p = await nextHit(i, hooks)
+      if (i === n - 1) {
+        gate.open = false
+        gate.queue.length = 0
+        hooks.onTurn?.(false)
+      }
+      await acts.knock(plan.knocks[i]!.rarity, plan.knocks[i]!.ms, i, n, p)
+    }
+    if (plan.hush) {
+      const cs = light.spark.map(col)
+      for (let i = 0; i < rank * 9; i++) {
+        const a = rnd() * Math.PI * 2
+        const far = 24 + rnd() * 26
+        bits.send(new Vector3(Math.cos(a) * far, 6 + rnd() * 30, Math.sin(a) * far * 0.6), new Vector3(0, 20, 0), plan.hush * (0.5 + rnd() * 0.5), 0.7 + rnd() * 0.8, cs[i % cs.length]!)
+      }
+    }
+    const before = clock.mark()
+    await acts.charge(plan.hush, plan.squash, rank, false)
+    clock.finishSince(before)
+    st.jitter = 0
+    st.squash = 1.2
+    st.lid = 0.85
+    st.slit = 1.9
+    st.key = theme?.key ?? 1
+    lookTo(light)
+    room.level = 0.7
+    room.glow = 0.5
+    room.pattern = patternOf(rarity)
+    room.wave(c, clock.now, 5 + rank, 0.17, 20, 1000)
+    if (rank >= rarityRank('EPIC')) room.wave(col(light.beam[0]), clock.now + 130, 4 + rank, 0.17, 9, 1000)
+    layer({ t: 'boom', rank })
+    bits.emit({ n: plan.cubes, at: new Vector3(0, 10, 1), around: 6, side: 110 + rank * 24, up: 130 + rank * 20, drag: 3, g: 130, colors: light.spark.map(col), size: [0.5, 1.4 + rank * 0.1], life: [700, 1600] })
+    acts.strike(rank, c)
+    if (rank >= rarityRank('EPIC')) impact = IMPACT_MS
+    if (cracks) cracks.ray = 1.7
+    // Кадр удара застаёт обломки уже в полёте.
+    bits.update(30, clock.now)
+    clock.freeze(plan.stop)
+    await clock.wait(1)
+    st.heat = 1
+    if (cracks) cracks.ray = 0
+    shake(plan.shake, 280 + rank * 40)
+    void move('boom', BLAST_MS + 20, outCubic)
+    punch(0.03 + rank * 0.012)
+    if (rank >= rarityRank('LEGENDARY')) {
+      // Время почти встало, а камера летит вокруг обломков.
+      const way = rnd() > 0.5 ? 1 : -1
+      cam.orbit = -0.3 * way
+      cam.roll = 0.06 * way
+      void clock.tween(plan.fly + plan.shade * 0.5, (k) => (cam.orbit = -0.3 * way + 0.42 * way * k), outCubic).then(() => {
+        const from = cam.orbit
+        void clock.tween(420, (k) => (cam.orbit = from * (1 - k)), inOut)
+      })
+    }
+    void num('lid', LID_OPEN, 300, outBack(1.9))
+    void num('squash', 1, 380, outBack(3.4))
+    room.level = 1
+    room.glow = 1.1
+    if (!plan.shade) {
+      void roomTo('show', 1, 260)
+      void roomTo('glow', 0.6, 900)
+    }
+    void num('slit', 0.75, 700)
+    void num('lamp', 1, 120)
+    opening = clock.mark()
+    acts.open(rank, c)
+    if (plan.beam) lightBeam(light, st.gone ? 0 : 8, -3, 1.3)
+    if (coins.length) {
+      coins.forEach((r) => spill(r, new Vector3(0, 10, 2), false))
+      void clock.tween(900, (k) => hooks.onCoins?.(k), outCubic, 200)
+    }
+    opened = true
+    // Взрыв успевает раскрыться на полном ходу, и только потом время вязнет: замерзают обломки в воздухе, а не куча.
+    if (plan.slow) {
+      await clock.wait(BLAST_MS)
+      const rate = rank >= rarityRank('LEGENDARY') ? 0.13 : SLOW_RATE
+      clock.slow(rate, plan.slow, plan.slow * 0.45)
+      if (plan.shade) {
+        // Время вязнет — комната тонет в темноте: видно обломки и чёрную тень вещи на лучах, а не узор стены.
+        room.level = 0.42
+        room.groundLit = 0.3
+        room.show = 0
+        room.glow = 0.5
+        if (cracks) cracks.ray = 0.3
+        void clock.tween(plan.fly, (k) => cracks && (cracks.ray = 0.3 + 0.75 * k), outCubic)
+      }
+      if (plan.shade) layer({ t: 'rise', rarity, ms: stretch(plan.fly + plan.shade - CHORD_LEAD[rarity], rate, plan.slow, plan.slow * 0.45) })
+    }
   }
 
   /** Что шло, когда сундук открылся: по этой отметке доигрывается его открытие. */
@@ -464,10 +633,13 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     bolts.narrow()
   }
 
-  async function show({ r, plan, item, back }: ShowInput, hooks: Hooks) {
+  async function show({ r, plan, item, back, coins = [], worn }: ShowInput, hooks: Hooks) {
     const rarity = stageRarity(r)
     const kind = showOf(r)
-    if (opts.calm) return still(r, rarity, item, back, hooks)
+    if (opts.calm) {
+      hooks.onCoins?.(1)
+      return still(r, rarity, item, back, hooks)
+    }
     if (opened) await reload(plan)
     const waiting = rattle(item)
     const got = await item
@@ -475,7 +647,14 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     if (dead) return
     // Шейдер и текстура вещи готовятся, пока сундук ещё закрыт: рывок в полёте был бы заметен.
     warm(got)
-    await burst(plan, rarity, kind === 'gem' ? gemLook(r) : LIGHT[rarity])
+    const wearer = plan.worn && worn ? await worn : null
+    // Звук раскодирован до первого удара; не успел за секунду — открываем без него.
+    if (bank) await Promise.race([loadBank(), new Promise((ok) => window.setTimeout(ok, 1000))])
+    if (dead) return wearer?.item.dispose()
+    warm(wearer?.item ?? null)
+    const glowing = kind === 'gem' ? gemLook(r) : LIGHT[rarity]
+    if (plan.hand) await smash(plan, rarity, glowing, hooks, coins)
+    else await burst(plan, rarity, glowing)
     if (kind === 'gem') return gemShow(r, hooks)
     const at3d = got ?? plain(r.item!.rarity)
     hero = hold(at3d, HERO_SIZE)
@@ -486,22 +665,91 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
       // Тень Реликвии — золотая: чёрную на обсидиане не видно.
       cells.shade.value.set(rarity === 'RELIC' ? '#ffd36a' : '#07080c')
       await fly(hero, plan.fly)
+      void clock.wait(Math.max(0, plan.shade - CHORD_LEAD[rarity])).then(() => layer({ t: 'chord', rarity }))
       await light(hero, plan.shade)
       const l = LIGHT[rarity]
       room.wave(col(l.beam[0]), clock.now, 7, 0.17, 10, 1000)
       bits.emit({ n: 44, at: hero.holder.position, around: 8, tall: 12, side: 96, up: 44, g: 90, colors: l.spark.map(col), size: [0.7, 1.7], life: [700, 1400] })
-      sound({ t: 'reveal', kind: 'item', rarity })
+      if (plan.hand) {
+        // Вещь в цвете — комната вспыхивает вместе с аккордом, лучи отступают.
+        void roomTo('level', 1, 120)
+        void roomTo('show', 1, 160)
+        void roomTo('groundLit', 0.8, 160)
+        const from = cracks?.ray ?? 0
+        void clock.tween(700, (k) => cracks && (cracks.ray = from * (1 - k)), inOut, 260)
+        bolts.flare(52, col(l.beam[0]), hero.holder.position.x, HERO_Y, 9)
+      } else sound({ t: 'reveal', kind: 'item', rarity })
       clock.freeze(70)
       shake(plan.shake * 0.7, 260)
       hooks.onSeen?.()
       const h = hero
       await clock.tween(240, (k) => h.holder.scale.setScalar(HERO_SIZE * (1 + 0.16 * Math.sin(k * Math.PI))))
+      if (wearer) await catchIt(h, wearer, l, hooks)
     } else {
-      sound({ t: 'reveal', kind: 'item', rarity })
-      await fly(hero, plan.fly, kind === 'item' ? hooks.onSeen : undefined)
+      if (!plan.hand) sound({ t: 'reveal', kind: 'item', rarity })
+      let rung = !plan.hand
+      const near = () => {
+        if (!rung) layer({ t: 'chord', rarity })
+        rung = true
+        if (kind === 'item') hooks.onSeen?.()
+      }
+      await fly(hero, plan.fly, near)
     }
     if (kind === 'dup') return crumble(hero, back ?? 0, hooks)
     hooks.onSeen?.()
+  }
+
+  /** Герой выпрыгивает к вещи, ловит её обеими руками и приземляется уже в ней. */
+  async function catchIt(h: ShelfItem, w: Worn, l: Look, hooks: Hooks) {
+    await clock.wait(320)
+    // Широкие крылья не заходят под подпись: герой мельче и стоит левее.
+    const size = Math.max(17.5, Math.min(WORN_SIZE, 20 / Math.max(0.1, w.wide), 31 / (w.item.tall / 2 + w.high)))
+    const aside = 1 + 0.6 * Math.max(0, Math.min(1, (w.wide * size - 12) / 8))
+    const man = hold(w.item, size)
+    const p = man.holder.position
+    const half = (w.item.tall * size) / 2
+    const top = HERO_Y - half - 3
+    w.arms(1)
+    man.spin = 0.9
+    layer({ t: 'jump' })
+    bolts.narrow()
+    // Прыжок сбоку, из-за края окна.
+    await clock.tween(360, (k) => {
+      p.set(-52 * (1 - k), half + (top - half) * Math.sin((k * Math.PI) / 2) , 14 - 4 * k)
+      man.spin = 0.9 * (1 - k)
+    }, linear)
+    // Поймал: вещь с хлопком становится надетой.
+    drop(h)
+    w.wear(true)
+    hero = man
+    hooks.onWorn?.(w.wide * size > 17)
+    layer({ t: 'grab' })
+    bolts.flare(46, col(l.beam[0]), p.x, HERO_Y - 2, 14)
+    room.wave(col(l.beam[0]), clock.now, 6, 0.17, 10, 900)
+    bits.emit({ n: 40, at: new Vector3(0, HERO_Y - 2, 10), around: 6, tall: 8, side: 84, up: 40, g: 110, colors: l.spark.map(col), size: [0.6, 1.5], life: [500, 1100] })
+    clock.freeze(80)
+    await clock.wait(1)
+    void move('worn', 420, outCubic)
+    const side0 = cam.side
+    void clock.tween(420, (k) => (cam.side = side0 + (aside - side0) * k), outCubic)
+    void roomTo('groundLit', 1.4, 200)
+    await clock.tween(230, (k) => (p.y = top + (half - top) * k), inQuad)
+    // Приземление на том месте, где стоял сундук.
+    layer({ t: 'thud' })
+    shake(1.5, 260)
+    room.wave(col(l.tone), clock.now, 7, 0.17, 16, 900)
+    bits.emit({ n: 30, at: new Vector3(0, 1, 10), around: 6, side: 70, up: 26, g: 90, colors: [col('#8d93ad'), col('#6d7390'), col(l.beam[0])], size: [0.8, 2], life: [360, 760] })
+    clock.freeze(40)
+    const { scale } = man.holder
+    await clock.tween(300, (k) => {
+      const q = 0.8 + 0.2 * outBack(3)(k)
+      scale.set(size * (1 + (1 - q) * 0.5), size * q, size)
+      p.y = half * q
+      w.arms(1 - k * 0.45)
+    }, linear)
+    scale.setScalar(size)
+    p.y = half
+    void clock.tween(420, (k) => w.arms(0.55 * (1 - k)), inOut, 620)
   }
 
   /** Ответ пришёл, а модель ещё едет: сундук подрагивает, а не стоит столбом. */
@@ -577,19 +825,19 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   const gemItem = (r: CaseReward) => voxItem(r.kind === 'rubies' ? rubyVox() : shardVox(), r.kind === 'rubies' ? 0.42 : 0.16)
 
   /** Мелкие камни высыпаются и ложатся на пол. */
-  function spill(r: CaseReward, at: Vector3) {
+  function spill(r: CaseReward, at: Vector3, alone = true) {
     const ruby = r.kind === 'rubies'
-    dropGems()
+    if (alone) dropGems()
     const small = voxGeometry(ruby ? rubyVox([0, 1, 2, 3, 3, 2], false) : shardVox(true), 0.15)
-    gems = new Swarm(small, new MeshBasicMaterial({ vertexColors: true }), 30, rnd, 0.45)
-    scene.add(gems.mesh)
+    const swarm = new Swarm(small, new MeshBasicMaterial({ vertexColors: true }), 30, rnd, 0.45)
+    gems.push(swarm)
+    scene.add(swarm.mesh)
     const n = gemCount(r.amount ?? 0)
-    const swarm = gems
     const white = [new Color(1, 1, 1)]
     void (async () => {
       for (let i = 0; i < n && !dead; i++) {
         swarm.emit({ n: 1, at, around: 3, side: 38, up: 96, g: 190, size: [3.2, 4.2], life: [9999, 9999], colors: white, stay: true, upright: true })
-        if (i % 3 === 0) sound({ t: 'coin', i: i / 3 })
+        if (i % 3 === 0) bank ? layer({ t: 'gem' }) : sound({ t: 'coin', i: i / 3 })
         await clock.wait(34)
       }
     })()
@@ -607,10 +855,11 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   }
 
   function dropGems() {
-    if (!gems) return
-    scene.remove(gems.mesh)
-    gems.dispose()
-    gems = null
+    for (const g of gems) {
+      scene.remove(g.mesh)
+      g.dispose()
+    }
+    gems.length = 0
   }
 
   /** Вещь-тень поднимается, недостающие куски прилетают из сундука и встают на места. */
@@ -723,7 +972,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   async function shelve(slot: number) {
     const s = hero
     hero = null
-    gems?.sweep()
+    gems.forEach((g) => g.sweep())
     bolts.beam.visible = false
     if (s) {
       shelf.set(slot, s)
@@ -756,8 +1005,8 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   }
 
   /* ── ×10 ── */
-  const dim = (to: number, ms: number) => {
-    const all = [...shelf.values()].map((s) => s.item.cells.dim)
+  const dim = (to: number, ms: number, but?: ShelfItem) => {
+    const all = [...shelf.values()].filter((s) => s !== but).map((s) => s.item.cells.dim)
     const from = all[0]?.value ?? 1
     void clock.tween(ms, (k) => all.forEach((d) => (d.value = from + (to - from) * k)))
   }
@@ -884,7 +1133,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
             s.spin = turnAt(k * 520)
           })
           await clock.wait(repeat ? 350 : 750)
-          dim(1, 300)
+          dim(1, 300, s)
           onStar(false)
           onOpen(i)
           await clock.tween(340, (k) => {
@@ -941,6 +1190,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   const coarse = () => {
     level = 1
     bits.thin = 0.5
+    if (cracks) cracks.thin = true
     alive = false
   }
   if (device === 'low') coarse()
@@ -965,6 +1215,9 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     body.skin.end()
     body.pose(st, now)
     const { open } = body
+    chains?.shade(st.key)
+    chains?.update(dt, now, hook)
+    cracks?.update(now, st.x, hero ? hero.holder.position.y - 8 : st.y)
     sky.intensity = SKY * st.key
     sun.intensity = SUN * st.key
     lamp.intensity = (st.lamp + open * 0.6) * 260
@@ -976,7 +1229,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     room.slitY = st.y
     bolts.update(now)
     bits.update(dt, now)
-    gems?.update(dt, now)
+    for (const g of gems) g.update(dt, now)
     room.update(now)
     if (hero) {
       turn(hero, 0)
@@ -1003,9 +1256,58 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     const right = shift.x > 0
     hush.value.set((right ? 0.5 * size.w : 0.36 * size.h) * ratio, 0.015 * size.w * ratio, centred ? 0 : room.quiet, right ? 1 : 2)
     aim.set(cam.look.x + dx + sx, cam.look.y + dy + sy + up, cam.look.z)
-    camera.position.set(cam.pos.x + dx + sx, cam.pos.y + dy + sy + up * 0.5, cam.pos.z).lerp(aim, cam.punch)
+    camera.position.set(cam.pos.x + dx + sx, cam.pos.y + dy + sy + up * 0.5, cam.pos.z)
+    if (cam.orbit) {
+      const ox = camera.position.x - aim.x
+      const oz = camera.position.z - aim.z
+      const a = Math.cos(cam.orbit)
+      const b = Math.sin(cam.orbit)
+      camera.position.x = aim.x + ox * a + oz * b
+      camera.position.z = aim.z + oz * a - ox * b
+    }
+    camera.position.lerp(aim, cam.punch + cam.push)
     camera.lookAt(aim)
-    if (!blind) gl.render(scene, camera)
+    if (cam.roll) camera.rotateZ(cam.roll)
+    if (blind) return
+    if (impact > 0) return flash(ms)
+    gl.render(scene, camera)
+  }
+
+  /** Угол сундука в мире: цепь держится за него, как бы он ни качался. */
+  const hook = (local: Vector3, out: Vector3) => void body.point(local, out)
+
+  let impact = 0
+  const ink = new MeshBasicMaterial({ color: 0x000000 })
+  /** Кадр удара: комнаты и света нет, только силуэты обломков, цепей и сундука. */
+  function flash(ms: number) {
+    const first = impact > IMPACT_MS / 2
+    impact -= ms
+    ink.color.setHex(first ? 0x000000 : 0xffffff)
+    // Во второй половине из места удара расходятся белые клинья.
+    if (cracks) cracks.rays.visible = !first
+    gl.setClearColor(first ? room.slitTone : 0x050608, 1)
+    scene.overrideMaterial = ink
+    camera.layers.set(0)
+    cracks?.rays.layers.set(0)
+    gl.render(scene, camera)
+    camera.layers.enable(1)
+    cracks?.rays.layers.set(1)
+    scene.overrideMaterial = null
+    gl.setClearColor(0x050608, 1)
+  }
+
+  /** Все шейдеры сцены — до первого кадра, пока окно ещё чёрное: рывок посреди ударов был бы виден. */
+  function prewarm() {
+    const all = [bits.mesh, air.mesh, body.skin.mesh, chains?.mesh, cracks?.rays, ...bolts.all].filter((m) => !!m)
+    const was = all.map((m) => m.visible)
+    all.forEach((m) => (m.visible = true))
+    gl.setScissorTest(true)
+    gl.setScissor(0, 0, 1, 1)
+    gl.render(scene, camera)
+    if (hand) (impact = IMPACT_MS), flash(0)
+    impact = 0
+    gl.setScissorTest(false)
+    all.forEach((m, i) => (m.visible = was[i]!))
   }
 
   /** Кадры дольше 1/50 с — сначала мельче резкость, потом меньше деталей; и этого мало — отдаём показ картинкам. */
@@ -1075,6 +1377,12 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   }
 
   chest.visible = !opts.bare
+  if (hand) {
+    // Свет, лучи и сама комната в кадр удара не попадают: там одни силуэты.
+    for (const m of [room.mesh, ...body.soft, ...bolts.all, cracks!.rays]) m.layers.set(1)
+    camera.layers.enable(1)
+    prewarm()
+  }
   if (!opts.calm) st.y = 200
   wake()
 
@@ -1102,6 +1410,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
     lineup,
     batch,
     rush: (until) => clock.rush(until),
+    hit,
     setShift(x, y) {
       shift.x = x
       shift.y = y
@@ -1134,6 +1443,7 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
       offGate()
       clock.dispose()
       timers.forEach((x) => window.clearTimeout(x))
+      bank?.dispose()
       canvas.removeEventListener('webglcontextlost', lost)
       drop(hero)
       shelf.forEach(drop)
@@ -1144,6 +1454,9 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
       room.dispose()
       body.dispose()
       bolts.dispose()
+      chains?.dispose()
+      cracks?.dispose()
+      ink.dispose()
       mystery?.geo.dispose()
       mystery?.mats.forEach((m) => m.dispose())
       mystery?.map.dispose()
@@ -1154,4 +1467,4 @@ gl_FragColor.rgb *= 1.0 - uHush.z * clamp(ceil(hushAt / uHush.y) / 5.0, 0.0, 1.0
   }
 }
 
-export { loadItem3D }
+export { loadItem3D, loadWorn }

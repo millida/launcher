@@ -20,6 +20,8 @@ import { PriceRiseTag } from './priceRise'
 import { SceneBack, ShopStage, usePlayerSkin } from './ShopStage'
 import '../../styles/pixel/shop-motion.css'
 import '../../styles/pixel/fair.css'
+import { priceCut } from '../../lib/shopSale'
+import { useShopSale } from '../../state/shopSale'
 import { intlTag, useT } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
 import { whenNear } from '../../lib/near'
@@ -381,8 +383,8 @@ export function catalogCards(items: CosmeticItem[], owned: ReadonlySet<string>):
       {
         item: { code: c.id, name: c.name, slot: c.slot, rarity: (c.rarity as Rarity | undefined) ?? 'COMMON', preview: c.preview ?? null, ...(c.priceRise ? { priceRise: c.priceRise } : {}), ...(c.caseOnly ? { caseOnly: true } : {}), ...(c.caseCode ? { caseCode: c.caseCode } : {}) },
         price: c.priceRubies ?? 0,
-        basePrice: c.priceRubies ?? 0,
-        discountPct: 0,
+        basePrice: priceCut(c)?.was ?? c.priceRubies ?? 0,
+        discountPct: priceCut(c)?.pct ?? 0,
         owned: owned.has(c.id),
         leavesAt: '',
         ...(isFresh(c.releasedAt) ? { fresh: true } : {}),
@@ -394,6 +396,7 @@ export function catalogCards(items: CosmeticItem[], owned: ReadonlySet<string>):
 /** «В тренде»: эмоции из трендов одной лентой. Пустой подборки не видно. */
 export function TrendSection({ acts }: { acts: TodayActs }) {
   const t = useT()
+  const sale = useShopSale()
   const [items, setItems] = useState<CosmeticItem[]>([])
   const [owned, setOwned] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
@@ -404,7 +407,7 @@ export function TrendSection({ acts }: { acts: TodayActs }) {
     return () => {
       alive = false
     }
-  }, [])
+  }, [sale])
   // Купленное перечитывается после каждой покупки: кнопка цены сменяется «Надеть».
   useEffect(() => {
     if (acts.busy || !items.length) return

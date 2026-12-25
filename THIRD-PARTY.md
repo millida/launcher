@@ -123,6 +123,26 @@ Interface sounds (`public/sounds/ui/`). Mixkit license: https://mixkit.co/licens
 
 Changes: silence trimmed, 3 ms fades, loudness leveled (about −20 LUFS, peak ≤ −6 dBFS), re-encoded to Ogg Vorbis. The event-to-file map is in `src/lib/sound.ts`.
 
+## Chest sounds
+
+Chest opening sounds (`public/sounds/chest/`) are layered from the CC0 recordings below and from sounds synthesized in `scripts/chest-sound/forge.py`.
+
+| Recording | Author | License | Link |
+|---|---|---|---|
+| 100 CC0 SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx |
+| 100 CC0 SFX #2 | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx-2 |
+| 75 CC0 breaking / falling / hit SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx |
+| 80 CC0 RPG SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/80-cc0-rpg-sfx |
+| 25 CC0 bang / firework SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/25-cc0-bang-firework-sfx |
+| Chain Winch Sounds | bart | CC0 1.0 | https://opengameart.org/content/chain-winch-sounds |
+| Chunky Explosion | Joth | CC0 1.0 | https://opengameart.org/content/chunky-explosion |
+| Metal Impact Sounds | BMacZero | CC0 1.0 | https://opengameart.org/content/metal-impact-sounds |
+| Impact | qubodup | CC0 1.0 | https://opengameart.org/content/impact |
+| RPG Sound Pack | artisticdude | CC0 1.0 | https://opengameart.org/content/rpg-sound-pack |
+| Wood and Metal Sound Effects Volume 2 | Ogrebane | CC0 1.0 | https://opengameart.org/content/wood-and-metal-sound-effects-volume-2 |
+
+Changes: trimmed, pitched, filtered, mixed together and re-encoded to Ogg Vorbis.
+
 ## Other resources
 
 - Background images and videos (`public/bg/`, `media/bg/`), block

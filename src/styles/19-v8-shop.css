@@ -160,9 +160,9 @@
   clip-path: polygon(0 var(--tb-float), var(--shop-cut-x, 100%) var(--tb-float), var(--shop-cut-x, 100%) 0, 100% 0, 100% 100%, 0 100%);
 }
 
-/* Под полосой разделов срезаются ниже и лента, и колонка фигуры. Сама полоса стоит вне прокрутки
-   (pixel/wardrobe-bar.css), вокруг неё — фон окна, без подложки (владелец 23.12.2026). */
-:root .app.shop-float.is-inner.is-inner.has-wd > .content { clip-path: inset(calc(var(--tb-float) + 62px) 0 0 0); }
+/* Лента и колонка фигуры уходят под полосу разделов, а не обрываются под ней ровной линией (владелец 25.12.2026):
+   срез спрятан за серединой полосы. Сама полоса стоит вне прокрутки (pixel/wardrobe-bar.css). */
+:root .app.shop-float.is-inner.is-inner.has-wd > .content { clip-path: inset(calc(var(--tb-float) + 25px) 0 0 0); }
 
 /* «Сундуки» — тот же заголовок раздела, что «Рубины» и «Наборы». */
 #shop-cases > .v8-sec > .v8-sec-head { min-height: 36px; margin-bottom: 14px; }

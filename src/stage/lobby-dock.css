@@ -50,14 +50,15 @@
 :root .dk-art .bi:not(.photo) img { width: 80px; height: 80px; max-width: none; max-height: none; object-fit: contain; image-rendering: pixelated; animation: dk-bob 2.6s steps(6) infinite alternate; }
 /* Подпись и сведения — в одной строке: на плите выпущенной высоты под именем помещается только ряд сборок. */
 .dk-tx { position: absolute; left: 164px; right: 14px; top: 10px; bottom: 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; justify-items: start; gap: 5px 12px; pointer-events: none; }
-.dk-tx > :is(.dk-name, .lst) { grid-column: 1 / -1; }
+.dk-tx > .dk-name { grid-column: 1 / -1; }
 .dk-tx > small { grid-row: 1; }
 .dk-tx > :is(.dk-meta, .dk-note) { grid-row: 1; grid-column: 2; }
 .dk-tx small { font: 700 13px/1 var(--m-font); letter-spacing: .06em; text-transform: uppercase; color: rgb(255 255 255 / .66); }
 .dk-name { max-width: 100%; padding-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 28px/1.05 var(--m-font); color: #fff; text-shadow: 0 3px 0 rgb(0 0 0 / .2); }
 .dk-name.sm { font-size: 23px; }
 .dk-name.xs { font-size: 19px; }
-.dk-meta { display: flex; align-items: center; gap: 9px; max-width: 100%; font: 600 13px/1.1 var(--m-font); color: rgb(255 255 255 / .77); white-space: nowrap; }
+/* Не поместилось целиком (наиграно, онлайн, «Под PvP») — уходит на вторую, скрытую строку: обрезок «84» висел у «Играть» (владелец 25.12.2026). */
+.dk-meta { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 9px; max-width: 100%; height: 1.2em; overflow: hidden; font: 600 13px/1.1 var(--m-font); color: rgb(255 255 255 / .77); white-space: nowrap; }
 .dk-meta > * + strong::before { content: ''; display: inline-block; width: 5px; height: 5px; margin-right: 9px; vertical-align: middle; background: rgb(255 255 255 / .44); }
 .dk-meta strong { font-weight: 800; color: #fff; }
 .dk-meta .lnow-pvp { pointer-events: auto; position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 0; font: inherit; font-weight: 800; color: var(--m-gold); background: none; border: 0; cursor: pointer; }
@@ -66,8 +67,20 @@
 .dk-next { display: inline-flex; align-items: center; gap: 9px; margin-top: 4px; font: 800 15px/1 var(--m-font); color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .dk-next svg { width: 12px; height: 12px; }
 
-/* ---------- пять последних ---------- */
-.lst { display: flex; gap: 6px; margin-top: 3px; pointer-events: auto; position: relative; z-index: 2; }
+/* ---------- шестерёнка: страница сборки ---------- */
+.dk-set { position: absolute; right: 9px; top: 9px; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: rgb(255 255 255 / .8); background: rgb(0 0 0 / .22); border: 0; cursor: pointer; clip-path: var(--px-4); }
+.dk-set:is(:hover, :focus-visible) { color: #fff; background: rgb(0 0 0 / .4); }
+.dk-set svg { width: 18px; height: 18px; }
+.dk-build.has-set :is(.dk-meta, .dk-note) { max-width: calc(100% - 34px); }
+.dk-meta > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- последние и «Сменить» ---------- */
+.dk-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 3px; max-width: 100%; }
+.dk-swap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font: 800 14px/1 var(--m-font); color: rgb(255 255 255 / .8); white-space: nowrap; }
+.dk-swap b { overflow: hidden; text-overflow: ellipsis; }
+.dk-swap svg { flex: none; width: 14px; height: 14px; }
+.dk-build:has(> .dk-hit:is(:hover, :focus-visible)) .dk-swap { color: #fff; }
+.lst { display: flex; gap: 6px; pointer-events: auto; position: relative; z-index: 2; }
 .lst-i { --px-n: 5px; position: relative; flex: none; width: 42px; height: 32px; padding: 0; color: #fff; background: rgb(0 0 0 / .25); border: 0; cursor: pointer; opacity: .62; clip-path: var(--px-4); transition: opacity 130ms linear, translate 130ms var(--mo-soft); }
 .lst-i:is(:hover, :focus-visible, .on) { opacity: 1; }
 @media (hover: hover) and (pointer: fine) { .lst-i:hover { translate: 0 -3px; } }
@@ -131,8 +144,12 @@ html:not([data-motion='full']) :is(.dk-art *, .dk-arr) { animation: none !import
   .dk-art { width: 110px; }
   .dk-tx { left: 134px; }
   .dk-name { font-size: 23px; }
+  /* Своя сборка: версия нужнее подписи, а рядом с последними должно влезть «Сменить». */
+  .dk-build.has-set .dk-tx > small, .lst-i:nth-child(n + 4) { display: none; }
+  .dk-build.has-set .dk-tx > :is(.dk-meta, .dk-note) { grid-column: 1 / -1; }
   :root:root:root:root .lobby-row .play-col { flex-basis: 230px; width: 230px; }
   :root:root:root:root .lobby-row #playBtn { font-size: 30px; }
+  :root:root:root:root .lobby-row #playBtn .play-stage { max-width: 200px; gap: 5px; font-size: 12px; }
 }
 @media (min-width: 1800px) { :root:root:root:root .lobby-side { zoom: 1.3; } }
 @media (min-width: 2400px) { :root:root:root:root .lobby-side { zoom: 1.6; } }

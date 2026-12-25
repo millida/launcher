@@ -66,6 +66,14 @@ fn version_at_least(version: &str, bound: &str) -> bool {
     version_key(version) >= version_key(bound)
 }
 
+/// Whether the mod list this computer already has offers `bound` or newer. Reads the copy on disk, never the network.
+pub(crate) fn known_mod_at_least(bound: &str) -> bool {
+    let copy = |channel: &Channel| -> Option<Value> { serde_json::from_slice(&std::fs::read(data_dir().join(channel.copy)).ok()?).ok() };
+    let stable = copy(&STABLE).ok_or_else(String::new);
+    let picked = if beta_channel() { pick_channel(stable, copy(&BETA)) } else { stable };
+    picked.is_ok_and(|list| version_at_least(list["version"].as_str().unwrap_or(""), bound))
+}
+
 fn version_below(version: &str, bound: &str) -> bool {
     version_key(version) < version_key(bound)
 }

@@ -11,7 +11,10 @@ export const NO_GL = -1
 
 export const SHOP_FEET = 0.86
 /** Параметры кадра для движка: центр фигуры в долях полукадра от середины. */
-export const SHOP_FIT = { fillY: SHOP_FILL, maxFillX: 1, offsetY: 1 - 2 * SHOP_FEET + SHOP_FILL } as const
+export const shopFit = (fill: number) => ({ fillY: fill, maxFillX: 1, offsetY: 1 - 2 * SHOP_FEET + fill }) as const
+export const SHOP_FIT = shopFit(SHOP_FILL)
+/** Экран PLUS: сцена узкая, а шляпа подписки широкая — фигура мельче, чтобы вокруг неё оставался воздух. */
+export const PLUS_FILL = 0.45
 /** Страница игрока: герой целиком внутри карточки, вместе с крыльями и шляпой. Чем больше вещь, тем мельче фигура. */
 export const PORTRAIT_FEET = 0.95
 const PORTRAIT_FILL = 0.84

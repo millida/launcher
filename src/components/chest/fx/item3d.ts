@@ -171,6 +171,43 @@ const image = (url: string): Promise<HTMLImageElement | null> =>
 const ON_HERO = new Set(['EFFECT', 'EMOTE'])
 const BACK = new Set(['WINGS', 'CAPE', 'BACK', 'BANNER'])
 
+/** Герой в этой вещи: сначала без неё и с поднятыми руками, поймал — вещь на нём. */
+export interface Worn {
+  item: Item3D
+  /** Насколько герой с вещью широк от своей середины, в долях роста. */
+  wide: number
+  /** Насколько вещь поднимается над серединой героя: рога и питомец на голове не режутся краем окна. */
+  high: number
+  /** Руки: 0 — опущены, 1 — подняты над головой. */
+  arms(k: number): void
+  /** Повернуть голову: взгляд через плечо, когда на виду спина. */
+  look?(yaw: number): void
+  wear(on: boolean): void
+}
+
+/** null — вещь сама уже на игроке (эффект, эмоция) или модели нет: ловить нечего. `aura` — герой прямо в эффекте. */
+export async function loadWorn(ref: ItemRef, ms: number, aura = false): Promise<Worn | null> {
+  const load = async (): Promise<Worn | null> => {
+    const around = aura && ref.slot === 'EFFECT', dances = aura && ref.slot === 'EMOTE'
+    if (!around && !dances && (ON_HERO.has(ref.slot) || !artMount(ref.slot))) return null
+    const hit = variantOf((await loadCosmeticCatalog()).items ?? [], ref)
+    const texture = hit?.variant?.texture ?? hit?.item.texture
+    if (!hit?.item.model || (!texture && !dances)) return null
+    const [file, img] = await Promise.all([cosmeticModel(hit.item.model), texture ? image(texture) : null])
+    if (dances) return (await import('./hero')).dancer({ item: hit.item, texture: texture ?? null, glow: hit.variant?.emissive ?? hit.item.emissive, file, img })
+    if (!texture) return null
+    if (around) return (await import('./hero')).aura({ item: hit.item, texture, glow: hit.variant?.emissive ?? hit.item.emissive, file, img })
+    if (!file?.geometry || !img) return null
+    return (await import('./hero')).wearer({ item: hit.item, texture, glow: hit.variant?.emissive ?? hit.item.emissive, file, img })
+  }
+  let late = false
+  const got = load().catch(failed)
+  void got.then((w) => late && w?.item.dispose())
+  const first = await Promise.race([got, new Promise<undefined>((ok) => window.setTimeout(() => ok(undefined), ms))])
+  late = first === undefined
+  return first ?? null
+}
+
 async function fromModel(ref: ItemRef): Promise<Item3D | null> {
   const worn = ON_HERO.has(ref.slot)
   if (!worn && !artMount(ref.slot)) return null
@@ -222,7 +259,7 @@ export function voxItem(list: Vox[], tilt = 0): Item3D {
   return { root, cells, tall, yaw: 0, tilt, dispose: () => dropAll(root) }
 }
 
-async function fromPicture(ref: ItemRef): Promise<Item3D | null> {
+export async function fromPicture(ref: ItemRef): Promise<Item3D | null> {
   const img = ref.preview ? await image(ref.preview) : null
   // Расцветка без своей картинки: общая перекрашивается, как в карточке магазина.
   const { tintFrom: from, color } = ref

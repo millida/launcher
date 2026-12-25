@@ -1,6 +1,6 @@
 import type { DailyClaim, DailyLadder, DailyStatus, DailyTrackDay, GrantedReward, LadderStep, Rarity, Reward } from '../../lib/rubies'
 
-const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+const range = /*@__NO_SIDE_EFFECTS__*/ (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 /**
  * ТОЛЬКО DEV: ответ календаря v3 (огонёк и вехи) так, как его считает служба (ruby-daily.service.ts,
@@ -13,7 +13,7 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 type Row = 'free' | 'plus'
 type Def = { code: string; name: string; rarity: Rarity; slot: string; value: number; estimated?: boolean }
 
-const it = (code: string, name: string, slot: string, rarity: Rarity, value: number, estimated = false): Def => ({ code, name, slot, rarity, value, estimated })
+const it = /*@__NO_SIDE_EFFECTS__*/ (code: string, name: string, slot: string, rarity: Rarity, value: number, estimated = false): Def => ({ code, name, slot, rarity, value, estimated })
 const NEW = 11_200
 
 const LADDER: { at: number; free: Def[]; plus: Def[] }[] = [

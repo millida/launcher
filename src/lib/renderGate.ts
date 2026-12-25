@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { frameSeen } from './strain'
 
 /**
  * Один выключатель жизни окна: кадры, бесконечные CSS-циклы и таймеры слушают его, а не решают каждый за себя.
@@ -155,6 +156,7 @@ let lastFrame = 0
 const FRAMES_LOST_MS = 500
 /** Пауза перед следующим тактом: 60 Гц → 30 кадров/с, 144 Гц → 36. Спящий таймер дешевле пустых кадров монитора. */
 const BEAT_WAIT_MS = 24
+const SLOW_BEAT_MS = 50
 let nativeRaf: ((cb: FrameRequestCallback) => number) | null = null
 let nativeCancel: ((id: number) => void) | null = null
 let beatWaits = false
@@ -213,7 +215,11 @@ function beat(ts: number) {
   lastFrame = performance.now()
   if (!renderLive()) return
   // После паузы цикл продолжает с места, а не прыгает на пропущенное время.
-  const dt = lastBeat ? Math.min(100, ts - lastBeat) : 0
+  const gap = lastBeat ? ts - lastBeat : 0
+  const dt = Math.min(100, gap)
+  // Такт сам медленнее монитора: до пятидесяти миллисекунд это он, дальше — видеокарта не успевает.
+  // Под рукой те же кадры уже сосчитал подряд идущий цикл: дважды — и три секунды становятся полутора.
+  if (gap && !smooth && countedTs < lastBeat) frameSeen(gap > SLOW_BEAT_MS ? gap : 1000 / 60, performance.now())
   lastBeat = ts
   if (pace === 'calm') stepLoops(dt)
   for (const [id, t] of [...tickets]) {
@@ -226,6 +232,7 @@ function beat(ts: number) {
     }
   }
   if (beatNeeded()) armBeat()
+  else lastBeat = 0
 }
 
 /** Есть ли кому тикать: такт без дела не заводится, и окно спит по-настоящему. */
@@ -271,7 +278,32 @@ function flushParked() {
 }
 
 function ask(id: number, t: Ticket) {
-  t.native = nativeRaf!((ts) => run(id, ts))
+  // Попросили сразу после прошлого кадра — цикл идёт подряд, и время до следующего кадра говорит, успевает ли видеокарта.
+  if (performance.now() - frameAt < CHAIN_MS) chained = true
+  t.native = nativeRaf!((ts) => {
+    countFrame(ts)
+    run(id, ts)
+  })
+}
+
+/** Кадр собирается быстрее: просьба, что пришла позже, — новый цикл, а не продолжение прошлого. */
+const CHAIN_MS = 8
+let frameTs = 0
+let frameAt = Number.NEGATIVE_INFINITY
+let chained = false
+/** Последний кадр, что сосчитал countFrame. */
+let countedTs = Number.NEGATIVE_INFINITY
+function countFrame(ts: number) {
+  if (ts === frameTs) return
+  const now = performance.now()
+  // Сундук и награда играют сами: посреди сцены окно не разгружается и не возвращается, герой дёрнулся бы на призе.
+  if (chained && pace === 'full' && !smooth) {
+    frameSeen(ts - frameTs, now)
+    countedTs = ts
+  }
+  frameTs = ts
+  frameAt = now
+  chained = false
 }
 
 function run(id: number, ts: number) {
@@ -704,4 +736,5 @@ export function _resetRenderGate(patch: Partial<GateState> = {}) {
   beatWaits = false
   feedRides = false
   scrolledAt = -FEED_REST_MS
+  countedTs = Number.NEGATIVE_INFINITY
 }

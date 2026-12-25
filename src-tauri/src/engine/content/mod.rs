@@ -30,6 +30,7 @@ mod versions;
 mod millida;
 mod millida_plan;
 mod mods_set;
+mod game_menu;
 
 pub use deps::*;
 pub(crate) use prelaunch::*;
@@ -50,6 +51,7 @@ pub use pack_contents::*;
 pub use pack_edits::*;
 pub use mod_prefs::*;
 pub use mods_set::*;
+pub use game_menu::*;
 pub use bisect::{bisect_answer, bisect_finish, bisect_start, bisect_status, bisect_verify, BisectView};
 pub use pack_safety::*;
 pub use ftb::*;

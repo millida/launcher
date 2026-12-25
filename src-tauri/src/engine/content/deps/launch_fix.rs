@@ -139,8 +139,9 @@ pub(crate) fn demanded_range(locals: &[LocalMeta], runs: &[String], id: &str) ->
 /// One thing the launch did about a dependency, as telemetry sends it: `result` is installed,
 /// enabled (it lay switched off), refitted, not_found, error (the network or the catalogue failed),
 /// timeout (the stage ran out of time), present (on in the build under another id) or kept_off (the
-/// player left it off); `source` is slug_table, modrinth, modrinth_search, curseforge, switched_off
-/// or player.
+/// player left it off) or locked (the player pinned the version); `source` is slug_table, modrinth,
+/// modrinth_search, curseforge, switched_off, player, declared_break (a jar refuses the other) or
+/// known_crash (neither says so, the game does).
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DepStep {
     pub id: String,

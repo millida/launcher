@@ -25,7 +25,11 @@ const defaultOpens = (): CaseOpenView[] => [
 ]
 
 export const demoCase: CaseView = {
-  id: 'pets', title: 'Крылья', price: 590, basePrice: 590, ofDay: false, color: 'ffc93d', odds: [], pityLeft: 4, pity: 10, pityFrom: 'EPIC',
+  /** `&chest=wings` — каким сундуком открывать: у каждого свой ролик. */
+  get id() {
+    return new URLSearchParams(location.search).get('chest') || 'pets'
+  },
+  title: 'Крылья', price: 590, basePrice: 590, ofDay: false, color: 'ffc93d', odds: [], pityLeft: 4, pity: 10, pityFrom: 'EPIC',
   left: 9, total: 12, sets: [],
   cover: [
     it('MILLIDA_GREAT_DRAGON_WINGS', 'Крылья великого дракона', 'MYTHIC', 'MILLIDA_GREAT_DRAGON_WINGS.png'),

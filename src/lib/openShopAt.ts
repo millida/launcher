@@ -8,6 +8,7 @@ import { tabOfAnchor, useShopTab } from '../state/shopTab'
 export function openShopAt(id = 'shop-pass') {
   // «Гардероб»: скины, мои вещи и лента предметов — три кнопки; якорь сам выбирает свою.
   useShopTab.getState().setTab(tabOfAnchor(id))
+  useShopTab.setState({ coll: id.startsWith('shop-coll-') ? id.slice('shop-coll-'.length) : '' })
   setScreen('rubies')
   let tries = 0
   // Карточка внутри раздела: едем к его заголовку, а не к самой карточке. Шапки и крылья — уже разделы внутри ленты вещей:

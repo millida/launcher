@@ -1,11 +1,12 @@
 import { Component, type ReactNode } from 'react'
 import { motionLevel } from './level'
+import { dropFocus } from './focus'
+import { onScreen } from './onScreen'
 import { after, glide, settle } from './play'
 
-const FADE_OUT_MS = 110
+export { onScreen }
 
-/** Видим ли элемент по-настоящему: спрятанная под страницей лента место в вёрстке хранит, но на экране её нет. */
-export const onScreen = (el: HTMLElement): boolean => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : !!el.offsetParent)
+const FADE_OUT_MS = 110
 
 /**
  * Лента под открытой страницей. Гаснет на том же месте, где стояла, и остаётся готовой: вёрстка и картинки целы, поэтому
@@ -22,6 +23,8 @@ export class Under extends Component<{ off: boolean; className?: string; childre
   componentDidUpdate(was: { off: boolean }, _: unknown, at: DOMRect | null) {
     const el = this.el
     if (!el || was.off === this.props.off) return
+    // Рамка стоит на плитке этой ленты: лента ушла под страницу — рамка уходит с ней, как бы страницу ни открыли.
+    dropFocus()
     if (!this.props.off) return this.show()
     if (!at) return
     el.style.position = 'absolute'

@@ -100,8 +100,16 @@ function put(patch: Partial<FirstStepsState>) {
   save()
 }
 
-/** Путь впереди или начат: под героем стоит хотбар (на старте — по записанному). */
-export const stepsAhead = (): boolean => useFirstSteps.getState().phase !== 'off' || !!parseSaved(readPref(SAVE_KEY, ''))
+/** Столько на старте ждём службу: дольше место под хотбар по одной записи не держим. */
+const HOLD_MS = 12_000
+/** Путь впереди или начат: под героем стоит хотбар (на старте — по записанному, пока служба не ответила). */
+export const stepsAhead = (sinceStart = performance.now()): boolean =>
+  useFirstSteps.getState().phase !== 'off' || (sinceStart < HOLD_MS && !!parseSaved(readPref(SAVE_KEY, '')))
+
+/** Служба ответила, что новичком он больше не считается: брошенный путь забываем, иначе лобби держит место под хотбар. */
+export function dropFirstSteps(): void {
+  if (useFirstSteps.getState().phase === 'off' && parseSaved(readPref(SAVE_KEY, ''))) writePref(SAVE_KEY, '')
+}
 
 /** Герой запрыгивает в портал, потом путь закрывается. */
 const PLAYED_AFTER_MS = 1100

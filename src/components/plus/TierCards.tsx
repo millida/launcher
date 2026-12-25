@@ -9,6 +9,7 @@ import { chestCount, diamondRowOf } from '../daily/plusPass'
 import { SetShot } from '../shop/ShopStage'
 import { ItemCardArt } from '../shop/ItemCardArt'
 import { CardBtn, ShopItemCard } from '../shop/ShopItemCard'
+import { OffBadge } from '../shop/OffBadge'
 import { hoverTry, hoverTryProps, tryCode } from '../../lib/shopTry'
 import { liveInterval } from '../../lib/liveInterval'
 import { openShopAt } from '../../lib/openShopAt'
@@ -249,8 +250,10 @@ export function TierLavka({ acts }: { acts: TodayActs }) {
               <CardBtn track="lavka_tile_price" id={e.ref.code} onClick={go}>
                 {open ? <Ruby size={18} /> : <PxIcon name="lock" size={16} />}
                 {payablePrice(e.price) ? formatNumber(e.price) : t('Открыть')}
+                {e.cut ? <s>{formatNumber(e.cut.was)}</s> : null}
               </CardBtn>
             }
+            extra={e.cut ? <span className="ts-off"><OffBadge pct={e.cut.pct} /></span> : undefined}
             onPick={go} />
         )
       })}

@@ -15,11 +15,17 @@ import { fmtN } from '../../lib/format'
 import { track } from '../../lib/telemetry'
 import { useT } from '../../i18n'
 import { serverTint } from '../catalog/itemView'
-import { joinNow, onlineOf } from './HubServerTiles'
+import { onlineOf } from './HubServerTiles'
 import type { RatingServer } from '../../state/servers'
 import type { SnapshotServer } from '../../lib/snapshot'
 import type { Profile } from '../../ipc/commands'
 import '../../styles/16-hub-tiles.css'
+import '../../stage/search-stage.css'
+import { useStageSwap } from '../../stage/HubStage'
+import { useCoverScene, usePageScene, useScenes } from '../../stage/scenes'
+import { NEWEST, buildScene, versionScene } from '../../lib/sceneArt'
+import { useUi } from '../../state/ui'
+import { stripEmoji } from '../../lib/serverName'
 import { takeSearchPending } from '../../state/topbar'
 import { catalogSearchTarget } from '../catalog/catalogSearch'
 import { useHubTab } from './hubTab'
@@ -37,6 +43,9 @@ interface Row {
   sub: string
   img?: string | null
   tint?: string
+  /** Что это такое — две строки на сцене. */
+  text?: string
+  version?: string
   build?: Profile
   card?: SiteCard
   section?: string
@@ -92,7 +101,7 @@ const serverRow = (sv: SnapshotServer, t: ReturnType<typeof useT>, group: Row['g
   sub: t('Сервер') + ' · ' + (sv.isOnline ? t('{n} онлайн', { n: fmtN(onlineOf(sv)) }) : t('офлайн')),
   img: sv.logo,
   tint: serverTint(sv.slug || sv.name || sv.ip),
-  open: () => (sv.isOnline && sv.ip ? joinNow(sv) : openServerDetail(sv)),
+  open: () => openServerDetail(sv),
 })
 
 /**
@@ -155,24 +164,6 @@ export default function HubOmni({ on, onItem, onCatalog }: { on: boolean; onItem
 
   useEffect(() => {
     if (open) requestAnimationFrame(() => input.current?.focus())
-  }, [open])
-
-  // Фон слоя — та же волна, что за экранами: копируем её холст, слой остаётся плотным.
-  const bg = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const src = document.querySelector<HTMLCanvasElement>('canvas.mo-wave')
-    const c = bg.current
-    const g = c?.getContext('2d')
-    if (!src || !c || !g) return
-    let raf = 0
-    const calm = document.documentElement.classList.contains('m-lite') || matchMedia('(prefers-reduced-motion: reduce)').matches
-    const paint = () => {
-      g.drawImage(src, 0, 0, c.width, c.height)
-      if (!calm) raf = requestAnimationFrame(paint)
-    }
-    paint()
-    return () => cancelAnimationFrame(raf)
   }, [open])
 
   // популярное — для пустого поля, один раз за сеанс
@@ -251,7 +242,7 @@ export default function HubOmni({ on, onItem, onCatalog }: { on: boolean; onItem
     (section: string, card: SiteCard, group: Row['group']): Row => {
       const kindName = SECTION_NAME[section]?.(t) || ''
       const dl = card.downloads ? t('{n} загрузок', { n: fmtN(card.downloads) }) : card.author || ''
-      return { id: section + ':' + card.slug, group, title: card.title, sub: [kindName, dl].filter(Boolean).join(' · '), img: card.icon || card.cover, card, section, open: () => onItem(section, card) }
+      return { id: section + ':' + card.slug, group, title: card.title, sub: [kindName, dl].filter(Boolean).join(' · '), img: card.icon || card.cover, text: card.summary ? stripEmoji(card.summary) : undefined, version: card.versions[0], card, section, open: () => onItem(section, card) }
     },
     [onItem, t],
   )
@@ -343,7 +334,7 @@ export default function HubOmni({ on, onItem, onCatalog }: { on: boolean; onItem
       onPointerDown={(e) => e.target === e.currentTarget && hide()}
       onWheelCapture={(e) => e.stopPropagation()}
     >
-      <canvas className="omni-wave" ref={bg} width={192} height={108} aria-hidden="true" />
+      <OmniStage row={flat[active] ?? null} onPick={() => pick(flat[active])} />
       <button className="omni-x" aria-label={t('Закрыть')} data-sound="nav" onClick={hide}>
         <Icon id="i-x" />
       </button>
@@ -435,7 +426,7 @@ export default function HubOmni({ on, onItem, onCatalog }: { on: boolean; onItem
             <div className="omni-list">
               {b.list.map((x) => {
                 const i = flat.indexOf(x)
-                return <OmniRow key={x.id} x={x} on={i === active} onHover={() => setActive(i)} onPick={() => pick(x)} term={term} />
+                return <OmniRow key={x.id} x={x} on={i === active} onHover={() => i !== active && setActive(i)} onPick={() => pick(x)} term={term} />
               })}
             </div>
           </section>
@@ -478,36 +469,83 @@ function Hl({ text, term }: { text: string; term: string }) {
   )
 }
 
-/** Строка: значок, название, «тип · загрузки», справа одна кнопка — «Установить» (материал каталога) или «Открыть». */
-function OmniRow({ x, on, onHover, onPick, term }: { x: Row; on: boolean; onHover: () => void; onPick: () => void; term: string }) {
+/** Рамка постояла на строке — вещь выходит на сцену. Быстрые стрелки и мышь мимо соседей картинку не дёргают. */
+const DWELL_MS = 110
+
+/**
+ * Найденное — на сцене справа: крупно, со своей картинкой во всё окно и одной главной кнопкой. Ничего не выбрано —
+ * под поиском остаётся фон, с которого его открыли.
+ */
+function OmniStage({ row, onPick }: { row: Row | null; onPick: () => void }) {
   const t = useT()
+  const [x, setX] = useState(row)
+  useEffect(() => {
+    if (!row || row.id === x?.id) return setX(row)
+    const h = window.setTimeout(() => setX(row), x ? DWELL_MS : 0)
+    return () => window.clearTimeout(h)
+  }, [row])
+  const profiles = useProfiles((s) => s.profiles)
+  const [from] = useState(() => {
+    const s = useScenes.getState()
+    return s.page ?? s.by[useUi.getState().screen] ?? versionScene(NEWEST)
+  })
+  const art = x?.section !== 'mods' && x?.card?.cover !== x?.card?.icon ? x?.card?.cover : null
+  const cover = useCoverScene(art, x?.version, true)
+  const last = useRef(from)
+  const scene = !x ? last.current : x.build ? buildScene(x.build.name, x.build.version, profiles) : x.card ? cover : versionScene(NEWEST)
+  if (scene) last.current = scene
+  usePageScene({ ...last.current, dim: true })
+  const box = useStageSwap(x?.id ?? '')
+  if (!x) return null
+  return (
+    <div className="omni-stage" key={x.id} ref={box}>
+      <span className="hst-obj">
+        <RowArt x={x} size={128} />
+      </span>
+      <h2 className="hst-t">{x.title}</h2>
+      <span className="hst-m">{x.sub}</span>
+      {x.text ? <p className="hst-d">{x.text}</p> : null}
+      <span className="omni-go">
+        {x.card && x.section ? (
+          <CardAct card={x.card} section={x.section} />
+        ) : (
+          <button className="btn primary" data-track="search_open_picked" onClick={onPick}>
+            {t('Открыть')}
+          </button>
+        )}
+      </span>
+    </div>
+  )
+}
+
+function RowArt({ x, size }: { x: Row; size: number }) {
   const [bad, setBad] = useState(false)
   const art = x.build ? parseIcon(buildIconOf(x.build)) : null
   return (
+    <span className="omni-art" style={x.build && art ? { backgroundColor: art.bg } : x.tint ? { backgroundColor: x.tint } : undefined}>
+      {x.build ? (
+        art && art.kind === 'photo' ? (
+          <img src={art.src} alt="" draggable={false} />
+        ) : (
+          <BuildIcon icon={x.build.icon} name={x.build.name} size={size} />
+        )
+      ) : x.img && !bad ? (
+        <img src={x.img} alt="" draggable={false} loading="lazy" onError={() => setBad(true)} />
+      ) : null}
+    </span>
+  )
+}
+
+/** Строка: значок, название, «тип · загрузки». Кнопка одна — на сцене. */
+function OmniRow({ x, on, onHover, onPick, term }: { x: Row; on: boolean; onHover: () => void; onPick: () => void; term: string }) {
+  return (
     <div className={'omni-row' + (on ? ' on' : '')} role="button" tabIndex={-1} onMouseMove={onHover} onClick={onPick}>
-      <span className="omni-art" style={x.build && art ? { backgroundColor: art.bg } : x.tint ? { backgroundColor: x.tint } : undefined}>
-        {x.build ? (
-          art && art.kind === 'photo' ? (
-            <img src={art.src} alt="" draggable={false} />
-          ) : (
-            <BuildIcon icon={x.build.icon} name={x.build.name} size={40} />
-          )
-        ) : x.img && !bad ? (
-          <img src={x.img} alt="" draggable={false} loading="lazy" onError={() => setBad(true)} />
-        ) : null}
-      </span>
+      <RowArt x={x} size={40} />
       <span className="omni-txt">
         <b title={x.title}>
           <Hl text={x.title} term={term} />
         </b>
         <span>{x.sub}</span>
-      </span>
-      <span className="omni-act" onClick={(e) => e.stopPropagation()}>
-        {x.card && x.section ? <CardAct card={x.card} section={x.section} /> : (
-          <button className="btn sm secondary" onClick={onPick}>
-            {t('Открыть')}
-          </button>
-        )}
       </span>
     </div>
   )

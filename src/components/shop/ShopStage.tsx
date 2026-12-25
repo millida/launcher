@@ -2,7 +2,7 @@ import { ShotImg } from './LoopShot'
 import { LOOK_EVENT } from '../../lib/gameProfile'
 import { useLookTick } from '../../lib/useLookTick'
 import { whenNear } from '../../lib/near'
-import { NO_GL, SHOP_FEET } from '../../lib/shopFrame'
+import { NO_GL, SHOP_FEET, SHOP_FILL } from '../../lib/shopFrame'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Suspense, lazy, type ReactNode } from 'react'
 import { lobby3dAllowed, useIdle3d } from '../../lib/lazy3d'
@@ -13,6 +13,7 @@ import type { ShotFocus } from '../../lib/outfitShotMeta'
 import { getAccount } from '../../state/accounts'
 import { useHasMillida } from '../../state/auth'
 import type { ItemRef } from '../../lib/rubies'
+import type { SkinTry } from '../../lib/shopTry'
 import { FlatFigure } from '../character/FlatFigure'
 import { ItemCardArt } from './ItemCardArt'
 import { toneStyle } from './parts'
@@ -102,8 +103,22 @@ export function ItemsFallback({ items }: { items: ItemRef[] }) {
 export const STAGE_FEET = SHOP_FEET
 const LOADER_GIVE_UP_MS = 8000
 
-/** Силуэт на месте фигуры, пока она не пришла. */
-export const StageGhost = () => <span className="skel sv-ghost" aria-hidden="true" />
+/** Пока живая фигура не пришла, на пьедестале тот же игрок плоской картинкой, как в лобби; силуэт — только пока неизвестен скин. */
+export function StageGhost({ skin }: { skin?: SkinTry }) {
+  const own = usePlayerSkin()
+  const look = skin ?? own
+  const [drawn, setDrawn] = useState(false)
+  return (
+    <>
+      {drawn ? null : <span className="skel sv-ghost" aria-hidden="true" />}
+      {look ? (
+        <span className="sv-flat" style={{ bottom: (1 - STAGE_FEET) * 100 + '%' }}>
+          <FlatFigure url={look.url} slim={look.slim} onReady={() => setDrawn(true)} />
+        </span>
+      ) : null}
+    </>
+  )
+}
 export const SHOT_FEET = 0.82
 
 const SPARKS: [number, number, number][] = [
@@ -138,6 +153,7 @@ export function ShopStage({
   skin,
   lead = items.length === 1 ? items[0]!.code : '',
   tone,
+  fill = SHOP_FILL,
 }: {
   on: boolean
   items: ItemRef[]
@@ -145,14 +161,16 @@ export function ShopStage({
   placeholder?: ReactNode
   /** Окно вещи: пока модель грузится — значок загрузки в углу поверх `still`. */
   loader?: boolean
-  /** Картинка вещи под значком загрузки (её превью из каталога, не снимок фигуры). */
+  /** Картинка вещи под значком загрузки (её превью из каталога, не снимок фигуры). Нет — на пьедестале ждёт сам игрок. */
   still?: ReactNode
   /** Примерка скина: этот скин вместо надетого. */
-  skin?: { url: string; slim: boolean } | null
+  skin?: SkinTry
   /** Код вещи, на которую смотрят: от неё зависит поза фигуры (lib/facing). */
   lead?: string
   /** Цвет задника: редкость вещи. */
   tone?: string
+  /** Рост фигуры, доля высоты сцены. */
+  fill?: number
 }) {
   const t = useT()
   const ref = useRef<HTMLDivElement>(null)
@@ -188,7 +206,9 @@ export function ShopStage({
   // Окно примерки: раз фигура уже показана, смена образа идёт за кадром без плоских значков вместо неё.
   const shownOnce = useRef(false)
   if (ready) shownOnce.current = true
-  const hold = !!loader && shownOnce.current && allowed && !failed
+  const [seen, setSeen] = useState(false)
+  const hero = still === undefined
+  const hold = !!loader && (shownOnce.current || (hero && seen)) && allowed && !failed
   const flat = !!items.length && !hold && !bare && (failed || !allowed || !settled)
   // Without a WebGL context the figure never dresses: after a while the flat preview comes back instead of an endless spinner.
   const [slow, setSlow] = useState(false)
@@ -199,14 +219,13 @@ export function ShopStage({
     return () => window.clearTimeout(timer)
   }, [loader, key])
   // Вещь бывает готова раньше скина: до первого показа фигуры на пьедестале стоит `still`, а не пустота.
-  const [seen, setSeen] = useState(false)
   const loading = !!loader && allowed && !noGl && !slow && (!seen || (flat && !failed))
   return (
-    <div ref={ref} className={'sv-stage ' + className + ((failed && !bare) || !allowed ? ' is-flat' : '') + (loading ? ' is-loading' : '')} style={tone ? { ['--sh-tone' as string]: tone } : undefined}>
+    <div ref={ref} className={'sv-stage ' + className + ((failed && !bare) || !allowed ? ' is-flat' : '') + (loading ? ' is-loading' : '')} style={{ ['--fig-fill' as string]: fill * 100 + 1 + '%', ...(tone ? { ['--sh-tone' as string]: tone } : null) }}>
       <SceneBack feet={STAGE_FEET} />
       {want3d ? (
         <Suspense fallback={null}>
-          <LobbyCharacter on={on && vis} shop dress={dress} skinOverride={skin} lead={lead} onShown={() => setSeen(true)} onDressed={(n) => setDressed((was) => (was?.key === key && was.n === n ? was : { key, n }))} />
+          <LobbyCharacter on={on && vis} shop fill={fill} dress={dress} skinOverride={skin} lead={lead} onShown={() => setSeen(true)} onDressed={(n) => setDressed((was) => (was?.key === key && was.n === n ? was : { key, n }))} />
         </Suspense>
       ) : null}
       {noGl ? (
@@ -222,6 +241,8 @@ export function ShopStage({
             </span>
           ) : null}
         </>
+      ) : loading && hero ? (
+        <StageGhost skin={skin} />
       ) : loading ? (
         <>
           {still}
@@ -234,7 +255,7 @@ export function ShopStage({
           <ItemsFallback items={items} />
         </span>
       ) : allowed && !seen ? (
-        <StageGhost />
+        <StageGhost skin={skin} />
       ) : null}
     </div>
   )

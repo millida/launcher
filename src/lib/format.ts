@@ -252,6 +252,9 @@ export const fmtPlaytime = (seconds?: number): string => {
   return h >= 100 ? t('{h} ч', { h }) : t('{h} ч {m} м', { h, m })
 }
 
+/** Одной короткой строкой: от десяти часов минуты уже ни о чём не говорят. */
+export const fmtPlaytimeShort = (seconds: number): string => (seconds >= 36_000 ? t('{h} ч', { h: Math.floor(seconds / 3600) }) : fmtPlaytime(seconds))
+
 export const whenText = (tsSeconds?: number): string =>
   tsSeconds ? formatRelative(tsSeconds * 1000, { floor: 'day' }) : ''
 

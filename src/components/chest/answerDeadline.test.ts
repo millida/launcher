@@ -22,7 +22,7 @@ describe('«Пропустить» always leads somewhere', () => {
     })
 
   test('the skip button is never disabled and the stall offers retry and close', () => {
-    const reveal = source('./CaseStage.tsx')
+    const reveal = source('./ChestFilm.tsx')
     const at = reveal.indexOf('className="cst-skip"')
     expect(at, 'the skip button is gone from the scene').toBeGreaterThan(0)
     const skipButton = reveal.slice(at, at + 200)

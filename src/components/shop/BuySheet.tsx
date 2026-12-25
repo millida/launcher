@@ -65,6 +65,8 @@ export interface SheetSpec {
   tryCode?: string
   /** Цена вещи в рубинах строкой под именем; у другой расцветки рядом видна прежняя. */
   price?: number
+  /** Цена до скидки: зачёркнута рядом с новой. */
+  was?: number
   /** Рубинов не хватает: сколько, метка нажатия и выбор пакета второй кнопкой. */
   gap?: { short: number; track: string; packs: () => void }
   /** С какой расцветки окно открывается: та, что нажали на карточке. Без неё — первая. */
@@ -74,7 +76,7 @@ export interface SheetSpec {
 export interface SheetTone {
   color: string | null
   title: string
-  view: () => Pick<SheetSpec, 'art' | 'name' | 'confirm' | 'run' | 'gift' | 'tryCode' | 'price' | 'gap'>
+  view: () => Pick<SheetSpec, 'art' | 'name' | 'confirm' | 'run' | 'gift' | 'tryCode' | 'price' | 'was' | 'gap'>
 }
 
 interface SheetState {
@@ -206,7 +208,9 @@ export function BuySheetHost() {
   }
 
   const isDone = phase === 'done'
-  const was = picked && picked.of === asked && picked.was && picked.was !== spec.price ? picked.was : 0
+  // Другая расцветка: рядом её прежний выбор, а под скидкой — своя цена до скидки.
+  const moved = !!picked && picked.of === asked && !!picked.was && picked.was !== spec.price
+  const was = spec.was ?? (moved ? picked!.was! : 0)
   const giftInRow = !!spec.gift && !spec.giftWide
   const giftButton = (cls: string, label: boolean) => (
     <button
@@ -282,10 +286,10 @@ export function BuySheetHost() {
         ) : null}
         {spec.name && !spec.choices ? <b className="bs-name">{spec.name}</b> : null}
         {spec.price && !isDone ? (
-          <span key={spec.price} className={'bs-price' + (was ? ' is-new' : '')} aria-live="polite">
+          <span key={spec.price} className={'bs-price' + (moved ? ' is-new' : '')} aria-live="polite">
             <Ruby size={20} />
-            {was ? <s>{was.toLocaleString(intlTag())}</s> : null}
             <b>{spec.price.toLocaleString(intlTag())}</b>
+            {was ? <s>{was.toLocaleString(intlTag())}</s> : null}
             {spec.gap ? <em>{t('не хватает {n}', { n: spec.gap.short.toLocaleString(intlTag()) })}</em> : null}
           </span>
         ) : null}

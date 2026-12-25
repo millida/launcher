@@ -1,7 +1,9 @@
 import { Color, Vector3, type Group } from 'three'
 import type { Rarity } from '../../../../lib/rubies'
-import type { CaseSound } from '../../caseSound'
+import type { CaseSound, Hand } from '../../caseSound'
+import type { Chains } from '../chains'
 import type { Clock, Ease } from '../clock'
+import type { Cracks } from '../cracks'
 import type { Props, Swarm } from '../cubes'
 import type { Look } from '../gift'
 import type { Ground } from '../grounds'
@@ -54,6 +56,8 @@ export interface Kit {
   /** Вспышка-звезда из щели. */
   flare: (size: number, color: Color, y?: number) => void
   sound: (s: CaseSound) => void
+  /** Записанный слой своего сундука (bank.ts). */
+  layer: (s: Hand) => void
   num: (key: keyof Pose, to: number, ms: number, ease?: Ease) => Promise<void>
   roomTo: (key: 'level' | 'glow' | 'show' | 'quiet' | 'spread' | 'groundLit', to: number, ms: number) => Promise<void>
   /** Свет щели и комнаты — в цвет редкости. */
@@ -63,6 +67,13 @@ export interface Kit {
   bolt: (color: string) => void
   boltOff: () => void
   beam: (look: Look | null, w?: number) => void
+  /** Дальше — только у сундуков, которые разбивает сам игрок (plan.HAND). */
+  chains: Chains | null
+  cracks: Cracks | null
+  /** Молния в точку удара. */
+  hit: (to: Vector3, tone: Color, power: number, thin?: number) => void
+  /** Наклон и облёт камеры, рад; ближе к сундуку — доля пути. */
+  cam: { roll: number; orbit: number; push: number }
 }
 
 export interface Theme {
@@ -85,7 +96,8 @@ export interface Theme {
 
 export interface Acts {
   arrive(ms: number): Promise<void>
-  knock(rarity: Rarity, ms: number, i: number, of: number): Promise<void>
+  /** `at` — куда ударил игрок, в мире; у сундука, что открывается сам, его нет. */
+  knock(rarity: Rarity, ms: number, i: number, of: number, at?: Vector3): Promise<void>
   /** Тишина и замах перед ударом. `bolt` — двойная молния мифики между ними. */
   charge(hush: number, squash: number, rank: number, bolt: boolean): Promise<void>
   /** Кадр удара: на нём сцена замирает. */

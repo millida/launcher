@@ -32,11 +32,10 @@ import { SHOWCASE_WARM_SECONDS, fittingParticlesStill, hasParticles, particlesOf
 import { HeroBurst } from '../../lib/heroBurst'
 import { onLanding } from '../../state/buyMoment'
 import { glide } from '../../lib/glide'
-import { liveInterval } from '../../lib/liveInterval'
-import { heroScale, heroWalls, putShadow } from '../../lib/heroRoom'
+import { putShadow } from '../../lib/heroRoom'
 import { lobbyFigureBox } from '../../lib/lobbyFrame'
 import { CLOTH_ASIDE, LET_GO_MS, TURN_MS, stanceOf, stand, stopTurn, type Stance } from '../../lib/facing'
-import { NO_GL, SHOP_FIT, portraitFill, portraitFit, shopDrop } from '../../lib/shopFrame'
+import { NO_GL, SHOP_FILL, portraitFill, portraitFit, shopDrop, shopFit } from '../../lib/shopFrame'
 import { hidesRegularCape, maskUrls, pieceCover } from '../../lib/cosmeticCover'
 import { maskedSkin } from '../../lib/maskedSkin'
 import { CosmeticEmote, emoteClip } from '../../lib/cosmeticEmote'
@@ -226,8 +225,6 @@ const WARDROBE_WAIT_MS = 3500
 /** Герой в покое рисуется в общем такте со снегом и волной (lib/beat). */
 const REST_PACE = { request: requestBeat, cancel: cancelBeat }
 
-/** Как часто смотрим, не подошёл ли кто к герою вплотную. */
-const NEIGHBOURS_MS = 1000
 
 /** Через сколько снова спросить скин, который не скачался. */
 const SKIN_AGAIN_MS = [4000, 12000, 30000, 60000]
@@ -385,6 +382,7 @@ export function LobbyCharacter({
   dress,
   shop,
   portrait,
+  fill: height = SHOP_FILL,
   cape,
   skinOverride,
   lead,
@@ -401,6 +399,8 @@ export function LobbyCharacter({
   shop?: boolean
   /** Страница игрока (вместе с `shop`): фигура крупно и целиком, голова идёт за курсором, позы реже. */
   portrait?: boolean
+  /** Витрина: рост фигуры, доля высоты сцены. */
+  fill?: number
   /** Плащ вместо своего: на чужой странице плаща зрителя быть не должно (null). */
   cape?: string | null
   /** Витрина: примерка скина — этот скин вместо надетого. */
@@ -798,7 +798,8 @@ export function LobbyCharacter({
       sinkTo(engine, 0)
       return r
     }
-    const r = engine.fitPlayerToFrame(k > 0 ? { fillY: lerp(SHOP_FIT.fillY, HEAD_FILL, k), offsetY: lerp(SHOP_FIT.offsetY, HEAD_OFFSET, k), maxFillX: 1 } : SHOP_FIT)
+    const whole = shopFit(height)
+    const r = engine.fitPlayerToFrame(k > 0 ? { fillY: lerp(whole.fillY, HEAD_FILL, k), offsetY: lerp(whole.offsetY, HEAD_OFFSET, k), maxFillX: 1 } : whole)
     engine.setPlayerYaw(yaw)
     sinkTo(engine, r ? shopDrop(r.outfit.maxY, stageRef.current?.clientHeight || 430) : 0)
     return r
@@ -827,14 +828,7 @@ export function LobbyCharacter({
       const aside = shop ? null : heroSpot.at
       if (aside) engine.setMainSpot({ x: 0, y: 0, z: 0, yaw: 0 })
       const back = launchHero.current?.park()
-      let r = shop ? shopFrame(engine) : engine.fitPlayerToFrame({ ...lobbyFrame(h, g.top, scene, g.feetAt, g.k), parts: !!g.k })
-      if (!shop && r && g.k) {
-        // Шапка и крылья не заходят на плитки, баннер и верхние кнопки: не хватает места — герой меньше, а не под ними.
-        const foot = { x: w / 2, y: lobbyFigureBox(h, g.top, scene, g.feetAt, g.k).feet }
-        const px = r.parts.map((p) => ({ left: ((p.minX + 1) / 2) * w, right: ((p.maxX + 1) / 2) * w, top: ((1 - p.maxY) / 2) * h, bottom: ((1 - p.minY) / 2) * h }))
-        g.k = heroScale(px, foot, heroWalls(stage))
-        if (g.k < 1) r = engine.fitPlayerToFrame(lobbyFrame(h, g.top, scene, g.feetAt, g.k))
-      }
+      const r = shop ? shopFrame(engine) : engine.fitPlayerToFrame(lobbyFrame(h, g.top, scene, g.feetAt, g.k))
       back?.()
       if (aside) engine.setMainSpot(aside)
       if (!shop) {
@@ -1431,23 +1425,6 @@ export function LobbyCharacter({
       resizing.cancel()
     }
   }, [ready, on, held, steps])
-
-  // Соседи героя приходят и растут сами: пати, баннер, заметки, друг рядом. Место пересчитывается, когда это случилось.
-  useEffect(() => {
-    if (shop || !ready || !on || held) return
-    let was = ''
-    return liveInterval(() => {
-      const engine = viewerRef.current
-      const stage = stageRef.current
-      if (!engine || !stage || busyRef.current || drag.current) return
-      let mates = 0
-      while (engine.figureHead(mates + 1)) mates++
-      const now = mates + ';' + heroWalls(stage).map((b) => [b.left, b.top, b.right, b.bottom].map(Math.round).join()).join(';')
-      if (now === was) return
-      was = now
-      fit()
-    }, NEIGHBOURS_MS)
-  }, [ready, on, held, shop])
 
   // Вне главной и в свёрнутом окне сцена стоит: видеокарта нужна игре.
   useEffect(() => {

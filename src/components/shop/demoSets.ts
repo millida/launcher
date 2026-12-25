@@ -6,6 +6,7 @@
  * редкости и цены — из живого каталога косметики (demoGoods.ts). Выдуман только
  * «мой» кошелёк и что уже куплено. Покупки живут в памяти вкладки.
  */
+import { chargedNow } from './demoSale'
 import { plusOf, tierPct, type CaseContents, type CaseReward, type CaseDrop, type CaseOpened, type CaseOpenView, type CaseView, type ItemRef, type Rarity, type SetColorwayView, type SetTheme, type SetView } from '../../lib/rubies'
 import { RARITY_NAME_SHORT, rarityRank } from './rarity'
 import { goodsOf, inDemoShop, type DemoCatalogItem, type DemoGoods as Priced } from './demoGoods'
@@ -200,8 +201,9 @@ export function demoSets(deps: {
   /** Осколки демо-игрока: тот же счёт, что у пропуска. */
   shards?: { have: () => Promise<number>; add: (n: number) => Promise<void> }
 }) {
-  /** Купленное в демо: коды вещей-расцветок. */
-  const bought = new Set<string>()
+  /** Купленное в демо: коды вещей-расцветок. `&own=SANTA_HAT~green` — уже подаренное, через запятую. */
+  const given = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('own')
+  const bought = new Set<string>(given?.split(',').filter(Boolean))
   const pity = new Map<string, number>()
   /** Бесплатный первый ящик уже взят. */
   let freeTaken = false
@@ -363,17 +365,19 @@ export function demoSets(deps: {
     const why: Record<string, 'owned' | 'off'> = {}
     for (const code of codes) {
       const hit = goodOf(b, code)
-      prices[code] = hit && !isOwned(b, code) ? hit.price : null
+      prices[code] = hit && !isOwned(b, code) ? chargedNow(hit.price) : null
       if (prices[code] == null) why[code] = hit ? 'owned' : 'off'
     }
     return { prices, why }
   }
-  const buyItem = async (code: string) => {
+  const buyItem = async (code: string, expect = 0) => {
     const b = await build()
     const hit = goodOf(b, code)
     if (!hit || isOwned(b, code)) return fail('Эта вещь уже твоя или снята с продажи')
-    if (deps.wallet.balance < hit.price) return fail('http 402')
-    deps.wallet.balance -= hit.price
+    const price = chargedNow(hit.price)
+    if (expect && expect !== price) return fail('http 400: Цена вещи изменилась: обновите магазин')
+    if (deps.wallet.balance < price) return fail('http 402')
+    deps.wallet.balance -= price
     bought.add(code)
     return { balance: deps.wallet.balance, granted: [{ ...hit.item, code }] }
   }
@@ -628,9 +632,11 @@ export function demoSets(deps: {
     }
     return out
   }
+  /** Когда получено, секунды: купленное позже — новее. */
+  const since = (): Record<string, number> => Object.fromEntries([...bought].map((code, i) => [code, Math.floor(Date.now() / 1000) - (bought.size - i)]))
   const boughtBases = () => [...new Set([...bought].map(baseOf))]
 
-  return { sets, buy, quote, buyItem, cases, contents, open, boughtBases, boughtVariants, ready: () => build().then(() => undefined) }
+  return { sets, buy, quote, buyItem, cases, contents, open, boughtBases, boughtVariants, since, ready: () => build().then(() => undefined) }
 }
 
 /** Названия наборов и ящиков в показе не на русском: настоящие переводит служба, демо отвечает само. */

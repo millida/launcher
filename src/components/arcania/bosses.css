@@ -11,17 +11,11 @@
 }
 
 .arc-boss-head {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  text-align: center;
 }
 
 .arc-boss-head h2 {
   margin: 0;
-  font-family: var(--m-font-brand, sans-serif);
-  font-size: clamp(22px, 2.6vw, 32px);
-  font-weight: 800;
+  font: 800 24px/1.15 var(--m-font);
   color: #fff;
 }
 
@@ -50,8 +44,7 @@
   aspect-ratio: 16 / 9;
   margin-right: var(--gap);
   overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.07);
-  border-radius: 18px;
+  clip-path: var(--px-10);
   background: #151615;
   cursor: pointer;
   opacity: 0.35;
@@ -75,22 +68,17 @@
   object-fit: cover;
 }
 
-.arc-boss-shade {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(to top, rgb(0 0 0 / 0.78), rgb(0 0 0 / 0.25) 30%, transparent 55%);
-}
-
 .arc-boss-caption {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: clamp(14px, 5%, 28px);
+  bottom: 0;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 20px 14px;
+  background: #0e1110;
   pointer-events: none;
 }
 
@@ -102,7 +90,6 @@
   text-transform: uppercase;
   color: #0b0d0b;
   background: color-mix(in oklab, var(--c) 70%, #fff);
-  box-shadow: 0 0 18px color-mix(in oklab, var(--c) 60%, transparent);
   clip-path: polygon(0 3px, 3px 3px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px));
   animation: arc-boss-rise 600ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
@@ -110,20 +97,16 @@
 .arc-boss-name {
   position: relative;
   font-family: var(--m-font-brand, sans-serif);
-  font-size: clamp(22px, 3vw, 38px);
+  font-size: clamp(20px, 2.4vw, 32px);
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
   color: color-mix(in oklab, var(--c) 35%, #fff);
-  text-shadow:
-    0 0 18px color-mix(in oklab, var(--c) 80%, transparent),
-    0 0 42px color-mix(in oklab, var(--c) 45%, transparent),
-    0 2px 0 rgb(0 0 0 / 0.5);
   animation: arc-boss-rise 700ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 
 @keyframes arc-boss-rise {
-  from { opacity: 0; translate: 0 14px; filter: blur(6px); }
+  from { opacity: 0; translate: 0 14px; }
 }
 
 .arc-boss-spark {
@@ -133,7 +116,6 @@
   width: 4px;
   height: 4px;
   background: var(--c);
-  box-shadow: 0 0 8px var(--c);
   opacity: 0;
   animation: arc-boss-fly var(--t) linear var(--d) infinite;
 }
@@ -162,7 +144,6 @@
   display: block;
   height: 4px;
   overflow: hidden;
-  border-radius: 999px;
   background: rgb(255 255 255 / 0.08);
   transition: background-color 200ms ease;
 }
@@ -182,6 +163,6 @@
 .arc-boss-more {
   margin: 10px 0 0;
   text-align: center;
-  font-size: 13.5px;
+  font-size: 15px;
   color: rgb(237 239 238 / 0.5);
 }

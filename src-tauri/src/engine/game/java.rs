@@ -628,6 +628,10 @@ pub(crate) fn java_major_of_bin(bin: &Path) -> Option<u32> {
     Some(major)
 }
 
+pub(crate) fn runtime_major(bin: &Path) -> Option<u32> {
+    java_major_of_bin(bin).or_else(|| managed_identity(bin).and_then(|(_, major, _)| u32::try_from(major).ok()))
+}
+
 fn too_old(have: u32, need: u64) -> bool {
     u64::from(have) < need
 }

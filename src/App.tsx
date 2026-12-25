@@ -108,7 +108,7 @@ import { initAccent } from './lib/accent'
 import { initDensity } from './lib/density'
 import { refreshGameNick } from './state/gameNick'
 import { warmHeads } from './lib/heads'
-import { Guard } from './components/Guard'
+import { Guard, WindowGuard } from './components/Guard'
 import { useUi, closeModal, setScreen as gotoScreen, showToast } from './state/ui'
 import { modalToClose, openLayers, overlayOpen } from './lib/escClose'
 import { useTopBar } from './state/topbar'
@@ -447,9 +447,12 @@ export function App() {
   const setScreen = useUi((s) => s.setScreen)
   const shown = useShown()
   const instanceMounted = useUi((s) => s.modals.bsModal.open || s.modals.bsModal.vis)
-  const projectMounted = useEverTrue(useUi((s) => s.modals.pjModal.open || s.modals.pjModal.vis))
-  const newBuildMounted = useEverTrue(useUi((s) => s.modals.nbModal.open || s.modals.nbModal.vis))
-  const onboardingMounted = useEverTrue(useOnboarding((s) => s.open))
+  const projectOpen = useUi((s) => s.modals.pjModal.open || s.modals.pjModal.vis)
+  const projectMounted = useEverTrue(projectOpen)
+  const newBuildOpen = useUi((s) => s.modals.nbModal.open || s.modals.nbModal.vis)
+  const newBuildMounted = useEverTrue(newBuildOpen)
+  const onboardingOpen = useOnboarding((s) => s.open)
+  const onboardingMounted = useEverTrue(onboardingOpen)
 
   useEffect(() => {
     // Until this lands, the native watchdog treats the window as blank and
@@ -620,6 +623,7 @@ export function App() {
         .then((again) => initTelemetry(performance.now(), again))
         .then(reportWebviewFailure)
       void import('./lib/heapWatch').then((m) => m.watchHeap(readPref('m-beta', '') === '1')).catch(() => {})
+      void import('./lib/windowSize').then((m) => m.noteWindowSize()).catch(() => {})
     })
     return () => {
             stopRelay()
@@ -826,6 +830,8 @@ export function App() {
     // запущенной сборкой время не появлялось вовсе.
     watchPlaytimeWhileRunning(() => useGame.getState().list.length > 0)
     void import('./lib/lagHelp').then((m) => m.startLagHelp())
+    // Сундук оплатили, а приз не увидели: лаунчер закрылся посреди открытия (components/chest/unseenOpen).
+    if (localStorage.getItem('m-case-open')) window.setTimeout(() => void import('./components/chest/unseenOpen').then((m) => m.offerUnseen()), 6000)
     void import('./lib/worldAutoBackupToast').then((m) => m.watchWorldAutoBackups())
     startLiveLog()
     let hostWatchDropped = false
@@ -1255,9 +1261,11 @@ export function App() {
               if (c) c.scrollTop = 0
             }
             return classic ? (
-              <Suspense fallback={null}>
-                <ClassicSidebar onNav={onNav} />
-              </Suspense>
+              <Guard what="Меню">
+                <Suspense fallback={null}>
+                  <ClassicSidebar onNav={onNav} />
+                </Suspense>
+              </Guard>
             ) : (
               <Sidebar onNav={onNav} />
             )
@@ -1352,9 +1360,9 @@ export function App() {
         </div>
 
         {instanceMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Окно сборки" open={instanceMounted} close={() => closeModal('bsModal')}>
             <InstancePage />
-          </Suspense>
+          </WindowGuard>
         )}
         {/* 3D-персонаж лобби переживает уход с главной: возврат без пересборки сцены. */}
         <LobbyKeeper />
@@ -1362,14 +1370,14 @@ export function App() {
         <ImportModal />
         <MoveBuildsModal />
         {projectMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Окно мода" open={projectOpen} close={() => closeModal('pjModal')}>
             <ProjectModal />
-          </Suspense>
+          </WindowGuard>
         )}
         {newBuildMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Новая сборка" open={newBuildOpen} close={() => closeModal('nbModal')}>
             <NewBuildModal />
-          </Suspense>
+          </WindowGuard>
         )}
         <AccountAddModal />
         <AccountManagerModal />
@@ -1402,9 +1410,9 @@ export function App() {
         <ConfirmModal />
         <ImageLightbox />
         {onboardingMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Знакомство" open={onboardingOpen} close={() => useOnboarding.setState({ open: false })}>
             <OnboardingModal />
-          </Suspense>
+          </WindowGuard>
         )}
         <Tour />
         <Installs />
@@ -1417,9 +1425,11 @@ export function App() {
         <GameChestHost />
         <GiftForHost />
         <PayQrHost />
-        <Suspense fallback={null}>
-          <ChestOpenHost />
-        </Suspense>
+        <Guard what="Открытие сундука" silent>
+          <Suspense fallback={null}>
+            <ChestOpenHost />
+          </Suspense>
+        </Guard>
         <PixelTip />
         <WishWatch />
       </div>

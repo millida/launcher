@@ -22,6 +22,12 @@ test('the code field stands in every window where rubies and PLUS are paid, and 
   expect(chest.indexOf('await beforePayment()')).toBeGreaterThan(-1)
   expect(chest.indexOf('await beforePayment()')).toBeLessThan(chest.indexOf('await payGap('))
 
+  const set = kit.slice(kit.indexOf('const doBuySet ='), kit.indexOf('const settleSet ='))
+  expect(set, 'a set paid with money: field').toContain('<AuthorCodeField />')
+  expect(set.indexOf('await beforePayment()')).toBeGreaterThan(-1)
+  expect(set.indexOf('await beforePayment()')).toBeLessThan(set.indexOf('await payGap('))
+  expect(set.indexOf('await beforePayment()')).toBeLessThan(set.indexOf('await payPack('))
+
   const window = source('components/shop/Cases.tsx')
   expect(window, 'the chest window that pays at once: field').toContain('<AuthorCodeField />')
   expect(window).toContain("beforePayment().then(() => (setBinding(false), onOpen('one', 'pay')))")
