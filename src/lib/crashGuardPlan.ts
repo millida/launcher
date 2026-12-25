@@ -7,7 +7,7 @@
  * Теперь известную причину чиним сами после первого вылета и запускаем игру ещё раз — один раз.
  * Повтор той же причины после починки и неизвестная причина — окну вылета.
  */
-import type { CrashAction, CrashInfo } from '../ipc/events'
+import type { CrashAction, CrashInfo, OwnModTrial } from '../ipc/events'
 import { pluralForm, t } from '../i18n'
 
 /** Вердикты, где причину назвал сам загрузчик, а не догадка по стеку. */
@@ -128,6 +128,21 @@ export function guardMove({ info, startedAt, now, history, kept }: CrashFacts): 
   return { do: 'window', why: 'nofix' }
 }
 
+/** Шаг «Вернуть, как работало» в телеметрии и в памяти о починках. */
+export const GOOD_STEP = 'restore-good'
+/** С какого вылета подряд возвращаем рабочие моды сами: первый игрок ещё может поправить сам. */
+export const GOOD_ROW = 2
+/** Вылеты, в которых моды сборки ни при чём: память, видеокарта, Java, файлы игры. */
+const NOT_MODS: readonly string[] = ['oom', 'system_memory', 'jvm_fatal', 'java_version', 'java_repaired', 'java_headless', 'auth_cert', 'app_control', 'corrupt_files', 'no_log', 'resourcepack', 'audio']
+
+/** Сборка падает на старте второй раз подряд, а с прежними модами работала: возвращаем их сами. */
+export function goodMove(info: Pick<CrashInfo, 'profile' | 'kind' | 'actions' | 'row' | 'ranS'>, history: readonly GuardAttempt[], keptBroken: boolean): boolean {
+  const kind = info.kind ?? ''
+  if (keptBroken || (info.row ?? 0) < GOOD_ROW || NOT_MODS.includes(kind) || kind.startsWith('gpu') || kind.endsWith('_driver')) return false
+  if ((info.ranS ?? 0) * 1000 > START_WINDOW_MS) return false
+  return (info.actions ?? []).some((a) => a.kind === GOOD_STEP) && !history.some((a) => a.steps === GOOD_STEP)
+}
+
 /** Шаги коротко для телеметрии: install-dep:sodium,disable:iris. */
 export function stepsCode(steps: readonly Step[]): string {
   const one = ([kind, arg]: Step) => {
@@ -182,6 +197,14 @@ export function healedText(h: Healed): string {
     h.off.length ? t('выключили {list}', { list: names(h.off) }) : '',
   ].filter(Boolean)
   return parts.length ? t('Починили сборку: {what}', { what: parts.join('; ') }) : ''
+}
+
+/** «Включили Sodium — без него не запустятся: Sodium Extra». */
+export function switchedOnText(mods: readonly { title: string; by: readonly string[] }[]): string {
+  const mod = names(mods.map((m) => m.title))
+  const back = new Set(mods.map((m) => m.title))
+  const by = mods.flatMap((m) => m.by).filter((x) => !back.has(x))
+  return by.length ? t('Включили {mod} — без него не запустятся: {list}', { mod, list: names(by) }) : t('Включили {mod}', { mod })
 }
 
 export const sweepText = (n: number) => t('Починили {n} {builds}', { n, builds: pluralForm(n, t('сборку'), t('сборки'), t('сборок')) })
@@ -246,6 +269,10 @@ export function takeRecrash(profile: string, now = Date.now()): GuardAttempt | n
 
 /** Сборка отыграла спокойно: прошлые починки помогли, счёт начинается заново. */
 export function clearGuard(profile: string) {
+  if (keptBroken(profile)) {
+    const { [profile]: _, ...rest } = readAll<number>(BROKEN_KEY)
+    writeAll(BROKEN_KEY, rest)
+  }
   const all = readAll<GuardAttempt[]>(KEY)
   if (!all[profile]) return
   delete all[profile]
@@ -264,6 +291,16 @@ export function keepMods(profile: string, files: readonly string[]) {
   all[profile] = [...new Set([...(Array.isArray(all[profile]) ? all[profile] : []), ...files])].slice(-KEPT_MAX)
   writeAll(KEPT_KEY, all)
 }
+
+const BROKEN_KEY = 'm-crash-guard-broken'
+
+/** Игрок отменил возврат: новые моды ему нужны, сами их больше не меняем до следующей удачной игры. */
+export function keepBroken(profile: string) {
+  if (!profile) return
+  writeAll(BROKEN_KEY, { ...readAll<number>(BROKEN_KEY), [profile]: 1 })
+}
+
+export const keptBroken = (profile: string) => readAll<number>(BROKEN_KEY)[profile] === 1
 
 // ─── Обход сборок после старта ─────────────────────────────────────────────
 
@@ -289,4 +326,10 @@ export function markSwept(now = Date.now()) {
 /** Сборки с модами — только у них есть что докачать. */
 export function sweepList(profiles: readonly { name: string; fabric?: boolean; loader?: string | null }[]): string[] {
   return profiles.filter((p) => p.name && (MODDED.includes((p.loader ?? '').toLowerCase()) || (!p.loader && p.fabric))).map((p) => p.name)
+}
+
+/** Помогла ли проверка без мода Millida: нашли виновника, сборка падает и без него, ответа нет. */
+export function trialResult(verdict: OwnModTrial['result']): 'ok' | 'recrash' | 'fail' {
+  if (verdict === 'guilty') return 'ok'
+  return verdict === 'unclear' ? 'fail' : 'recrash'
 }

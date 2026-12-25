@@ -5,6 +5,7 @@ import {
   milliCounterChip,
   milliEnhancedOn,
   milliLeft,
+  milliOpenPlan,
   milliError,
   milliInstallBody,
   milliItems,
@@ -17,7 +18,7 @@ import {
   withPreset,
 } from './milli'
 import { useI18n } from '../i18n'
-import type { MilliItem, MilliPack, MilliStatus } from './milli'
+import type { MilliItem, MilliMessage, MilliPack, MilliStatus } from './milli'
 
 const item = (projectId: string, slug = projectId, base = false): MilliItem => ({
   projectId,
@@ -205,4 +206,21 @@ describe('купленные запросы', () => {
       expect(milliLeft(s), why).toBe(left)
       expect(milliOutError(s) !== null, why).toBe(out)
     })
+})
+
+describe('milliOpenPlan', () => {
+  const plan = { title: 'Скайблок' } as unknown as NonNullable<MilliMessage['plan']>
+  const pack = {} as MilliPack
+  const msg = (id: string, extra: Partial<Pick<MilliMessage, 'plan' | 'pack'>> = {}) => ({ id, pack: null, ...extra })
+  const cases: [string, ReturnType<typeof msg>[], string | null][] = [
+    ['a plan answered by a later question stays open, so Accept survives a spent daily limit', [msg('p', { plan }), msg('q'), msg('a')], 'p'],
+    ['a built pack closes every plan before it', [msg('p', { plan }), msg('b', { pack })], null],
+    ['only the newest plan can be accepted', [msg('p1', { plan }), msg('p2', { plan }), msg('a')], 'p2'],
+    ['no plan, nothing to accept', [msg('q'), msg('a')], null],
+  ]
+  for (const [why, messages, want] of cases) {
+    test(why, () => {
+      expect(milliOpenPlan(messages)?.id ?? null).toBe(want)
+    })
+  }
 })

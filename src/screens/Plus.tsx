@@ -247,7 +247,7 @@ export function Plus({ on }: { on: boolean }) {
 
   const chips: { art: ReactNode; title: string; sub: string }[] = [
     { art: <Ruby size={34} />, title: t('{n} рубинов', { n: n(season.plus.rubies) }), sub: t('За {days} входа', days) },
-    { art: <ChestLive ready={false} tier="LEGEND" size={34} />, title: plural(plusChests, t('{n} сундук', { n: plusChests }), t('{n} сундука', { n: plusChests }), t('{n} сундуков', { n: plusChests })), sub: t('Легендарный — в конце') },
+    { art: <ChestLive ready={false} tier="LEGEND" size={34} />, title: plural(plusChests, t('{n} сундук', { n: plusChests }), t('{n} сундука', { n: plusChests }), t('{n} сундуков', { n: plusChests })), sub: season.plus.chests.LEGEND ? t('Легендарный — в конце') : t('За {days} входа', days) },
     ...(milli ? [{ art: <Milli size={34} />, title: t('Милли: {n} в день', { n: milli.plus.day }), sub: t('Вместо {n}', { n: milli.free.day }) }] : []),
     { art: <Shard size={30} />, title: t('Осколки ×{n}', { n: SHARD_BOOST }), sub: t('{limit} в день вместо {base}', { limit: SHARD_LIMIT_PLUS, base: SHARD_LIMIT }) },
     ...(whole && loot[0] ? [{ art: <img src={loot[0].preview} alt="" draggable={false} />, title: t('Целая вещь'), sub: t('{chance} из сундука', { chance: whole }) }] : []),
@@ -275,7 +275,7 @@ export function Plus({ on }: { on: boolean }) {
           <h1>
             Millida <em>PLUS</em>
           </h1>
-          {price && plusPrice('PLUS') ? <p>{t('{price} / 28 дней · отмена в любой день', { price: plusPrice('PLUS') ?? '' })}</p> : <span className="skel lp-price-skel" aria-hidden="true" />}
+          {price && plusPrice('PLUS') ? <p>{t('{price} / 30 дней · отмена в любой день', { price: plusPrice('PLUS') ?? '' })}</p> : <span className="skel lp-price-skel" aria-hidden="true" />}
           <div className="lp-hero-cta">{cta}</div>
           {waiting && !active ? <small className="lp-note">{t('Ждём оплату в браузере')}</small> : null}
         </div>
@@ -454,7 +454,9 @@ export function Plus({ on }: { on: boolean }) {
               {plural(plusChests, t('{n} сундук', { n: plusChests }), t('{n} сундука', { n: plusChests }), t('{n} сундуков', { n: plusChests }))}
             </b>
             <small>
-              {t('{rare} редких · {epic} эпических · {legend} легендарный', { rare: season.plus.chests.RARE ?? 0, epic: season.plus.chests.EPIC ?? 0, legend: season.plus.chests.LEGEND ?? 0 })}
+              {season.plus.chests.LEGEND
+                ? t('{rare} редких · {epic} эпических · {legend} легендарный', { rare: season.plus.chests.RARE ?? 0, epic: season.plus.chests.EPIC ?? 0, legend: season.plus.chests.LEGEND })
+                : t('{rare} редких · {epic} эпических', { rare: season.plus.chests.RARE ?? 0, epic: season.plus.chests.EPIC ?? 0 })}
             </small>
           </div>
           {whole ? (
@@ -544,7 +546,7 @@ export function Plus({ on }: { on: boolean }) {
       >
         <div className="lp-path">
           {[
-            [t('Оформи PLUS'), price && plusPrice('PLUS') ? t('{price} / 28 дней', { price: plusPrice('PLUS') ?? '' }) : t('Раз в 28 дней')],
+            [t('Оформи PLUS'), price && plusPrice('PLUS') ? t('{price} / 30 дней', { price: plusPrice('PLUS') ?? '' }) : t('Раз в 30 дней')],
             [t('Заходи в лаунчер'), t('Клетка наград за день')],
             [t('Забирай'), t('Рубины, сундуки, осколки')],
           ].map(([title, s], i, all) => (
@@ -605,7 +607,7 @@ export function Plus({ on }: { on: boolean }) {
             <div key={tier} className={'lp-buy-card' + (tier === 'PLUS' ? ' is-main' : ' is-diamond')}>
               <div>
                 <b>{tier === 'PLUS' ? 'PLUS' : 'PLUS Diamond'}</b>
-                <strong className="lp-buy-price">{t('{price} / 28 дней', { price: plusPrice(tier) ?? '' })}</strong>
+                <strong className="lp-buy-price">{t('{price} / 30 дней', { price: plusPrice(tier) ?? '' })}</strong>
                 {tier === 'DIAMOND' ? <small>{t('Награды за все оплаченные дни — сразу')}</small> : <small>{t('Награды каждый день')}</small>}
               </div>
               {active ? (
@@ -648,7 +650,7 @@ export function Plus({ on }: { on: boolean }) {
       >
         <div className="lp-faq">
           {[
-            [t('Сколько стоит?'), t('{price} за 28 дней. Автопродление выключается на millida.net в профиле, оплаченные дни остаются.', { price: plusPrice('PLUS') ?? '' })],
+            [t('Сколько стоит?'), t('{price} за 30 дней. Автопродление выключается на millida.net в профиле, оплаченные дни остаются.', { price: plusPrice('PLUS') ?? '' })],
             [t('Как приходят рубины и сундуки?'), t('Каждый день входа открывает клетку наград в бонусе за вход: за {days} это {rubies} рубинов и {chests} сундуков сверх бесплатных. Сундуки ждут в «Моих сундуках».', { rubies: n(season.plus.rubies), chests: plusChests, ...days })],
             [t('Что, если пропустить день?'), t('Клетка открывается за день входа, пропуск клетку не добавляет. Забранное остаётся.')],
             ...(milli

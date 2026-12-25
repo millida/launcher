@@ -13,6 +13,7 @@ mod ids;
 mod jobs;
 mod proc;
 mod selfupdate;
+mod rollout;
 mod selfdelta;
 mod silentupdate;
 mod selfheal;
@@ -55,6 +56,7 @@ pub use jobs::*;
 pub(crate) use proc::*;
 pub use selfupdate::*;
 pub(crate) use selfupdate::beta_channel;
+pub(crate) use rollout::{computer_seed, place, share_of};
 pub use selfdelta::{clean_leftovers, relaunch_after_exit, wait_for_parent};
 #[cfg(windows)]
 pub use selfdelta::relaunch_now;

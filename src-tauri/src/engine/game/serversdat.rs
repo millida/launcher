@@ -67,7 +67,7 @@ pub(crate) fn expire_records(list: &mut Vec<ServerRecord>, expired: &[ServerReco
 }
 
 pub(crate) fn drop_paid_records(list: &mut Vec<ServerRecord>, paid: &[ServerRecord]) {
-    list.retain(|s| !matches_pin(s, true) && !paid.iter().any(|p| p.ip == s.ip && p.name == s.name));
+    list.retain(|s| !matches_pin(s, true) && !paid.iter().any(|p| p.ip == s.ip));
 }
 
 use std::io::ErrorKind;
@@ -430,16 +430,17 @@ mod tests {
         own.extra = vec![1, 0, 6, 104, 105, 100, 100, 101, 110, 1];
         let mut renamed = pinned("Offer", "renamed.example", true);
         renamed.name = "Mine".into();
-        let cases: [(ServerRecord, bool, &str); 7] = [
+        let cases: [(ServerRecord, bool, &str); 8] = [
             (pinned("Offer", "paid.example", true), false, "a paid place pinned by auto-add today"),
             (pinned("Old offer", "old.example", true), false, "an auto-add pin of a place that is no longer paid is still ours"),
             (ServerRecord::new("Offer", "rewritten.example"), false, "the game rewrote servers.dat and dropped our tag, name and address are still the paid ones"),
-            (own, true, "the player added the paid server under a name of their own"),
-            (renamed, true, "a paid place the player renamed is theirs now"),
+            (ServerRecord::new("Offer before its owner renamed it", "retitled.example"), false, "the owner renamed the paid server after it was pinned and the game dropped our tag: the address is still the paid one"),
+            (own, false, "the partner pack cannot join a paid server, so its address goes under any name"),
+            (renamed, true, "an address that is not a paid place stays under the player's name"),
             (pinned("Host", "host.example", false), true, "the player's own hosting server pinned by the launcher"),
             (ServerRecord::new("Friend", "friend.example"), true, "an unrelated server of the player"),
         ];
-        let paid = [ServerRecord::new("Offer", "paid.example"), ServerRecord::new("Offer", "rewritten.example")];
+        let paid = ["paid.example", "rewritten.example", "retitled.example"].map(|ip| ServerRecord::new("Offer", ip));
         let list = cases.iter().map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
         let mut list = read_servers(&write_servers(&list).unwrap());
         drop_paid_records(&mut list, &paid);

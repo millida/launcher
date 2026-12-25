@@ -1,6 +1,6 @@
 // authlib-injector agent: a small jar attached to the game with the -javaagent flag. It points login and skins to the Millida server.
 // Downloaded from the project's GitHub release (pinned version and sha256) and put into agents/ in the launcher data. It is loaded only after the sha256 check.
-use crate::engine::game::{ansi_readable_as_is, managed_runtime_home};
+use crate::engine::game::{ansi_readable_as_is, managed_runtime_home, survives_jar_url};
 use crate::engine::*;
 use serde_json::Value;
 use std::future::Future;
@@ -86,7 +86,7 @@ fn unreadable_agent_path(e: String) -> String {
 }
 
 pub fn agent_for_game(jar: &Path) -> Result<GameAgent, String> {
-    if ansi_readable_as_is(jar) {
+    if ansi_readable_as_is(jar) && (survives_jar_url(jar) || !cfg!(windows)) {
         return Ok(GameAgent { path: jar.to_path_buf(), _pins: Vec::new() });
     }
     private_copy(jar).map_err(unreadable_agent_path)

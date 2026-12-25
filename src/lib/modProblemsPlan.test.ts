@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ModProblem } from '../ipc/events'
-import { MAX_PROBLEM_WINDOWS, brokenRange, planFor, readableRange, windowsFor } from './modProblemsPlan'
+import { MAX_PROBLEM_WINDOWS, brokenRange, planFor, readablePredicate, readableRange, windowsFor } from './modProblemsPlan'
 
 const wrong: ModProblem = { kind: 'wrong_game', file: 'sodium-fabric-0.5.3.jar', title: 'Sodium', need: '1.20.1 || 1.20.2' }
 const missing: ModProblem = { kind: 'missing_dep', file: 'lithium-0.12.jar', title: '', need: 'cloth-config' }
@@ -33,6 +33,25 @@ describe('planFor: нет обязательной зависимости', () =
   test('выключить — файл мода, который просит зависимость', () => {
     expect(plan.off).toEqual({ kind: 'fix', step: 'disable-mod', arg: 'lithium-0.12.jar' })
   })
+})
+
+describe('planFor: зависимость стоит, но не той версии', () => {
+  const plan = planFor({ kind: 'wrong_dep', file: 'veil-4.6.1.jar', title: 'Veil', need: 'sodium', dep: 'Sodium', have: '0.8.13', range: '>=0.8.14-beta.3' }, '1.21.1')
+  test('окно не говорит, что мода нет: называет обе версии', () => {
+    expect(plan.title).toBe('Моду Veil нужна другая версия Sodium')
+    expect(plan.message).toContain('Стоит 0.8.13, нужна ≥0.8.14-beta.3')
+  })
+  test('кнопки: страница мода или выключить того, кто просит', () => {
+    expect(plan.primary).toEqual({ kind: 'find', slug: 'sodium' })
+    expect(plan.off).toEqual({ kind: 'fix', step: 'disable-mod', arg: 'veil-4.6.1.jar' })
+  })
+  const cases: [string, string][] = [
+    ['>=0.9.4 <0.10', '≥0.9.4 <0.10'],
+    ['=1.2.0', '1.2.0'],
+    ['>2 <=3', '>2 ≤3'],
+    ['*', '*'],
+  ]
+  for (const [range, want] of cases) test(range, () => expect(readablePredicate(range)).toBe(want))
 })
 
 describe('windowsFor', () => {

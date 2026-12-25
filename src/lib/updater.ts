@@ -123,10 +123,10 @@ function updateFailed(where: string, e: unknown) {
 }
 
 /// A check that came back, with or without an update: the series of failures is over.
-function checkWorked(via: 'plugin' | 'core', ms: number, found: boolean, critical: boolean) {
+function checkWorked(via: 'plugin' | 'core', ms: number, found: boolean, critical: boolean, got?: FallbackUpdate | null) {
   backoff.worked()
   series.ended()
-  track('perf', { what: 'update_check', where: via, found, ...(critical ? { critical: true } : {}) }, { durationMs: Math.round(ms), ok: true })
+  track('perf', { what: 'update_check', where: via, found, ...(critical ? { critical: true } : {}), ...(got ? { version: got.version, from: got.from } : {}) }, { durationMs: Math.round(ms), ok: true })
 }
 
 /// The plugin sets no request timeout of its own, so a connection that stalls after the handshake
@@ -348,14 +348,16 @@ async function pluginGaveUp(): Promise<boolean> {
   return true
 }
 
-async function probeFallback(): Promise<FallbackUpdate | null> {
+/// The core's own channel. It also knows staged releases (next.json, engine/core/rollout.rs), which the plugin does not:
+/// `byHand` offers one whatever its share.
+async function probeFallback(byHand = false): Promise<FallbackUpdate | null> {
   if (!(await updatesReady())) return null
   lastProbe = Date.now()
   const t0 = performance.now()
   try {
-    const upd = await updateFallbackCheck()
+    const upd = await updateFallbackCheck(byHand)
     lastCheckMs = Math.round(performance.now() - t0)
-    checkWorked('core', lastCheckMs, !!upd, !!upd?.critical)
+    checkWorked('core', lastCheckMs, !!upd, !!upd?.critical, upd)
     if (!upd) return null
     if (!fallback || fallback.version !== upd.version) {
       fallback = upd
@@ -581,6 +583,8 @@ export async function bootUpdate(): Promise<boolean> {
     }
     if (!upd) {
       st.set({ bootPhase: 'idle' })
+      // The plugin reads the list for everybody; a staged release this launcher is in is found by the core.
+      afterQuiet(() => void probeFallback())
       return false
     }
     if (ready === upd.version && (await installStagedAtBoot(ready))) return true
@@ -845,13 +849,13 @@ export async function applyUpdate(): Promise<void> {
 const MANUAL_CHECK_LIMIT_MS = 45_000
 
 export async function checkForUpdate(loud = false): Promise<UpdateInfo | null> {
-  if (!loud) return runCheck(() => false)
+  if (!loud) return runCheck(() => false, false)
   let late = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const limit = new Promise<'late'>((res) => {
     timer = setTimeout(() => res('late'), MANUAL_CHECK_LIMIT_MS)
   })
-  const res = await Promise.race([runCheck(() => !late), limit])
+  const res = await Promise.race([runCheck(() => !late, true), limit])
   clearTimeout(timer)
   if (res !== 'late') return res
   late = true
@@ -859,7 +863,7 @@ export async function checkForUpdate(loud = false): Promise<UpdateInfo | null> {
   return pending
 }
 
-async function runCheck(loud: () => boolean): Promise<UpdateInfo | null> {
+async function runCheck(loud: () => boolean, byHand: boolean): Promise<UpdateInfo | null> {
   if (!updatesAllowed()) {
     if (loud()) showToast(hasTauri() ? t('В дев-запуске обновления отключены') : t('Обновления доступны в приложении лаунчера'), 'error')
     return null
@@ -872,13 +876,13 @@ async function runCheck(loud: () => boolean): Promise<UpdateInfo | null> {
   }
   try {
     if (await pluginGaveUp()) {
-      const f = await probeFallback()
+      const f = await probeFallback(byHand)
       if (!f && loud()) showToast(t('Установлена последняя версия'))
       return pending
     }
     const upd = await timedCheck()
     if (!upd) {
-      const f = await probeFallback()
+      const f = await probeFallback(byHand)
       if (!f && loud()) showToast(t('Установлена последняя версия'))
       return f ? pending : null
     }
@@ -891,7 +895,7 @@ async function runCheck(loud: () => boolean): Promise<UpdateInfo | null> {
     return pending
   } catch (e) {
     updateFailed('updater', e)
-    const f = await probeFallback()
+    const f = await probeFallback(byHand)
     if (f) return pending
     if (loud()) showToast(t('Не удалось проверить обновления: {error}', { error: tx(e) }), 'error')
     return null

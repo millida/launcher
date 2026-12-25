@@ -795,6 +795,52 @@ fn installers_for_dir(loader: &str, vid: &str, dir_name: &str) -> Option<Vec<(St
     installers.iter().all(|(_, name)| name == dir_name).then_some(installers)
 }
 
+fn forge_universal_missing(libs: &Path, vid: &str, dir_name: &str) -> Option<String> {
+    if num_key(vid) < num_key("1.13") {
+        return None;
+    }
+    let build = dir_build("forge", vid, dir_name)?;
+    let [forge, neoforge] =
+        ["net.minecraftforge", "net.neoforged"].map(|group| maven_path(&format!("{group}:forge:{vid}-{build}:universal")));
+    (!libs.join(&forge).exists() && !libs.join(neoforge).exists()).then_some(forge)
+}
+
+fn version_json_flag(dir: &Path, flag: &str) -> Option<String> {
+    let name = dir.file_name()?.to_string_lossy().to_string();
+    let json: Value = serde_json::from_slice(&std::fs::read(dir.join(format!("{name}.json"))).ok()?).ok()?;
+    let args = json["arguments"]["game"].as_array()?;
+    let at = args.iter().position(|a| a.as_str() == Some(flag))?;
+    args.get(at + 1)?.as_str().map(String::from)
+}
+
+fn unverified_dir_broken(libs: &Path, dir: &Path, loader: &str, vid: &str) -> Option<String> {
+    if num_key(vid) < num_key("1.13") {
+        return None;
+    }
+    let name = dir.file_name()?.to_string_lossy().to_string();
+    let build = dir_build(loader, vid, &name)?;
+    if let Some(mcp) = version_json_flag(dir, "--fml.mcpVersion") {
+        let srg = maven_path(&format!("net.minecraft:client:{vid}-{mcp}:srg"));
+        if safe_join(libs, &srg).is_ok_and(|p| !p.exists()) {
+            return Some(srg);
+        }
+    }
+    let groups: &[&str] = match loader {
+        "forge" => &["net.minecraftforge:forge", "net.neoforged:forge"],
+        _ => &["net.neoforged:neoforge", "net.neoforged:forge"],
+    };
+    let coord = |group: &str| if group.ends_with(":neoforge") { format!("{group}:{build}:client") } else { format!("{group}:{vid}-{build}:client") };
+    let patched: Vec<String> = groups.iter().map(|g| maven_path(&coord(g))).collect();
+    if loader == "forge" && !patched.iter().any(|rel| libs.join(rel).exists()) {
+        return patched.into_iter().next();
+    }
+    let minecraft = version_json_flag(dir, "--fml.mcpVersion").or_else(|| version_json_flag(dir, "--fml.neoFormVersion"));
+    let laid = minecraft.into_iter().flat_map(|v| {
+        ["srg", "extra"].map(|kind| maven_path(&format!("net.minecraft:client:{vid}-{v}:{kind}")))
+    });
+    patched.into_iter().chain(laid).find(|rel| safe_join(libs, rel).is_ok_and(|p| p.exists() && !zip_readable(&p)))
+}
+
 enum LoaderDir {
     Ready,
     Broken(Vec<String>),
@@ -807,6 +853,12 @@ fn loader_dir_state(dir: &Path, libs: &Path, loader: &str, vid: &str) -> Result<
         return Ok(if missing.is_empty() { LoaderDir::Ready } else { LoaderDir::Broken(missing) });
     }
     let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if let Some(universal) = (loader == "forge").then(|| forge_universal_missing(libs, vid, &name)).flatten() {
+        return Ok(LoaderDir::Broken(vec![universal]));
+    }
+    if let Some(broken) = unverified_dir_broken(libs, dir, loader, vid) {
+        return Ok(LoaderDir::Broken(vec![broken]));
+    }
     Ok(match installers_for_dir(loader, vid, &name) {
         Some(_) => LoaderDir::Unverified,
         None => LoaderDir::Ready,
@@ -1128,6 +1180,8 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
             check_version_id(&vid)?;
             let libs = vjson["libraries"].as_array().cloned().unwrap_or_default();
             let libs = if LINUX_ARM64 { arm64_linux_libraries(libs, &vid, &root.join("libraries")).await? } else { libs };
+            let steady = super::openal::concerns(&libs) && !super::switches::off(super::switches::STEADY_OPENAL).await;
+            let libs = if steady { super::openal::steady_libraries(libs, &root.join("libraries")) } else { libs };
             let plan = version_plan(&vjson, &libs, &vid, &root, &Platform::host())?;
             Ok(std::sync::Arc::new(Meta { root, vid, vjson, plan }))
         })
@@ -1142,15 +1196,16 @@ pub(crate) fn prepare_version(graph: &mut Graph, app: &AppHandle, ask: VersionAs
             work_begins();
             let major = m.plan.java_major;
             let old_modlauncher = major == 8 && runs_on_old_modlauncher(&loader, &m.vid, loader_version.as_deref());
+            let newest = newest_java_for(&loader, &m.vid, &m.plan.main_class);
             let too_new = |j: &PathBuf| old_modlauncher && java8_newer_than(j, OLD_MODLAUNCHER_LAST_JAVA8);
             if mode == Mode::Check {
-                return match pick.and_then(|j| java_fits_quietly(j, major)) {
+                return match pick.and_then(|j| java_fits_quietly(j, major, newest)) {
                     Some(j) if !too_new(&j) => Ok(j),
                     _ if old_modlauncher => java8_upto_present(OLD_MODLAUNCHER_LAST_JAVA8, &m.vid).ok_or_else(|| NOT_READY.to_string()),
                     _ => java_present_for(major, &m.vid).ok_or_else(|| NOT_READY.to_string()),
                 };
             }
-            match pick.and_then(|j| java_fits(&app, j, major, &m.vid)) {
+            match pick.and_then(|j| java_fits(&app, j, major, newest, &m.vid)) {
                 Some(j) if !too_new(&j) => Ok(j),
                 _ if old_modlauncher => ensure_java8_upto(&app, OLD_MODLAUNCHER_LAST_JAVA8, &m.vid).await,
                 _ => ensure_java_for(&app, major, &m.vid).await,
@@ -2594,7 +2649,8 @@ e";
         let base = std::env::temp_dir().join(format!("millida-loader-state-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (vdir, libs) = (base.join("versions"), base.join("libraries"));
-        let outputs: Vec<String> = IMMORTAL_CRASH_JARS.iter().map(|s| s.to_string()).collect();
+        let universal = "net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-universal.jar";
+        let outputs: Vec<String> = IMMORTAL_CRASH_JARS.iter().chain([&universal]).map(|s| s.to_string()).collect();
         let lay = |name: &str, record: bool, present: bool| -> PathBuf {
             let dir = vdir.join(name);
             std::fs::create_dir_all(&dir).unwrap();
@@ -2625,16 +2681,87 @@ e";
                 LoaderDir::Unverified => "unverified",
             }
         };
-        let cases: [(&str, bool, bool, &str, &str); 4] = [
+        let cases: [(&str, bool, bool, &str, &str); 5] = [
             ("1.20.1-forge-47.4.10", true, true, "ready", "всё на месте — запуск без сети и без инсталлера"),
             ("1.20.1-forge-47.4.10", true, false, "broken", "json есть, а процессоры не дошли — это случай Immortal, нужна переустановка"),
             ("1.20.1-forge-47.4.10", false, true, "unverified", "папка от старой версии лаунчера сверяется со своим инсталлером"),
+            ("1.20.1-forge-47.4.10", false, false, "broken", "без universal игра падает на «Invalid paths argument», запускать такую папку как запасную нельзя"),
             ("1.7.10-Forge10.13.4.1614-1.7.10", false, false, "ready", "легаси-Forge без процессоров не гоняется на переустановку"),
         ];
         for (name, record, present, expected, why) in cases {
             let _ = std::fs::remove_dir_all(&vdir);
             let dir = lay(name, record, present);
             assert_eq!(state(&dir), expected, "{}: {}", name, why);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_loader_folder_with_a_damaged_client_is_never_started_as_a_spare() {
+        let base = std::env::temp_dir().join(format!("millida-loader-damaged-{}", std::process::id()));
+        const CLIENT: &str = "net/minecraftforge/forge/1.20.1-47.4.32/forge-1.20.1-47.4.32-client.jar";
+        const UNIVERSAL: &str = "net/minecraftforge/forge/1.20.1-47.4.32/forge-1.20.1-47.4.32-universal.jar";
+        const SRG: &str = "net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-srg.jar";
+        const EXTRA: &str = "net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-extra.jar";
+        const NEO: &str = "net/neoforged/neoforge/21.1.268/neoforge-21.1.268-client.jar";
+        const NEO_SRG: &str = "net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-srg.jar";
+        let forge = ("forge", "1.20.1", "1.20.1-forge-47.4.32", "--fml.mcpVersion", "20230612.114412");
+        let neo = ("neoforge", "1.21.1", "neoforge-21.1.268", "--fml.neoFormVersion", "20240808.144430");
+        let whole = [CLIENT, UNIVERSAL, SRG, EXTRA, NEO, NEO_SRG];
+        let cases = [
+            (forge, None, None, None, "every file opens: the folder may serve as a spare"),
+            (forge, Some(CLIENT), None, Some(CLIENT), "zip END header not found (chigurchik, 23.12.2026)"),
+            (forge, Some(SRG), None, Some(SRG), "a cut Minecraft jar ends the same way"),
+            (forge, None, Some(SRG), Some(SRG), "Invalid paths argument after libraries/net/minecraft was deleted"),
+            (forge, None, Some(CLIENT), Some(CLIENT), "Forge always lays out a patched client"),
+            (neo, None, None, None, "a whole NeoForge folder"),
+            (neo, Some(NEO), None, Some(NEO), "NeoForge says that minecraft is [MISSING]"),
+            (neo, Some(NEO_SRG), None, Some(NEO_SRG), "NeoForge reads the Minecraft jar too"),
+            (neo, None, Some(NEO), None, "newer NeoForge keeps the patched client elsewhere: absence proves nothing"),
+        ];
+        for ((loader, vid, name, flag, version), cut, gone, want, why) in cases {
+            let _ = std::fs::remove_dir_all(&base);
+            let (dir, libs) = (base.join("versions").join(name), base.join("libraries"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let json = serde_json::json!({ "arguments": { "game": [flag, version] } });
+            std::fs::write(dir.join(format!("{name}.json")), json.to_string()).unwrap();
+            for rel in whole.into_iter().filter(|rel| Some(*rel) != gone) {
+                use std::io::Write;
+                let path = libs.join(rel);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                if Some(rel) == cut {
+                    std::fs::write(&path, b"PK cut").unwrap();
+                    continue;
+                }
+                let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+                z.start_file("a.class", zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(b"x").unwrap();
+                z.finish().unwrap();
+            }
+            let got = match loader_dir_state(&dir, &libs, loader, vid).unwrap() {
+                LoaderDir::Broken(files) => files.into_iter().next(),
+                LoaderDir::Ready | LoaderDir::Unverified => None,
+            };
+            assert_eq!(got.as_deref(), want, "{why}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn only_a_forge_that_ships_a_universal_jar_is_told_to_miss_it() {
+        let base = std::env::temp_dir().join(format!("millida-forge-universal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let neoforge = base.join("net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-universal.jar");
+        std::fs::create_dir_all(neoforge.parent().unwrap()).unwrap();
+        std::fs::write(&neoforge, b"x").unwrap();
+        let cases = [
+            ("1.20.1", "1.20.1-forge-47.4.32", true, "Forge с процессорами без universal не стартует"),
+            ("1.20.1", "1.20.1-forge-47.1.106", false, "NeoForge 1.20.1 держит свой universal у net.neoforged"),
+            ("1.12.2", "1.12.2-forge-14.23.5.2860", false, "до 1.13 universal в библиотеках нет"),
+            ("1.7.10", "1.7.10-Forge10.13.4.1614-1.7.10", false, "легаси-папка не называет сборку"),
+        ];
+        for (vid, dir, missing, why) in cases {
+            assert_eq!(forge_universal_missing(&base, vid, dir).is_some(), missing, "{vid} {dir}: {why}");
         }
         let _ = std::fs::remove_dir_all(&base);
     }

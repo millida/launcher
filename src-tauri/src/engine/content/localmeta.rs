@@ -18,7 +18,7 @@ const NESTED_DEPTH: u32 = 3;
 /// Bumped whenever the parser starts extracting a new field: cache entries are
 /// keyed by (size, mtime), so without it an old cache would keep answering with
 /// fields the previous version never filled in.
-const META_REV: u32 = 13;
+const META_REV: u32 = 15;
 
 /// A `breaks` entry as the mod author wrote it: which mod, and under what
 /// version range. `"breaks": {"fabric-api": "<0.144.3+26.1"}` means "needs a
@@ -44,8 +44,9 @@ pub struct LoaderRelations {
     /// (`>=0.16.0`). Empty when it asks for none.
     #[serde(default)]
     pub loader_range: String,
-    /// The version each required mod must have, as the author wrote it. A
-    /// requirement written as a list of alternatives is kept as `*`.
+    /// The version each required mod must have, and an optional Forge one when it
+    /// is there, as the author wrote it. A requirement written as a list of
+    /// alternatives is kept as `*`.
     #[serde(default)]
     pub require_ranges: Vec<BreakRule>,
     /// The game version this manifest accepts, as its author wrote it: a Fabric/Quilt predicate list
@@ -151,7 +152,11 @@ fn entry_text<R: Read + Seek>(jar: &mut zip::ZipArchive<R>, name: &str) -> Optio
 /// Forge and NeoForge do the same through JarJar (META-INF/jarjar), and there
 /// the bundled jar is a whole mod, not a module: Create 6 ships Flywheel that
 /// way. Its manifest is a toml, so both metadata shapes are read here.
-fn nested_ids<R: Read + Seek>(jar: &mut zip::ZipArchive<R>, depth: u32, out: &mut Vec<String>) {
+///
+/// What the bundled Forge mods require counts as well: Create Aeronautics is an empty shell around
+/// three mods, and Sable, which all three demand, is named only in their manifests. A bundled Fabric
+/// mod whose requirement is not met is left out by the loader without a word, so it demands nothing.
+fn bundled_mods<R: Read + Seek>(jar: &mut zip::ZipArchive<R>, depth: u32, out: &mut Bundled) {
     if depth == 0 {
         return;
     }
@@ -168,18 +173,80 @@ fn nested_ids<R: Read + Seek>(jar: &mut zip::ZipArchive<R>, depth: u32, out: &mu
             let Some(text) = entry_text(&mut inner, file) else { continue };
             let Some(v) = lenient_json(&text) else { continue };
             let root = if v["quilt_loader"].is_object() { v["quilt_loader"].clone() } else { v.clone() };
-            push_id(out, root["id"].as_str().unwrap_or(""));
+            push_id(&mut out.ids, root["id"].as_str().unwrap_or(""));
             for id in id_list(&root["provides"], false) {
-                push_id(out, &id);
+                push_id(&mut out.ids, &id);
             }
         }
-        for file in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+        for file in [NEOFORGE_TOML, FORGE_TOML] {
             let Some(text) = entry_text(&mut inner, file) else { continue };
             for id in forge_mod_ids(&text) {
-                push_id(out, &id);
+                push_id(&mut out.ids, &id);
+            }
+            // The folder JarJar loads mods from; a jar lying elsewhere is not loaded as a mod.
+            if name.starts_with("META-INF/jarjar/") {
+                out.needs.push(forge_loader_relations(&text, file));
             }
         }
-        nested_ids(&mut inner, depth - 1, out);
+        bundled_mods(&mut inner, depth - 1, out);
+    }
+}
+
+/// The mods shipped inside a jar: the ids they answer for, and what each Forge/NeoForge one of them
+/// requires, by the loader that reads its manifest.
+#[derive(Default)]
+struct Bundled {
+    ids: Vec<String>,
+    needs: Vec<LoaderRelations>,
+}
+
+impl Bundled {
+    /// Adds the requirements of the bundled mods to those of the jar that carries them. What the jar
+    /// itself answers for is not asked of the build, and a version the jar asks for wins.
+    fn add_needs(self, meta: &mut LocalMeta) {
+        for need in self.needs {
+            let lost: Vec<String> = need.requires.into_iter().filter(|id| id != &meta.mod_id && !meta.provides.contains(id)).collect();
+            if lost.is_empty() {
+                continue;
+            }
+            let at = match meta.relations.iter().position(|r| r.loader == need.loader) {
+                Some(at) => at,
+                // The jar's own manifest is for the other one of the pair: a second entry with nothing
+                // but this need in it would be read instead of that manifest.
+                None if meta.relations.iter().any(|r| matches!(r.loader.as_str(), "forge" | "neoforge")) => continue,
+                None => {
+                    meta.relations.push(LoaderRelations { loader: need.loader.clone(), ..Default::default() });
+                    meta.relations.len() - 1
+                }
+            };
+            let own = &mut meta.relations[at];
+            for range in need.require_ranges {
+                if lost.contains(&range.id) && !own.require_ranges.iter().any(|r| r.id == range.id) {
+                    own.require_ranges.push(range);
+                }
+            }
+            for id in &lost {
+                push_id(&mut own.requires, id);
+            }
+        }
+    }
+}
+
+const NEOFORGE_TOML: &str = "META-INF/neoforge.mods.toml";
+const FORGE_TOML: &str = "META-INF/mods.toml";
+
+/// What one mods.toml says, under the loader that reads it.
+fn forge_loader_relations(text: &str, file: &str) -> LoaderRelations {
+    let neo = file == NEOFORGE_TOML || shared_toml_is_neoforge(text);
+    let loader = if neo { "neoforge" } else { "forge" };
+    let (_, requires, breaks) = forge_relations(text);
+    LoaderRelations {
+        loader: loader.into(),
+        requires,
+        breaks,
+        loader_range: forge_loader_range(text, loader),
+        require_ranges: forge_require_ranges(text),
+        game_range: forge_game_range(text),
     }
 }
 
@@ -347,6 +414,30 @@ fn read_icon(jar: &mut Jar, candidates: &[String]) -> String {
     String::new()
 }
 
+/// One value on its line, without the comment that may follow it. The MDK template comments every
+/// line, bare values included: `mandatory=true #mandatory` read whole is not `true`, so JEI for
+/// 1.20.1 looked as if it could do without mezz_config.
+fn toml_scalar(raw: &str) -> String {
+    let raw = raw.trim();
+    for quote in ['"', '\''] {
+        let Some(body) = raw.strip_prefix(quote) else { continue };
+        let mut escaped = false;
+        let end = body.char_indices().find_map(|(i, c)| {
+            let closes = c == quote && !escaped;
+            escaped = quote == '"' && c == '\\' && !escaped;
+            closes.then_some(i)
+        });
+        let Some(end) = end else { return raw.to_string() };
+        let tail = body[end + quote.len_utf8()..].trim_start();
+        if tail.is_empty() || tail.starts_with('#') {
+            return body[..end].to_string();
+        }
+        // Quotes left unescaped inside a text: whole up to the last one.
+        return body[..body.rfind(quote).unwrap_or(end)].to_string();
+    }
+    raw.split('#').next().unwrap_or("").trim_end().to_string()
+}
+
 fn toml_values(text: &str) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = HashMap::new();
     let mut lines = text.lines().peekable();
@@ -384,12 +475,7 @@ fn toml_values(text: &str) -> HashMap<String, String> {
             break;
         }
         if !multi {
-            let cut = raw.trim();
-            value = cut
-                .strip_prefix('"')
-                .and_then(|r| r.rfind('"').map(|e| r[..e].to_string()))
-                .or_else(|| cut.strip_prefix('\'').and_then(|r| r.rfind('\'').map(|e| r[..e].to_string())))
-                .unwrap_or_else(|| cut.to_string());
+            value = toml_scalar(raw);
         }
         if value.contains("${") {
             continue;
@@ -436,12 +522,17 @@ fn forge_relations(text: &str) -> (String, Vec<String>, Vec<BreakRule>) {
             continue;
         }
         let Some(id) = kv.get("modId") else { continue };
+        if server_only(&kv) {
+            continue;
+        }
         let ty = kv.get("type").map(|s| s.to_ascii_lowercase()).unwrap_or_default();
         let mandatory = match kv.get("mandatory") {
             Some(v) => v.trim() == "true",
             None => ty.is_empty() || ty == "required",
         };
-        if ty == "incompatible" {
+        if !mandatory && kv.get("versionRange").is_some_and(|r| takes_no_version(r)) {
+            push_break(&mut breaks, id, "*");
+        } else if ty == "incompatible" {
             push_break(&mut breaks, id, kv.get("versionRange").map(String::as_str).unwrap_or("*"));
         } else if mandatory {
             push_id(&mut requires, id);
@@ -450,10 +541,24 @@ fn forge_relations(text: &str) -> (String, Vec<String>, Vec<BreakRule>) {
     (own, requires, breaks)
 }
 
-/// The versions a mods.toml asks of the mods it requires, in predicate syntax (`>=1.5.2`): the
-/// Forge twin of fabric.mod.json's `depends`. The launch moves a mod that does not meet them to a
-/// file that does, before the loader refuses the build. A list of alternative ranges and the
-/// environment ids are left out: those are the loader's to judge.
+/// A relation that holds on a dedicated server alone: the game of a player never checks it.
+fn server_only(kv: &HashMap<String, String>) -> bool {
+    kv.get("side").is_some_and(|s| s.trim().eq_ignore_ascii_case("server"))
+}
+
+/// Forge has no word for «does not get along with», so authors ask for a version that does not
+/// exist: Chloride wants Toast Control `[0.0.0-NOT-COMPATIBLE]`.
+fn takes_no_version(range: &str) -> bool {
+    let low = range.to_ascii_lowercase();
+    low.contains("not-compatible") || low.contains("incompatible")
+}
+
+/// The versions a mods.toml asks of other mods, in predicate syntax (`>=1.5.2`): the Forge twin of
+/// fabric.mod.json's `depends`. The launch moves a mod that does not meet them to a file that does,
+/// before the loader refuses the build. An optional mod counts too: it may be absent, but once it is
+/// there Forge and NeoForge stop on a version outside the range (Veil with Sodium 0.8.13). A bare
+/// version is only a recommendation to them. A list of alternative ranges and the environment ids
+/// are left out: those are the loader's to judge.
 fn forge_require_ranges(text: &str) -> Vec<BreakRule> {
     let mut out: Vec<BreakRule> = vec![];
     for (header, kv) in toml_sections(text) {
@@ -462,19 +567,34 @@ fn forge_require_ranges(text: &str) -> Vec<BreakRule> {
         }
         let Some(id) = kv.get("modId") else { continue };
         let ty = kv.get("type").map(|s| s.to_ascii_lowercase()).unwrap_or_default();
-        let mandatory = match kv.get("mandatory") {
-            Some(v) => v.trim() == "true",
-            None => ty.is_empty() || ty == "required",
-        };
+        // `discouraged` only prints a warning.
+        let checked = matches!(ty.as_str(), "" | "required" | "optional") && !server_only(&kv);
         let range = kv.get("versionRange").map(|r| r.trim().to_string()).unwrap_or_default();
+        let bounded = range.starts_with(['[', '(']) && !takes_no_version(&range);
         let one_range = !range.contains("],") && !range.contains("),");
         let environment = matches!(id.as_str(), "minecraft" | "forge" | "neoforge");
-        if ty == "incompatible" || !mandatory || environment || range.is_empty() || range == "*" || !one_range || out.iter().any(|b| &b.id == id) {
+        if !checked || !bounded || environment || !one_range || out.iter().any(|b| &b.id == id) {
             continue;
         }
         out.push(BreakRule { id: id.clone(), range: maven_range(&range) });
     }
     out
+}
+
+fn shared_toml_is_neoforge(text: &str) -> bool {
+    let deps: Vec<HashMap<String, String>> =
+        toml_sections(text).into_iter().filter(|(header, _)| header.starts_with("dependencies.")).map(|(_, kv)| kv).collect();
+    if deps.is_empty() {
+        return text.to_lowercase().contains("neoforge");
+    }
+    deps.iter().any(|kv| {
+        let ty = kv.get("type").map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+        let required = match kv.get("mandatory") {
+            Some(v) => v.trim() == "true",
+            None => ty.is_empty() || ty == "required",
+        };
+        required && kv.get("modId").is_some_and(|id| id == "neoforge")
+    })
 }
 
 /// The range a mods.toml puts on the loader itself. The loader is never a
@@ -543,17 +663,12 @@ fn loader_relations(jar: &mut Jar) -> Vec<LoaderRelations> {
         let require_ranges = if quilt { vec![] } else { break_list(&v["depends"]) };
         out.push(LoaderRelations { loader: (if quilt { "quilt" } else { "fabric" }).into(), requires, breaks, loader_range, require_ranges, game_range: fabric_game_range(&v, quilt) });
     }
-    for file in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+    for file in [NEOFORGE_TOML, FORGE_TOML] {
         let Some(text) = entry_text(jar, file) else { continue };
-        let neo = file == "META-INF/neoforge.mods.toml" || text.to_lowercase().contains("neoforge");
-        let loader = if neo { "neoforge" } else { "forge" };
-        if out.iter().any(|r| r.loader == loader) {
-            continue;
+        let relations = forge_loader_relations(&text, file);
+        if !out.iter().any(|r| r.loader == relations.loader) {
+            out.push(relations);
         }
-        let (_, requires, breaks) = forge_relations(&text);
-        let loader_range = forge_loader_range(&text, loader);
-        let require_ranges = forge_require_ranges(&text);
-        out.push(LoaderRelations { loader: loader.into(), requires, breaks, loader_range, require_ranges, game_range: forge_game_range(&text) });
     }
     out
 }
@@ -630,7 +745,7 @@ fn declared_loaders(jar: &mut Jar) -> Vec<String> {
     // Same rule as `from_forge`: before NeoForge split the file off, its mods
     // declared themselves inside the shared mods.toml.
     if let Some(text) = entry_text(jar, "META-INF/mods.toml") {
-        add(if text.to_lowercase().contains("neoforge") { "neoforge" } else { "forge" }, &mut out);
+        add(if shared_toml_is_neoforge(&text) { "neoforge" } else { "forge" }, &mut out);
     }
     if entry_text(jar, "mcmod.info").is_some() {
         add("forge", &mut out);
@@ -687,7 +802,6 @@ fn from_fabric(jar: &mut Jar, meta: &mut LocalMeta, quilt: bool) -> bool {
     meta.mod_id = id.clone();
     (meta.requires, meta.breaks) = fabric_rules(&v, quilt);
     meta.provides = id_list(if quilt { &v["quilt_loader"]["provides"] } else { &v["provides"] }, false);
-    nested_ids(jar, NESTED_DEPTH, &mut meta.provides);
     let mut icons = vec![icon_of(&root["icon"])];
     if !id.is_empty() {
         icons.push(format!("assets/{}/icon.png", id));
@@ -701,7 +815,7 @@ fn from_forge(jar: &mut Jar, meta: &mut LocalMeta) -> bool {
     let is_neo = neo.is_some();
     let Some(text) = neo.or_else(|| entry_text(jar, "META-INF/mods.toml")) else { return false };
     let kv = toml_values(&text);
-    meta.loader = if is_neo || text.to_lowercase().contains("neoforge") { "neoforge".into() } else { "forge".into() };
+    meta.loader = if is_neo || shared_toml_is_neoforge(&text) { "neoforge".into() } else { "forge".into() };
     meta.title = clean_text(kv.get("displayName").map(String::as_str).unwrap_or(""), 90);
     meta.description = clean_text(kv.get("description").map(String::as_str).unwrap_or(""), DESC_LIMIT);
     meta.version = clean_text(kv.get("version").map(String::as_str).unwrap_or(""), 40);
@@ -723,7 +837,6 @@ fn from_forge(jar: &mut Jar, meta: &mut LocalMeta) -> bool {
         icons.push(format!("assets/{}/icon.png", id));
     }
     meta.icon = read_icon(jar, &icons);
-    nested_ids(jar, NESTED_DEPTH, &mut meta.provides);
     true
 }
 
@@ -829,19 +942,25 @@ pub fn read_file_meta(path: &Path, kind: &str, file_name: &str) -> LocalMeta {
     }
     if let Ok(f) = std::fs::File::open(path) {
         if let Ok(mut jar) = zip::ZipArchive::new(f) {
-            let parsed = from_fabric(&mut jar, &mut meta, false)
+            let modern = from_fabric(&mut jar, &mut meta, false)
                 || from_fabric(&mut jar, &mut meta, true)
-                || from_forge(&mut jar, &mut meta)
-                || from_mcmod_info(&mut jar, &mut meta)
-                || from_pack(&mut jar, &mut meta);
-            if !parsed {
+                || from_forge(&mut jar, &mut meta);
+            let known = modern || from_mcmod_info(&mut jar, &mut meta) || from_pack(&mut jar, &mut meta);
+            if !known {
                 from_shader(&mut jar, &mut meta);
-                // Kotlin for Forge ships no manifest of its own: its mod id lives
-                // only in the jars bundled under META-INF/jarjar.
-                nested_ids(&mut jar, NESTED_DEPTH, &mut meta.provides);
+            }
+            // Kotlin for Forge ships no manifest of its own: its mod id lives
+            // only in the jars bundled under META-INF/jarjar.
+            let mut bundled = Bundled::default();
+            if modern || !known {
+                bundled_mods(&mut jar, NESTED_DEPTH, &mut bundled);
+            }
+            for id in &bundled.ids {
+                push_id(&mut meta.provides, id);
             }
             meta.loaders = declared_loaders(&mut jar);
             meta.relations = loader_relations(&mut jar);
+            bundled.add_needs(&mut meta);
         }
     }
     if meta.title.is_empty() {
@@ -1024,13 +1143,37 @@ pub fn fabric_bridge_installed(profile: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// What each line is in a published jar, and what Forge and NeoForge do about it on the player's
+    /// computer. The mod asked for is in the build.
     #[test]
-    fn forge_version_ranges_of_required_mods_are_kept() {
-        let toml = "[[dependencies.sb]]\n modId=\"sophisticatedcore\"\n mandatory=true\n versionRange=\"[1.5.2,)\"\n[[dependencies.sb]]\n modId=\"minecraft\"\n mandatory=true\n versionRange=\"[1.21.1]\"\n[[dependencies.sb]]\n modId=\"opt\"\n mandatory=false\n versionRange=\"[2,)\"\n";
-        let got = forge_require_ranges(toml);
-        assert_eq!(got.len(), 1);
-        assert_eq!((got[0].id.as_str(), got[0].range.as_str()), ("sophisticatedcore", ">=1.5.2"));
+    fn version_ranges_the_loader_checks_are_kept() {
+        let cases: [(&str, &str, &str); 9] = [
+            ("mandatory=true\nversionRange=\"[1.5.2,)\"", ">=1.5.2", "required"),
+            ("type=\"optional\"\nversionRange=\"[0.8.14-beta.3+mc1.21.1,)\"", ">=0.8.14-beta.3+mc1.21.1", "Veil and Sodium: optional, refused when too old"),
+            ("mandatory=false\nversionRange=\"(,2.13.2]\"", "<=2.13.2", "Medieval Origins and Icarus: optional the Forge way"),
+            ("type=\"discouraged\"\nversionRange=\"[2,)\"", "", "only a warning"),
+            ("type=\"incompatible\"\nversionRange=\"[2,)\"", "", "a break, not a requirement"),
+            ("mandatory=true\nversionRange=\"3.1\"", "", "a bare version is a recommendation"),
+            ("mandatory=true\nversionRange=\"[2,)\"\nside=\"SERVER\"", "", "not checked in the game of a player"),
+            ("mandatory=false\nversionRange=\"[0.0.0-NOT-COMPATIBLE]\"", "", "Chloride and Toast Control: no version will do"),
+            ("mandatory=true", "", "any version"),
+        ];
+        for (lines, want, why) in cases {
+            let toml = format!("[[mods]]\nmodId=\"asker\"\n[[dependencies.asker]]\nmodId=\"dep\"\n{lines}\n[[dependencies.asker]]\nmodId=\"minecraft\"\nmandatory=true\nversionRange=\"[1.21.1]\"\n");
+            let got: Vec<String> = forge_require_ranges(&toml).into_iter().map(|r| format!("{} {}", r.id, r.range)).collect();
+            let want: Vec<String> = if want.is_empty() { vec![] } else { vec![format!("dep {want}")] };
+            assert_eq!(got, want, "{why}");
+        }
     }
+
+    #[test]
+    fn a_version_that_cannot_exist_means_the_mods_do_not_get_along() {
+        let toml = "[[mods]]\nmodId=\"chloride\"\n[[dependencies.chloride]]\nmodId=\"toastcontrol\"\nmandatory=false\nversionRange=\"[0.0.0-NOT-COMPATIBLE]\"\nside=\"CLIENT\"\n[[dependencies.chloride]]\nmodId=\"proxy\"\nmandatory=true\nside=\"SERVER\"\n";
+        let (_, requires, breaks) = forge_relations(toml);
+        assert!(requires.is_empty(), "a mod only a server needs is not missing here");
+        assert_eq!(breaks.iter().map(|b| (b.id.as_str(), b.range.as_str())).collect::<Vec<_>>(), [("toastcontrol", "*")]);
+    }
+
     use std::io::Write;
     use zip::write::SimpleFileOptions;
 
@@ -1155,6 +1298,30 @@ viewing mod.
             "every declared loader must survive the parse, got {:?}",
             m.loaders
         );
+    }
+
+    #[test]
+    fn shared_mods_toml_is_neoforge_only_by_a_required_neoforge_dependency() {
+        let forge_with_url = "modLoader=\"javafml\"\nissueTrackerURL=\"https://github.com/x/y/issues?q=neoforge\"\n[[mods]]\nmodId=\"sophisticatedbackpacks\"\n[[dependencies.sophisticatedbackpacks]]\nmodId=\"forge\"\nmandatory=true\nversionRange=\"[47,)\"\n";
+        let forge_optional_neo = "[[mods]]\nmodId=\"x\"\n[[dependencies.x]]\nmodId=\"forge\"\nmandatory=true\n[[dependencies.x]]\nmodId=\"neoforge\"\nmandatory=false\n";
+        let neo_required = "[[mods]]\nmodId=\"x\"\n[[dependencies.x]]\nmodId=\"neoforge\"\ntype=\"required\"\nversionRange=\"[20.4,)\"\n";
+        let neo_mandatory = "[[mods]]\nmodId=\"x\"\n[[dependencies.x]]\nmodId=\"neoforge\"\nmandatory=true\n";
+        let neo_no_deps = "modLoader=\"javafml\"\n[[mods]]\nmodId=\"x\"\ndescription=\"Built for NeoForge\"\n";
+        let cases: [(&str, &str, &str, &str); 5] = [
+            ("url.jar", forge_with_url, "forge", "a NeoForge link in a Forge manifest is not a NeoForge dependency"),
+            ("optional.jar", forge_optional_neo, "forge", "an optional neoforge entry does not make the mod NeoForge-only"),
+            ("required.jar", neo_required, "neoforge", "NeoForge 20.2-20.4 manifests require neoforge with type"),
+            ("mandatory.jar", neo_mandatory, "neoforge", "older NeoForge manifests require neoforge with mandatory"),
+            ("nodeps.jar", neo_no_deps, "neoforge", "a manifest without dependency blocks keeps the text guess"),
+        ];
+        for (name, toml, want, why) in cases {
+            let jar = tmp(&format!("shared-toml-{name}"));
+            make_jar(&jar, &[("META-INF/mods.toml", toml.as_bytes())]);
+            let m = read_file_meta(&jar, "mod", name);
+            assert_eq!(m.loader, want, "{why}");
+            assert_eq!(m.loaders, vec![want.to_string()], "{why}: the audit compares the build loader with this list");
+            assert!(m.relations.iter().all(|r| r.loader == want), "{why}: relations must be keyed by the same loader");
+        }
     }
 
     /// Explorify 1.6.5 as published: one jar, three manifests, and only the
@@ -1350,6 +1517,94 @@ versionRange=\"[21.0,)\"
             "a module bundled inside the jar is installed; reporting it missing sends the user hunting for a file that does not exist separately",
         );
         assert!(m.provides.contains(&"fabric".to_string()), "the outer manifest's own provides must survive");
+    }
+
+    /// The line of JEI for 1.20.1, as published: 727 crashes a week in builds where the launcher had
+    /// not noticed that mezz_config is required.
+    #[test]
+    fn a_comment_after_a_bare_value_is_not_part_of_it() {
+        let cases: [(&str, bool, &str); 7] = [
+            ("mandatory=true #mandatory", true, "JEI 1.20.1: the MDK note stays on the line"),
+            ("mandatory=true#mandatory", true, "no space before the comment"),
+            ("mandatory = true   # note", true, "spaces around"),
+            ("mandatory=true", true, "plain"),
+            ("mandatory=false #mandatory", false, "not required stays so"),
+            ("type=\"optional\" #\"required\" on servers", false, "a quoted value ends at its own quote"),
+            ("type=\"required\" #mandatory", true, "quoted, with a note"),
+        ];
+        for (line, required, why) in cases {
+            let text = format!("[[mods]]\nmodId=\"jei\"\n[[dependencies.jei]]\nmodId=\"mezz_config\" #mandatory\n{}\nversionRange=\"[0.6.10,1.0.0)\" #mandatory\n", line);
+            let (_, requires, _) = forge_relations(&text);
+            assert_eq!(requires.contains(&"mezz_config".to_string()), required, "{}: {}", line, why);
+            if required {
+                assert_eq!(forge_require_ranges(&text).len(), 1, "{}: the version it asks for is known with it", line);
+            }
+        }
+    }
+
+    #[test]
+    fn a_quoted_value_keeps_its_hash_and_inner_quotes() {
+        let cases = [
+            ("\"C# tools\"", "C# tools"),
+            ("\"C# tools\" # note", "C# tools"),
+            ("'a \"b\" c'", "a \"b\" c"),
+            ("\"say \\\"hi\\\" now\" #x", "say \\\"hi\\\" now"),
+            ("\"say \"hi\" now\"", "say \"hi\" now"),
+            ("\"\"", ""),
+            ("\"open", "\"open"),
+        ];
+        for (raw, want) in cases {
+            assert_eq!(toml_scalar(raw), want, "{}", raw);
+        }
+    }
+
+    /// Create Aeronautics as published for 1.21.1: a shell whose own manifest asks for nothing, with
+    /// three mods in META-INF/jarjar that need each other, Create and Sable.
+    #[test]
+    fn requirements_of_bundled_mods_are_asked_of_the_build() {
+        let toml = |id: &str, needs: &[&str]| {
+            let mut t = format!("modLoader=\"javafml\"\n[[mods]]\nmodId=\"{}\"\n", id);
+            for need in needs {
+                t += &format!("[[dependencies.{}]]\nmodId=\"{}\"\ntype=\"required\"\nversionRange=\"[2.0.0,3.0.0)\"\n", id, need);
+            }
+            t
+        };
+        let nested = |file: &str, id: &str, needs: &[&str]| {
+            let jar = tmp(file);
+            make_jar(&jar, &[(NEOFORGE_TOML, toml(id, needs).as_bytes())]);
+            std::fs::read(&jar).unwrap()
+        };
+        let simulated = nested("simulated.jar", "simulated", &["neoforge", "create", "sable"]);
+        let offroad = nested("offroad.jar", "offroad", &["neoforge", "create", "sable", "simulated"]);
+        let stray = nested("stray.jar", "stray", &["not_loaded"]);
+        let outer = tmp("create-aeronautics-bundled.jar");
+        make_jar(
+            &outer,
+            &[
+                (NEOFORGE_TOML, toml("aeronautics_bundled", &[]).as_bytes()),
+                ("META-INF/jarjar/simulated-neoforge.jar", simulated.as_slice()),
+                ("META-INF/jarjar/offroad-neoforge.jar", offroad.as_slice()),
+                ("libs/stray.jar", stray.as_slice()),
+            ],
+        );
+        let m = read_file_meta(&outer, "mod", "create-aeronautics-bundled.jar");
+        let neo = m.relations.iter().find(|r| r.loader == "neoforge").expect("the jar's own manifest");
+        assert_eq!(neo.requires, ["create", "sable"], "simulated is in the jar, neoforge is the loader, a stray jar is not a mod");
+        assert_eq!(neo.require_ranges.iter().find(|r| r.id == "sable").map(|r| r.range.as_str()), Some(maven_range("[2.0.0,3.0.0)").as_str()));
+    }
+
+    /// Fabric Loader leaves a bundled mod out when its requirement is not met: nothing to ask for.
+    #[test]
+    fn a_bundled_fabric_mod_asks_nothing_of_the_build() {
+        let inner = tmp("inner-fabric.jar");
+        make_jar(&inner, &[("fabric.mod.json", br#"{"id":"inner","version":"1","depends":{"absent":"*"}}"#.as_ref())]);
+        let body = std::fs::read(&inner).unwrap();
+        let outer = tmp("outer-fabric.jar");
+        make_jar(&outer, &[("fabric.mod.json", br#"{"id":"outer","version":"1","depends":{"fabric-api":"*"}}"#.as_ref()), ("META-INF/jars/inner.jar", body.as_slice())]);
+        let m = read_file_meta(&outer, "mod", "outer-fabric.jar");
+        assert_eq!(m.relations.len(), 1);
+        assert_eq!(m.relations[0].requires, ["fabric-api"]);
+        assert!(m.provides.contains(&"inner".to_string()));
     }
 
     /// Create 6 requires "flywheel" in its own manifest and ships it inside

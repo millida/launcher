@@ -21,9 +21,14 @@ import {
   START_WINDOW_MS,
   stepsCode,
   sweepList,
+  switchedOnText,
   takeRecrash,
   type CrashFacts,
   type GuardAttempt,
+  trialResult,
+  goodMove,
+  keepBroken,
+  keptBroken,
 } from './crashGuardPlan'
 
 const store = new Map<string, string>()
@@ -177,6 +182,13 @@ test('уведомление и телеметрия говорят коротк
   expect(healedText({ installed: [], moved: [], off: [] })).toBe('')
 })
 
+test('включённый обратно мод: говорим, какой и кому он нужен', () => {
+  expect(switchedOnText([{ title: 'Sodium', by: ['Sodium Extra', "Reese's Sodium Options"] }])).toBe("Включили Sodium — без него не запустятся: Sodium Extra, Reese's Sodium Options")
+  // Цепочка: Sodium нужен включённому тут же Iris — его второй раз не называем.
+  expect(switchedOnText([{ title: 'Iris', by: ['Oculus Addon'] }, { title: 'Sodium', by: ['Iris'] }])).toBe('Включили Iris, Sodium — без него не запустятся: Oculus Addon')
+  expect(switchedOnText([{ title: 'Sodium', by: [] }])).toBe('Включили Sodium')
+})
+
 test('обход после старта берёт только сборки с модами', () => {
   expect(
     sweepList([
@@ -221,4 +233,33 @@ test('уведомление о памяти: гигабайты как в яд�
   expect(gbLabel(5120)).toBe(5)
   expect(ramText(6144)).toBe('Не хватило памяти — дали 6 ГБ')
   expect(stepsCode([['set-ram', '6144']])).toBe('set-ram:6144')
+})
+
+test('проверка без мода Millida: в телеметрии видно, помогла ли она', () => {
+  expect(trialResult('guilty')).toBe('ok')
+  expect(trialResult('innocent')).toBe('recrash')
+  expect(trialResult('overturned')).toBe('recrash')
+  expect(trialResult('unclear')).toBe('fail')
+})
+
+test('второй вылет подряд на старте — возвращаем моды, с которыми работало', () => {
+  const back = { kind: 'restore-good', label: '', steps: ['− new.jar'] }
+  const info = { profile: 'b', kind: 'unknown', actions: [back], row: 2, ranS: 40 }
+  expect(goodMove(info, [], false)).toBe(true)
+  expect(goodMove({ ...info, kind: 'mixin' }, [], false)).toBe(true)
+  // первый вылет — окно с кнопкой; без кнопки возвращать нечего
+  expect(goodMove({ ...info, row: 1 }, [], false)).toBe(false)
+  expect(goodMove({ ...info, actions: [] }, [], false)).toBe(false)
+  // долго играл — сборка запускается; моды ни при чём; игрок отменил возврат; уже возвращали
+  expect(goodMove({ ...info, ranS: 900 }, [], false)).toBe(false)
+  for (const kind of ['oom', 'amd_driver', 'gpu_memory', 'java_version']) expect(goodMove({ ...info, kind }, [], false)).toBe(false)
+  expect(goodMove(info, [], true)).toBe(false)
+  expect(goodMove(info, [{ action: 'auto_after_crash', kind: 'unknown', steps: 'restore-good', at: 1 }], false)).toBe(false)
+})
+
+test('отмена возврата помнится до удачной игры', () => {
+  keepBroken('b')
+  expect(keptBroken('b')).toBe(true)
+  clearGuard('b')
+  expect(keptBroken('b')).toBe(false)
 })

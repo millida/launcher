@@ -37,12 +37,77 @@ fn sets_benign(line: &str) -> Option<bool> {
         return Some(true);
     }
     if FATAL.iter().any(|m| head.contains(m)) {
-        return Some(HANDLED_FAILURES.iter().any(|m| low.contains(m)));
+        return Some(is_handled(&low));
     }
     None
 }
 
-const HANDLED_FAILURES: [&str; 1] = ["]: millida fg: "];
+/// Written under ERROR by code that caught the failure and went on: one broken file of a pack or of a
+/// mod is skipped, the rest loads. Every line here was checked against 757 crash logs (25.12.2026):
+/// the games lived on for minutes after it.
+const HANDLED_FAILURES: [&str; 11] = [
+    "]: millida fg: ",
+    "]: parsing error loading recipe ",
+    "]: failed to load model ",
+    "]: failed to load function ",
+    "]: couldn't parse element ",
+    "]: couldn't parse data file ",
+    "]: couldn't read tag list ",
+    "]: unable to parse animation: ",
+    "]: unable to apply palette to ",
+    "]: using missing texture, unable to load ",
+    "]: error starting soundsystem. turning off sounds",
+];
+
+/// «Couldn't load pack metadata», «Couldn't load file/Glowing Ores.zip pack metadata: Pack declares
+/// support for version newer than 64»: the game skips the pack, or takes it as made for another version.
+const PACK_METADATA: [&str; 2] = [" pack metadata", " overlays metadata"];
+
+fn is_handled(low: &str) -> bool {
+    HANDLED_FAILURES.iter().any(|m| low.contains(m))
+        || (low.contains("]: couldn't load ") && PACK_METADATA.iter().any(|m| low.contains(m)))
+}
+
+/// Игра дошла до меню: звук поднят, атласы текстур собраны. После этого окно
+/// уже открыто, и слова «GLFW»/«OpenGL» в логе — не отказ окна.
+pub(crate) fn startup_finished(low: &str) -> bool {
+    low.contains("sound engine started") || low.contains("-atlas") || low.contains("[chat]")
+}
+
+const DAY_SECS: u32 = 24 * 60 * 60;
+/// An error the game went on this long after is not what ended it.
+const OUTLIVED_SECS: u32 = 60;
+
+/// The time of day a log line starts with: «[12:00:00]», «[25сент.2026 13:29:03.409]».
+fn clock_of(line: &str) -> Option<u32> {
+    let head = line.trim_start().strip_prefix('[')?.split(']').next()?;
+    let mut parts = head.rsplit(' ').next()?.split(':');
+    let mut next = |max: u32| parts.next().and_then(|p| p.get(..2)).and_then(|p| p.parse::<u32>().ok()).filter(|n| *n < max);
+    Some(next(24)? * 3600 + next(60)? * 60 + next(61)?)
+}
+
+/// Which errors of a log the game outlived. The launch that ended before the menu has none: a loader
+/// that could not load the mods keeps its error screen open for as long as the player looks at it.
+struct Outlived<'a> {
+    lines: &'a [&'a str],
+    end: Option<u32>,
+}
+
+impl<'a> Outlived<'a> {
+    fn of(lines: &'a [&'a str], text: &str) -> Self {
+        let end = startup_finished(&text.to_lowercase()).then(|| lines.iter().rev().find_map(|l| clock_of(l))).flatten();
+        Self { lines, end }
+    }
+
+    fn has(&self, at: usize) -> bool {
+        let Some(end) = self.end else { return false };
+        let Some(head) = (0..=at).rev().find(|i| self.lines[*i].trim_start().starts_with('[')) else { return false };
+        // What the launcher captured of the game may carry no time; the game's own log repeats the line with it.
+        let same = |l: &&&str| l.ends_with(self.lines[head].trim());
+        let when = clock_of(self.lines[head]).or_else(|| self.lines[head + 1..].iter().filter(same).find_map(|l| clock_of(l)));
+        when.is_some_and(|w| (end + DAY_SECS - w) % DAY_SECS > OUTLIVED_SECS)
+    }
+}
 
 /// A line the game itself logged at INFO. Chat, signs and entity names land
 /// there verbatim, so its text is written by other players and proves nothing.
@@ -167,18 +232,27 @@ pub(crate) struct ModMarks {
     pub packages: &'static [&'static str],
     /// Прочие знаки в строке: конфиг миксинов, имя файла.
     pub files: &'static [&'static str],
+    /// Classes that only write down a failure they have already dealt with.
+    pub reporters: &'static [&'static str],
+    /// Methods behind the buttons that open the game's own screens and worlds: whatever the game fails
+    /// at while loading them has such a frame below it.
+    pub doorways: &'static [&'static str],
 }
 
 pub(crate) const OWN_MOD: ModMarks = ModMarks {
     id: "millida",
     packages: &["net.millida.", "net/millida/", "millidaforge"],
     files: &["millida.mixins", "millida-mod-"],
+    reporters: &["net.millida.mod.fg.failsafe."],
+    doorways: &["net.millida.mod.ui.menugame.open", "net.millida.mod.ui.menugame.lambda$open$", "net.millida.mod.ui.menugame.show"],
 };
 
 pub(crate) const SKIN_MOD: ModMarks = ModMarks {
     id: "customskinloader",
     packages: &["customskinloader.", "customskinloader/"],
     files: &["customskinloader"],
+    reporters: &[],
+    doorways: &[],
 };
 
 enum FrameOwner {
@@ -213,69 +287,140 @@ const MIXIN_FAILURES: [&str; 7] = [
 
 const CLASS_FAILURES: [&str; 3] = ["unsupportedclassversionerror", "noclassdeffounderror", "classnotfoundexception"];
 
-/// Упал ли именно этот мод.
+/// The game and the loaders: a frame of theirs above ours means our code was not the one that threw.
+const GAME: [&str; 7] =
+    ["net.minecraft.", "com.mojang.", "net.fabricmc.", "org.quiltmc.", "net.minecraftforge.", "net.neoforged.", "cpw.mods."];
+
+/// The folder of the launcher is named like our packages: «…/net.millida.launcher/java/8/lib/rt.jar»
+/// in a line of a damaged Java is not a class of the mod.
+const LAUNCHER_FOLDER: &str = "net.millida.launcher";
+
+/// One exception with the «Caused by» below it, or one stack of a crash report section.
+struct Trace<'a> {
+    links: Vec<(&'a str, Vec<&'a str>)>,
+    /// Logged at WARN or INFO, or by code known to go on after it.
+    benign: bool,
+    /// It ended the game: the exception of a crash report, or one that nobody caught.
+    fatal: bool,
+    at: usize,
+}
+
+/// What a trace says about a mod: `None` — nothing, `Some(None)` — somebody else answers for it.
+fn verdict_of(trace: &Trace, marks: &ModMarks, outlived: &Outlived) -> Option<Option<String>> {
+    // The root cause decides before the wrappers above it: a renderer of another mod that failed
+    // inside our preview is not ours.
+    for (head, frames) in trace.links.iter().rev() {
+        let methods: Vec<String> = frames.iter().filter_map(|f| frame_method(f)).collect();
+        let first = methods.iter().enumerate().find_map(|(i, m)| match frame_owner(m, marks) {
+            FrameOwner::Framework => None,
+            FrameOwner::Ours => Some((i, true)),
+            FrameOwner::Foreign => Some((i, false)),
+        });
+        let Some((at, ours)) = first else { continue };
+        let low = methods[at].to_lowercase();
+        let through_game = methods[..at].iter().any(|m| GAME.iter().any(|p| m.starts_with(p)));
+        let ours = ours
+            && !trace.benign
+            && !marks.reporters.iter().any(|r| low.contains(r))
+            && !(through_game && marks.doorways.iter().any(|d| low.contains(d)))
+            && (trace.fatal || (!through_game && !outlived.has(trace.at)));
+        return Some(ours.then(|| format!("{} | {}", message_of(head), frames[at].trim())));
+    }
+    None
+}
+
+/// Упал ли именно этот мод, и какой строкой журнала это сказано.
 ///
 /// Уликой считается только то, что называет мод ВИНОВНИКОМ:
-/// - первый не-служебный кадр стека ошибки — его код (или его миксин);
+/// - первый не-служебный кадр стека ошибки — его код (или его миксин), и эта ошибка закончила игру:
+///   она в отчёте о вылете или её никто не поймал. Без отчёта — только если бросил сам мод и игра
+///   после этого не пошла дальше;
 /// - не лёгший миксин из его конфига;
 /// - его классы не загрузились (байткод новее Java, класса нет);
 /// - загрузчик сам назвал его: «provided by 'id'», «(id) has failed to load».
 ///
 /// Стек под WARN/INFO — это ошибка, которую кто-то поймал и пережил; мод,
-/// сообщивший о своей сетевой неудаче, вылет не вызывал.
-pub(crate) fn mod_implicated(text: &str, marks: &ModMarks) -> bool {
+/// сообщивший о своей сетевой неудаче, вылет не вызывал. Under ERROR the same happens too: at Avaloria
+/// the game logs every recipe it could not read, and with our menu the stack ends in the button that
+/// opened the world — 122 computers lost the mod to that in 14 days (25.12.2026).
+pub(crate) fn mod_evidence(text: &str, marks: &ModMarks) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let outlived = Outlived::of(&lines, text);
+    let reported = crash_report_chain(text).is_some();
     let quoted = format!("'{}'", marks.id);
     let failed_to_load = format!("({}) has failed to load", marks.id);
-    // Кадр в самом начале текста (обрезанный хвост лога) тоже решает.
-    let mut deciding = true;
-    let mut block_benign = false;
-    for (line, benign) in with_levels(text) {
-        if let Some(method) = frame_method(line) {
-            if !deciding {
-                continue;
+    let judged = |t: &Trace| verdict_of(t, marks, &outlived);
+    let mut trace: Option<Trace> = None;
+    // A log cut off at the top starts in the middle of a stack: it decides as well.
+    let mut fatal = true;
+    let mut in_report = false;
+    // The sections of a report repeat the stack of its exception, and matter only when the JVM left
+    // the exception without one.
+    let mut told = false;
+    let mut in_sections = false;
+    for (i, (line, benign)) in with_levels(text).into_iter().enumerate() {
+        if frame_method(line).is_some() {
+            let trace = trace.get_or_insert_with(|| Trace { links: vec![("", vec![])], benign, fatal, at: i });
+            if let Some((_, frames)) = trace.links.last_mut() {
+                frames.push(line);
             }
-            match frame_owner(&method, marks) {
-                FrameOwner::Framework => {}
-                FrameOwner::Ours => {
-                    if !block_benign {
-                        return true;
-                    }
-                    deciding = false;
+            continue;
+        }
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("... ") {
+            continue;
+        }
+        if let (true, Some(trace)) = (t.starts_with("Caused by:"), trace.as_mut()) {
+            trace.links.push((line, vec![]));
+        } else {
+            if let Some(verdict) = trace.take().as_ref().filter(|_| !(in_sections && told)).and_then(judged) {
+                if verdict.is_some() {
+                    return verdict;
                 }
-                FrameOwner::Foreign => deciding = false,
+                told |= in_report;
             }
-            continue;
+            let low = t.to_lowercase();
+            if t.starts_with('[') {
+                in_report = false;
+                in_sections = false;
+                fatal = low.contains("/fatal]") || ESCAPED.iter().chain(&GAME_LOOP_CRASH).any(|m| low.contains(m)) || low.contains("failed to create mod instance");
+            } else if low.starts_with(CRASH_REPORT_HEADER) {
+                (in_report, in_sections, told, fatal) = (true, false, false, true);
+            } else if low.starts_with("exception in thread") {
+                fatal = true;
+            } else if in_report && CRASH_REPORT_END.iter().any(|m| low.starts_with(m)) {
+                in_sections = true;
+            }
+            // Beside a report the errors of the log are the ones the game got over.
+            let benign = benign || (reported && !fatal);
+            trace = Some(Trace { links: vec![(line, vec![])], benign, fatal, at: i });
         }
-        let low = line.to_lowercase();
-        if low.trim().is_empty() {
-            continue;
-        }
-        // Новая строка-заголовок: следующий стек решается заново.
-        deciding = true;
-        block_benign = benign;
+        let low = line.to_lowercase().replace(LAUNCHER_FOLDER, "");
         let named = marks.packages.iter().chain(marks.files.iter()).any(|m| low.contains(m));
+        let told_by = || Some(message_of(line).to_string());
         // Байткод новее Java валит мод на любом уровне лога: это та самая
         // поломка 16.09.2026, после которой не запускалась ни одна сборка.
         if named && !is_info_line(line) && low.contains("unsupportedclassversionerror") {
-            return true;
+            return told_by();
         }
         if benign {
             continue;
         }
-        if named && CLASS_FAILURES.iter().any(|m| low.contains(m)) {
-            return true;
-        }
-        if named && MIXIN_FAILURES.iter().any(|m| low.contains(m)) {
-            return true;
+        if named && (CLASS_FAILURES.iter().any(|m| low.contains(m)) || MIXIN_FAILURES.iter().any(|m| low.contains(m))) {
+            return told_by();
         }
         if low.contains(&format!("provided by {}", quoted))
             || (low.contains("entrypoint") && low.contains(&quoted))
             || low.contains(&failed_to_load)
         {
-            return true;
+            return told_by();
         }
     }
-    false
+    trace.as_ref().filter(|_| !(in_sections && told)).and_then(judged).flatten()
+}
+
+pub(crate) fn mod_implicated(text: &str, marks: &ModMarks) -> bool {
+    mod_evidence(text, marks).is_some()
 }
 
 /// Строка — исключение Java: «java.lang.IllegalStateException: …»,
@@ -361,7 +506,6 @@ fn names_fabric_requirement(low: &str) -> bool {
 /// маскировки: вызывающий обязан пропустить её через `scrub_cause`.
 pub(crate) fn crash_cause(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
-    let levels = with_levels(text);
     let mut pieces: Vec<String> = vec![];
     let push = |pieces: &mut Vec<String>, s: &str| {
         let s = message_of(s).to_string();
@@ -395,30 +539,8 @@ pub(crate) fn crash_cause(text: &str) -> String {
         return pieces.join(" | ");
     }
 
-    // Отчёт о вылете: исключение после «Description:» и корень его цепочки.
-    if let Some(d) = lines.iter().rposition(|l| l.trim_start().starts_with("Description:")) {
-        if let Some(off) = lines[d + 1..].iter().take(8).position(|l| is_exception_line(l)) {
-            let at = d + 1 + off;
-            push(&mut pieces, lines[at]);
-            if let Some(root) = root_cause(&lines, at) {
-                push(&mut pieces, root);
-            }
-            return pieces.join(" | ");
-        }
-    }
-
-    // Необработанное исключение потока или первое исключение не под WARN/INFO.
-    let noise = offline_noise_mask(&lines);
-    let thrown = lines
-        .iter()
-        .position(|l| l.trim_start().starts_with("Exception in thread"))
-        .or_else(|| {
-            levels
-                .iter()
-                .enumerate()
-                .position(|(i, (l, benign))| !benign && !noise.get(i).copied().unwrap_or(false) && is_exception_line(l))
-        });
-    if let Some(at) = thrown {
+    // Исключение из отчёта о вылете или из лога и корень его цепочки.
+    if let Some(at) = exception_at(&lines, text) {
         push(&mut pieces, lines[at]);
         if let Some(root) = root_cause(&lines, at) {
             push(&mut pieces, root);
@@ -427,13 +549,17 @@ pub(crate) fn crash_cause(text: &str) -> String {
     }
 
     // Загрузчик написал FATAL/ERROR без исключения.
+    let noise = offline_noise_mask(&lines);
+    let levels = with_levels(text);
+    let outlived = Outlived::of(&lines, text);
     let loud = |m: &str| lines.iter().find(|l| l.to_lowercase().contains(m));
     let last_error = || {
         lines
             .iter()
             .enumerate()
             .rev()
-            .find(|(i, l)| !noise.get(*i).copied().unwrap_or(false) && l.to_lowercase().contains("/error]"))
+            .find(|(i, l)| !noise.get(*i).copied().unwrap_or(false) && !levels.get(*i).is_some_and(|(_, benign)| *benign) && l.to_lowercase().contains("/error]"))
+            .filter(|(i, _)| !outlived.has(*i))
             .map(|(_, l)| l)
     };
     if let Some(l) = loud("/fatal]").or_else(last_error) {
@@ -441,14 +567,86 @@ pub(crate) fn crash_cause(text: &str) -> String {
         return pieces.join(" | ");
     }
 
-    // Иначе — последняя строка, которая не кадр стека.
-    if let Some(l) = lines.iter().rev().find(|l| !l.trim().is_empty() && frame_method(l).is_none()) {
+    // Иначе — последняя строка, которая не кадр стека. Never the chat: it is what other players wrote.
+    if let Some(l) = lines.iter().rev().find(|l| !l.trim().is_empty() && frame_method(l).is_none() && !l.contains("[CHAT]")) {
         push(&mut pieces, l);
     }
     pieces.join(" | ")
 }
 
-pub(crate) const CAUSE_MAX: usize = 300;
+/// Исключение, с которого начинается стек вылета: строка после «Description:»
+/// отчёта о вылете, иначе необработанное исключение потока, иначе первое
+/// исключение не под WARN/INFO и не шум офлайн-входа.
+fn exception_at(lines: &[&str], text: &str) -> Option<usize> {
+    if let Some(d) = lines.iter().rposition(|l| l.trim_start().starts_with("Description:")) {
+        if let Some(off) = lines[d + 1..].iter().take(8).position(|l| is_exception_line(l)) {
+            return Some(d + 1 + off);
+        }
+    }
+    lines.iter().position(|l| l.trim_start().starts_with("Exception in thread")).or_else(|| first_unhandled(lines, &with_levels(text), text))
+}
+
+/// The first exception that may have ended the game: not a warning, not offline noise, not one our
+/// mod only wrote down, and not one the game went on after. The first error of the log used to be
+/// taken whatever came next: half of the games it was said to have ended ran on for five minutes and more
+/// (25.12.2026).
+fn first_unhandled(lines: &[&str], levels: &[(&str, bool)], text: &str) -> Option<usize> {
+    let noise = offline_noise_mask(lines);
+    let outlived = Outlived::of(lines, text);
+    let written_down = |i: usize| {
+        let frame = lines.get(i + 1).and_then(|l| frame_method(l)).unwrap_or_default().to_lowercase();
+        OWN_MOD.reporters.iter().any(|r| frame.contains(r))
+    };
+    let mut candidates = levels
+        .iter()
+        .enumerate()
+        .filter(|(i, (l, benign))| !benign && !noise.get(*i).copied().unwrap_or(false) && is_exception_line(l) && !written_down(*i))
+        .map(|(i, _)| i);
+    candidates.find(|i| !outlived.has(*i))
+}
+
+/// Сколько кадров стека уходит в телеметрию вылета.
+pub(crate) const STACK_FRAMES: usize = 15;
+
+/// Длина одного кадра в стеке: «at TRANSFORMER/mod@1.0/pkg.Class.method(File.java:1) ~[mod.jar:?]».
+const FRAME_MAX: usize = 200;
+
+/// Первые `STACK_FRAMES` кадров исключения, от которого упала игра, вместе со
+/// строками «Caused by:» внутри этого стека, через « | ». По именам кадров ищут,
+/// в каком моде и методе случился вылет (раньше в телеметрию шла только строка
+/// исключения). Сырой текст: перед отправкой — `scrub_cause`.
+pub(crate) fn crash_stack(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(at) = exception_at(&lines, text) else {
+        return String::new();
+    };
+    let mut out: Vec<String> = vec![];
+    let mut frames = 0;
+    for l in lines.iter().skip(at + 1) {
+        let t = l.trim();
+        if t.starts_with("at ") {
+            out.push(t.chars().take(FRAME_MAX).collect());
+            frames += 1;
+            if frames >= STACK_FRAMES {
+                break;
+            }
+        } else if t.starts_with("Caused by:") {
+            out.push(t.chars().take(FRAME_MAX).collect());
+        } else if t.starts_with("... ") || t.starts_with("Suppressed:") || t.is_empty() {
+            continue;
+        } else {
+            break;
+        }
+    }
+    if frames == 0 {
+        return String::new();
+    }
+    out.join(" | ")
+}
+
+/// Потолок причины и стека в телеметрии (было 300: строка исключения мода
+/// с миксином обрезалась раньше имени класса).
+pub(crate) const CAUSE_MAX: usize = 2000;
 
 /// Причина уходит в телеметрию: домашняя папка → «~», имя сборки и ник
 /// вырезаны, токен скрыт, длина — не больше `CAUSE_MAX` символов.
@@ -516,9 +714,13 @@ pub(crate) enum LoaderFinding {
     WrongGame { file: String },
     /// One mod id in several files.
     Duplicate { id: String, files: Vec<String> },
-    /// The crash report names the mod it was in: Forge and NeoForge «Suspected
-    /// Mods», «-- Mod loading issue for: id --». A crash inside someone else's
-    /// mod used to end as "unknown" with no file to act on.
+    /// The loader says this mod did not start: Fabric names the mod whose entrypoint threw, Forge
+    /// and NeoForge the one whose loading did.
+    FailedToLoad { by: ModRef },
+    /// Two files bring the same package and Java refuses both: «Modules a and b export package p to
+    /// module c». 1 054 starts in the week to 24.12.2026 ended on it as "unknown".
+    PackageClash { a: String, b: String, package: String },
+    /// «Suspected Mods» of a crash report: the game's guess from the stack.
     Suspected { by: ModRef },
 }
 
@@ -946,6 +1148,37 @@ fn entrypoint_owner_of(line: &str) -> Option<ModRef> {
     (is_mod_token(id) && !is_platform_id(id)).then(|| ModRef::same(id))
 }
 
+/// «Modules sodium and sodium_service export package net.caffeinemc.x to module y».
+fn package_clash_of(line: &str) -> Option<LoaderFinding> {
+    let rest = &line[line.find("Modules ")? + 8..];
+    let (pair, tail) = rest.split_once(" export package ")?;
+    let (a, b) = pair.split_once(" and ")?;
+    let package = tail.split_whitespace().next()?;
+    let plain = |s: &str| !s.is_empty() && !s.contains(char::is_whitespace);
+    (plain(a) && plain(b) && package.contains('.')).then(|| LoaderFinding::PackageClash { a: a.into(), b: b.into(), package: package.into() })
+}
+
+/// A module of the loader, the game or Java: in a clash with it the other side is the one to go.
+pub(crate) fn is_platform_module(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    is_platform_id(&low)
+        || ["fmlcore", "fmlloader", "javafmllanguage", "lowcodelanguage", "mclanguage", "fml_loader", "loader"].contains(&low.as_str())
+        || ["java.", "jdk.", "org.", "com.google.", "cpw.mods.", "net.neoforged.", "net.minecraftforge."].iter().any(|p| low.starts_with(p))
+}
+
+/// Zoomify 2.17 for every loader at once does not say that it needs Fabric Language Kotlin, and
+/// Fabric only finds out here: «Could not find adapter 'kotlin' (mod zoomify!)».
+fn kotlin_adapter_of(line: &str) -> Option<LoaderFinding> {
+    let rest = &line[line.find("Could not find adapter 'kotlin' (mod ")? + 37..];
+    let id = rest.split(['!', ')', ' ']).next().unwrap_or("").to_lowercase();
+    is_mod_token(&id).then(|| LoaderFinding::Requires {
+        by: ModRef::same(&id),
+        dep: ModRef { name: "Fabric Language Kotlin".into(), id: "fabric-language-kotlin".into() },
+        range: "*".into(),
+        present: None,
+    })
+}
+
 /// A version restriction as NeoForge words it in its loading screen and crash
 /// report («4.4.4 or above», «between 1.0 and 2.0 (exclusive)»), in predicate syntax.
 fn neoforge_range(phrase: &str) -> String {
@@ -1099,7 +1332,7 @@ pub(crate) fn loader_findings(text: &str) -> Vec<LoaderFinding> {
             continue;
         }
         if let Some(by) = loading_issue_of(line) {
-            push(LoaderFinding::Suspected { by }, &mut out);
+            push(LoaderFinding::FailedToLoad { by }, &mut out);
             continue;
         }
         if line.contains("optional dependencies:") {
@@ -1144,8 +1377,12 @@ pub(crate) fn loader_findings(text: &str) -> Vec<LoaderFinding> {
             dup_indent = Some(indent);
             continue;
         }
+        if let Some(f) = package_clash_of(line).or_else(|| kotlin_adapter_of(line)) {
+            push(f, &mut out);
+            continue;
+        }
         if let Some(by) = failed_to_load_of(line).or_else(|| entrypoint_owner_of(line)) {
-            push(LoaderFinding::Suspected { by }, &mut out);
+            push(LoaderFinding::FailedToLoad { by }, &mut out);
             continue;
         }
         if let Some((id, Some(version))) = currently_of(line) {
@@ -1205,21 +1442,70 @@ pub(crate) fn loader_findings(text: &str) -> Vec<LoaderFinding> {
 /// Minecraft catches an exception that escapes its game loop, logs it and lets
 /// `main` return, so the process can exit with code 0 after a crash on startup.
 /// These lines are printed only on that path, never on a normal quit.
-const CRASH_MARKERS: [&str; 7] = [
+const GAME_LOOP_CRASH: [&str; 4] = [
     "unhandled game exception",
     "reported exception thrown",
     "unreported exception thrown",
-    "#@!@# game crashed",
-    "shutdown failure",
     "minecraft has crashed",
-    "---- minecraft crash report ----",
 ];
+const CRASH_REPORT_HEADER: &str = "---- minecraft crash report ----";
+const CRASH_REPORT_SAVED: &str = "#@!@# game crashed";
+/// Textures or the window failed to close. After «Stopping!» that is a player's quit.
+const SHUTDOWN_FAILURE: &str = "shutdown failure";
+/// Reports the game writes about its own quit, after the game loop has ended: the shutdown watchdog
+/// (1.21.4+, 15 s after the player closed the game) and an exception while closing (26.x).
+const QUIT_REPORTS: [&str; 2] = ["description: client shutdown", "description: game shutdown"];
 
 pub(crate) fn reports_crash(text: &str) -> bool {
-    text.lines().filter(|line| !is_info_line(line)).any(|line| {
+    if died_while_quitting(text) {
+        return false;
+    }
+    let mut stopping = false;
+    for line in text.lines() {
+        if line.trim_end().ends_with("]: Stopping!") {
+            stopping = true;
+            continue;
+        }
+        if is_info_line(line) {
+            continue;
+        }
         let low = line.to_lowercase();
-        CRASH_MARKERS.iter().any(|m| low.contains(m))
-    })
+        if GAME_LOOP_CRASH.iter().any(|m| low.contains(m))
+            || low.contains(CRASH_REPORT_HEADER)
+            || low.contains(CRASH_REPORT_SAVED)
+            || (!stopping && low.contains(SHUTDOWN_FAILURE))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Every crash report of the launch is about the quit itself. The player had already closed the game,
+/// so nothing crashed for them, whatever the exit code: 3 000 such endings a week were shown as
+/// crashes (23.12.2026).
+pub(crate) fn died_while_quitting(text: &str) -> bool {
+    let mut reports = 0;
+    let mut undescribed = false;
+    for line in text.lines().filter(|line| !is_info_line(line)) {
+        let low = line.trim().to_lowercase();
+        if GAME_LOOP_CRASH.iter().any(|m| low.contains(m)) {
+            return false;
+        }
+        if low.contains(CRASH_REPORT_HEADER) {
+            if undescribed {
+                return false;
+            }
+            reports += 1;
+            undescribed = true;
+        } else if undescribed && low.starts_with("description:") {
+            if !QUIT_REPORTS.iter().any(|d| low.starts_with(d)) {
+                return false;
+            }
+            undescribed = false;
+        }
+    }
+    reports > 0 && !undescribed
 }
 
 /// Forge and NeoForge print the exception that kills the game through the
@@ -1274,6 +1560,26 @@ pub(crate) fn fatal_line_with(text: &str, markers: &[&str]) -> Option<String> {
     loud_lines(text).find(|l| has(l))
 }
 
+const ESCAPED: [&str; 5] = ["unreported exception", "unhandled game exception", "exception in thread", "uncaughtexception", "uncaught exception"];
+
+pub(crate) fn died_of(text: &str, marker: &str) -> bool {
+    if let Some(chain) = crash_report_chain(text) {
+        return chain.contains(marker);
+    }
+    let lines: Vec<String> = text.lines().map(str::to_lowercase).collect();
+    lines.iter().enumerate().filter(|(_, l)| l.contains(marker)).any(|(at, _)| {
+        for line in lines[..=at].iter().rev() {
+            if ESCAPED.iter().any(|m| line.contains(m)) {
+                return true;
+            }
+            if line.trim_start().starts_with('[') {
+                return false;
+            }
+        }
+        false
+    })
+}
+
 /// Code a crash went through on its way from a mod: a mixin handler names its
 /// mod, any other frame names its class.
 #[derive(Debug, Clone, PartialEq)]
@@ -1318,18 +1624,14 @@ fn frame_role(method: &str) -> FrameRole {
 
 /// Where the fatal exception starts: the newest crash report, an exception
 /// that escaped a thread, or the first exception not logged under WARN/INFO.
-fn fatal_start(lines: &[&str], levels: &[(&str, bool)]) -> Option<usize> {
+fn fatal_start(lines: &[&str], levels: &[(&str, bool)], text: &str) -> Option<usize> {
     if let Some(d) = lines.iter().rposition(|l| l.trim_start().starts_with("Description:")) {
         return Some(d);
     }
     if let Some(at) = lines.iter().position(|l| l.trim_start().starts_with("Exception in thread")) {
         return Some(at);
     }
-    let noise = offline_noise_mask(lines);
-    levels
-        .iter()
-        .enumerate()
-        .position(|(i, (l, benign))| !benign && !noise.get(i).copied().unwrap_or(false) && is_exception_line(l))
+    first_unhandled(lines, levels, text)
 }
 
 /// The mods the fatal exception went through, the most likely first: the root
@@ -1338,7 +1640,7 @@ fn fatal_start(lines: &[&str], levels: &[(&str, bool)]) -> Option<usize> {
 pub(crate) fn frame_culprits(text: &str) -> Vec<FrameCulprit> {
     let lines: Vec<&str> = text.lines().collect();
     let levels = with_levels(text);
-    let Some(start) = fatal_start(&lines, &levels) else { return vec![] };
+    let Some(start) = fatal_start(&lines, &levels, text) else { return vec![] };
     let mut links: Vec<Option<FrameCulprit>> = vec![];
     let mut decided = true;
     for (i, line) in lines.iter().enumerate().skip(start) {
@@ -1410,11 +1712,15 @@ mod tests {
                 &[],
                 "the game itself is not a mod to switch off",
             ),
-            ("-- Mod loading issue for: farmersdelight --\nDetails:", &["farmersdelight"], "a mod that failed to load"),
+            ("-- Mod loading issue for: farmersdelight --\nDetails:", &[], "the loader's own word, not a guess"),
         ];
         for (log, want, why) in cases {
             assert_eq!(suspects(log), want.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "{}", why);
         }
+        assert_eq!(
+            loader_findings("-- Mod loading issue for: farmersdelight --\nDetails:"),
+            [LoaderFinding::FailedToLoad { by: ModRef::same("farmersdelight") }]
+        );
     }
 
     #[test]
@@ -1428,7 +1734,17 @@ mod tests {
             (
                 "[09:46:03] [Render thread/ERROR]: Shutdown failure!\njava.util.ConcurrentModificationException",
                 true,
-                "сбой при закрытии после вылета тоже вылет",
+                "сбой при закрытии без «Stopping!» — игрок игру не закрывал",
+            ),
+            (
+                "[11:52:04] [Render thread/INFO] [minecraft/Minecraft]: Stopping!\n[11:52:04] [Render thread/ERROR] [minecraft/Minecraft]: Shutdown failure!\njava.util.ConcurrentModificationException: null\n\tat net.minecraft.client.renderer.texture.TextureManager.close(TextureManager.java:178)",
+                false,
+                "игрок закрыл игру, текстуры не закрылись: 1 868 ложных вылетов за неделю",
+            ),
+            (
+                "[20:09:55] [Render thread/ERROR]: Unhandled game exception\nBadModError: Sanity check failed.\n[20:09:55] [Render thread/INFO]: Stopping!\n[20:09:55] [Render thread/ERROR]: Shutdown failure!\njava.util.ConcurrentModificationException: null",
+                true,
+                "то же закрытие после настоящего вылета — вылет",
             ),
             ("[12:00:00] [Render thread/FATAL]: Reported exception thrown!", true, "классический отчёт о вылете"),
             ("#@!@# Game crashed! Crash report saved to: #@!@# crash-reports/crash.txt", true, "строка отчёта в stdout"),
@@ -1471,6 +1787,46 @@ mod tests {
                 *want,
                 "вылет с кодом 0 распознан неверно — игрок не увидит окно «Игра вылетела» или увидит его после обычного выхода. Случай: {why}",
             );
+        }
+    }
+
+    #[test]
+    fn a_report_about_the_quit_itself_is_not_a_crash() {
+        let report = |description: &str| format!("---- Minecraft Crash Report ----\n// Oops.\n\nTime: 2026-12-23 21:46:26\nDescription: {description}\n\njava.lang.Error: Watchdog\n");
+        let saved = "#@!@# Game crashed! Crash report saved to: #@!@# crash-reports/crash.txt\n";
+        let cases: Vec<(String, bool, &str)> = vec![
+            (report("Client shutdown"), true, "1.21.4–1.21.11: сторож выхода, 15 секунд после закрытия окна"),
+            (report("Client shutdown from post-main") + saved, true, "26.x: игра уже вышла, процесс завис"),
+            (report("Client shutdown from window close callback"), true, "26.x: игрок нажал крестик"),
+            (report("Game shutdown"), true, "26.x: ошибка при закрытии"),
+            (
+                format!("[21:46:26] [Client shutdown watchdog/INFO] [STDOUT/]: {}", report("Client shutdown")),
+                true,
+                "Forge печатает отчёт через логгер",
+            ),
+            (report("Client shutdown") + &report("Client shutdown"), true, "отчёт в выводе игры и он же файлом"),
+            (
+                report("Client shutdown") + "-- Mod --\nDescription: This section contains information related to dynamic lighting",
+                true,
+                "«Description:» внутри отчёта пишет мод",
+            ),
+            (report("Unexpected error"), false, "настоящий вылет"),
+            (report("Watching Server"), false, "завис мир, а не выход"),
+            (report("Unexpected error") + &report("Client shutdown"), false, "вылет, а потом завис выход"),
+            (
+                "[21:46:00] [Render thread/FATAL]: Reported exception thrown!\n".to_string() + &report("Client shutdown"),
+                false,
+                "игра упала до выхода",
+            ),
+            ("---- Minecraft Crash Report ----\n// Oops".to_string(), false, "отчёт оборван: о чём он, неизвестно"),
+            (saved.to_string(), false, "отчёт сохранён, но не прочитан"),
+            (String::new(), false, "отчёта нет"),
+        ];
+        for (log, quit, why) in cases {
+            assert_eq!(died_while_quitting(&log), quit, "{why}");
+            if !log.is_empty() {
+                assert_eq!(reports_crash(&log), !quit, "{why}");
+            }
         }
     }
 
@@ -1567,6 +1923,110 @@ mod tests {
         ];
         for (text, want, why) in cases {
             assert_eq!(mod_implicated(text, &OWN_MOD), *want, "{why}\n{text}");
+        }
+    }
+
+    /// Every case is a real crash the mod was taken away for (14 days to 25.12.2026), shortened.
+    #[test]
+    fn an_error_the_game_got_over_does_not_take_our_mod_away() {
+        let recipe = "[08:54:34] [Render thread/ERROR] [minecraft/RecipeManager]: Parsing error loading recipe letsdocompat:farm_and_charm/cooking/trollber_chili\n\
+                      com.google.gson.JsonParseException: Failed to parse either. First: Not a json array\n\
+                      \tat MC-BOOTSTRAP/datafixerupper@8.0.16/com.mojang.serialization.DataResult$Error.getOrThrow(DataResult.java:287)\n\
+                      \tat TRANSFORMER/minecraft@1.21.1/net.minecraft.world.item.crafting.RecipeManager.apply(RecipeManager.java:60)\n\
+                      \tat TRANSFORMER/minecraft@1.21.1/net.minecraft.client.Minecraft.setScreen(Minecraft.java:1057)\n\
+                      \tat TRANSFORMER/millida@0.3.35/net.millida.mod.ui.MenuGame.lambda$open$3(MenuGame.java:207)\n\
+                      \tat TRANSFORMER/minecraft@1.21.1/net.minecraft.client.main.Main.main(Main.java:230)\n";
+        let other_words = recipe.replace("Parsing error loading recipe", "Skipping broken entry");
+        let gone_dark = "[12:00:01] [Render thread/ERROR]: Millida FG: сбой на пути кадра (нет контекста OpenGL) — апскейл ВЫКЛЮЧЕН\n\
+                         [Render thread/ERROR]: java.lang.IllegalStateException: no current OpenGL context\n\
+                         \tat knot//net.millida.mod.fg.FailSafe.noGlContext(FailSafe.java:67)\n\
+                         \tat knot//net.millida.mod.fg.FramePresentHook.present(FramePresentHook.java:48)\n";
+        let ours = "[12:00:05] [Render thread/ERROR]: Could not draw\njava.lang.IllegalStateException: boom\n\tat knot//net.millida.mod.hud.Sonar.draw(Sonar.java:10)\n";
+        let registries = |top: &str| {
+            format!(
+                "---- Minecraft Crash Report ----\nDescription: mouseClicked event handler\n\n\
+                 java.lang.IllegalStateException: Failed to load registries due to above errors\n{top}\
+                 \tat net.minecraft.resources.RegistryDataLoader.load(RegistryDataLoader.java:77)\n\
+                 \tat net.millida.mod.ui.MenuGame.open(MenuGame.java:207)\n\n\
+                 A detailed walkthrough of the error, its code path and all known details is as follows:\n\
+                 -- Head --\nThread: Render thread\nStacktrace:\n\tat net.millida.core.menu.Hits.click(Hits.java:100)"
+            )
+        };
+        let menu = "[12:00:00] [Render thread/INFO]: Sound engine started\n";
+        let played_on = "[12:20:00] [Render thread/INFO]: Loaded 5 advancements";
+        let preview = |root: &str| {
+            format!(
+                "---- Minecraft Crash Report ----\nDescription: Rendering entity in world\n\n\
+                 net.minecraft.ReportedException: Rendering entity in world\n\
+                 \tat net.minecraft.client.renderer.entity.EntityRenderDispatcher.render(EntityRenderDispatcher.java:161)\n\
+                 \tat net.millida.mod.ui.PlayerPreview.render(PlayerPreview.java:61)\n\
+                 Caused by: java.lang.NullPointerException\n\tat {root}\n\t... 30 more"
+            )
+        };
+        let no_stack = "---- Minecraft Crash Report ----\nDescription: Rendering entity in world\n\n\
+                        java.lang.NullPointerException: Rendering entity in world\n\n\n\
+                        A detailed walkthrough of the error, its code path and all known details is as follows:\n\
+                        -- Head --\nThread: Render thread\nStacktrace:\n\
+                        \tat net.minecraft.client.renderer.entity.EntityRenderDispatcher.render(EntityRenderDispatcher.java:161)\n\
+                        -- Entity being rendered --\nStacktrace:\n\
+                        \tat net.minecraft.client.renderer.entity.EntityRenderDispatcher.render(EntityRenderDispatcher.java:161)\n\
+                        \tat net.millida.mod.ui.PlayerPreview.render(PlayerPreview.java:61)";
+        let cases: Vec<(String, bool, &str)> = vec![
+            (recipe.to_string(), false, "Avaloria: a recipe of another mod did not load while our menu button was opening the world"),
+            (other_words.clone(), false, "the same stack under words not in the list: the game was the one that threw, and it caught it"),
+            (other_words.replace("[08:54:34] [Render thread/ERROR] [minecraft/RecipeManager]: Skipping", "[08:54:34] [Render thread/ERROR]: Unreported exception thrown! Skipping"), false, "even when it ends the game, the button is not at fault"),
+            (registries(""), false, "another data pack broke the world our button was opening: 104 computers"),
+            (registries("\tat net.millida.mod.net.Packs.read(Packs.java:5)\n"), true, "our own code threw on the way"),
+            (gone_dark.to_string(), false, "frame generation switched itself off and said so: 430 computers, the most frequent of all"),
+            (menu.to_string() + ours + played_on, false, "our mod failed once, and the game went on for twenty minutes"),
+            (menu.to_string() + ours + "[12:00:20] [Render thread/INFO]: Stopping!", true, "our mod failed and the game was gone in seconds"),
+            (ours.to_string() + "[12:20:00] [Render thread/INFO]: waiting", true, "the menu never came: the loader's error screen may stay open for any time"),
+            (ours.to_string() + "---- Minecraft Crash Report ----\nDescription: Rendering\n\njava.lang.IllegalStateException\n\tat net.foo.Bar.baz(Bar.java:1)", false, "the report names another mod: what the log held before is the past"),
+            (preview("net.foo.CapeLayer.render(CapeLayer.java:5)"), false, "the layer of another mod failed inside our preview: the root cause decides"),
+            (preview("net.minecraft.client.renderer.entity.EntityRenderer.render(EntityRenderer.java:5)"), true, "nobody between our preview and the game"),
+            (no_stack.to_string(), true, "the JVM left the exception without a stack: the sections of the report have it"),
+            (
+                "java/lang/ClassNotFoundException: error in opening JAR file <Zip file open error> C:\\Users\\x\\AppData\\Roaming\\net.millida.launcher\\java\\8\\lib\\rt.jar".to_string(),
+                false,
+                "a damaged Java in the folder of the launcher, which is named like our packages",
+            ),
+        ];
+        for (text, want, why) in cases {
+            assert_eq!(mod_implicated(&text, &OWN_MOD), want, "{why}\n{text}");
+        }
+        let told = mod_evidence(&registries("\tat net.millida.mod.net.Packs.read(Packs.java:5)\n"), &OWN_MOD).unwrap_or_default();
+        assert_eq!(told, "java.lang.IllegalStateException: Failed to load registries due to above errors | at net.millida.mod.net.Packs.read(Packs.java:5)");
+    }
+
+    #[test]
+    fn an_error_the_game_outlived_is_not_the_cause() {
+        let pack = "[12:00:10] [Render thread/ERROR] [minecraft/AbstractPackResources]: Couldn't load pack metadata\n\
+                    com.google.gson.JsonParseException: No key pack_format in MapLike[{\"min_format\":84}]\n\
+                    \tat net.minecraft.server.packs.repository.Pack.readPackMetadata(Pack.java:84)\n\
+                    [12:00:10] [Render thread/WARN] [minecraft/Pack]: Missing metadata in pack file/FreshLX.zip\n";
+        let menu = "[12:00:20] [Render thread/INFO]: Sound engine started\n";
+        let early = "[12:00:30] [Worker/ERROR]: Bad thing\njava.lang.IllegalArgumentException: early\n\tat net.foo.Bar.baz(Bar.java:1)\n";
+        let late = "[12:19:40] [Render thread/ERROR]: Bad thing\njava.util.ConcurrentModificationException: late\n\tat net.foo.Bar.baz(Bar.java:1)\n";
+        let end = "[12:20:00] [Render thread/INFO]: Saving worlds\n[12:20:01] [Render thread/INFO]: [CHAT] <player> bye";
+        // The capture of the launcher has no time, the game's own log after it has.
+        let untimed = early.replace("[12:00:30] ", "");
+        let midnight = early.replace("[12:00:30]", "[23:59:30]") + "[00:00:10] [Render thread/INFO]: Stopping!";
+        let cases: [(String, &str, &str); 7] = [
+            (format!("{pack}{menu}{early}{late}{end}"), "java.util.ConcurrentModificationException: late", "the last thing that broke, not the first"),
+            (format!("{pack}{menu}{early}{end}"), "Saving worlds", "nothing broke near the end: no error is named, and never the chat"),
+            (format!("{pack}[12:00:12] [Render thread/INFO]: Stopping!"), "Stopping!", "a pack for another version of the game is never the cause"),
+            (format!("{early}[12:20:00] [Render thread/INFO]: waiting"), "java.lang.IllegalArgumentException: early", "the menu never came, the first error is the root"),
+            (format!("{menu}{untimed}{menu}{early}{end}"), "Saving worlds", "the time of a line without one is taken from its twin"),
+            (format!("{menu}{midnight}"), "java.lang.IllegalArgumentException: early", "forty seconds across midnight"),
+            (
+                "[12:00:01] [Render thread/ERROR]: Millida FG: выключено\n[Render thread/ERROR]: java.lang.IllegalStateException: true\n\tat net.millida.mod.fg.FailSafe.oldIntelDriver(FailSafe.java:90)\n\
+                 [12:00:02] [Render thread/ERROR]: Unreported exception thrown!\njava.lang.NullPointerException: real".to_string(),
+                "java.lang.NullPointerException: real",
+                "a failure our mod only wrote down",
+            ),
+        ];
+        for (text, want, why) in cases {
+            assert_eq!(crash_cause(&text), want, "{why}\n{text}");
         }
     }
 
@@ -1803,8 +2263,48 @@ mod tests {
             assert!(!got.contains(leaked), "{leaked} утёк: {got}");
         }
         assert!(got.contains("~\\AppData") && got.contains("profiles\\<build>\\config"), "{got}");
-        let long = "x".repeat(1000);
+        let long = "x".repeat(CAUSE_MAX + 500);
         assert_eq!(scrub_cause(&long, None, "").chars().count(), CAUSE_MAX);
+    }
+
+    /// The crash report of a mod crash: the stack goes out with its first 15 frames and the
+    /// «Caused by» inside them, in order, and stops at the next section of the report.
+    #[test]
+    fn stack_takes_the_first_frames_of_the_crash() {
+        let mut report = String::from(
+            "---- Minecraft Crash Report ----\nDescription: Rendering overlay\n\njava.lang.NullPointerException: Cannot invoke \"Object.hashCode()\"\n",
+        );
+        report.push_str("\tat TRANSFORMER/millida@0.3.35/net.millida.hud.Sonar.render(Sonar.java:41) ~[millida-mod-forge-1.20.1-0.3.35.jar%23190!/:?]\n");
+        for i in 0..20 {
+            report.push_str(&format!("\tat net.minecraft.client.renderer.GameRenderer.m_{i}(GameRenderer.java:{i})\n"));
+            if i == 3 {
+                report.push_str("Caused by: java.lang.IllegalStateException: closed\n");
+            }
+        }
+        report.push_str("\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\n\tat should.not.Appear(X.java:1)\n");
+        let stack = crash_stack(&report);
+        let parts: Vec<&str> = stack.split(" | ").collect();
+        assert_eq!(parts.iter().filter(|p| p.starts_with("at ")).count(), STACK_FRAMES, "{stack}");
+        assert!(parts[0].starts_with("at TRANSFORMER/millida@0.3.35/net.millida.hud.Sonar.render"), "{stack}");
+        assert!(parts.contains(&"Caused by: java.lang.IllegalStateException: closed"), "{stack}");
+        assert!(!stack.contains("should.not.Appear"), "{stack}");
+        assert!(crash_stack("[12:00:00] [Render thread/INFO]: Stopping!").is_empty());
+    }
+
+    /// Frames carry jar paths: the OS user name, the build name and the nick never leave in them,
+    /// even in the file URL form a classloader prints and for a folder outside the home.
+    #[test]
+    fn stack_leaves_no_user_folder_build_or_nick() {
+        let log = "[12:00:00] [Render thread/ERROR]: Crash\n\
+            java.lang.RuntimeException: Steve broke\n\
+            \tat a.B.c(B.java:1) ~[file:/C:/Users/Вася/AppData/Roaming/net.millida.launcher/minecraft/profiles/Моя сборка/mods/x.jar:?]\n\
+            \tat d.E.f(E.java:2) ~[D:\\Users\\Petya\\mods\\y.jar:?]\n";
+        let got = scrub_cause(&crash_stack(log), Some("C:\\Users\\Вася"), "steve");
+        assert!(got.starts_with("at a.B.c(B.java:1)"), "{got}");
+        for leaked in ["Вася", "Petya", "Моя сборка", "Steve"] {
+            assert!(!got.contains(leaked), "{leaked} утёк: {got}");
+        }
+        assert!(got.contains("file:/~/AppData") && got.contains("profiles/<build>/mods"), "{got}");
     }
 
     /// log fragment -> findings, for wordings the loaders print besides their
@@ -1831,12 +2331,22 @@ mod tests {
             (
                 "Forge: мод упал при загрузке",
                 "\tMod File: /mods/create-1.20.1-0.5.1.f.jar\n\tFailure message: Create (create) has failed to load correctly\n\t\tjava.lang.NoSuchMethodError: 'void net.minecraft.world.level.Level.m_46672_()'",
-                vec![LoaderFinding::Suspected { by: r("Create", "create") }],
+                vec![LoaderFinding::FailedToLoad { by: r("Create", "create") }],
             ),
             (
                 "Fabric: точка входа мода бросила исключение",
                 "[main/ERROR]: Could not execute entrypoint stage 'client' due to errors, provided by 'sodium' at 'net.caffeinemc.mods.sodium.fabric.SodiumFabricMod'!",
-                vec![LoaderFinding::Suspected { by: r("sodium", "sodium") }],
+                vec![LoaderFinding::FailedToLoad { by: r("sodium", "sodium") }],
+            ),
+            (
+                "Forge: два мода с одним пакетом",
+                "Exception in thread \"main\" java.lang.module.ResolutionException: Modules forgeconfigapiport and fmlcore export package net.minecraftforge.fml.config to module gundb",
+                vec![LoaderFinding::PackageClash { a: "forgeconfigapiport".into(), b: "fmlcore".into(), package: "net.minecraftforge.fml.config".into() }],
+            ),
+            (
+                "Fabric: мод на Kotlin без Fabric Language Kotlin",
+                "java.lang.RuntimeException: Failed to setup mod Zoomify (C:\\mc\\mods\\zoomify.jar)\nCaused by: java.lang.Exception: Could not find adapter 'kotlin' (mod zoomify!)",
+                vec![req(r("zoomify", "zoomify"), r("Fabric Language Kotlin", "fabric-language-kotlin"), "*", None)],
             ),
             (
                 "Fabric: список дублей по одному на строку, без файлов",

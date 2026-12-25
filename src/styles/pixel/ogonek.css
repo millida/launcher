@@ -36,9 +36,6 @@
 .ogk-enter .ogk-art { animation: ogk-enter 1.2s steps(12) both; }
 @keyframes ogk-enter { from { transform: translateX(-96px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ogk-enter .ogk-art { animation: none; } }
-/* Скейт в простое: по низу окна поверх всего, мимо кликов; трюк — у левого края, не над «Играть». */
-.ogk-skate { position: fixed; left: 0; bottom: 2px; z-index: 60; pointer-events: none; will-change: transform; contain: layout paint; }
-.ogk-skate .ogk { pointer-events: none; }
 
 /* ── Милли говорит (MilliSays): один вид на все пустые состояния ──────────────────────────
    Милли крупно (клетка 5), под ним белое облачко, хвостик вверх, тёмный текст 18 px,

@@ -120,7 +120,7 @@ export function Premium({ on }: { on: boolean }) {
           <Icon id="i-crown" />
           <b>{t('Платные сборки скоро')}</b>
           <button className="btn sm secondary" onClick={() => setTick(tick + 1)}>
-            <Icon id="i-restart" /> {t('Обновить')}
+            <Icon id="i-restart" /> {t('Обновить данные')}
           </button>
         </div>
       ) : null}

@@ -341,8 +341,13 @@ pub fn is_flatpak() -> bool {
 /// Fallback update path over the same signed latest.json, used when the updater
 /// plugin can neither check nor install.
 #[tauri::command]
-pub async fn update_fallback_check(app: tauri::AppHandle) -> Result<Option<engine::FallbackUpdate>, String> {
-    engine::fallback_check(&app).await
+/// `by_hand`: the player pressed the check, so a staged release is offered whatever its share (engine/core/rollout.rs).
+pub async fn update_fallback_check(app: tauri::AppHandle, by_hand: Option<bool>) -> Result<Option<engine::FallbackUpdate>, String> {
+    if by_hand.unwrap_or(false) {
+        engine::fallback_check_by_hand(&app).await
+    } else {
+        engine::fallback_check(&app).await
+    }
 }
 
 /// `skip_delta` is for the retry after a patch update failed to install: the full installer then, whatever the release offers.

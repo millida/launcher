@@ -4,7 +4,8 @@ import { hasTauri } from '../ipc/tauri'
 import { appVersion, setWebviewLowMemory, takeWebviewFailure } from '../ipc/commands'
 import { showToast } from '../state/ui'
 import { track } from './telemetry'
-import { heapEventDue } from './heapPressure'
+import { heapEventDue, idleEventDue } from './heapPressure'
+import { untouchedMs } from './renderGate'
 import { t } from '../i18n'
 
 /// Chromium-only: the heap the UI holds and the ceiling the renderer dies at.
@@ -24,21 +25,33 @@ function heap(): HeapInfo | null {
 
 let sampleTimer: ReturnType<typeof setInterval> | null = null
 
-export function watchHeap(): void {
+export function watchHeap(tester = false): void {
   if (sampleTimer || !heap()) return
   let lastAt = Date.now()
   let highSent = false
+  let idleAt = Date.now()
+  let grownSent = false
   sampleTimer = setInterval(() => {
     const m = heap()
     if (!m) return
     const usedMb = Math.round(m.usedJSHeapSize / MB)
     const limitMb = Math.round(m.jsHeapSizeLimit / MB)
     const pct = Math.round((m.usedJSHeapSize / m.jsHeapSizeLimit) * 100)
+    const idleMs = untouchedMs()
+    const say = (level: string) =>
+      track('perf', { what: 'memory', level, usedMb, limitMb, pct, upMin: Math.round(performance.now() / 60000), idleMin: Math.round(idleMs / 60000) })
+    // Its own clock: the hourly sample must keep coming on time, 2.27.1 is compared by it.
+    const idle = idleEventDue({ usedMb, idleMs, msSinceIdleReport: Date.now() - idleAt, grownSent, tester })
+    if (idle) {
+      if (idle === 'grown') grownSent = true
+      idleAt = Date.now()
+      say(idle)
+    }
     const due = heapEventDue(pct, Date.now() - lastAt, highSent)
     if (!due) return
     if (due === 'high') highSent = true
     lastAt = Date.now()
-    track('perf', { what: 'memory', level: due, usedMb, limitMb, pct, upMin: Math.round(performance.now() / 60000) })
+    say(due)
   }, SAMPLE_MS)
 }
 

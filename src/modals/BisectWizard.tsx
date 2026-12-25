@@ -1,13 +1,16 @@
 // «Найти мод, из-за которого вылет»: мастер поверх ядра (engine/content/bisect.rs). Ядро выключает
 // половину подозреваемых, игрок запускает, вылет ловится сам (App → bisectTakesCrash), «Запустилось»
 // жмёт игрок. Ход поиска хранится в ядре, окно можно закрыть и вернуться из вкладки модов.
+// Сборка, которая падает на старте сама, ищется без вопросов (auto, lib/bisectAuto.ts): лаунчер сам
+// запускает, сам закрывает игру, пережившую свою секунду, и в конце выключает виновника.
 import { ModalX } from '../components/ModalX'
-import { useEffect, useState } from 'react'
-import { stopGame, updateContent, type BisectView } from '../ipc/commands'
+import { useEffect, useRef, useState } from 'react'
+import { stopGame, toggleContent, updateContent, type BisectView } from '../ipc/commands'
 import { bisectAnswer, bisectFinish, bisectStart, bisectVerify } from '../ipc/modTools'
 import { hasTauri } from '../ipc/tauri'
-import { useT } from '../i18n'
+import { tx, useT } from '../i18n'
 import { apiErrorText } from '../lib/apiError'
+import { autoStep, minutesLeft, NO_GAME_MS } from '../lib/bisectAuto'
 import { backdropClose } from '../lib/dismiss'
 import { realLaunch } from '../lib/launch'
 import { namesText } from '../lib/modsOff'
@@ -39,7 +42,7 @@ function waitClosed(profile: string): Promise<boolean> {
 
 export function BisectWizard() {
   const t = useT()
-  const { profile, view, crashed, close } = useBisect()
+  const { profile, view, crashed, auto, close } = useBisect()
   const running = useGame((s) => s.list.includes(profile))
   const [busy, setBusy] = useState(false)
   const [launched, setLaunched] = useState(false)
@@ -63,9 +66,9 @@ export function BisectWizard() {
 
   // Открыли без хода поиска — начинаем (или ядро вернёт уже идущий).
   useEffect(() => {
-    if (!profile || view || !hasTauri()) return
+    if (!profile || view || auto || !hasTauri()) return
     void act(async () => show(await bisectStart(profile)))
-  }, [profile, view])
+  }, [profile, view, auto])
 
   const reply = (didCrash: boolean) =>
     act(async () => {
@@ -77,17 +80,99 @@ export function BisectWizard() {
         await stopGame(profile)
         if (!(await waitClosed(profile))) throw new Error(t('Закрой игру, чтобы продолжить поиск'))
       }
-      setLaunched(false)
       show(await bisectAnswer(profile, answer, at.step))
+      setLaunched(false)
     })
 
   // Вылет пришёл сам — это ответ «вылетело». Пришёл, пока мастер занят, — ответ уйдёт, когда освободится;
   // не ушёл — флаг вылета остаётся до ответа игрока, а повтор ядро не засчитает следующему шагу.
   useEffect(() => {
-    if (!crashed || busy || view?.phase !== 'test' || autoTried === view.step) return
+    if (auto || !crashed || busy || view?.phase !== 'test' || autoTried === view.step) return
     setAutoTried(view.step)
     void reply(true)
-  }, [crashed, busy, view?.phase, view?.step])
+  }, [auto, crashed, busy, view?.phase, view?.step])
+
+  // ── Поиск без игрока ────────────────────────────────────────────────────
+  const launchedAt = useRef(0)
+  const playingSince = useRef(0)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    playingSince.current = running ? Date.now() : 0
+  }, [running])
+  // Не liveInterval: он стоит, пока поверх идёт игра, а секунды в игре и есть ответ.
+  useEffect(() => {
+    if (!auto) return
+    const id = window.setInterval(() => tick((n) => n + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [auto])
+
+  const playerTakesOver = (why: string) => {
+    useBisect.setState({ auto: null })
+    showToast(why, 'error')
+  }
+  const closeGame = async () => {
+    if (!useGame.getState().list.includes(profile)) return
+    await stopGame(profile)
+    if (!(await waitClosed(profile))) throw new Error(t('Закрой игру, чтобы продолжить поиск'))
+  }
+
+  useEffect(() => {
+    if (!auto || !profile || busy || !hasTauri()) return
+    const step = autoStep({
+      auto,
+      phase: view?.phase ?? null,
+      verified: !!view?.verified,
+      launched,
+      running,
+      crashed,
+      ranS: playingSince.current ? (Date.now() - playingSince.current) / 1000 : 0,
+    })
+    if (step === 'wait') {
+      if (!running && Date.now() - launchedAt.current > NO_GAME_MS) playerTakesOver(t('Игра не запустилась сама — запусти её ты'))
+      return
+    }
+    if (step === 'launch') {
+      launchedAt.current = Date.now()
+      setLaunched(true)
+      realLaunch(profile)
+      return
+    }
+    if (step === 'crashed' || step === 'started') return void reply(step === 'crashed')
+    if (step === 'show') return useBisect.setState({ auto: null })
+    void act(async () => {
+      try {
+        if (step === 'split') {
+          useBisect.setState({ auto: { ...auto, stage: 'search' } })
+          show(await bisectStart(profile, auto.first))
+        } else if (step === 'verify') show(await bisectVerify(profile))
+        else if (step === 'hand-over') {
+          await closeGame()
+          // Этот запуск мог идти без мода Millida (own_mod_trial.rs): тогда ответ уже есть, и окно закрыто.
+          await new Promise((r) => setTimeout(r, 600))
+          if (useBisect.getState().profile === profile) playerTakesOver(t('Без тебя сборка не вылетает. Играй как обычно, а мастер поймает вылет'))
+        } else if (view?.culprit) await fixed(view.culprit)
+        setLaunched(false)
+      } catch (e) {
+        // Виновника нельзя выключить одного или ядро отказало: дальше решает игрок в этом же окне.
+        useBisect.setState({ auto: null })
+        throw e
+      }
+    })
+  })
+
+  /** Виновник подтверждён: он выключен, остальное как было, игра запускается. */
+  const fixed = async (culprit: { name: string; title: string }) => {
+    await bisectFinish(profile, culprit.name)
+    close()
+    showToast(
+      t('Починили: сборка вылетала из-за «{mod}», он выключен', { mod: culprit.title }),
+      'ok',
+      undefined,
+      { label: t('Вернуть'), run: () => void toggleContent(profile, 'mod', culprit.name, true).catch((e) => showToast(tx(e), 'error')) },
+      30_000,
+    )
+    realLaunch(profile)
+  }
 
   const finish = (disable: string | null, after?: () => Promise<void>) =>
     act(async () => {
@@ -98,6 +183,18 @@ export function BisectWizard() {
 
   const abort = async () => {
     if (busy) return
+    if (auto) {
+      const was = auto
+      useBisect.setState({ auto: null })
+      if (!view) {
+        // Всю сборку ещё только проверяли: моды никто не трогал.
+        await closeGame().catch(fail)
+        return close()
+      }
+      if (!(await uiConfirm(t('Прервать поиск и включить моды как было?'), { confirmLabel: t('Прервать'), danger: false }))) return useBisect.setState({ auto: was })
+      await closeGame().catch(fail)
+      return void finish(null, async () => showToast(t('Моды сборки включены как до поиска'), 'ok'))
+    }
     if (view && view.step > 0 && !(await uiConfirm(t('Прервать поиск и включить моды как было?'), { confirmLabel: t('Прервать'), danger: false }))) return
     void finish(null, async () => showToast(t('Моды сборки включены как до поиска'), 'ok'))
   }
@@ -120,7 +217,21 @@ export function BisectWizard() {
           </div>
         </div>
 
-        {!view ? (
+        {auto ? (
+          <>
+            <p className="crash-reason">{t('Ищем мод сами. Игра будет открываться и закрываться — ничего не нажимай')}</p>
+            <p className="crash-plan">
+              {view
+                ? t('Подозреваемых: {n}. Осталось минут: до {k}', { n: view.suspects, k: minutesLeft(view.runsLeft, auto.survive) })
+                : t('Проверяем всю сборку')}
+            </p>
+            <div className="crash-acts">
+              <button className="btn lg secondary" disabled={busy} onClick={() => void abort()}>
+                {t('Прервать')}
+              </button>
+            </div>
+          </>
+        ) : !view ? (
           <p className="crash-reason">{hasTauri() ? t('Готовим сборку…') : t('Доступно в приложении')}</p>
         ) : view.phase === 'test' ? (
           <>
