@@ -1,9 +1,12 @@
 // UI sounds. The core downloads the sound files from the Mojang assets and puts them on disk. The UI only plays them through Web Audio.
 import { convertFileSrc, downloadUiSounds, uiSounds } from '../ipc/commands'
 import { hasTauri } from '../ipc/tauri'
-import { writePref } from './prefs'
 import { sharedAudio } from './audioHub'
-import { initUiSound, uiSoundEnabled } from './uiSound'
+import { soundMode, soundVolume, type SoundMode } from './soundPrefs'
+import { initUiSound } from './uiSound'
+
+export { setSoundMode, soundMode, soundVolume } from './soundPrefs'
+export type { SoundMode } from './soundPrefs'
 
 export type SoundEvent =
   | 'click'
@@ -114,48 +117,18 @@ async function loadBundled() {
   window.addEventListener('keydown', first, true)
 }
 
+/** Щелчки интерфейса звучат своим синтезом (uiSound.ts), здесь их не играют: иначе каждое нажатие звучало бы дважды. */
 const UI_EVENTS: SoundEvent[] = ['click', 'nav', 'toggle', 'open', 'close']
-
-export type SoundMode = 'off' | 'notify' | 'all'
-
-const MODE_KEY = 'm-sound-mode'
-
-export function soundMode(): SoundMode {
-  try {
-    const v = localStorage.getItem(MODE_KEY)
-    if (v === 'off' || v === 'notify' || v === 'all') return v
-    if (localStorage.getItem('m-sound') === '0') return 'off'
-    if (localStorage.getItem('m-sound-ui') === '0') return 'notify'
-    if (localStorage.getItem('m-sound') === '1') return 'all'
-    return 'notify'
-  } catch {
-    return 'notify'
-  }
-}
-
-export function setSoundMode(mode: SoundMode) {
-  writePref(MODE_KEY, mode)
-  try {
-    localStorage.removeItem('m-sound')
-    localStorage.removeItem('m-sound-ui')
-  } catch {}
-}
+/** Зовут к лаунчеру, когда на него не смотрят: звучат и в режиме «Уведомления». */
+const CALLS: SoundEvent[] = ['notify', 'crash']
 
 export function soundEnabled(): boolean {
   return soundMode() !== 'off'
 }
 
-export function uiClicksEnabled(): boolean {
+/** Щелчки, сундуки, награды: всё, кроме сообщений и звонка. */
+export function effectsEnabled(): boolean {
   return soundMode() === 'all'
-}
-
-export function soundVolume(): number {
-  try {
-    const v = parseInt(localStorage.getItem('m-sound-vol') || '60', 10)
-    return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 60
-  } catch {
-    return 60
-  }
 }
 
 // Decoded into memory once: <audio> refetches through the asset protocol and drops rapid clicks.
@@ -204,11 +177,6 @@ async function collect(list: { event: string; path: string }[]) {
 const lastAt: Partial<Record<SoundEvent, number>> = {}
 const MIN_GAP: Partial<Record<SoundEvent, number>> = { click: 45, nav: 45, toggle: 45, open: 90, close: 90 }
 
-const GESTURE_MS = 400
-let gestureUntil = 0
-
-const gestureBusy = () => performance.now() < gestureUntil
-
 /// Only the primary button activates a control, so only it may sound and press
 /// it: a right, middle or thumb click used to play the click and run the :active
 /// animation for an action that never happened on release.
@@ -216,16 +184,10 @@ export function isPrimaryPress(e: { button: number; isPrimary: boolean }): boole
   return e.button === 0 && e.isPrimary
 }
 
-export function soundAllowed(ev: SoundEvent, mode: SoundMode, gestureActive: boolean): boolean {
-  if (mode === 'off') return false
-  if (!UI_EVENTS.includes(ev)) return true
-  return mode === 'all' && !gestureActive
-}
+export const soundAllowed = (ev: SoundEvent, mode: SoundMode): boolean => (mode === 'all' ? !UI_EVENTS.includes(ev) : mode === 'notify' && CALLS.includes(ev))
 
 export function playSound(ev: SoundEvent) {
-  if (UI_EVENTS.includes(ev) && uiSoundEnabled()) return // свои синтез-щелчки (uiSound.ts) заменяют клики из игры
-  if (!soundAllowed(ev, soundMode(), gestureBusy())) return
-  emit(ev)
+  if (soundAllowed(ev, soundMode())) emit(ev)
 }
 
 /** Высота звука: одна нота нотного блока звучит разными ступенями. */
@@ -350,7 +312,7 @@ export const playNotifySound = () => playSound('notify')
 
 /** Звук-образец с высотой (сундук: каждый удар выше). Уважает режим звука. */
 export function playSample(ev: SoundEvent, rate = 1) {
-  if (soundMode() === 'off') return
+  if (!effectsEnabled()) return
   const vol = soundVolume()
   if (vol <= 0) return
   if (hook?.(ev)) return
@@ -402,28 +364,9 @@ function onDown(e: PointerEvent) {
   unlockAudio()
   const t = e.target as HTMLElement | null
   if (!t || typeof t.closest !== 'function') return
-  const primary = isPrimaryPress(e)
-  if (primary) gestureUntil = 0
-  const el = t.closest('button, a[href], .tgl, .nav-item, [role="button"], [data-sound]') as HTMLElement | null
-  if (!el) return
-  if (!primary) {
-    // Suppressing the compatibility mouse events is what keeps :active off the
-    // control: nothing happens on release, so nothing may look pressed either.
-    if (e.cancelable) e.preventDefault()
-    return
-  }
-  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return
-  if (t.closest('[data-nosound]')) return
-  if (!soundEnabled() || !uiClicksEnabled() || uiSoundEnabled()) return
-
-  if (el.classList.contains('nav-item') && el.classList.contains('active')) return
-
-  const marked = el.getAttribute('data-sound') as SoundEvent | null
-  if (marked && marked in GAIN) emit(marked)
-  else if (el.classList.contains('tgl')) emit('toggle')
-  else if (el.classList.contains('nav-item') || el.classList.contains('side-collapse')) emit('nav')
-  else emit('click')
-  gestureUntil = performance.now() + GESTURE_MS
+  // Suppressing the compatibility mouse events is what keeps :active off the
+  // control: nothing happens on release, so nothing may look pressed either.
+  if (!isPrimaryPress(e) && t.closest('button, a[href], .tgl, .nav-item, [role="button"], [data-sound]') && e.cancelable) e.preventDefault()
 }
 
 export function initSounds() {
@@ -436,7 +379,6 @@ export function initSounds() {
 
   window.addEventListener('mc-started', onGameStart)
 
-  // Delegated on the document, pointerdown only: playing on release would double every action.
   document.addEventListener('pointerdown', onDown, true)
   document.addEventListener('keydown', unlockAudio, true)
   window.addEventListener('focus', unlockAudio)

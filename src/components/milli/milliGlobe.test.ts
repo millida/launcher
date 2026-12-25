@@ -82,16 +82,23 @@ describe('compact Milli composer', () => {
   const css = readFileSync(new URL('../../styles/pixel/milli.css', import.meta.url), 'utf8')
 
   it('reserves the button width and gives all remaining space to the input', () => {
-    const row = css.match(/\.mlc-row\s*\{([^}]*)\}/)?.[1] ?? ''
+    const row = css.match(/\.ml-ask-row\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(row).toContain('display: grid')
     expect(row).toContain('grid-template-columns: minmax(0, 1fr) auto')
   })
 
+  it('shares no class with the website catalog, whose sheet is added later and wins', () => {
+    const dock = readFileSync(new URL('./MilliDock.tsx', import.meta.url), 'utf8')
+    const siteCatalog = /\bmlc(?:-[a-z]+)?\b/
+    expect(css, 'the catalog lays .mlc-row out as 48px + rest, which left the message field one letter wide').not.toMatch(siteCatalog)
+    expect(dock).not.toMatch(siteCatalog)
+  })
+
   it('stretches even an empty textarea inside the shared input label', () => {
-    const label = css.match(/\.mlc-row > \.input\.mlc-input\s*\{([^}]*)\}/)?.[1] ?? ''
+    const label = css.match(/\.ml-ask-row > \.input\.ml-ask-input\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(label).toContain('display: grid')
     expect(label).toContain('grid-template-columns: minmax(0, 1fr)')
-    expect(css).toMatch(/\.mlc-input textarea\s*\{[^}]*\bwidth: 100%;[^}]*min-width: 0;/)
+    expect(css).toMatch(/\.ml-ask-input textarea\s*\{[^}]*\bwidth: 100%;[^}]*min-width: 0;/)
   })
 })
 

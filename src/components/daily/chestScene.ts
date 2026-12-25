@@ -84,6 +84,8 @@ export interface ChestSceneOptions {
   onOpened?: () => void
   /** Общий контекст WebGL отобрали — дальше плоский рисунок. */
   onLost?: () => void
+  /** The first frame is on the canvas. */
+  onShown?: () => void
 }
 
 const tex = (canvas: HTMLCanvasElement): Texture => {
@@ -476,6 +478,7 @@ export function createChestScene(canvas: HTMLCanvasElement, opts: ChestSceneOpti
   let stopTick: (() => void) | null = null
   let last = performance.now()
   let dead = false
+  let shown = false
   let trickle = 0
   let ambient = 0
 
@@ -490,6 +493,7 @@ export function createChestScene(canvas: HTMLCanvasElement, opts: ChestSceneOpti
       return false
     }
     if (idle && now - last < IDLE_FRAME_MS) return false
+    if (!shown && !gl.ready(scene, camera)) return !idle
     const dt = Math.min(0.05, (now - last) / 1000)
     last = now
     const t = now / 1000
@@ -646,6 +650,12 @@ export function createChestScene(canvas: HTMLCanvasElement, opts: ChestSceneOpti
     sparks.instanceMatrix.needsUpdate = true
 
     gl.draw(scene, camera, ctx2d, canvas.width, canvas.height)
+    if (!shown) {
+      shown = true
+      // A reveal starts from the frame the player sees, not from the moment its shaders were asked for.
+      if (!idle) modeAt = now
+      opts.onShown?.()
+    }
     return !idle
   }
   stopTick = onChestFrame(frame)

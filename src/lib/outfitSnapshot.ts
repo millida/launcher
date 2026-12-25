@@ -19,7 +19,7 @@ import { withSnapshotGl, type GlHolder } from './glPool'
 import { screenSettled } from './screenSettle'
 import { HERO_FEET, HERO_FILL, HERO_H, HERO_YAW, SHOT_H, SHOT_W, focusOf, loopHeight, shotAspect, type ShotFocus } from './outfitShotMeta'
 import { fromStored, fullShotKey, saveShot, shotCache, storedShot, type OutfitShot, type StoredShot } from './outfitShotStore'
-import { encodeStrip } from './shotEncode'
+import { encodeFrame, encodeStrip } from './shotEncode'
 
 export { SHOT_H, SHOT_W, focusOf, shotAspect }
 export type { ShotFocus, OutfitShot }
@@ -84,16 +84,6 @@ function frameOf(focus: ShotFocus, aspect: number) {
 }
 
 type Shot = StoredShot & { partial: boolean; moving?: boolean }
-
-function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> {
-  return new Promise((ok) => {
-    try {
-      canvas.toBlob((b) => ok(b), type, quality)
-    } catch {
-      ok(null)
-    }
-  })
-}
 
 const enqueue = shotQueue(screenSettled)
 
@@ -518,7 +508,7 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
         cosmeticClock.still = true
         draw()
         // No await inside try: cosmeticClock is global and must be reset before yielding.
-        return canvasBlob(e.canvas, 'image/png').then((blob) => (blob ? { blob, dressed, partial, moving } : null))
+        return encodeFrame(e.canvas).then((blob) => (blob ? { blob, dressed, partial, moving } : null))
       }
       // The strip shrinks a frame to the height of the tile. Density 3 on Retina (960 px tall) rendered many
       // times the pixels that reach the strip.

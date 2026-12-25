@@ -8123,5 +8123,7 @@
   "1 из {n}": "1 in {n}",
   "{p} игроков": "{p} of players",
   "топ {p} игроков": "top {p} of players",
-  "Цена всех вещей в магазине": "Shop price of all items"
+  "Цена всех вещей в магазине": "Shop price of all items",
+  "Java не прочитает папку игры: в пути к ней есть буквы, которых нет в кодировке Windows. Открой «Настройки» → «Файлы» → «Папка игры» → «Сменить» и выбери папку с латинскими буквами в пути": "Java cannot read the game folder: its path has letters missing from the Windows encoding. Open “Settings” → “Files” → “Game folder” → “Change” and pick a folder with Latin letters in its path",
+  "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.": "A mod could not download a file from the internet: the connection failed or was cut. The mod itself is fine, there is no need to update or disable it. Check your internet, turn VPN on or off and start the game again."
 }

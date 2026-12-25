@@ -21,17 +21,22 @@ work, out = Path(sys.argv[1]), Path(sys.argv[2])
 plan = json.loads((work / 'rows.json').read_text())
 rows, parts, total, last, checks = [], [], {'p': 0, 'a': 0}, None, {}
 for r in plan['rows']:
-    im = Image.open(work / r['file'])
-    if max(im.size) > plan['maxSide']:
-        continue
-    raw = io.BytesIO()
-    if r['kind'] == 'p' and not r['own']:
-        im.convert('RGBA').save(raw, 'WEBP', lossless=True, quality=75, method=4)
+    if r.get('check'):
+        # Картинка прежней пачки (REUSE): байты и замер как были.
+        data = (work / r['file']).read_bytes()
+        checks[r['kind'] + r['key']] = r['check']
     else:
-        im.convert('RGBA').save(raw, 'WEBP', quality=SHOT_Q, method=4)
-    data = raw.getvalue()
-    s = r['stats']
-    checks[r['kind'] + r['key']] = [r['code'], hashlib.sha1(data).hexdigest()[:12]] + [s[k] for k in STATS]
+        im = Image.open(work / r['file'])
+        if max(im.size) > plan['maxSide']:
+            continue
+        raw = io.BytesIO()
+        if r['kind'] == 'p' and not r['own']:
+            im.convert('RGBA').save(raw, 'WEBP', lossless=True, quality=75, method=4)
+        else:
+            im.convert('RGBA').save(raw, 'WEBP', quality=SHOT_Q, method=4)
+        data = raw.getvalue()
+        s = r['stats']
+        checks[r['kind'] + r['key']] = [r['code'], hashlib.sha1(data).hexdigest()[:12]] + [s[k] for k in STATS]
     # Ноль байт — картинка та же, что строкой выше (вещь и её первая расцветка).
     same = data == last
     rows.append([r['key'], 0 if same else len(data), r['kind']] + ([r['of']] if r.get('of') else []))

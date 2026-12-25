@@ -23,8 +23,13 @@ const devRender = (code: string): Promise<string | null> => {
   return fetch(url).then((r) => (r.ok && (r.headers.get('content-type') || '').includes('image/png') ? url : null), () => null)
 }
 
+/** Such a thing keeps the picture of the catalog. The head-mounted puppy breaks apart in the solo PET rig; its PNG matches the selected coat. */
+export const neverShot = (code: string): boolean => {
+  const base = code.split('~')[0]!
+  return base === 'PUPPY' || ART_FLAT.has(base)
+}
+
 export function itemArt(code: string, el?: Element | null, mount?: 'head' | 'body' | 'solo' | null): Promise<string | null> {
-  // The head-mounted puppy breaks apart in the solo PET rig. Its catalog PNG matches the selected coat.
   if (code.split('~')[0] === 'PUPPY') return Promise.resolve(null)
   const flat = ART_FLAT.has(code.split('~')[0]!)
   const key = artKey(code)

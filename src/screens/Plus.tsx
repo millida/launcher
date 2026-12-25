@@ -12,7 +12,7 @@ import { loadRules, type ItemRef, type Rules } from '../lib/rubies'
 import { openProductGift } from '../components/shop/giftPick'
 import { GiftPickerHost } from '../components/shop/giftPickerHost'
 import { BuySheetHost } from '../components/shop/BuySheet'
-import { ShopStage, StageGhost } from '../components/shop/ShopStage'
+import { ShopStage } from '../components/shop/ShopStage'
 import { LoadFail } from '../components/loadfail/LoadFail'
 import { useSubData } from '../components/plus/SubShop'
 import { TierBanner, useTierLook } from '../components/plus/TierBanner'
@@ -60,7 +60,7 @@ function Compare({ tier }: { tier: Tier }) {
         </div>
       </div>
       <aside className="pv-stage pvo-stage" aria-label={t('Примерить') + ': ' + active} data-tier={active} data-look={items.map(tryCode).join(',')} style={{ '--sh-tone': TIER_ACCENT[active].a } as CSSProperties}>
-        <ShopStage on items={items} loader still={<StageGhost />} />
+        <ShopStage on items={items} loader />
       </aside>
     </div>
   )

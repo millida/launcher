@@ -1,4 +1,4 @@
-import { WebGLRenderer, type Camera, type Scene } from 'three'
+import { WebGLRenderer, type Camera, type Material, type Scene } from 'three'
 import { requestSceneryFrame } from '../../lib/renderGate'
 import { noteContextCreated, noteContextLost } from '../../lib/gpuLite'
 import { trackSharedParts } from '../../vendor/mine3d/core/shared-parts'
@@ -72,6 +72,7 @@ function get(): Shared | null {
     canvas.width = 2
     canvas.height = 2
     const r = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer: true })
+    r.debug.checkShaderErrors = false
     r.setPixelRatio(1)
     r.setClearColor(0x000000, 0)
     const onLost = (e: Event) => {
@@ -88,7 +89,16 @@ function get(): Shared | null {
   }
 }
 
+/** The shaders of a scene that are still being built; a driver that never answers does not hold the chest longer than this. */
+const BUILD_WAIT_MS = 2500
+const programReady = (r: WebGLRenderer, m: Material) => {
+  const p = (r.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram
+  return !p || p.isReady()
+}
+
 export interface ChestGl {
+  /** Builds the shaders of the scene in the background. `false` — not there yet, ask on the next frame: a draw would stop the window until they are. */
+  ready(scene: Scene, camera: Camera): boolean
   /** Нарисовать сцену в холст сундука размером w×h пикселей. */
   draw(scene: Scene, camera: Camera, target: CanvasRenderingContext2D, w: number, h: number): void
   release(): void
@@ -101,7 +111,15 @@ export function acquireChestGl(onLost: () => void): ChestGl | null {
   users++
   lostSubs.add(onLost)
   let done = false
+  let building: { r: WebGLRenderer; left: Set<Material>; until: number } | null = null
   return {
+    ready(scene, camera) {
+      const s = shared
+      if (!s) return true
+      if (building?.r !== s.r) building = { r: s.r, left: s.r.compile(scene, camera), until: performance.now() + BUILD_WAIT_MS }
+      for (const m of building.left) if (programReady(s.r, m)) building.left.delete(m)
+      return !building.left.size || performance.now() > building.until
+    },
     draw(scene, camera, target, w, h) {
       const s = shared
       if (!s || w < 1 || h < 1) return

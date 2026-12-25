@@ -1212,6 +1212,14 @@ pub(crate) fn manifest_on<'a>(m: &'a LocalMeta, runs: &[String]) -> Option<&'a L
     })
 }
 
+pub(crate) fn declared_game<'a>(m: &'a LocalMeta, runs: &[String]) -> &'a str {
+    let from_other_manifest = match manifest_on(m, runs) {
+        Some(r) => r.loader != m.loader,
+        None => !m.loaders.is_empty() && loaders_mismatch(std::slice::from_ref(&m.loader), runs) && !loaders_mismatch(&m.loaders, runs),
+    };
+    if from_other_manifest { "" } else { &m.mc }
+}
+
 /// A version requirement one jar of a build puts on another that the pair
 /// does not meet: the loader stops on it before the game window opens.
 #[derive(Debug, Clone, PartialEq)]
@@ -1507,11 +1515,12 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
         .collect();
 
     for m in &locals {
-        if declared_mismatch(&m.mc, &ctx.game_version) {
+        let game = declared_game(m, &runs);
+        if declared_mismatch(game, &ctx.game_version) {
             audit.issues.push(AuditIssue {
                 kind: "version".into(),
                 title: m.title.clone(),
-                detail: format!("файл собран под MC {}, а сборка на {}", m.mc, ctx.game_version),
+                detail: format!("файл собран под MC {}, а сборка на {}", game, ctx.game_version),
                 file_name: m.file_name.clone(),
                 fix: None,
                 dep: String::new(),
@@ -2638,7 +2647,9 @@ mod tests {
     /// looked like from the player's side.
     #[test]
     fn declared_mod_ids_reach_their_catalog_project() {
-        let cases: [(&str, &str, &str); 9] = [
+        let cases: [(&str, &str, &str); 11] = [
+            ("supermartijn642corelib", "supermartijn642s-core-lib", "the crash window answered 404: Modrinth search finds nothing by this id"),
+            ("supermartijn642configlib", "supermartijn642s-config-lib", "the second library of the same author, named the same way"),
             ("fabric", "fabric-api", "самая частая зависимость вообще: на Modrinth нет проекта «fabric»"),
             ("architectury", "architectury-api", "то же самое у второй по частоте библиотеки"),
             ("ritchiesprojectilelib", "rpl", "Create Big Cannons: поиск по id не находит Ritchie's Projectile Library, его slug — rpl"),
@@ -2760,6 +2771,25 @@ mod tests {
         assert!(!loaders_mismatch(&all, &fabric));
         assert!(loaders_mismatch(&fabric, &neoforge), "a Fabric-only file is still foreign");
         assert!(!loaders_mismatch(&[], &neoforge), "a file we could not read judges nothing");
+    }
+
+    #[test]
+    fn the_game_version_comes_from_the_manifest_the_build_reads() {
+        let portals = LocalMeta { mc: "1.19.3".into(), ..jar(&["fabric", "forge"], &[("fabric", &[]), ("forge", &[])]) };
+        let fabric_only = LocalMeta { mc: "1.19.3".into(), ..jar(&["fabric"], &[("fabric", &[])]) };
+        let with_mcmod = LocalMeta { mc: "1.19.3".into(), ..jar(&["fabric", "forge"], &[("fabric", &[])]) };
+        type Case<'a> = (&'a LocalMeta, &'a [&'a str], &'a str, &'a str);
+        let cases: [Case; 5] = [
+            (&portals, &["forge"], "", "Immersive Portals 3.0.7 for Forge 1.20.1 keeps an old fabric.mod.json that says 1.19.3"),
+            (&portals, &["forge", "fabric"], "", "with Sinytra Connector the jar is still loaded as a Forge mod"),
+            (&portals, &["fabric"], "1.19.3", "a Fabric build reads exactly this manifest"),
+            (&fabric_only, &["forge"], "1.19.3", "a foreign file keeps what it says"),
+            (&with_mcmod, &["forge"], "", "an old Forge mod names its loader in mcmod.info only"),
+        ];
+        for (m, runs, want, why) in cases {
+            let runs: Vec<String> = runs.iter().map(|r| r.to_string()).collect();
+            assert_eq!(declared_game(m, &runs), want, "{why}");
+        }
     }
 
     fn jar(loaders: &[&str], relations: &[(&str, &[&str])]) -> LocalMeta {

@@ -1,0 +1,13 @@
+/* «Во что играем»: список над плашкой лобби (ModePicker). Каркас — bp-pop, картинки — те же, что в ряду на плашке. */
+.mp-bg { z-index: 470; }
+.bp-pop.mp { gap: 10px; }
+.bp-pop.mp .bp-list { max-height: none; }
+.mp-row { position: relative; flex: none; }
+.bp-pop.mp .bp-item { padding: 7px 60px 7px 7px; }
+.mp-row.on > .bp-item { background: color-mix(in srgb, var(--m-accent) 22%, transparent); }
+.bp-pop.mp .bp-cover { position: relative; inset: auto; width: 60px; height: 44px; border-radius: 0; clip-path: var(--px-4); }
+.bp-pop.mp .bp-meta b { font-size: 16px; font-weight: 700; }
+.bp-pop.mp .bp-meta span { font-size: 13px; }
+.mp-play { position: absolute; right: 9px; top: 50%; width: 42px; padding-inline: 0; translate: 0 -50%; }
+.mp-more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mp-more > .btn { justify-content: center; }
