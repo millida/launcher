@@ -1,0 +1,63 @@
+/* Страница, в которую провалились с плитки (сборка, сервер, друг), стоит на её сцене: название и предмет наверху,
+   содержимое поднято снизу. Прежние правила страницы сборки идут по #bsModal, поэтому он в :is — ради веса. */
+
+#mo-bg[data-look='page'] .mo-scrim {
+  background:
+    linear-gradient(180deg, hsl(var(--ink) 8% / .5) 0, hsl(var(--ink) 8% / .12) 12%, hsl(var(--ink) 8% / .5) 24%, hsl(var(--ink) 8% / .95) 40%, hsl(var(--ink) 8%) 100%),
+    linear-gradient(90deg, hsl(var(--ink) 8% / .8) 0, hsl(var(--ink) 8% / .4) 34%, hsl(var(--ink) 8% / 0) 66%);
+}
+/* Экран под страницей уходит целиком: видна только сцена. Одной непрозрачностью: visibility наследуется, и браузер
+   пересчитывал стили трёх тысяч спрятанных узлов — 130 мс на слабом ПК. */
+html[data-stage-page] .app > :is(.content, .topbar) { opacity: 0; pointer-events: none; }
+
+/* Ниже 400: меню, приглашения и окна (все от 400) встают поверх любой страницы, сколько бы их ни открыли друг из друга. */
+html .modal-bg.instance-page { z-index: 380; background: transparent; transition: none; }
+html .modal-bg.instance-page.vis { opacity: 1; }
+/* Лобби держит уведомление вверху, а у страницы там название и главная кнопка. */
+html[data-stage-page] #win #toast.toast { top: auto; bottom: 20px; }
+.instance-page .instance-shell {
+  background: transparent;
+  --m-surface: hsl(var(--scene-h, 220) 20% 12%); --m-surface-2: hsl(var(--scene-h, 220) 18% 18%); --m-raised: hsl(var(--scene-h, 220) 20% 14%); --m-inset: hsl(var(--scene-h, 220) 24% 6%);
+}
+
+:root:root:root :is(#bsModal, .stage-page) .inst-head { position: relative; padding: 10px 20px 0; }
+.stage-page:focus { outline: none; }
+:root:root:root :is(#bsModal, .stage-page) .inst-head > .tb-back { margin-left: -4px; }
+/* Та же стрелка, что в верхней полосе и у страницы сборки (25-c6-shell.css), в тон сцены. */
+:root:root:root .stage-page:not(#bsModal) .tb-back { width: 40px; height: 36px; padding: 0; justify-content: center; color: var(--m-fg); background-color: var(--m-surface-2); }
+:root:root:root .stage-page:not(#bsModal) .tb-back:hover { filter: none; background-color: var(--m-raised); }
+.sp-corner { position: absolute; top: 10px; right: 20px; display: flex; align-items: center; gap: 8px; }
+:root:root:root .stage-page:not(#bsModal) .tb-back svg { width: 20px; height: 20px; color: var(--m-fg); }
+:root:root:root .stage-page:not(#bsModal) .v8-head-line { display: flex; align-items: center; gap: 14px; margin-top: 8px; white-space: nowrap; }
+:root:root:root .stage-page:not(#bsModal) .inst-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+:root:root:root .stage-page:not(#bsModal) .inst-body > .v8-tabs { flex: none; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
+:root:root:root .stage-page:not(#bsModal) .inst-content { flex: 1; padding-bottom: 28px; }
+.stage-page .inst-icon > svg { width: 100%; height: 100%; }
+.stage-page .inst-icon > img { width: 100%; height: 100%; object-fit: contain; }
+:root:root:root :is(#bsModal, .stage-page) .inst-head .v8-head { display: flex; align-items: flex-end; gap: 18px; margin: 34px 0 16px; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head-t { flex: 1 1 auto; min-width: 0; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head h1 { width: max-content; max-width: 100%; padding-bottom: .08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 900 44px/1.05 var(--m-font); letter-spacing: -.02em; color: #fff; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head-line { display: block; margin-top: 4px; font: 700 15px/1.2 var(--m-font); color: rgba(255, 255, 255, .82); }
+:root:root:root :is(#bsModal, .stage-page) .inst-icon { width: 96px; height: 96px; clip-path: none; background: none; --px-n: 0px; }
+:root:root:root :is(#bsModal, .stage-page) .inst-icon .bi { --bi-size: 96px !important; }
+:root:root:root :is(#bsModal, .stage-page) .inst-icon .bi:not(.photo) { background: none; clip-path: none; --bi-bg: transparent; }
+:root:root:root :is(#bsModal, .stage-page) .inst-icon .bi:not(.photo)::before { display: none; }
+:root:root:root :is(#bsModal, .stage-page) .inst-icon .bi:not(.photo) img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; transform: scale(var(--bi-fit, 1)); image-rendering: pixelated; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head-act { gap: 8px; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head-act :is(#bsPlay, .sp-play) { min-width: 210px; height: 60px; font-size: 24px; font-weight: 900; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head-act :is(#bsPlay, .sp-play) svg { width: 24px; height: 24px; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head-act .btn.secondary { height: 60px; }
+:root:root:root :is(#bsModal, .stage-page) .inst-body > .v8-tabs { margin: 4px 20px 0; }
+:root:root:root :is(#bsModal, .stage-page) .inst-content { padding: 16px 20px 0; }
+/* Одна громкая кнопка на странице — «Играть»; вид содержимого выбран белым, не цветом кнопок. */
+:root:root #bsModal .bpg-kind.on { color: #fff; background: var(--m-surface-2); }
+@media (max-width: 1100px) {
+  :root:root:root :is(#bsModal, .stage-page) .v8-head h1 { font-size: 34px; }
+  :root:root:root :is(#bsModal, .stage-page) .inst-icon { width: 72px; height: 72px; }
+  :root:root:root :is(#bsModal, .stage-page) .inst-icon .bi { --bi-size: 72px !important; }
+  :root:root:root :is(#bsModal, .stage-page) .v8-head-act :is(#bsPlay, .sp-play) { min-width: 160px; height: 52px; font-size: 20px; }
+  :root:root:root :is(#bsModal, .stage-page) .v8-head-act .btn.secondary { height: 52px; }
+}
+/* Строки списка ниже экрана не считаются, пока до них не долистали. */
+#bsModal .bpg-row { content-visibility: auto; contain-intrinsic-size: auto 62px; }
+:root:root:root :is(#bsModal, .stage-page) .v8-head-act :is(#bsPlay, .sp-play) svg { width: 24px; height: 24px; }

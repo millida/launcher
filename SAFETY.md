@@ -17,7 +17,8 @@ code in this repository ──► GitHub Actions ──► Releases ──► in
 4. The launcher learns the latest version from our server (`launcher-storage.millida.net`) and downloads the file itself from
    GitHub Releases; if GitHub is unreachable, it takes the same copy from our server. Before installing, the file is checked
    against the Millida signature (the public half of the key is in [tauri.conf.json](src-tauri/tauri.conf.json)): without the
-   private half, a foreign file will not install, wherever it came from. The signature is a separate file and does not change
+   private half, a foreign file will not install, wherever it came from. A release may first go to a share of players: the
+   list for them (`next.json`) lies beside the ordinary one, and the launcher decides by itself whether it is in the share. The signature is a separate file and does not change
    the program's bytes. An update that is already downloaded and checked is installed on its own only when nobody is
    looking: the launcher sits in the tray with no game running and nothing downloading for ten minutes, or it is just
    starting and its window has not been shown yet (not when you started it to play). The file is checked against the

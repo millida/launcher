@@ -1,0 +1,36 @@
+/* «Сообщения» на сцене: слева чаты плитками, справа разговор прямо на затенённом мире собеседника. Правила уравнивают
+   messages.css и v8-chat.css, поэтому вес у них тот же. */
+:root:root:root .v8-msgs-body { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 20px; margin-top: 4px; }
+:root:root:root :is(.msgs-side, .msgs-main) { background: none; clip-path: none; }
+:root:root:root .msgs-side-top { padding: 0 0 12px; }
+:root:root:root .msgs-side-top .input { height: 40px; }
+:root:root:root .msgs-new { width: 40px; min-width: 40px; height: 40px; padding: 0; justify-content: center; }
+:root:root:root .msgs-list { gap: 8px; padding: 6px 10px 16px; margin: 0 -10px; }
+:root:root:root .cl-row { min-height: 72px; padding: 0 14px 0 12px; gap: 12px; background-color: var(--m-surface); --px-n: 10px; clip-path: var(--px-10); }
+:root:root:root .cl-row:hover { background-color: var(--m-surface-2); }
+:root:root:root .cl-row.on { background-color: var(--m-surface-2); }
+:root:root:root .cl-row:focus-visible { outline: none; }
+:root:root:root .cl-ava, :root:root:root .cl-ava > img, :root:root:root .cl-ava .room-ava { width: 48px; height: 48px; }
+.cl-ava .room-ava { background: var(--m-inset); border-radius: 0; }
+:root:root:root .cl-title { font-size: 15px; font-weight: 800; }
+:root:root:root .cl-dot { box-shadow: 0 0 0 3px var(--m-surface); }
+
+:root:root:root .chat-thread .chat-head { min-height: 76px; padding: 0 0 12px; border-bottom: 0; gap: 8px; }
+.chat-peer { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 0; color: #fff; text-align: start; background: none; border: 0; cursor: pointer; }
+:root:root:root .chat-peer img { width: 48px; height: 48px; }
+:root:root:root .chat-thread .chat-head-body b { font: 850 24px/1.1 var(--m-font); }
+:root:root:root .chat-thread .chat-head-sub { margin-top: 4px; font-size: 13.5px; font-weight: 600; color: rgb(255 255 255 / .74); }
+:root:root:root .chat-thread .chat-head-sub .dot { background: var(--m-accent); }
+:root:root:root .chat-thread .chat-body { padding: 8px 12px 16px 0; }
+:root:root:root .chat-thread .msg { border-radius: 0; font-size: 15px; background: var(--m-surface); --px-n: 5px; clip-path: var(--px-5); }
+:root:root:root .chat-thread .msg.me { background: color-mix(in srgb, var(--m-accent) 26%, var(--m-surface)); }
+:root:root:root .chat-thread .msg.bare { background: none; clip-path: none; }
+:root:root:root .chat-day { border-radius: 0; background: none; color: rgb(255 255 255 / .56); font-size: 12px; }
+:root:root:root .chat-thread .chat-input { padding: 10px 0 0; border-top: 0; }
+:root:root:root .chat-thread .chat-input > .input { height: 46px; font-size: 15px; }
+:root:root:root .chat-thread .chat-input > .btn { width: 46px; min-width: 46px; height: 46px; padding: 0; justify-content: center; }
+.msgs-main { min-width: 0; }
+@media (max-width: 1100px) { :root:root:root .v8-msgs-body { grid-template-columns: 270px minmax(0, 1fr); gap: 16px; } }
+
+/* Стикер, чья картинка не открылась: подпись в обычном пузыре, а не обрезанной строкой. */
+.msg.sticker:has(.msg-gone) { min-width: 96px; padding: 10px 14px; background: var(--m-surface); }

@@ -1,13 +1,18 @@
 import { expect, test } from 'bun:test'
-import { takeShopSection, wantShopSection } from './shopIntent'
+import { shopSectionOf } from './shopIntent'
 
-test('a section named by a link is taken once', () => {
-  wantShopSection('shards')
-  expect(takeShopSection()).toBe('shards')
-  expect(takeShopSection(), 'the shop scrolls once, not on every visit').toBe('')
+test('both spellings of the link name the same section', () => {
+  expect(shopSectionOf('shards')).toBe('shards')
+  expect(shopSectionOf('shop/shards')).toBe('shards')
+  expect(shopSectionOf('/Cases/')).toBe('cases')
 })
 
-test('the name is cut down to a safe id', () => {
-  wantShopSection('Shards<script>?x=1')
-  expect(takeShopSection()).toBe('shardsscriptx1')
+test('a bare link opens the shop where it was', () => {
+  expect(shopSectionOf('')).toBe('')
+  expect(shopSectionOf('shop')).toBe('')
+})
+
+test('only letters, digits and dashes reach the anchor', () => {
+  expect(shopSectionOf('Shards<script>?x=1')).toBe('shardsscriptx1')
+  expect(shopSectionOf('a'.repeat(60))).toHaveLength(24)
 })

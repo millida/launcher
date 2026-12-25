@@ -2,17 +2,15 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { hasMillidaAccount } from '../../lib/api'
 import { loadShopDay, type ItemRef, type ShopDay, type ShopGift } from '../../lib/rubies'
-import { setScreen, showToast } from '../../state/ui'
 import { freshWishes, markWishSeen, wishedInShop } from './wish'
-import { t } from '../../i18n'
 
 /**
  * Что в магазине ждёт игрока — для «!» на кнопке «Магазин».
  *
  * 23.09.2026, 21:43: подарок дня заменён ежедневным бонусом (он живёт в
  * state/daily.ts, его «!» плитка лобби берёт оттуда). Здесь осталось:
- * - вещь из «Хочу» появилась на витрине — тост один раз и «!», пока магазин
- *   не открыт (правка владельца 21:45);
+ * - вещь из «Хочу» появилась на витрине — «!», пока магазин не открыт (правка владельца 21:45);
+ *   словами один раз в день говорит WishWatch;
  * - старый подарок дня, если старая служба его ещё шлёт.
  *
  * Экран магазина кладёт сюда свежий день после загрузки; если магазин ещё не
@@ -36,8 +34,6 @@ interface GiftState {
   seeWishes: (day: ShopDay) => void
 }
 
-const toasted = new Set<string>()
-
 export const useShopGift = create<GiftState>((set) => ({
   tab: 'today',
   setTab: (tab) => set({ tab }),
@@ -47,15 +43,6 @@ export const useShopGift = create<GiftState>((set) => ({
   setGift: (gift) => set({ gift: gift ?? null, known: true }),
   setDay: (day) => {
     const fresh = freshWishes(day)
-    const loud = fresh.filter((it) => !toasted.has(it.code))
-    loud.forEach((it) => toasted.add(it.code))
-    if (loud.length) showToast(t('Из «Хочу» на витрине: {list}', { list: loud.map((it) => it.name).join(', ') }), 'ok', undefined, {
-        label: t('Смотреть'),
-        run: () => {
-          set({ tab: 'wish' })
-          setScreen('rubies')
-        },
-      })
     set({ gift: day.gift ?? null, known: true, wishNew: fresh })
   },
   seeWishes: (day) => {

@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { liteOn } from '../../lib/liteMode'
 import '../../styles/pixel/festive.css'
-import { currentDeviceTier, currentSceneFpsCap } from '../../lib/deviceTier'
+import { currentDeviceTier } from '../../lib/deviceTier'
 import { festiveActive, useFestive, type FestiveScene } from '../../lib/festiveStore'
 import { useSnowOn } from '../../lib/festiveSnow'
-import { onRenderGate, renderLive } from '../../lib/renderGate'
+import { backdropLive, onRenderGate } from '../../lib/renderGate'
+import { useUi } from '../../state/ui'
 import { liveInterval } from '../../lib/liveInterval'
+import { cancelBeat, requestBeat } from '../../lib/beat'
 import { burst, drawDrifts, drawFlakes, drawSparks, makeSnowfall, setSurfaces, stepSnowfall, stepSparks, type Snowfall, type Spark } from '../../lib/snowfall'
 import { FestiveSound } from './FestiveSound'
 import { PixelField } from '../lobby/PixelField'
@@ -20,36 +22,36 @@ export { WinterNight } from './WinterNight'
 
 /** Экранных пикселей в клетке снега. */
 const SNOW_CELL = 2
+/** Размер холста спрашиваем не каждый кадр: вопрос заставляет браузер считать вёрстку всего окна. */
+const SIZE_MS = 500
 /** Drift redraws at most this often. */
 const DRIFT_MS = 200
 
 const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 /**
- * Общий цикл кадров слоя: потолок кадров, пауза в трее, пока поверх идёт игра (renderGate)
+ * Общий цикл кадров слоя: такт 30 в секунду вместе с героем и волной (lib/beat), пауза в трее, пока поверх идёт игра (renderGate)
  * и пока окно не в фокусе; «меньше движения» — один кадр.
  */
-function useFrames(draw: (t: number, dt: number) => void, fps: number, deps: unknown[]) {
+function useFrames(draw: (t: number, dt: number) => void, deps: unknown[]) {
   useEffect(() => {
     const still = reduced()
-    const frameMs = 1000 / fps
     let raf = 0
     let last = 0
     let blurred = false
     const tick = (t: number) => {
-      raf = requestAnimationFrame(tick)
-      if (last && t - last < frameMs - 1) return
+      raf = requestBeat(tick)
       const dt = last ? Math.min(0.05, (t - last) / 1000) : 0
       last = t
       draw(t, dt)
     }
     const start = () => {
-      if (raf || still || blurred || !renderLive()) return
+      if (raf || still || blurred || !backdropLive()) return
       last = 0
-      raf = requestAnimationFrame(tick)
+      raf = requestBeat(tick)
     }
     const stop = () => {
-      cancelAnimationFrame(raf)
+      cancelBeat(raf)
       raf = 0
     }
     const onBlur = () => {
@@ -65,7 +67,7 @@ function useFrames(draw: (t: number, dt: number) => void, fps: number, deps: unk
     }
     draw(performance.now(), 0)
     start()
-    const off = onRenderGate(() => (renderLive() ? start() : stop()))
+    const off = onRenderGate(() => (backdropLive() ? start() : stop()))
     window.addEventListener('blur', onBlur)
     window.addEventListener('focus', onFocus)
     window.addEventListener('resize', onResize)
@@ -118,34 +120,52 @@ function Snow({ scene }: { scene: FestiveScene }) {
   const flakesRef = useRef<HTMLCanvasElement>(null)
   // В лобби хлопья идут между фоном и плитками (внутри .hero-live), на остальных экранах — поверх окна.
   const [host, setHost] = useState<Element | null>(null)
+  const screen = useUi((st) => st.screen)
   useEffect(() => {
     // Заставка запуска перекрывает лобби — пока она есть, хлопья идут за её карточкой.
-    const look = () => setHost(document.querySelector('.welcome') ?? document.querySelector('.hero-live'))
+    const look = () => {
+      // Лобби на других экранах остаётся в документе скрытым (motion/Keep) — снега там не рисуем. Экран знает стор:
+      // спросить об этом вёрстку (offsetParent) значило считать её посреди открытия экрана, 25 мс на слабом ПК.
+      setHost(document.querySelector('.welcome') ?? (screen === 'play' ? document.querySelector('.hero-live') : null))
+    }
     look()
     return liveInterval(look, 500)
-  }, [])
-  const state = useRef<{ s: Snowfall | null; drifts: HTMLCanvasElement | null; sparks: Spark[]; nextBurst: number; measured: number; driftAt: number }>({
+  }, [screen])
+  const state = useRef<{ s: Snowfall | null; drifts: HTMLCanvasElement | null; sparks: Spark[]; nextBurst: number; measured: number; driftAt: number; sizedAt: number; w: number; h: number }>({
     s: null,
     drifts: null,
     sparks: [],
     nextBurst: 0,
     measured: 0,
     driftAt: -Infinity,
+    sizedAt: -Infinity,
+    w: 1,
+    h: 1,
   })
+  useEffect(() => {
+    const again = () => void (state.current.sizedAt = -Infinity)
+    window.addEventListener('resize', again)
+    return () => window.removeEventListener('resize', again)
+  }, [])
 
+  const inLobby = !!host
   useFrames(
     (t, dt) => {
       const canvas = ref.current
       const g = canvas?.getContext('2d')
       if (!canvas || !g) return
       const st = state.current
-      const w = Math.max(1, Math.floor(canvas.clientWidth / SNOW_CELL))
-      const h = Math.max(1, Math.floor(canvas.clientHeight / SNOW_CELL))
+      if (!dt || t - st.sizedAt >= SIZE_MS) {
+        st.w = Math.max(1, Math.floor(canvas.clientWidth / SNOW_CELL))
+        st.h = Math.max(1, Math.floor(canvas.clientHeight / SNOW_CELL))
+        st.sizedAt = t
+      }
+      const { w, h } = st
       if (!st.s || st.s.w !== w || st.s.h !== h) {
         canvas.width = w
         canvas.height = h
         const tier = currentDeviceTier()
-        st.s = makeSnowfall(w, h, (tier === 'low' ? 0.55 : tier === 'mid' ? 0.8 : 1) * (liteOn() ? 0.45 : 1))
+        st.s = makeSnowfall(w, h, (tier === 'low' ? 0.55 : tier === 'mid' ? 0.8 : 1) * (liteOn() ? 0.45 : 1) * (inLobby ? 0.5 : 1))
         setSurfaces(st.s, measureSurfaces())
         st.drifts = document.createElement('canvas')
         st.drifts.width = w
@@ -153,6 +173,12 @@ function Snow({ scene }: { scene: FestiveScene }) {
         st.driftAt = -Infinity
       }
       const s = st.s
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w
+        canvas.height = h
+        st.driftAt = -Infinity
+        s.dirty = true
+      }
       // Кромки кнопок перемеряем в том же цикле кадров, раз в 300 мс: снег стоит — и замер стоит.
       if (t - st.measured > 300) {
         st.measured = t
@@ -172,7 +198,7 @@ function Snow({ scene }: { scene: FestiveScene }) {
       }
       if (driftDue || fireworks || leftover) {
         g.clearRect(0, 0, w, h)
-        if (st.drifts) g.drawImage(st.drifts, 0, 0)
+        if (st.drifts && inLobby) g.drawImage(st.drifts, 0, 0)
       }
       const fc = flakesRef.current
       const fg = fc?.getContext('2d')
@@ -194,8 +220,7 @@ function Snow({ scene }: { scene: FestiveScene }) {
         drawSparks(g, st.sparks)
       }
     },
-    currentSceneFpsCap(),
-    [scene],
+    [scene, inLobby],
   )
 
   const flakes = <canvas ref={flakesRef} className="fx-snow fx-flakes" aria-hidden="true" />
@@ -204,7 +229,8 @@ function Snow({ scene }: { scene: FestiveScene }) {
       {/* Хлопья только в лобби, за плитками и персонажем; на экранах магазина, гардероба и списков их нет — не закрывают персонажа и кнопки (владелец 29.11). */}
       {host ? createPortal(flakes, host) : null}
       {host?.classList.contains('welcome') ? createPortal(<PixelField on look={WELCOME_LOOK} />, host) : null}
-      <canvas ref={ref} className="fx-snow" />
+      {/* Сугроб — в сцене лобби, за доком и плитками. На других экранах поверх окна остаётся только салют. */}
+      {host ? createPortal(<canvas ref={ref} className="fx-snow fx-drift" aria-hidden="true" />, host.classList.contains('welcome') ? host : host.parentElement!) : scene === 'newyear' ? <canvas ref={ref} className="fx-snow" /> : null}
     </>
   )
 }

@@ -1,12 +1,5 @@
 export const ANSWER_TIMEOUT_MS = 15_000
 
-export type HitView = 'tap' | 'wait' | 'stalled'
-
-export function hitView(hits: number, need: number, answered: boolean, late: boolean): HitView {
-  if (hits < need) return 'tap'
-  return late && !answered ? 'stalled' : 'wait'
-}
-
 // The server replays a case purchase by its key, so a retry must reuse the key or it charges twice.
 export function caseOpenKeys(fresh: () => string) {
   let opening: unknown = undefined

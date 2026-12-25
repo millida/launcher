@@ -30,7 +30,8 @@ import type { ChestTier } from '../../lib/rubies'
 import { onRenderGate, renderLive } from '../../lib/renderGate'
 import { CHEST_PALETTE, faceCanvas, type FaceKind } from './chestPaint'
 import { buildBbRig, type BbRig } from './bbModel'
-import { chestModel, type ChestModel } from './chestModels'
+import { chestModel, themeModel, type ChestModel } from './chestModels'
+import type { Theme } from './chestThemes'
 import { breakingFrames, buildChestDamage, type ChestDamage } from './chestDamage'
 
 /**
@@ -75,6 +76,8 @@ export interface ChestSceneOptions {
   look?: ChestLook
   /** Свой цвет сундука (ящики магазина): текстура модели и свет перекрашены. */
   tint?: string
+  /** Свой сундук ящика: материал и накладки, tint тогда красит только свет. */
+  theme?: Theme
   /** Кадр читается с холста (снимки сундуков в PNG, scripts/chest-shots.mjs). */
   preserve?: boolean
   /** Крышка распахнулась — сигнал для звука и карточек. */
@@ -361,7 +364,7 @@ export function createChestScene(canvas: HTMLCanvasElement, opts: ChestSceneOpti
       rig.dispose()
       rig = null
     }
-    rigModel = opts.look === 'model' ? chestModel(tier) : null
+    rigModel = opts.look === 'model' ? ((opts.theme && themeModel(opts.theme)) ?? chestModel(tier)) : null
     aim(!!rigModel)
     gapY = rigModel ? 7.6 : 10
     // Inside the body, behind the front wall (z ~ 7): in front of it the additive glow lands on the latch.
@@ -369,13 +372,14 @@ export function createChestScene(canvas: HTMLCanvasElement, opts: ChestSceneOpti
     gapGlow.position.set(0, gapY + 1.2, GAP_Z)
     pool.position.set(0, gapY + 0.08, 0)
     if (rigModel) {
-      rig = buildBbRig(rigModel.model, opts.tint ?? tintOf(tier))
+      rig = buildBbRig(rigModel.model, opts.theme ? undefined : opts.tint ?? tintOf(tier), { merge: !!opts.theme })
       // Model front faces -z (north); the scene shows +z to the camera.
       rig.root.rotation.y = Math.PI
       rig.root.scale.setScalar(MODEL_SCALE)
       hop.add(rig.root)
       const target = rig
-      void breakingFrames().then((stages) => {
+      // Трещины ложатся на отдельные кубики: у своего сундука они сшиты, и бьют его только на сцене открытия.
+      if (!opts.theme) void breakingFrames().then((stages) => {
         if (dead || rig !== target) return
         damage = buildChestDamage(target.cubes, stages)
         damage?.set(damageK)
@@ -475,17 +479,17 @@ export function createChestScene(canvas: HTMLCanvasElement, opts: ChestSceneOpti
   let trickle = 0
   let ambient = 0
 
-  function frame(now: number) {
-    if (dead) return
+  function frame(now: number): boolean {
+    if (dead) return false
     // Игра поверх, окно убрано или сундук прокручен за край — стоит; цикл
     // снова заведёт гейт или setVisible.
     const idle = mode === 'closed' || mode === 'ready'
     if (!renderLive() || (!inView && idle)) {
       stopTick?.()
       stopTick = null
-      return
+      return false
     }
-    if (idle && now - last < IDLE_FRAME_MS) return
+    if (idle && now - last < IDLE_FRAME_MS) return false
     const dt = Math.min(0.05, (now - last) / 1000)
     last = now
     const t = now / 1000
@@ -642,6 +646,7 @@ export function createChestScene(canvas: HTMLCanvasElement, opts: ChestSceneOpti
     sparks.instanceMatrix.needsUpdate = true
 
     gl.draw(scene, camera, ctx2d, canvas.width, canvas.height)
+    return !idle
   }
   stopTick = onChestFrame(frame)
   let inView = true

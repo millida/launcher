@@ -50,6 +50,14 @@ export function readableRange(need: string): string {
     .join(', ')
 }
 
+/** Требование к версии мода («>=0.9.4 <0.10», «=1.2») для человека: «≥0.9.4 <0.10», «1.2». */
+export function readablePredicate(range: string): string {
+  return range
+    .split(/\s+/)
+    .map((c) => c.replace(/^>=/, '≥').replace(/^<=/, '≤').replace(/^=+/, ''))
+    .join(' ')
+}
+
 const verNum = (v: string) => v.split('.').map((x) => parseInt(x, 10) || 0)
 function cmpVer(a: string, b: string): number {
   const [x, y] = [verNum(a), verNum(b)]
@@ -78,6 +86,17 @@ export function planFor(p: ModProblem, game: string): ProblemPlan {
       title: t('Моду {mod} нужен {dep}', { mod: name, dep: p.need }),
       message: t('Сами не нашли. Игра с ним не запустится.'),
       primaryLabel: t('Найти {dep}', { dep: p.need }),
+      primary: { kind: 'find', slug: p.need },
+      offLabel,
+      off,
+    }
+  }
+  if (p.kind === 'wrong_dep') {
+    const dep = p.dep || p.need
+    return {
+      title: t('Моду {mod} нужна другая версия {dep}', { mod: name, dep }),
+      message: t('Стоит {have}, нужна {range}. Сами не подобрали.', { have: p.have ?? '', range: readablePredicate(p.range ?? '') }),
+      primaryLabel: t('Найти {dep}', { dep }),
       primary: { kind: 'find', slug: p.need },
       offLabel,
       off,

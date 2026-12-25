@@ -72,6 +72,12 @@ export const loadEffects = () => api<unknown>('/cosmetics/effects').then(readShe
 export const buyEffect = (code: string, expect: number) =>
   api<{ balance: number; code: string }>('/cosmetics/effects/buy', { method: 'POST', body: JSON.stringify({ code, expect }) })
 
+/** Эффект куплен или надет не из этой сетки: полки перечитываются. */
+export const EFFECTS_CHANGED = 'm-effects-changed'
+
+/** Эффект мода как товар: что показать в окне и чем купить. */
+export type EffectGoods = Pick<EffectCard, 'code' | 'style' | 'name' | 'rarity' | 'price'> & { kind: EffectKind }
+
 /** code: null снимает эффект, и действует то, что выбрано в настройках мода. */
 export const equipEffect = (kind: EffectKind, code: string | null) =>
   api<{ ok: boolean; equipped: string | null }>('/cosmetics/effects/equip', { method: 'POST', body: JSON.stringify({ kind, code }) })

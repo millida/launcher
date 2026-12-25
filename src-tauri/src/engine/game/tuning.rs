@@ -63,6 +63,57 @@ const MAX_HEAP_MB: u32 = 12288;
 const IGPU_RESERVE_MB: u32 = 1024;
 const IGPU_MACHINE_MAX_MB: u64 = 16 * 1024;
 
+/// The smallest heap a catalogue pack stops running out of memory with, by the launches of 21 days
+/// to 24.12.2026: about 2 crashes of 100 launches or fewer. The same computers with the same pack
+/// ran out in 18 launches of 100 below 9 GB and in 1.5 above. Counting mods gave these packs half.
+/// The server counts the same every night (pack_heap.rs), and its number goes first.
+const PACK_HEAP_MB: [(&str, u32); 19] = [
+    ("dotg", 12288),
+    ("cursed-walking", 12288),
+    ("biohazard-project-genesis", 10240),
+    ("freshcraft-fantasy", 10240),
+    ("freshcraft", 10240),
+    ("freshcraft-industry", 10240),
+    ("maledictom", 10240),
+    ("celestia-2", 10240),
+    ("tlou", 8192),
+    ("komam", 8192),
+    ("nightfall", 8192),
+    ("cobbleverse", 8192),
+    ("lost-souls-2", 8192),
+    ("terrafirmagreg-modern", 8192),
+    ("deceasedcraft", 8192),
+    ("all-the-mods-10", 6144),
+    ("vortex", 6144),
+    ("sunlit-valley", 6144),
+    ("the-last-dawn", 6144),
+];
+
+/// (heap, the machine it is given on). Windows reports 16 GB as 15.8 and less with an integrated
+/// GPU, so the limits stand a little below the sizes sold. 12 GB needs a 20 GB machine: with the
+/// JVM's own third on top, a 16 GB one would swap.
+const PACK_HEAP_STEPS: [(u32, u64); 4] = [(12288, 19 * 1024), (10240, 15 * 1024), (8192, 14 * 1024), (6144, 11 * 1024)];
+/// Free right now over the heap itself: without it the game swaps from the first minute.
+const PACK_HEAP_SPARE_MB: u64 = 1024;
+
+fn pack_heap_want(slug: &str) -> u32 {
+    super::pack_heap::known(slug).unwrap_or_else(|| PACK_HEAP_MB.iter().find(|(s, _)| *s == slug).map_or(0, |(_, mb)| *mb))
+}
+
+/// How much of what the pack needs this machine can give; 0 when even the smallest step is too much.
+fn pack_heap_fit(want: u32, machine: &Machine) -> u32 {
+    let shared = machine.shared_gpu && machine.total_mb <= IGPU_MACHINE_MAX_MB;
+    PACK_HEAP_STEPS
+        .iter()
+        .filter(|(heap, _)| *heap <= want && (!shared || *heap <= 8192))
+        .find(|(heap, total)| machine.total_mb >= *total && (machine.available_mb == 0 || machine.available_mb >= u64::from(*heap) + PACK_HEAP_SPARE_MB))
+        .map_or(0, |(heap, _)| *heap)
+}
+
+fn catalog_slug_of(profile: &str) -> String {
+    crate::engine::profile_settings(profile)["catalogPackSlug"].as_str().unwrap_or("").trim().to_string()
+}
+
 /// Mods whose memory has nothing to do with their share of the mod count:
 /// world generation keeps far more chunks and biome data in flight, the big
 /// content mods register thousands of blocks, recipes and models, shader
@@ -324,7 +375,9 @@ pub fn tune_profile(profile: &str) -> Tuning {
     let (heavy, heavy_mb) = heavy_mods_of(profile);
     let (fitted, capped) = fit_to_machine(want + heavy_mb, total);
     let machine = Machine::now();
-    let ram_mb = igpu_cut(fitted, &machine);
+    let counted = igpu_cut(fitted, &machine);
+    let pack_want = pack_heap_want(&catalog_slug_of(profile));
+    let ram_mb = super::sysmem::backed_heap(counted.max(pack_heap_fit(pack_want, &machine)), mods, machine.commit_free_mb);
 
     let mut reasons = vec![match mods {
         0 => "Ваниль без модов — игре хватает небольшой кучи".to_string(),
@@ -341,6 +394,9 @@ pub fn tune_profile(profile: &str) -> Tuning {
     }
     if let Some(note) = capped {
         reasons.push(note);
+    }
+    if pack_want > 0 {
+        reasons.push(format!("С памятью меньше {} ГБ эта сборка чаще вылетает", pack_want / 1024));
     }
     if ram_mb < fitted {
         reasons.push(format!("Встроенная видеокарта: оставили системе +{} ГБ", gb_text(fitted - ram_mb)));
@@ -614,6 +670,10 @@ pub struct RamCheck {
     /// Memory bounds of a catalogue pack, 0 when it states none.
     pub pack_min_mb: u32,
     pub pack_max_mb: u32,
+    /// The heap this catalogue pack is known to need (`PACK_HEAP_MB`), 0 when it is not in the list.
+    pub pack_need_mb: u32,
+    /// What Windows can still promise to programs (sysmem.rs), 0 when unknown.
+    pub commit_free_mb: u64,
 }
 
 /// A heap size flag (`-Xmx4G`, `-Xms512m`) in MB. None without a unit: the JVM reads a bare
@@ -678,9 +738,11 @@ pub fn ram_check(profile: &str, requested: u32) -> RamCheck {
     let shaders = count_files(profile, "shader") > 0;
     let tuning = tune_profile(profile);
     let pack = crate::engine::trusted_pack_launch_spec(profile);
+    let pack_need_mb = pack_heap_want(&catalog_slug_of(profile));
     RamCheck {
         heap_mb: launch_heap_of(profile, requested),
-        need_mb: wanted_mb(mods, shaders) + heavy_mods_of(profile).1,
+        need_mb: (wanted_mb(mods, shaders) + heavy_mods_of(profile).1).max(pack_need_mb),
+        pack_need_mb,
         fit_mb: tuning.ram_mb,
         total_mb: tuning.total_ram_mb,
         available_mb: available_ram_mb(),
@@ -690,6 +752,7 @@ pub fn ram_check(profile: &str, requested: u32) -> RamCheck {
         own_args_mb: own_heap_mb(&own_jvm_args(profile)),
         pack_min_mb: pack.as_ref().map_or(0, |s| s.min_ram_mb),
         pack_max_mb: pack.as_ref().map_or(0, |s| s.max_ram_mb),
+        commit_free_mb: super::sysmem::SystemMemory::now().free_mb,
     }
 }
 
@@ -709,6 +772,8 @@ pub(crate) struct HeapAsk {
     pub shaders: bool,
     /// Heap the build's heavy mods add on top of the pack-size step.
     pub heavy_mb: u32,
+    /// The heap a catalogue pack is known to need, 0 for the rest.
+    pub pack_mb: u32,
 }
 
 /// The memory of the machine at the moment of the launch, in MB.
@@ -718,11 +783,13 @@ pub(crate) struct Machine {
     pub available_mb: u64,
     /// The only video card shares the system RAM.
     pub shared_gpu: bool,
+    /// What Windows can still promise to programs (sysmem.rs), 0 when unknown.
+    pub commit_free_mb: u64,
 }
 
 impl Machine {
     pub(crate) fn now() -> Machine {
-        Machine { total_mb: total_ram_mb(), available_mb: available_ram_mb(), shared_gpu: super::gpu::igpu_only(&super::gpu::adapter_names()) }
+        Machine { total_mb: total_ram_mb(), available_mb: available_ram_mb(), shared_gpu: super::gpu::igpu_only(&super::gpu::adapter_names()), commit_free_mb: super::sysmem::SystemMemory::now().free_mb }
     }
 }
 
@@ -736,6 +803,7 @@ impl HeapAsk {
             mods: count_files(profile, "mod"),
             shaders: count_files(profile, "shader") > 0,
             heavy_mb: heavy_mods_of(profile).1,
+            pack_mb: pack_heap_want(&catalog_slug_of(profile)),
         }
     }
 }
@@ -754,7 +822,7 @@ pub(crate) fn heap_for(ask: &HeapAsk, machine: &Machine) -> u32 {
         return half_ram_of(machine.total_mb);
     }
     let fitted = fit_to_machine_with(wanted_mb(ask.mods, ask.shaders) + ask.heavy_mb, machine.total_mb, machine.available_mb).0;
-    igpu_cut(fitted, machine)
+    super::sysmem::backed_heap(igpu_cut(fitted, machine).max(pack_heap_fit(ask.pack_mb, machine)), ask.mods, machine.commit_free_mb)
 }
 
 /// Heap to offer after the game ran out of the `used_mb` it had. The tuned value
@@ -867,6 +935,30 @@ mod tests {
     }
 
     use super::*;
+
+    /// (pack, machine GB, free GB, integrated GPU, heap, why)
+    #[test]
+    fn a_pack_with_a_known_need_gets_it_where_the_machine_can() {
+        let cases: [(&str, u64, u64, bool, u32, &str); 9] = [
+            ("dotg", 32, 24, false, 12288, "room for everything"),
+            ("dotg", 16, 13, false, 10240, "12 GB only from a 20 GB machine"),
+            ("dotg", 16, 10, false, 8192, "a browser is open: a step less"),
+            ("dotg", 16, 13, true, 8192, "the GPU lives in the same memory"),
+            ("maledictom", 24, 15, false, 10240, "no more than the pack needs"),
+            ("tlou", 16, 12, false, 8192, "half of a 16 GB machine instead of six"),
+            ("tlou", 12, 9, false, 6144, "what fits"),
+            ("tlou", 8, 5, false, 4096, "too small: the usual ceiling of the machine"),
+            ("aeronautics", 32, 24, false, 6144, "not in the list: by the number of mods"),
+        ];
+        for (slug, total, free, shared_gpu, want, why) in cases {
+            let machine = Machine { total_mb: total * 1024, available_mb: free * 1024, shared_gpu, commit_free_mb: 0 };
+            let ask = HeapAsk { auto_tune: true, mods: 120, pack_mb: pack_heap_want(slug), ..HeapAsk::default() };
+            assert_eq!(heap_for(&ask, &machine), want, "{slug} on {total} GB: {why}");
+        }
+        let machine = Machine { total_mb: 32 * 1024, available_mb: 24 * 1024, shared_gpu: false, commit_free_mb: 0 };
+        let manual = HeapAsk { manual: 4096, auto_tune: true, mods: 120, pack_mb: 12288, ..HeapAsk::default() };
+        assert_eq!(heap_for(&manual, &machine), 4096, "the player's own number stands; the launcher asks before Play");
+    }
 
     /// requested megabytes -> what lands in the build's settings.
     #[test]
@@ -1151,11 +1243,11 @@ mod tests {
             (0, true, 4096, "размер памяти неизвестен — не режем"),
         ];
         for (total, shared, want, why) in cases {
-            let machine = Machine { total_mb: total, available_mb: 0, shared_gpu: shared };
+            let machine = Machine { total_mb: total, available_mb: 0, shared_gpu: shared, commit_free_mb: 0 };
             assert_eq!(heap_for(&ask, &machine), want, "{total} МБ, встройка {shared}: {why}");
         }
         let manual = HeapAsk { manual: 6144, auto_tune: true, mods: 200, heavy_mb: 2048, ..HeapAsk::default() };
-        let laptop = Machine { total_mb: 16384, available_mb: 0, shared_gpu: true };
+        let laptop = Machine { total_mb: 16384, available_mb: 0, shared_gpu: true, commit_free_mb: 0 };
         assert_eq!(heap_for(&manual, &laptop), 6144, "ручную память игрока не трогают ни тяжёлые моды, ни встройка");
         let off = HeapAsk { auto_tune: false, mods: 200, heavy_mb: 2048, ..HeapAsk::default() };
         assert_eq!(heap_for(&off, &laptop), half_ram_of(16384), "автонастройка выключена — половина ОЗУ, как раньше");
@@ -1164,12 +1256,12 @@ mod tests {
     /// Heavy mods raise the heap of a mid-size pack, still inside the machine.
     #[test]
     fn heavy_mods_raise_the_heap_within_the_machine() {
-        let machine = Machine { total_mb: 32768, available_mb: 0, shared_gpu: false };
+        let machine = Machine { total_mb: 32768, available_mb: 0, shared_gpu: false, commit_free_mb: 0 };
         let plain = HeapAsk { auto_tune: true, mods: 40, ..HeapAsk::default() };
         let heavy = HeapAsk { heavy_mb: 2048, ..plain };
         assert_eq!(heap_for(&plain, &machine), 4096);
         assert_eq!(heap_for(&heavy, &machine), 6144, "Distant Horizons даёт свои 2 ГБ");
-        let small = Machine { total_mb: 8192, available_mb: 0, shared_gpu: false };
+        let small = Machine { total_mb: 8192, available_mb: 0, shared_gpu: false, commit_free_mb: 0 };
         assert_eq!(heap_for(&heavy, &small), 4096, "на 8 ГБ прибавка упирается в потолок машины");
     }
 

@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { t, useT } from '../../i18n'
+import { MOUNTED_EVENT, mountShopSection } from './LazyGate'
 
 /** Разделы ленты магазина: порядок = порядок денег (ТЗ магазина v2, 06.10.2026). */
 export const SHOP_SECTIONS = [
   { id: 'shop-rubies', get name() { return t('Рубины') }, icon: 'i-gem' },
   { id: 'shop-pass', get name() { return t('Пропуск') }, icon: 'i-star' },
-  { id: 'shop-day', get name() { return t('Скидки') }, icon: 'i-flame' },
   { id: 'shop-tasks', get name() { return t('Бонусы') }, icon: 'i-gift' },
   { id: 'shop-sets', get name() { return t('Наборы') }, icon: 'i-shirt' },
-  { id: 'shop-cases', get name() { return t('Ящики') }, icon: 'i-chest' },
-  { id: 'shop-effects', get name() { return t('Эффекты') }, icon: 'i-sparkle' },
+  { id: 'shop-cases', get name() { return t('Сундуки') }, icon: 'i-chest' },
 ] as const
 
 /**
@@ -21,6 +20,13 @@ export function ShopNav({ on, order }: { on: boolean; /** Порядок раз�
   const t = useT()
   const list = order ? order.map((id) => SHOP_SECTIONS.find((s) => s.id === id)!).filter(Boolean) : SHOP_SECTIONS
   const [active, setActive] = useState<string>(SHOP_SECTIONS[0].id)
+  // Ленивые разделы подменяют заглушку настоящим узлом — наблюдатель перечитывает их.
+  const [rev, setRev] = useState(0)
+  useEffect(() => {
+    const bump = () => setRev((n) => n + 1)
+    window.addEventListener(MOUNTED_EVENT, bump)
+    return () => window.removeEventListener(MOUNTED_EVENT, bump)
+  }, [])
   useEffect(() => {
     if (!on || typeof IntersectionObserver === 'undefined') return
     const visible = new Map<string, number>()
@@ -39,10 +45,10 @@ export function ShopNav({ on, order }: { on: boolean; /** Порядок раз�
       if (el) io.observe(el)
     }
     return () => io.disconnect()
-  }, [on, list.map((s) => s.id).join()])
+  }, [on, rev, list.map((s) => s.id).join()])
   const go = (id: string) => {
     setActive(id)
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    void mountShopSection(id).then(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
   return (
     <nav className="sv-nav" aria-label={t('Разделы магазина')}>

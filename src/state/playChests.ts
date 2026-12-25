@@ -40,7 +40,7 @@ export const usePlayChests = create<PlayChestsState>((set, get) => ({
     try {
       const res = await claimPlayChest()
       set({ view: res, at: Date.now() })
-      openChestFlow([{ id: res.chestId, tier: 'COMMON', source: 'play', title: res.chest, createdAt: new Date().toISOString(), theme: res.theme }])
+      openChestFlow([{ id: res.chestId, tier: 'COMMON', source: 'play', title: res.chest, createdAt: new Date().toISOString(), theme: res.theme }], { from: t('Сундуки за игру') })
     } catch (e) {
       showToast(apiErrorText(e, t('Сундук не забрался, попробуй позже')), 'error')
       void get().load()

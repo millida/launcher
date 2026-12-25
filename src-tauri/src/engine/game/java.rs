@@ -62,6 +62,43 @@ fn nonempty(p: &Path) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
+const ZIP_END_RECORD: &[u8; 4] = b"PK\x05\x06";
+const ZIP_DIRECTORY_ENTRY: &[u8; 4] = b"PK\x01\x02";
+const ZIP_END_RECORD_LEN: usize = 22;
+const ZIP_END_SEARCH: u64 = ZIP_END_RECORD_LEN as u64 + u16::MAX as u64;
+const ZIP64_MARK: u64 = u32::MAX as u64;
+
+fn le_u32(bytes: &[u8], at: usize) -> Option<u64> {
+    let field: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+    Some(u64::from(u32::from_le_bytes(field)))
+}
+
+fn zip_directory_intact(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let Ok(len) = file.metadata().map(|m| m.len()) else { return false };
+    let tail_len = len.min(ZIP_END_SEARCH);
+    let tail_start = len - tail_len;
+    let mut tail = vec![0u8; tail_len as usize];
+    if file.seek(SeekFrom::Start(tail_start)).is_err() || file.read_exact(&mut tail).is_err() {
+        return false;
+    }
+    let Some(end) = tail.windows(ZIP_END_RECORD.len()).rposition(|w| w == ZIP_END_RECORD) else { return false };
+    if tail.len() - end < ZIP_END_RECORD_LEN {
+        return false;
+    }
+    let (Some(size), Some(offset)) = (le_u32(&tail, end + 12), le_u32(&tail, end + 16)) else { return false };
+    if size == ZIP64_MARK || offset == ZIP64_MARK {
+        return true;
+    }
+    let end_pos = tail_start + end as u64;
+    if size == 0 || size > end_pos || end_pos - size < offset {
+        return false;
+    }
+    let mut signature = [0u8; 4];
+    file.seek(SeekFrom::Start(end_pos - size)).is_ok() && file.read_exact(&mut signature).is_ok() && signature == *ZIP_DIRECTORY_ENTRY
+}
+
 /// Файл с таким именем где-то в `dir` не глубже `depth` уровней: у Java 8 на
 /// Linux машина лежит в lib/amd64/server, у Java 9+ — в lib/server или bin/server.
 fn has_file_within(dir: &Path, name: &str, depth: u32) -> bool {
@@ -83,9 +120,10 @@ fn has_file_within(dir: &Path, name: &str, depth: u32) -> bool {
 /// lib/rt.jar у Java 8) и обе нативные библиотеки JVM.
 fn runtime_complete(home: &Path) -> bool {
     let lib = home.join("lib");
-    let classes = nonempty(&lib.join("modules")) || nonempty(&lib.join("rt.jar"));
+    let classes = nonempty(&lib.join("modules")) || zip_directory_intact(&lib.join("rt.jar"));
     classes
         && nonempty(&lib.join("tzdb.dat"))
+        && [home.join("conf"), lib.clone()].iter().any(|d| nonempty(&d.join("security").join("java.security")))
         && CORE_LIBS
             .iter()
             .all(|n| has_file_within(&home.join("bin"), n, 2) || has_file_within(&lib, n, 2))
@@ -229,13 +267,25 @@ fn scan_system_java() -> Vec<(PathBuf, u32)> {
 }
 
 /// Probing spawns a JVM per candidate, so the result is cached for the session.
+static SYSTEM_JAVA: std::sync::OnceLock<Vec<(PathBuf, u32)>> = std::sync::OnceLock::new();
+
+/// A JDK that updates itself moves to a folder named after its new version, and the launcher
+/// lives in the tray for days: the path found at the first launch may be gone by the next one
+/// (telemetry 23.12.2026: 38 computers in 30 days, every start failed until the tray was closed).
 fn system_java(major: u64) -> Option<PathBuf> {
-    static CACHE: std::sync::OnceLock<Vec<(PathBuf, u32)>> = std::sync::OnceLock::new();
-    CACHE
-        .get_or_init(scan_system_java)
-        .iter()
-        .find(|(_, m)| u64::from(*m) == major)
-        .map(|(p, _)| p.clone())
+    first_in_place(SYSTEM_JAVA.get_or_init(scan_system_java), major)
+}
+
+fn first_in_place(found: &[(PathBuf, u32)], major: u64) -> Option<PathBuf> {
+    found.iter().find(|(p, m)| u64::from(*m) == major && p.is_file()).map(|(p, _)| p.clone())
+}
+
+/// The major of a system Java that was seen this session and has since disappeared.
+fn vanished_major(found: &[(PathBuf, u32)], bin: &Path) -> Option<u64> {
+    if bin.is_file() {
+        return None;
+    }
+    found.iter().find(|(p, _)| p == bin).map(|(_, m)| u64::from(*m)).filter(|m| JAVA_MAJORS.contains(m))
 }
 
 /// Majors the launcher is willing to fetch. The value reaches a URL and a
@@ -463,6 +513,16 @@ pub(crate) async fn reinstall_managed_java(app: &AppHandle, bin: &Path) -> Optio
     Some(install_runtime(app, major, arch).await.map(|d| java_bin(&d)))
 }
 
+/// A Java that disappeared between the choice and the start: ours is installed again, a system one
+/// gives way to ours of the same major. `None`: the file is in place or was never ours to choose.
+pub(crate) async fn replace_missing_java(app: &AppHandle, bin: &Path) -> Option<Result<PathBuf, String>> {
+    if let Some(reinstalled) = reinstall_managed_java(app, bin).await {
+        return Some(reinstalled);
+    }
+    let major = vanished_major(SYSTEM_JAVA.get()?, bin)?;
+    Some(install_managed_java(app, major).await)
+}
+
 fn auto_picked_system_major(bin: &Path) -> Option<u64> {
     let major = u64::from(java_major_of_bin(bin)?);
     (JAVA_MAJORS.contains(&major) && java_present(major).as_deref() == Some(bin)).then_some(major)
@@ -572,12 +632,29 @@ fn too_old(have: u32, need: u64) -> bool {
     u64::from(have) < need
 }
 
+pub(crate) const LAUNCHWRAPPER_LAST_JAVA: u32 = 8;
+
+const LAUNCHWRAPPER_MAIN: &str = "net.minecraft.launchwrapper.Launch";
+
+pub(crate) fn newest_java_for(loader: &str, mc: &str, vanilla_main: &str) -> Option<u32> {
+    let on_launchwrapper = match loader {
+        "forge" => num_key(mc) < num_key("1.13"),
+        "vanilla" => vanilla_main == LAUNCHWRAPPER_MAIN,
+        _ => false,
+    };
+    on_launchwrapper.then_some(LAUNCHWRAPPER_LAST_JAVA)
+}
+
+fn too_new(have: u32, newest: Option<u32>) -> bool {
+    newest.is_some_and(|n| have > n)
+}
+
 /// Java, выбранная игроком (путь, номер или Java по умолчанию), не должна
 /// быть старше той, что требует версия: Java 8 на Forge 1.20.1 падала с
 /// «Unrecognized option: -p», Java 21 на 26.x — с «--sun-misc-unsafe-memory-access»
 /// (телеметрия 25.09.2026). Такая Java пропускается с предупреждением, и
 /// запуск берёт нужную сам. `None` — ставить автоматически.
-pub(crate) fn java_fits(app: &AppHandle, picked: PathBuf, need: u64, version: &str) -> Option<PathBuf> {
+pub(crate) fn java_fits(app: &AppHandle, picked: PathBuf, need: u64, newest: Option<u32>, version: &str) -> Option<PathBuf> {
     match java_major_of_bin(&picked) {
         Some(have) if too_old(have, need) => {
             warn(
@@ -589,14 +666,24 @@ pub(crate) fn java_fits(app: &AppHandle, picked: PathBuf, need: u64, version: &s
             );
             None
         }
+        Some(have) if too_new(have, newest) => {
+            warn(
+                app,
+                &format!(
+                    "Выбранная Java {} слишком новая для Minecraft {} — нужна Java {}. Запускаем на подходящей Java",
+                    have, version, need
+                ),
+            );
+            None
+        }
         _ => Some(picked),
     }
 }
 
 /// `java_fits` without telling the window: the lobby's preparation must not raise a launch warning.
-pub(crate) fn java_fits_quietly(picked: PathBuf, need: u64) -> Option<PathBuf> {
+pub(crate) fn java_fits_quietly(picked: PathBuf, need: u64, newest: Option<u32>) -> Option<PathBuf> {
     match java_major_of_bin(&picked) {
-        Some(have) if too_old(have, need) => None,
+        Some(have) if too_old(have, need) || too_new(have, newest) => None,
         _ => Some(picked),
     }
 }
@@ -772,8 +859,13 @@ fn is_sha256(digest: &str) -> bool {
 
 /// Azul answers a package listing without digests, so the uuid from the listing
 /// is resolved to the package record that carries sha256_hash.
+///
+/// A Linux listing mixes builds for ordinary systems with musl ones (Alpine) and may put a musl one
+/// first: its java names a loader an ordinary system does not have, and every start ended with
+/// "No such file or directory" about a file that is there (24.12.2026, Java 17, 21 and 25).
 fn azul_uuid(list: &serde_json::Value) -> Option<String> {
-    let uuid = list.as_array()?.first()?["package_uuid"].as_str()?;
+    let runs_here = |p: &&serde_json::Value| !p["name"].as_str().is_some_and(|n| n.contains("_musl") || n.contains("-crac-"));
+    let uuid = list.as_array()?.iter().find(runs_here)?["package_uuid"].as_str()?;
     if uuid.len() > 64 || !uuid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
     }
@@ -852,7 +944,7 @@ async fn azul_source(release: Release, t: &Target) -> Result<JavaPackage, String
         None => (release.major.to_string(), "&latest=true"),
     };
     let list_url = format!(
-        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={}&os={}&arch={}&archive_type={}&java_package_type=jre&javafx_bundled=false&release_status=ga{}&availability_types=CA&page_size=1",
+        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={}&os={}&arch={}&archive_type={}&java_package_type=jre&javafx_bundled=false&release_status=ga{}&availability_types=CA&page_size=10",
         version, os, t.arch, t.ext, latest
     );
     let list_cache = data_dir().join("java").join(format!("azul-{}-{}-{}.json", release.tag(), os, t.arch));
@@ -1496,14 +1588,29 @@ mod tests {
         d
     }
 
+    fn class_jar() -> Vec<u8> {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        z.start_file("java/lang/Object.class", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(b"\xCA\xFE\xBA\xBE").unwrap();
+        z.finish().unwrap().into_inner()
+    }
+
     /// Полный рантайм: jvm.cfg, библиотека классов и обе нативные библиотеки.
     fn complete(d: &Path, java8: bool) {
         let home = java_home(d);
         let lib = if java8 && !cfg!(target_os = "macos") { home.join("lib").join("amd64") } else { home.join("lib") };
         std::fs::create_dir_all(lib.join("server")).unwrap();
         std::fs::write(lib.join("jvm.cfg"), b"-server KNOWN").unwrap();
-        std::fs::write(home.join("lib").join(if java8 { "rt.jar" } else { "modules" }), b"classes").unwrap();
+        if java8 {
+            std::fs::write(home.join("lib").join("rt.jar"), class_jar()).unwrap();
+        } else {
+            std::fs::write(home.join("lib").join("modules"), b"classes").unwrap();
+        }
         std::fs::write(home.join("lib").join("tzdb.dat"), b"tzdb").unwrap();
+        let security = home.join(if java8 { "lib" } else { "conf" }).join("security");
+        std::fs::create_dir_all(&security).unwrap();
+        std::fs::write(security.join("java.security"), b"security.provider.1=SUN").unwrap();
         let (core, jvm) = (CORE_LIBS[0], CORE_LIBS[1]);
         if cfg!(target_os = "windows") {
             std::fs::create_dir_all(home.join("bin").join("server")).unwrap();
@@ -1530,6 +1637,25 @@ mod tests {
         ];
         for (loader, mc, build, want, why) in cases {
             assert_eq!(runs_on_old_modlauncher(loader, mc, build), want, "{why}");
+        }
+    }
+
+    #[test]
+    fn launchwrapper_builds_never_start_on_a_java_newer_than_8() {
+        let launch = "net.minecraft.launchwrapper.Launch";
+        let client = "net.minecraft.client.main.Main";
+        let cases = [
+            ("forge", "1.7.10", client, 25, true, "Forge 1.7.10 on Java 25: AppClassLoader cannot be cast to URLClassLoader"),
+            ("forge", "1.12.2", client, 17, true, "the last Forge on LaunchWrapper"),
+            ("forge", "1.12.2", client, 8, false, "Java 8 is what it needs"),
+            ("forge", "1.13.2", client, 11, false, "ModLauncher took over in 1.13"),
+            ("forge", "1.20.1", client, 21, false, "a newer Java on a modern Forge stays the player's choice"),
+            ("vanilla", "1.5.2", launch, 17, true, "Mojang starts old versions through LaunchWrapper too"),
+            ("vanilla", "1.12.2", client, 17, false, "vanilla 1.12.2 has its own main class"),
+            ("legacyfabric", "1.7.10", client, 17, false, "Legacy Fabric starts through Knot"),
+        ];
+        for (loader, mc, main, have, want, why) in cases {
+            assert_eq!(too_new(have, newest_java_for(loader, mc, main)), want, "{why}");
         }
     }
 
@@ -1564,6 +1690,13 @@ mod tests {
         complete(&d, false);
         std::fs::remove_file(java_home(&d).join("lib").join("tzdb.dat")).unwrap();
         assert!(!java_usable(&d), "без lib/tzdb.dat игра падает в ZoneInfoFile.loadTZDB");
+        for (name, java8, dir) in [("no-security", false, "conf"), ("no-security-8", true, "lib")] {
+            let d = make(name);
+            complete(&d, java8);
+            assert!(java_usable(&d), "{name}: полный рантайм годен");
+            std::fs::remove_file(java_home(&d).join(dir).join("security").join("java.security")).unwrap();
+            assert!(!java_usable(&d), "{name}: без java.security агент входа падает с «Error loading java.security file» до старта игры");
+        }
         let d = make("marked");
         complete(&d, false);
         std::fs::write(d.join(BROKEN_MARK), b"1").unwrap();
@@ -1674,6 +1807,39 @@ mod tests {
         let p = d.join(name);
         std::fs::write(&p, b"x").unwrap();
         p
+    }
+
+    #[test]
+    fn a_system_java_that_disappeared_is_not_chosen_again() {
+        let gone = std::env::temp_dir().join("millida-java-guard").join("jdk-17.0.18.8-hotspot").join("java.exe");
+        let here = temp_file("java-17-in-place");
+        let found = [(gone.clone(), 17), (here.clone(), 17), (gone.clone(), 21)];
+        // (major, chosen, why this case is pinned)
+        let cases: [(u64, Option<&Path>, &str); 3] = [
+            (17, Some(here.as_path()), "the JDK updated itself into another folder: the next one of the same major starts the game"),
+            (21, None, "the only Java 21 is gone: the launcher installs its own"),
+            (8, None, "a major never found stays not found"),
+        ];
+        for (major, want, why) in cases {
+            assert_eq!(first_in_place(&found, major).as_deref(), want, "{why}");
+        }
+    }
+
+    #[test]
+    fn only_a_vanished_system_java_is_replaced_by_ours() {
+        let gone = std::env::temp_dir().join("millida-java-guard").join("jre1.8.0_511").join("java.exe");
+        let stranger = gone.with_file_name("never-seen.exe");
+        let here = temp_file("java-8-in-place");
+        let found = [(gone.clone(), 8), (here.clone(), 8)];
+        // (path, major to install, why this case is pinned)
+        let cases: [(&Path, Option<u64>, &str); 3] = [
+            (&gone, Some(8), "it was there when it was chosen: ours of the same major takes over"),
+            (&here, None, "the file is in place: something else was not found, a new Java would not help"),
+            (&stranger, None, "a path nobody vouched for has no known major"),
+        ];
+        for (bin, want, why) in cases {
+            assert_eq!(vanished_major(&found, bin), want, "{why}");
+        }
     }
 
     #[test]
@@ -1984,6 +2150,33 @@ mod tests {
         assert!(azul_uuid(&serde_json::json!([])).is_none(), "an empty listing offers no JRE");
     }
 
+    /// Names as api.azul.com listed them on 24.12.2026.
+    #[test]
+    fn a_linux_player_never_gets_a_musl_java() {
+        let list = |names: &[&str]| {
+            serde_json::Value::Array(names.iter().enumerate().map(|(i, n)| serde_json::json!({ "package_uuid": format!("p{i}"), "name": n })).collect())
+        };
+        let cases: [(&[&str], Option<&str>, &str); 5] = [
+            (
+                &[
+                    "zulu25.38.203-ca-crac-jre25.0.5.1.1-linux_musl_x64.tar.gz",
+                    "zulu25.38.203-ca-crac-jre25.0.5.1.1-linux_x64.tar.gz",
+                    "zulu25.38.201-ca-jre25.0.5.1-linux_x64.tar.gz",
+                    "zulu25.38.201-ca-jre25.0.5.1-linux_musl_x64.tar.gz",
+                ],
+                Some("p2"),
+                "the plain build, wherever it stands",
+            ),
+            (&["zulu21.54.201-ca-jre21.0.13.1-linux_musl_aarch64.tar.gz", "zulu21.54.201-ca-jre21.0.13.1-linux_aarch64.tar.gz"], Some("p1"), "the same on ARM"),
+            (&["zulu8.98.0.201-ca-jre8.0.514-linux_x64.tar.gz", "zulu8.98.0.201-ca-jre8.0.514-linux_musl_x64.tar.gz"], Some("p0"), "Java 8 was listed right already"),
+            (&["zulu25.38.201-ca-jre25.0.5.1-linux_musl_x64.tar.gz"], None, "no build at all beats one that cannot start: the other vendor is asked"),
+            (&["zulu8.98.0.201-ca-jre8.0.514-macosx_aarch64.tar.gz"], Some("p0"), "Mac and Windows take the first one, as before"),
+        ];
+        for (names, want, why) in cases {
+            assert_eq!(azul_uuid(&list(names)).as_deref(), want, "{why}");
+        }
+    }
+
     #[test]
     fn nested_runtime_is_lifted_to_the_top() {
         let d = std::env::temp_dir().join("millida-java-test").join("nested-jre");
@@ -2003,5 +2196,34 @@ mod tests {
         let d = make("java8");
         complete(&d, true);
         assert!(java_usable(&d));
+    }
+
+    #[test]
+    fn a_java8_class_library_that_the_jvm_cannot_open_is_installed_again() {
+        let whole = class_jar();
+        let end = whole.len() - 22;
+        let mut past_directory = whole.clone();
+        past_directory[end + 16..end + 20].copy_from_slice(&u32::try_from(end).unwrap().to_le_bytes());
+        let mut wrong_size = whole.clone();
+        let size = u32::from_le_bytes(wrong_size[end + 12..end + 16].try_into().unwrap());
+        wrong_size[end + 12..end + 16].copy_from_slice(&(size - 1).to_le_bytes());
+        let cases: [(Vec<u8>, bool, &str); 7] = [
+            (whole.clone(), true, "a whole rt.jar is the runtime the JVM opens"),
+            (whole[..whole.len() / 2].to_vec(), false, "cut in the middle: no end of the central directory, the JVM fails with «Zip file open error»"),
+            (whole[..whole.len() - 4].to_vec(), false, "cut inside the end record"),
+            (vec![0u8; whole.len()], false, "zeroed by a disk error or a cleaner: still non-empty, still unreadable"),
+            (past_directory, false, "the end record says the directory starts after itself"),
+            (wrong_size, false, "the directory the end record points to does not start with an entry"),
+            (b"classes".to_vec(), false, "not a zip at all"),
+        ];
+        for (i, (bytes, want, why)) in cases.into_iter().enumerate() {
+            let d = make(&format!("java8-rt-{}", i));
+            complete(&d, true);
+            std::fs::write(java_home(&d).join("lib").join("rt.jar"), bytes).unwrap();
+            assert_eq!(java_usable(&d), want, "{why}");
+        }
+        let d = make("java9-modules-untouched");
+        complete(&d, false);
+        assert!(java_usable(&d), "lib/modules of Java 9+ is not a zip and must stay usable");
     }
 }

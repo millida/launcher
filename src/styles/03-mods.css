@@ -14,9 +14,6 @@
         .chip:disabled{opacity:.35;pointer-events:none}
         .facet-count{margin-left:6px;padding:1px 6px;border-radius:var(--m-r-pill);background:var(--m-accent-soft);color:var(--m-accent);font-size:10.5px}
         .facet-check{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--m-fg-muted);cursor:pointer}
-        .tgl.sm{width:34px;height:20px}
-        .tgl.sm::after{top:3px;width:14px;height:14px}
-        .tgl.sm.on::after{left:17px}
         .facet-title{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--m-fg-faint);font-weight:700}
         .facet-seg{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px}
         .facet-seg .seg{width:100%;height:32px;padding:0 8px;font-size:12.5px;justify-content:center}
@@ -99,7 +96,7 @@
    of buttons. */
 .shot-acts{position:absolute;top:6px;right:6px;display:none;gap:4px}
 .shot-card:hover .shot-acts{display:flex}
-.shot-acts .icon-btn{background:var(--m-surface);border-radius:var(--m-r-mini)}
+.shot-acts .icon-btn{background:var(--m-surface);border-radius:0}
 
 /* ============ Mod safety check ============ */
 

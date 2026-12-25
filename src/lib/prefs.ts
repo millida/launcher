@@ -20,6 +20,7 @@ const DURABLE = [
   'm-mus-link-7',
   'm-sound-vol',
   'm-sound-mode',
+  'm-ui-sfx',
   'm-accent',
   'm-density',
   'm-onb-done',
@@ -37,7 +38,7 @@ const DURABLE = [
   'm-remote-ui-off',
   'm-anim-char',
   'm-anim-bg',
-  'm-tab-ms',
+  'm-motion',
   'm-perf-mode',
   'm-ptheme',
   'm-layout',
@@ -48,6 +49,8 @@ const DURABLE = [
   'm-lang',
   'm-first-run',
   'm-newbie-hide',
+  // Первые шаги (state/firstSteps): где новичок остановился и что сделал.
+  'm-first-steps',
   'm-newbie-hello',
   'm-newbie-server',
   'm-lag-off',
@@ -73,6 +76,10 @@ const DURABLE = [
   'm-bedrock-hint',
   // Читает и ядро: одни options.txt на все сборки, пока не выключено (common_share.rs).
   'm-sync-options',
+  // «Вещи не видно в игре: мод выключен» (components/ModOffNote): закрытая строка молчит неделю.
+  'm-modoff-hide',
+  // «Добавлять серверы в список игры» (lib/autoaddPref): отказ не возвращается после обновления.
+  'm-server-autoadd',
 ] as const
 
 export type PrefKey = (typeof DURABLE)[number]

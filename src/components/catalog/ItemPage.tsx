@@ -1,4 +1,8 @@
+import { overlayOpen } from '../../lib/escClose'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { StagePage } from '../../stage/StagePage'
+import { softCover, useCoverScene } from '../../stage/scenes'
 import type { CSSProperties, ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
@@ -20,6 +24,7 @@ import { Fallback, MrIcon, RowActions, SiteGalleryCard, SourceMark, shortAuthor,
 import { StarButton } from './StarButton'
 import { PriceMark, usePaidCard } from './PaidActs'
 import { useCatalogCtx } from './target'
+import { InstallInto, newBuildFor } from './InstallInto'
 import { MediaStrip } from './MediaStrip'
 import { similarFor } from './similar'
 import { RuDesc, stripAds } from './RuDesc'
@@ -30,6 +35,7 @@ import { closeItem, openItem, useItem } from './itemStore'
 import type { OpenItem } from './itemStore'
 import {
   SIDE_LABEL,
+  capFirst,
   displayName,
   fmtNum,
   isJavaCard,
@@ -51,8 +57,11 @@ import type { VerFile } from './itemView'
 import { weaveMarkdown } from './weave'
 import { foreignBody, planMedia, readsRussian, russianText, tagLabels } from './itemBody'
 import '../../styles/pixel/catalog-item.css'
+import '../../styles/pixel/ci-store.css'
 import { useMarketOffers, useT } from '../../i18n'
+import { useTopBar } from '../../state/topbar'
 import { LoadFail } from '../loadfail/LoadFail'
+import { usePageHead } from '../../motion/usePageHead'
 
 /*
  * Страница материала каталога внутри лаунчера (владелец 30.09.2026: «у
@@ -230,18 +239,24 @@ function useTargetBuild(): { name: string; version: string; loader: string } | n
 
 export function Back({ label, onBack = closeItem }: { label: string; onBack?: () => void }) {
   const t = useT()
+  // Верхняя красная «Назад» уже на экране — внутри страницы остаётся только хлебная крошка (владелец 16.12).
+  const topBack = useTopBar((s) => s.back)
   return (
     <nav className="ci-crumbs" aria-label={t('Навигация')}>
-      <button className="btn sm secondary ci-back" data-track="item_back" data-sound="close" onClick={onBack}>
-        <Icon id="i-chev-l" />
-        {t('Назад')}
-      </button>
+      {topBack ? null : (
+        <button className="btn sm secondary ci-back" data-track="item_back" data-sound="close" onClick={onBack}>
+          <Icon id="i-chev-l" />
+          {t('Назад')}
+        </button>
+      )}
       <span className="ci-crumb">{label}</span>
     </nav>
   )
 }
 
 const SHOW_BANNER = false
+
+/** Фон по цветам обложки: ленивый кусок, на старте окна его нет. */
 
 export function Hero({
   cover,
@@ -254,13 +269,16 @@ export function Hero({
   className,
   badge,
   line,
+  tint,
 }: {
+  /** Картинка, по цветам которой красится фон страницы. */
+  tint?: string | null
   /** Рамка партнёра и т.п. — к шапке. */
   className?: string | null
   /** Обложка полосой; нет обложки — нет полосы (владелец 06.10.2026: «не надо заглушку»). */
   cover: ReactNode | null
   icon: ReactNode
-  /** Картинка значка — мягкое цветное свечение в шапке без обложки. */
+  /** Картинка значка: её цвета берёт фон, если нет tint. */
   glow?: string | null
   title: string
   by: ReactNode
@@ -269,17 +287,16 @@ export function Hero({
   badge?: ReactNode
   line?: string | null
 }) {
+  const head = usePageHead()
   return (
     // Полосу-обложку сверху пробуем убрать у всех страниц (владелец 06.10.2026): кадры и так
     // в мини-плеере ниже. Вернуть — SHOW_BANNER = true.
-    <header className={'card ci-hero' + (cover && SHOW_BANNER ? '' : ' is-flat') + (className ? ' ' + className : '')}>
+    <header ref={head} data-tint={tint || glow || undefined} className={'card ci-hero' + (cover && SHOW_BANNER ? '' : ' is-flat') + (className ? ' ' + className : '')}>
       {cover && SHOW_BANNER ? (
         <div className="ci-banner">
           {cover}
           {badge}
         </div>
-      ) : glow ? (
-        <span className="ci-glow" aria-hidden="true" style={{ backgroundImage: 'url("' + glow + '")' }} />
       ) : null}
       <div className="ci-head">
         <span className="ci-icon">{icon}</span>
@@ -348,7 +365,7 @@ export function Gallery({ urls }: { urls: string[] }) {
   return (
     <div className="ci-gallery">
       {urls.map((u, i) => (
-        <button key={u + i} className="ci-shot" data-track="item_shot" onClick={() => openImage(u)}>
+        <button key={u + i} className="ci-shot" data-track="item_shot" onClick={() => openImage(u, undefined, urls)}>
           <img src={u} alt="" loading={i < 4 ? 'eager' : 'lazy'} draggable={false} />
         </button>
       ))}
@@ -388,6 +405,16 @@ function DescBody({ body, ru, shots, author }: { body: string; ru: string; shots
       {renderMarkdown(ru)}
     </>
   )
+}
+
+/** Версия игры или загрузчик среди меток материала: их показывает «Совместимость». */
+const TECH_TAG = /^(\d+(\.\d+)+[a-z0-9.-]*|fabric|forge|neoforge|quilt|liteloader|rift|modloader|legacy-fabric|ornithe|bukkit|spigot|paper|purpur|folia|velocity|bungeecord|waterfall|sponge|datapack|iris|optifine|canvas|vanilla|minecraft)$/i
+
+/** Лицензия словом: своя (LicenseRef, «все права») — «Своя лицензия», известная — коротко: «LGPL 3.0», «MIT». */
+function licenseLabel(id: string, t: (k: string) => string): string {
+  const s = id.trim()
+  if (/^LicenseRef-|all.?rights.?reserved|^arr$|^custom$|^proprietary$/i.test(s)) return t('Своя лицензия')
+  return s.replace(/-(only|or-later)$/i, '').replace(/-/g, ' ')
 }
 
 function DescSkel() {
@@ -594,93 +621,100 @@ function CardPage({ card, sec }: { card: SiteCard; sec: SiteSection }) {
   const canPick = !!data && data.pickable && target.kind === 'build' && sec.source === 'listing' && sec.kind !== 'plugin' && sec.kind !== 'serverpack'
   const installFile = canPick ? (f: VerFile) => void installFromCatalog(sec.slug, card.slug, { fileId: f.id }) : undefined
   const loaderAxis = sec.loaderAxis && sec.kind !== 'shader'
+  const pickedFile = filesFor(files, pick.version, loaderAxis ? pick.loader : null)[0] || null
   const vis = SECTION_VISUAL[sec.slug as SectionSlug] || SECTION_VISUAL.mods
-  const facts: ReactNode[] = []
-  if (dl)
-    facts.push(
-      <>
-        <Icon id="i-download" />
-        <b>{fmtNum(dl)}</b> {plural(dl, t('скачивание'), t('скачивания'), t('скачиваний'))}
-      </>,
-    )
-  if (updated) facts.push(<>{t('Обновлён {when}', { when: updated })}</>)
-  facts.push(
-    <>
-      <span className="ci-sec-ic" style={{ color: vis.tint }}>
-        <PxIcon name={vis.px} size={12} />
-      </span>
-      {sec.title}
-    </>,
-  )
   const cover = card.cover || (data && data.gallery[0]) || null
   const shots = data ? data.gallery.filter((u) => u !== card.cover || data.gallery.length === 1) : []
   // Русский текст каталога забирает хвост галереи в себя; перевод Modrinth ставит картинки автора.
   const ruText = data && (data.ruArticle || !mrId) ? data.ru : ''
   const media = planMedia(ruText, shots)
-  const tags = data ? tagLabels(data.tags, 8) : []
-  return (
-    <div className="ci" data-section="item" data-kind={sec.kind} data-id={card.slug}>
-      <Back label={sec.title} />
-      <Hero
-        cover={cover ? <img src={cover} alt="" draggable={false} /> : null}
-        glow={card.icon || null}
-        icon={card.icon || card.cover ? <img src={card.icon || card.cover!} alt="" draggable={false} /> : <Fallback slug={card.slug} section={sec.slug} title={name} />}
-        title={name}
-        by={
-          card.author ? (
-            <>
-              {t('от {author}', { author: shortAuthor(card.author) })}
-              <SourceMark card={card} />
-            </>
-          ) : null
-        }
-        facts={facts}
-        cta={
-          <>
-            <PriceMark card={card} />
-            <RowActions card={card} sec={sec} hit={hit} resolve={resolve} />
-            <StarButton wide section={sec.slug} card={card} />
-          </>
-        }
-      />
-      <div className="ci-grid">
-        <main className="ci-main">
-          <Tabs tab={tab} onTab={setTab} gallery={shots.length} versions={files.length} contents={!!packProject || !!packCatalog} />
-          {tab === 'desc' && media.strip.length ? <MediaStrip urls={media.strip} onAll={() => setTab('gallery')} /> : null}
-          {tab === 'desc' ? (
-            <article className="card ci-box ci-desc pj-body">
-              {/* Перевод не ждёт карточку сайта: как только известен проект Modrinth — сразу он. */}
-              {data && data.ruArticle && ruContent ? (
-                renderMarkdown(media.body)
-              ) : mrId && ruContent ? (
-                <RuDesc projectId={mrId} englishBody={fullBody || (data ? data.body : '')} lead={card.summary} shots={shots} />
-              ) : data === null ? (
-                <>
-                  {ruContent && card.summary && readsRussian(card.summary) ? <p className="ci-ru-lead">{card.summary}</p> : null}
-                  {DescSkel()}
-                </>
-              ) : (
-                <DescBody body={stripAds(ruContent ? fullBody || data.body : foreignBody(fullBody, data.body, card.summary))} ru={ruContent ? media.body : ''} shots={shots} author={ruContent ? undefined : !!fullBody} />
-              )}
-              {failed ? <LoadFail shape="inline" className="ci-retry" retryKey={'item:' + card.slug} onRetry={retry} /> : null}
-            </article>
-          ) : tab === 'contents' && (packProject || packCatalog) ? (
-            <PackContents project={packProject || undefined} catalog={packCatalog || undefined} />
-          ) : tab === 'gallery' ? (
-            <Gallery urls={shots} />
-          ) : (
-            <Versions files={filesFor(files, pick.version, loaderAxis ? pick.loader : null).length ? filesFor(files, pick.version, loaderAxis ? pick.loader : null) : files} onInstall={installFile} locked={paid.locked} pack={sec.kind === 'modpack'} />
-          )}
-        </main>
-        <aside className="ci-aside">
-          {files.length ? <Picker files={files} loaderAxis={loaderAxis} pick={pick} onPick={setPick} onInstall={installFile} locked={paid.locked} pack={sec.kind === 'modpack'} /> : null}
-          <Compat
-            versions={card.versions.length ? card.versions : [...new Set(files.flatMap((f) => f.gameVersions))]}
-            loaders={card.loaders.length ? card.loaders : [...new Set(files.flatMap((f) => f.loaders))]}
-            side={(data && data.side) || card.side}
-          />
+  // Справа — только темы (владелец 15.12.2026): версии и загрузчики уже в «Совместимости».
+  const tags = data ? tagLabels(data.tags.filter((x) => !TECH_TAG.test(x.trim())), 8) : []
+  const world = sec.kind === 'world'
+  const heroArt = cover || (shots[0] ?? null) || null
+  // без lookbehind: старый WebKit (macOS до Safari 16.4) на нём падает, проверка сборки его не пускает
+  const oneLine = card.summary ? (card.summary.match(/^[\s\S]*?[.!?](?=\s|$)/) || [card.summary])[0] : ''
+  const versions = card.versions.length ? card.versions : [...new Set(files.flatMap((f) => f.gameVersions))]
+  const loaders = card.loaders.length ? card.loaders : [...new Set(files.flatMap((f) => f.loaders))]
+  const range = versions.length ? (versions.length > 1 ? versions[versions.length - 1] + ' – ' + versions[0] : versions[0]) : ''
+  const facts = [
+    range,
+    loaders.filter((l) => l !== 'minecraft').slice(0, 3).map((l) => capFirst(loaderLabel(l))).join(', '),
+    dl ? fmtNum(dl) + ' ' + (dl >= 1000 ? t('скачиваний') : plural(dl, t('скачивание'), t('скачивания'), t('скачиваний'))) : '',
+    updated ? t('Обновлён {when}', { when: updated }) : '',
+  ].filter(Boolean)
+  const [descOpen, setDescOpen] = useState(false)
+  useEffect(() => {
+    setDescOpen(false)
+  }, [card.slug])
+  // У сборки фон — кадр из игры; кадров нет — цвет её обложки: логотип на ней спорил с названием.
+  const shot = sec.kind === 'modpack' ? shots.find((u) => u !== cover) : null
+  const scene = softCover(useCoverScene(shot || heroArt, versions[0]), sec.kind === 'modpack' ? cover : null)
+  const acts = (
+    <span className="ci-acts">
+      <PriceMark card={card} />
+      <StarButton section={sec.slug} card={card} />
+      {installFile && pickedFile && !paid.locked && !world && sec.kind !== 'modpack' ? (
+        <div className="mr-actions">
+          <button className="btn lg primary sp-play" data-autofocus data-track="install_version" onClick={() => installFile(pickedFile)}>
+            <Icon id="i-download" />
+            {t('Установить')}
+          </button>
+          <InstallInto need={{ versions: card.versions, loaders: card.loaders, loader: sec.kind === 'mod' }} onInstall={() => installFile(pickedFile)} onNew={() => newBuildFor({ versions: card.versions, loaders: card.loaders, loader: sec.kind === 'mod' })} />
+        </div>
+      ) : (
+        <RowActions card={card} sec={sec} hit={hit} resolve={resolve} />
+      )}
+    </span>
+  )
+  return createPortal(
+    // Товар — та же страница на сцене, что у сборки и сервера: лента под ней стоит, где стояла.
+    <StagePage
+      scene={scene}
+      icon={card.icon || card.cover ? <img src={card.icon || card.cover!} alt="" draggable={false} /> : <Fallback slug={card.slug} section={sec.slug} title={name} />}
+      title={name}
+      line={facts.length ? facts.map((x) => <span key={x}>{x}</span>) : oneLine}
+      acts={acts}
+      onClose={closeItem}
+      section="item"
+    >
+      <div className="ci ci-store" data-kind={sec.kind} data-id={card.slug}>
+      {media.strip.length || shots.length ? <MediaStrip urls={media.strip.length ? media.strip : shots} onAll={() => setTab('gallery')} /> : null}
+      {tab === 'gallery' ? (
+        <section className="ci-store-sec">
+          <Gallery urls={shots} />
+        </section>
+      ) : null}
+      <section className={'card ci-box ci-desc pj-body ci-store-desc' + (descOpen ? ' is-open' : '')} aria-label={t('Описание')}>
+        {data && data.ruArticle && ruContent ? (
+          renderMarkdown(media.body)
+        ) : mrId && ruContent ? (
+          <RuDesc projectId={mrId} englishBody={fullBody || (data ? data.body : '')} lead={card.summary} shots={shots} />
+        ) : data === null ? (
+          DescSkel()
+        ) : (
+          <DescBody body={stripAds(ruContent ? fullBody || data.body : foreignBody(fullBody, data.body, card.summary))} ru={ruContent ? media.body : ''} shots={shots} author={ruContent ? undefined : !!fullBody} />
+        )}
+        {failed ? <LoadFail shape="inline" className="ci-retry" retryKey={'item:' + card.slug} onRetry={retry} /> : null}
+        {descOpen ? null : (
+          <button className="btn sm secondary ci-store-more-btn" data-track="item_desc_more" onClick={() => setDescOpen(true)}>
+            {t('Ещё')}
+            <Icon id="i-chev-d" />
+          </button>
+        )}
+      </section>
+      <details className="card ci-box ci-store-details">
+        <summary>
+          {t('Подробнее')}
+          <Icon id="i-chev-d" />
+        </summary>
+        <div className="ci-store-details-body">
+          {files.length ? <Picker files={files} loaderAxis={loaderAxis} pick={pick} onPick={setPick} locked={paid.locked} pack={sec.kind === 'modpack'} /> : null}
+          {files.length ? <Versions files={filesFor(files, pick.version, loaderAxis ? pick.loader : null).length ? filesFor(files, pick.version, loaderAxis ? pick.loader : null) : files} onInstall={installFile} locked={paid.locked} pack={sec.kind === 'modpack'} /> : null}
+          {packProject || packCatalog ? <PackContents project={packProject || undefined} catalog={packCatalog || undefined} /> : null}
+          <Compat versions={versions} loaders={loaders} side={(data && data.side) || card.side} />
           {data && data.requires.length ? (
-            <section className="card ci-box" aria-label={t('Нужно для работы')}>
+            <section className="ci-store-row" aria-label={t('Нужно для работы')}>
               <h2 className="ci-box-h">{t('Нужно для работы')}</h2>
               <div className="ci-chips">
                 {data.requires.map((r, i) => (
@@ -703,26 +737,34 @@ function CardPage({ card, sec }: { card: SiteCard; sec: SiteSection }) {
               </div>
             </section>
           ) : null}
-          {data && (tags.length || data.license) ? (
-            <section className="card ci-box" aria-label={t('Метки')}>
-              <div className="ci-chips">
-                {tags.map((t) => (
-                  <span key={t} className="ci-chip is-soft">
-                    {t}
-                  </span>
-                ))}
-                {data.license ? <span className="ci-chip is-soft">{data.license}</span> : null}
-              </div>
-            </section>
-          ) : null}
+          <div className="ci-chips">
+            {card.author ? (
+              <span className="ci-chip is-soft">
+                {t('от {author}', { author: shortAuthor(card.author) })}
+                <SourceMark card={card} />
+              </span>
+            ) : null}
+            {tags.map((x) => (
+              <span key={x} className="ci-chip is-soft">
+                {x}
+              </span>
+            ))}
+            {data && data.license ? <span className="ci-chip is-soft">{licenseLabel(data.license, t)}</span> : null}
+            <span className="ci-chip is-soft">
+              <span className="ci-sec-ic" style={{ color: vis.tint }}>
+                <PxIcon name={vis.px} size={12} />
+              </span>
+              {sec.title}
+            </span>
+          </div>
           {data && data.website ? (
             <button className="btn sm ghost ci-site" data-track="item_site" onClick={() => openExt(data.website)}>
               <Icon id="i-ext" />
               {t('Страница мода')}
             </button>
           ) : null}
-        </aside>
-      </div>
+        </div>
+      </details>
       {withMod.length ? (
         <section className="ci-similar" aria-label={t('Сборки с этим модом')}>
           <h2 className="ci-sim-h">{t('Сборки с этим модом')}</h2>
@@ -743,7 +785,9 @@ function CardPage({ card, sec }: { card: SiteCard; sec: SiteSection }) {
           </div>
         </section>
       ) : null}
-    </div>
+      </div>
+    </StagePage>,
+    document.getElementById('win') ?? document.body,
   )
 }
 
@@ -752,16 +796,20 @@ function CardPage({ card, sec }: { card: SiteCard; sec: SiteSection }) {
 /** Страница открытого материала; Esc — назад к ленте. */
 export function ItemPage({ it }: { it: OpenItem }) {
   useEffect(() => {
+    // У товара Esc держит сама страница (StagePage).
+    if (it.kind !== 'skin') return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      if (document.querySelector('.modal-bg.open, .lightbox, [role="dialog"]')) return
+      if (overlayOpen() || document.querySelector('.modal-bg.open, [role="dialog"]')) return
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA)$/.test(t.tagName)) return
+      // Раньше общего Esc: иначе он уводил с товара сразу в лобби.
+      e.preventDefault()
       closeItem()
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [it.kind])
   if (it.kind === 'skin') return <SkinPage key={it.skin.id} k={it.skin} />
   const sec = sectionBySlug(it.card.section && it.section === 'all' ? it.card.section : it.section)
   return <CardPage key={it.card.slug} card={it.card} sec={sec} />

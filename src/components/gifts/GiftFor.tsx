@@ -34,8 +34,12 @@ export function GiftFor() {
   const requestId = useRef(newRequestId())
   const body = useRef<HTMLDivElement>(null)
 
+  const fixedTier = want?.kind === 'PLUS' ? keyOf(want) : null
+
   useEffect(() => {
     if (!friend) return
+    setOffers(null)
+    setFailed(false)
     setPicked(want ? keyOf(want) : null)
     setBusy(false)
     setRefusal(null)
@@ -68,9 +72,9 @@ export function GiftFor() {
     if (friend && want && offers) body.current?.querySelector('.gfr-tile.on')?.scrollIntoView({ block: 'nearest' })
   }, [friend, want, offers])
 
-  const plus = useMemo(() => (offers ?? []).filter((o) => o.kind === 'PLUS'), [offers])
+  const plus = useMemo(() => (offers ?? []).filter((o) => o.kind === 'PLUS' && (!fixedTier || keyOf(o) === fixedTier)), [offers, fixedTier])
   const packs = useMemo(() => (offers ?? []).filter((o) => o.kind === 'RUBIES'), [offers])
-  const choice = (offers ?? []).find((o) => keyOf(o) === picked) ?? null
+  const choice = (offers ?? []).find((o) => keyOf(o) === (fixedTier ?? picked)) ?? null
 
   if (!friend) return null
   const balance = balanceText()
@@ -133,7 +137,7 @@ export function GiftFor() {
           <b className="pp-title">{t('Подарок для {nick}', { nick: friend.nickname })}</b>
           {balance ? <span className="pp-sub">{t('На балансе {sum}', { sum: balance })}</span> : null}
         </div>
-        <button
+        {!fixedTier && <button
           type="button"
           className="gfr-shop"
           data-track="gift_for_item"
@@ -148,7 +152,7 @@ export function GiftFor() {
             <small>{t('Выбери вещь — она уйдёт другу за рубины')}</small>
           </span>
           <Icon id="i-chev-r" />
-        </button>
+        </button>}
         {failed ? (
           <p className="gfr-none">{t('Не удалось загрузить подарки')}</p>
         ) : !offers ? (
@@ -159,8 +163,8 @@ export function GiftFor() {
           </div>
         ) : (
           <>
-            {plus.length ? <div className="gfr-grid two">{plus.map(tile)}</div> : null}
-            {packs.length ? <div className="gfr-grid">{packs.map(tile)}</div> : null}
+            {plus.length ? <div className={'gfr-grid' + (fixedTier ? '' : ' two')}>{plus.map(tile)}</div> : fixedTier ? <p className="gfr-none">{t('Подарок недоступен')}</p> : null}
+            {!fixedTier && packs.length ? <div className="gfr-grid">{packs.map(tile)}</div> : null}
           </>
         )}
         {choice ? <GiftNote onChange={(text) => (note.current = text)} /> : null}

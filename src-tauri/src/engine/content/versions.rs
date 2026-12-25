@@ -215,7 +215,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
             return Err(format!("CurseForge не дал контрольную сумму {} — такой файл лаунчер не ставит", name));
         }
         let urls = cf_file_urls(v, &name);
-        let size = v["fileLength"].as_u64();
+        let size = cf_file_length(v);
         let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls, sum: Sum::Sha1(&sha1), sha1: &sha1, size }).await?;
         record(profile, kind, entry, &installed, ContentEntry {
             version_id: c.choice.id.clone(),
@@ -303,8 +303,41 @@ pub async fn set_content_version(profile: String, kind: String, file_name: Strin
 /// file suits them all, the mods asking for another version move instead.
 /// Returns every swap made as (old file, new file).
 pub(crate) async fn set_content_version_in_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<Vec<(String, String)>, String> {
+    match move_content_to_range(profile, kind, file_name, range).await? {
+        VersionMove::Swapped(swaps) => Ok(swaps),
+        VersionMove::AlreadyNewest(why) => Err(why),
+    }
+}
+
+pub(crate) enum VersionMove {
+    Swapped(Vec<(String, String)>),
+    AlreadyNewest(String),
+}
+
+pub(crate) async fn move_content_to_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<VersionMove, String> {
     assert_not_running(profile, "повтори починку")?;
-    let entry = sourced_entry(profile, kind, file_name)?;
+    let from_our_catalogue = sourced_entry(profile, kind, file_name).ok().filter(|e| is_catalog_project(&e.project_id));
+    let moved = move_sourced_to_range(profile, kind, file_name, range).await;
+    // The file stayed: it is still the one our catalogue put in.
+    if let (Some(entry), false) = (from_our_catalogue, matches!(moved, Ok(VersionMove::Swapped(_)))) {
+        manifest_upsert(profile, entry);
+    }
+    moved
+}
+
+/// The manifest entry of a file whose other versions can be listed.
+async fn listed_entry(profile: &str, kind: &str, file_name: &str) -> Result<ContentEntry, String> {
+    match sourced_entry(profile, kind, file_name) {
+        Ok(entry) if !is_catalog_project(&entry.project_id) => return Ok(entry),
+        Ok(_) => find_source_again(profile, kind, file_name).await,
+        // The mod came with an imported pack or by hand: the catalogues know the file by its hash.
+        Err(_) => find_sources(profile, kind, std::slice::from_ref(&file_name.to_string())).await,
+    }
+    sourced_entry(profile, kind, file_name)
+}
+
+async fn move_sourced_to_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<VersionMove, String> {
+    let entry = listed_entry(profile, kind, file_name).await?;
     let ctx = ctx_of(profile, kind);
     pinned_refusal(profile, &ctx, &entry)?;
     let title = if entry.title.is_empty() { entry.file_name.clone() } else { entry.title.clone() };
@@ -312,13 +345,56 @@ pub(crate) async fn set_content_version_in_range(profile: &str, kind: &str, file
     let list = candidates(&ctx, &entry.project_id, &entry.version_id).await?;
     let Some(pick) = newest_in_range(&list, &range, &ctx.game_version) else {
         let no_version = format!("У «{}» нет версии под эту сборку, которая подошла бы ({}) — отключи мод", title, range);
-        return if kind == "mod" { refit_dependents(profile, &ctx, &entry.file_name, no_version).await } else { Err(no_version) };
+        return if kind == "mod" { refit_dependents(profile, &ctx, &entry.file_name, no_version).await.map(VersionMove::Swapped) } else { Err(no_version) };
     };
     if pick.choice.current {
-        return Err(format!("«{}» уже стоит в подходящей версии — новее под эту сборку нет, отключи мод", title));
+        return Ok(VersionMove::AlreadyNewest(format!("«{}» уже стоит в подходящей версии — новее под эту сборку нет, отключи мод", title)));
     }
     let installed = install_candidate(profile, kind, &entry, pick).await?;
-    Ok(vec![(entry.file_name, installed)])
+    Ok(VersionMove::Swapped(vec![(entry.file_name, installed)]))
+}
+
+/// A mod put back to an earlier file: its name now, and the version it was.
+pub(crate) struct SteppedBack {
+    pub file: String,
+    pub was: String,
+}
+
+/// Puts back a mod that refuses `beside` as it is: to the version `beside` was published with, or else to
+/// the last release before the installed one. `asked` is what the rest of the build wants of the mod.
+pub(crate) async fn step_back(profile: &str, file_name: &str, beside: &str, asked: &str) -> Result<SteppedBack, String> {
+    assert_not_running(profile, "повтори починку")?;
+    if sourced_entry(profile, "mod", beside).is_err() {
+        find_sources(profile, "mod", std::slice::from_ref(&beside.to_string())).await;
+    }
+    let entry = listed_entry(profile, "mod", file_name).await?;
+    let ctx = ctx_of(profile, "mod");
+    pinned_refusal(profile, &ctx, &entry)?;
+    let list = candidates(&ctx, &entry.project_id, &entry.version_id).await?;
+    let made_with = published_with(profile, beside, &entry.project_id).await;
+    let pick = earlier(&list, made_with.as_deref(), asked, &ctx.game_version)
+        .ok_or_else(|| format!("нет версии под эту сборку{}", if asked == "*" { String::new() } else { format!(" в диапазоне {}", asked) }))?;
+    let was = entry.version_id.clone();
+    Ok(SteppedBack { file: install_candidate(profile, "mod", &entry, pick).await?, was })
+}
+
+/// The version of `project` that the installed file `holder` names in its own catalogue record.
+async fn published_with(profile: &str, holder: &str, project: &str) -> Option<String> {
+    let holder = sourced_entry(profile, "mod", holder).ok()?;
+    if cf_id(&holder.project_id).is_some() || is_catalog_project(&holder.project_id) || holder.version_id.is_empty() {
+        return None;
+    }
+    let version = bulk_versions(std::slice::from_ref(&holder.version_id)).await.remove(&holder.version_id)?;
+    mr_deps(&version).into_iter().find(|d| d.project_id == project && !d.version_id.is_empty()).map(|d| d.version_id)
+}
+
+fn earlier<'a>(list: &'a [Candidate], made_with: Option<&str>, asked: &str, game_version: &str) -> Option<&'a Candidate> {
+    let fits = |c: &&Candidate| !c.choice.current && number_in_range(&c.choice.number, asked, game_version);
+    let named = made_with.and_then(|id| list.iter().filter(fits).find(|c| c.choice.id == id));
+    named.or_else(|| {
+        let at = list.iter().position(|c| c.choice.current)?;
+        list[at + 1..].iter().filter(fits).find(|c| c.native && c.choice.channel == "release")
+    })
 }
 
 /// Moves the mods whose requirement `file_name` does not meet to their newest
@@ -326,9 +402,13 @@ pub(crate) async fn set_content_version_in_range(profile: &str, kind: &str, file
 /// nothing in the build asks for another version, or the asking mod has no
 /// catalogue source to pick a file from.
 async fn refit_dependents(profile: &str, ctx: &Ctx, file_name: &str, no_version: String) -> Result<Vec<(String, String)>, String> {
+    let dependents = unmet_dependents(profile, file_name).await;
+    if !dependents.is_empty() {
+        find_sources(profile, "mod", &dependents).await;
+    }
     let manifest = load_content_manifest(profile);
     let mut swaps: Vec<(String, String)> = vec![];
-    for file in unmet_dependents(profile, file_name).await {
+    for file in dependents {
         let Some(dependent) = manifest
             .iter()
             .find(|e| e.kind == "mod" && e.file_name == file && !e.project_id.is_empty() && cf_id(&e.project_id).is_none() && !is_catalog_project(&e.project_id))
@@ -369,6 +449,33 @@ mod tests {
             choice: VersionChoice { id: number.into(), number: number.into(), channel: "release".into(), date: String::new(), current: false },
             raw: Value::Null,
             native,
+        }
+    }
+
+    /// Sodium for 26.2 on 24.12.2026, and Iris 1.11.4 that was published with 0.9.2.
+    #[test]
+    fn a_mod_goes_back_to_what_the_other_was_made_with() {
+        let list = |current: &str| {
+            [("mc26.2-0.9.4-fabric", "release"), ("mc26.2-0.9.4-beta.1-fabric", "beta"), ("mc26.2-0.9.2-fabric", "release"), ("mc26.2-0.9.0-fabric", "release")]
+                .map(|(number, channel)| {
+                    let mut c = candidate(number, true);
+                    c.choice.channel = channel.into();
+                    c.choice.current = number == current;
+                    c
+                })
+        };
+        let (new, old, first) = ("mc26.2-0.9.4-fabric", "mc26.2-0.9.2-fabric", "mc26.2-0.9.0-fabric");
+        let cases = [
+            (new, Some(first), "*", Some(first), "the version named by the other mod, even if a later one is there"),
+            (new, None, "*", Some(old), "nothing named: the last release, not a beta"),
+            (new, Some("gone"), "*", Some(old), "the named version is not for this build"),
+            (new, Some(first), ">=0.9.2", Some(old), "another mod of the build wants at least 0.9.2"),
+            (new, None, ">=0.9.4", None, "another mod needs the new one: nothing is moved"),
+            (first, None, "*", None, "already the oldest"),
+        ];
+        for (current, made_with, asked, want, why) in cases {
+            let list = list(current);
+            assert_eq!(earlier(&list, made_with, asked, "26.2").map(|c| c.choice.id.as_str()), want, "{why}");
         }
     }
 

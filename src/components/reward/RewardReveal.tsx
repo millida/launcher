@@ -1,94 +1,26 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ModalX } from '../ModalX'
-import { MilliBubble, RewardMilli } from '../ogonek/MilliSays'
-import { RarityChip } from '../shop/rarityUi'
-import { normRarity } from '../shop/rarity'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from '../Icon'
-import { PxIcon } from '../PxIcon'
-import { hasPx } from '../pxArt'
-import { Ruby } from '../Ruby'
 import { playSound } from '../../lib/sound'
-import { artFit } from '../../lib/artFit'
-import { intlTag, useT } from '../../i18n'
-import { itemTone, rarityWord, rewardTone, useReward, type RewardEntry, type RewardShown } from './rewardBus'
+import { useT } from '../../i18n'
+import { rarityWord, rewardTone, useReward, type RewardEntry, type RewardShown } from './rewardBus'
 import '../../styles/pixel/reward.css'
 import { Burst, Confetti, Rays } from './RewardFx'
+import { RewardArt } from './RewardArt'
+import { RewardStage } from './RewardStage'
 
 export { Burst, Confetti, Rays }
 export { showReward } from './rewardBus'
 export type { RewardCall, RewardEntry, RewardLevel } from './rewardBus'
 
 /*
- * Миг награды — рецепт docs/DESIGN-JUICE.md:
- *   вещь влетает сверху и «плюхается» (rv-plop, 520 мс, cubic-bezier(.2,1.5,.4,1)),
- *   на ударе — белая вспышка, пиксельный взрыв, лучи с жёсткими стопами
- *   цвета редкости раскрываются за 500 мс и крутятся 0,25 рад/с,
- *   сверху сыплется конфетти; вещей несколько — веером, по одной каждые 460 мс.
- * Свет только в сцене: сами плашки — плотные заливки со ступенчатой рамкой
- * из двух слоёв (рамка + плита с той же ступенькой 10 px).
+ * Большой миг — RewardStage: та же 3D-комната, что у открытия сундука, награда падает в неё сверху.
+ * Здесь остаются средний и малый: карточка и плашка сверху, уходят сами.
  */
 
-const BEAT_MS = 460
-/** Момент удара в анимации влёта: 55% от 520 мс. */
-const HIT_MS = 290
-const FAN_MAX = 7
-/** От вылета последней карточки до текста: влёт 520 мс минус запас. */
-const LAND_MS = 480
 const MID_MS = 3200
 const SMALL_MS = 2600
 
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-
-function Twinkles() {
-  return (
-    <span className="rw-tws" aria-hidden="true">
-      <i className="t1" />
-      <i className="t2" />
-      <i className="t3" />
-      <i className="t4" />
-    </span>
-  )
-}
-
-/** Картинка награды: превью вещи, рубины, свой рисунок или пиксельный значок. */
-function Art({ it, size }: { it: RewardEntry; size: number }) {
-  const [broken, setBroken] = useState(false)
-  const [zoom, setZoom] = useState('')
-  const [cors, setCors] = useState(true)
-  if (it.art) return <span className="rw-art-own">{it.art}</span>
-  if (it.rubies != null)
-    return (
-      <span className="rw-art-ruby">
-        <Ruby size={Math.round(size * 0.62)} />
-        <b style={{ fontSize: Math.max(12, Math.round(size * 0.2)) }}>+{it.rubies.toLocaleString(intlTag())}</b>
-      </span>
-    )
-  if (it.preview && !broken)
-    return (
-      <img
-        key={cors ? 'c' : 'n'}
-        className="rw-art-img"
-        src={it.preview}
-        alt=""
-        draggable={false}
-        width={size}
-        height={size}
-        crossOrigin={cors && !it.preview.startsWith('data:') ? 'anonymous' : undefined}
-        style={zoom ? { transform: zoom } : undefined}
-        onLoad={(e) => cors && setZoom(artFit(e.currentTarget))}
-        onError={() => (cors ? setCors(false) : setBroken(true))}
-      />
-    )
-  const name = (it.icon || 'gift').replace(/^i-/, '')
-  // Кратно 6/12 px: клетка значка ложится ровно в пиксели.
-  const px = size <= 40 ? 24 : size <= 72 ? 48 : Math.round((size * 0.56) / 12) * 12
-  return hasPx(name) ? (
-    <PxIcon name={name} size={px} className="rw-art-ic" />
-  ) : (
-    <Icon id={'i-' + name} className="rw-art-ic" style={{ width: px, height: px }} />
-  )
-}
 
 /** Плашка со ступенчатой рамкой: рамка цвета редкости → плита с той же ступенькой. */
 function Plate({ tone, children, className = '' }: { tone?: string; children: ReactNode; className?: string }) {
@@ -100,183 +32,6 @@ function Plate({ tone, children, className = '' }: { tone?: string; children: Re
         {children}
       </span>
     </span>
-  )
-}
-
-/* ─────────────────────────── Большой ─────────────────────────── */
-
-function BigReveal({ r, onClose }: { r: RewardShown; onClose: () => void }) {
-  const t = useT()
-  const reduced = useMemo(reducedMotion, [])
-  const items: RewardEntry[] = r.items.length ? r.items : [{ name: r.title || '', icon: 'trophy' }]
-  const many = items.length > 1
-  const cards = items.slice(0, FAN_MAX)
-  const extra = items.length - cards.length
-  const [shown, setShown] = useState(reduced ? cards.length : 0)
-  const [hit, setHit] = useState(reduced)
-  const [leaving, setLeaving] = useState(false)
-  const allOut = shown >= cards.length
-  // Текст и кнопки — когда последняя вещь уже «плюхнулась».
-  const [finished, setFinished] = useState(reduced)
-  const tone = rewardTone(r)
-  const closeRef = useRef(false)
-
-  // Первая карточка вылетает сразу; удар — на 290-й мс её полёта.
-  useEffect(() => {
-    if (reduced) {
-      playSound('achievement')
-      return
-    }
-    const a = window.setTimeout(() => setShown(1), 80)
-    const b = window.setTimeout(() => {
-      setHit(true)
-      playSound('achievement')
-    }, 80 + HIT_MS)
-    return () => {
-      window.clearTimeout(a)
-      window.clearTimeout(b)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (reduced || shown === 0 || shown >= cards.length) return
-    const id = window.setTimeout(() => {
-      playSound('success')
-      setShown((n) => n + 1)
-    }, BEAT_MS)
-    return () => window.clearTimeout(id)
-  }, [shown])
-
-  useEffect(() => {
-    if (!allOut || finished) return
-    const id = window.setTimeout(() => setFinished(true), LAND_MS)
-    return () => window.clearTimeout(id)
-  }, [allOut])
-
-  const done = () => {
-    if (closeRef.current) return
-    closeRef.current = true
-    setLeaving(true)
-    window.setTimeout(
-      () => {
-        onClose()
-        r.onDone?.()
-      },
-      reduced ? 0 : 160,
-    )
-  }
-  const wear = () => {
-    r.onWear?.()
-    done()
-  }
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        done()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
-
-  const one = items[0]
-  const title = r.title ?? (many ? t('Твоё: {n}', { n: items.length }) : one.name)
-  const sub = r.sub ?? (many ? undefined : rarityWord(one))
-  const kicker = r.kicker ?? (many ? t('Новые вещи') : one.preview || one.rarity ? t('Новая вещь') : undefined)
-  const mid = (cards.length - 1) / 2
-
-  return createPortal(
-    <div
-      className={
-        'rw' + (hit ? ' hit' : '') + (many ? ' many' : '') + (finished ? ' done' : '') + (leaving ? ' out' : '')
-      }
-      style={{ '--rw-tone': tone } as CSSProperties}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={() => {
-        if (!finished) {
-          setShown(cards.length)
-          setHit(true)
-          setFinished(true)
-        } else done()
-      }}
-    >
-      <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
-        <ModalX onClick={done} />
-      </div>
-      {hit ? <span className="rw-flash" aria-hidden="true" /> : null}
-      {hit && !reduced ? <Confetti /> : null}
-
-      <div className="rw-stage">
-        <Rays />
-        <div className="rw-cards">
-          {/* Милли выглядывает из-за награды справа сверху (владелец 06.12). */}
-          {finished ? <RewardMilli /> : null}
-          {cards.slice(0, shown).map((it, i) => {
-            const off = i - mid
-            const st = {
-              '--rw-rot': (many ? off * 6 : 0) + 'deg',
-              '--rw-lift': (many ? Math.abs(off) * 12 : 0) + 'px',
-              '--rw-it': itemTone(it) || tone,
-              '--rw-i': i,
-            } as CSSProperties
-            return (
-              <span key={i} className="rw-card" style={st} title={it.name}>
-                <span className="rw-card-pop">
-                  <span className="rw-card-bob">
-                    <Plate>
-                      <span className="rw-card-flash" />
-                      <span className="rw-card-art">
-                        <Art it={it} size={many ? 96 : it.rubies == null && normRarity(it.rarity) ? 160 : 176} />
-                        {it.rubies == null ? <RarityChip rarity={it.rarity} /> : null}
-                      </span>
-                      {many ? <b className="rw-card-name">{it.name}</b> : null}
-                      {many && extra > 0 && i === cards.length - 1 ? <b className="rw-card-more">+{extra}</b> : null}
-                    </Plate>
-                  </span>
-                </span>
-                {!many ? <Twinkles /> : null}
-              </span>
-            )
-          })}
-        </div>
-        {hit && !reduced ? <Burst n={34} spread={many ? 380 : 300} /> : null}
-      </div>
-
-      {finished ? (
-        <div className="rw-text">
-          {kicker ? <span className="rw-kicker">{kicker}</span> : null}
-          <b className="rw-title">{title}</b>
-          {sub ? <span className="rw-sub">{sub}</span> : null}
-        </div>
-      ) : null}
-      {finished ? (
-        r.onWear ? (
-          // Вещь можно надеть — Милли зовёт сразу (МИЛЛИ-ГОЛОС: кнопка повторяет глагол реплики).
-          <div className="rw-acts rw-say" onClick={(e) => e.stopPropagation()}>
-            <MilliBubble text={t('Наденем сразу?')}>
-              <button className="btn md primary" autoFocus onClick={wear}>
-                <Icon id="i-shirt" />
-                {r.wearLabel || t('Надеть')}
-              </button>
-              <button className="btn md secondary" onClick={done}>
-                {t('Потом')}
-              </button>
-            </MilliBubble>
-          </div>
-        ) : (
-          <div className="rw-acts" onClick={(e) => e.stopPropagation()}>
-            <button className="btn md primary" autoFocus onClick={done}>
-              {r.doneLabel || t('Круто')}
-            </button>
-          </div>
-        )
-      ) : null}
-    </div>,
-    document.body,
   )
 }
 
@@ -310,7 +65,7 @@ function MidCard({ r, onClose }: { r: RewardShown; onClose: () => void }) {
         <span className="rw-card-flash" />
         <span className="rw-mid-art">
           <Rays className="sm" />
-          <Art it={one} size={60} />
+          <RewardArt it={one} size={60} />
         </span>
         <span className="rw-mid-text">
           {r.kicker ? <span className="rw-kicker">{r.kicker}</span> : null}
@@ -360,7 +115,7 @@ function SmallToast({ r, onClose }: { r: RewardShown; onClose: () => void }) {
     >
       <Plate className="rw-small-frame">
         <span className="rw-small-art">
-          <Art it={one} size={30} />
+          <RewardArt it={one} size={30} />
         </span>
         <span className="rw-small-text">
           <b>{r.title ?? one.name}</b>
@@ -386,7 +141,7 @@ export function RewardHost() {
 
   return (
     <>
-      {big ? <BigReveal key={big.id} r={big} onClose={() => close(big.id)} /> : null}
+      {big ? <RewardStage key={big.id} r={big} onClose={() => close(big.id)} /> : null}
       {mid ? <MidCard key={mid.id} r={mid} onClose={() => close(mid.id)} /> : null}
       {small ? <SmallToast key={small.id} r={small} onClose={() => close(small.id)} /> : null}
     </>

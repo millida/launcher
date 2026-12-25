@@ -215,6 +215,10 @@ impl Job {
         self.emit_eta(app, pct, msg, None);
     }
 
+    pub(crate) fn pct(&self) -> f32 {
+        lock().get(&self.key).map(|e| e.pct).unwrap_or(0.0)
+    }
+
     /// `emit` with the time left in seconds, for transfers that measure their own speed.
     pub(crate) fn emit_eta(&self, app: &AppHandle, pct: f32, msg: &str, eta: Option<u64>) {
         let (title, pausable) = {

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use futures::StreamExt;
 use tauri::AppHandle;
 
+mod clashes;
 mod launch_fix;
 pub(crate) use launch_fix::{retry_soon, DepStep};
 use launch_fix::*;
@@ -479,7 +480,7 @@ impl Installed {
 /// declares `depends: {"fabric": "*"}`, and asking Modrinth for a project called
 /// "fabric" gets a 404 — so the launcher listed "нужен мод «fabric»" and had
 /// nothing to offer, on the single most common missing dependency there is.
-const ID_TO_SLUG: [(&str, &str); 13] = [
+const ID_TO_SLUG: [(&str, &str); 28] = [
     ("yet_another_config_lib_v3", "yacl"),
     ("cloth_config", "cloth-config"),
     ("sophisticatedcore", "sophisticated-core"),
@@ -493,24 +494,60 @@ const ID_TO_SLUG: [(&str, &str); 13] = [
     ("creative_core", "creativecore"),
     ("roughlyenoughitems", "rei"),
     ("kotlinforforge", "kotlin-for-forge"),
+    ("ritchiesprojectilelib", "rpl"),
+    // Each read out of the published jar on 24.12.2026: the ids players asked for and got nothing.
+    ("cloth-config2", "cloth-config"),
+    ("farmersdelight", "farmers-delight"),
+    ("irons_spellbooks", "irons-spells-n-spellbooks"),
+    ("supermartijn642corelib", "supermartijn642s-core-lib"),
+    ("supermartijn642configlib", "supermartijn642s-config-lib"),
+    ("createbigcannons", "create-big-cannons"),
+    ("entity_texture_features", "entitytexturefeatures"),
+    ("codechickenlib", "codechicken-lib"),
+    ("cofh_core", "cofh-core"),
+    ("voicechat", "simple-voice-chat"),
+    ("voicechat_api", "simple-voice-chat"),
+    ("superbwarfare", "superb-warfare"),
+    ("tacz", "timeless-and-classics-zero"),
+    ("cataclysm", "l_enders-cataclysm"),
 ];
 
 /// The catalog slug for a mod id read out of a jar. Ids the table does not know
 /// are their own slug far more often than not, so they pass through unchanged.
+pub(crate) async fn dependency_item(ctx: &Ctx, id: &str, range: &str) -> Result<PlanItem, String> {
+    let (pick, _) = pick_launch_dep(ctx, id, range).await.0?;
+    Ok(PlanItem { source: pick.node.source, project_id: pick.node.project_id, version_id: pick.node.version_id })
+}
+
 pub(crate) fn catalog_slug(mod_id: &str) -> &str {
     ID_TO_SLUG
         .iter()
-        .find(|(id, _)| *id == mod_id)
+        .find(|(id, _)| id.eq_ignore_ascii_case(mod_id))
         .map(|(_, slug)| *slug)
         .unwrap_or(mod_id)
 }
 
+/// A part of Fabric API asked for by its own name (`fabric-resource-loader-v0`, `fabric-api-base`).
+/// No such project exists: the whole API is what is missing. Permissions API only sounds like one.
+pub(crate) fn fabric_api_module(id: &str) -> bool {
+    let low = id.to_ascii_lowercase().replace('_', "-");
+    let versioned = low.rsplit_once("-v").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    low == "fabric-api-base" || low.starts_with("fabric-") && versioned && low != "fabric-permissions-api-v0"
+}
+
 const DEP_PACK_KINDS: [&str; 3] = ["resourcepack", "shader", "datapack"];
 
+/// Everything the build has, switched off or not. An entry of a mod whose file is gone (deleted in the
+/// folder by hand, taken by an antivirus) is not in the build: it must not stand for the file.
 pub(crate) fn installed_index(profile: &str) -> Installed {
+    index_of(load_content_manifest(profile), load_local_meta(profile), &mod_files(profile, true))
+}
+
+/// The index of a build whose mods folder holds `mods`.
+fn index_of(manifest: Vec<ContentEntry>, locals: Vec<LocalMeta>, mods: &HashSet<String>) -> Installed {
     let mut idx = Installed::default();
-    for e in load_content_manifest(profile) {
-        if e.kind != "mod" && !DEP_PACK_KINDS.contains(&e.kind.as_str()) {
+    for e in manifest {
+        if e.kind != "mod" && !DEP_PACK_KINDS.contains(&e.kind.as_str()) || e.kind == "mod" && !mods.contains(&e.file_name) {
             continue;
         }
         let into = idx.of_kind(&e.kind);
@@ -522,8 +559,8 @@ pub(crate) fn installed_index(profile: &str) -> Installed {
             into.titles.insert(t);
         }
     }
-    for m in load_local_meta(profile) {
-        if m.kind != "mod" && !DEP_PACK_KINDS.contains(&m.kind.as_str()) {
+    for m in locals {
+        if m.kind != "mod" && !DEP_PACK_KINDS.contains(&m.kind.as_str()) || m.kind == "mod" && !mods.contains(&m.file_name) {
             continue;
         }
         let into = idx.of_kind(&m.kind);
@@ -1067,7 +1104,7 @@ fn modrinth_version_ids(manifest: &[ContentEntry]) -> Vec<String> {
 
 /// `/v2/versions?ids=` answers for a whole build at once, which is what makes
 /// auditing an installed set cheap enough to run on a button press.
-async fn bulk_versions(ids: &[String]) -> HashMap<String, Value> {
+pub(crate) async fn bulk_versions(ids: &[String]) -> HashMap<String, Value> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(50) {
         let list = serde_json::to_string(&chunk.to_vec()).unwrap_or_else(|_| "[]".into());
@@ -1192,6 +1229,8 @@ pub(crate) fn exact_range(range: &str) -> bool {
     !range.is_empty()
         && range.split_whitespace().all(|clause| {
             let version = clause.trim_start_matches(['>', '<', '=']);
+            // «1.5.45.+» as a lower bound (Sophisticated mods write it so) is that version and up.
+            let version = version.strip_suffix(".+").filter(|_| clause.starts_with('>')).unwrap_or(version);
             version.starts_with(|c: char| c.is_ascii_digit())
                 && version
                     .split(['.', '-', '+'])
@@ -1336,6 +1375,48 @@ pub(crate) fn dependents_in(locals: &[LocalMeta], enabled: &HashSet<String>, run
         }
     }
     out
+}
+
+/// `file` and every enabled mod that cannot load without it, theirs included: what has to go off
+/// together for the build to start. Our own mod stays, it has a quarantine of its own.
+pub(crate) fn with_dependents(locals: &[LocalMeta], enabled: &HashSet<String>, runs: &[String], file: &str) -> Vec<String> {
+    let mut off = vec![file.to_string()];
+    loop {
+        let mut more: Vec<String> = dependents_in(locals, enabled, runs, &off)
+            .into_iter()
+            .flat_map(|d| d.by)
+            .map(|m| m.name)
+            .filter(|name| !is_injected_skin_mod(name))
+            .collect();
+        more.sort();
+        more.dedup();
+        if more.is_empty() {
+            return off;
+        }
+        off.extend(more);
+    }
+}
+
+/// Switches a mod off as the crash screen does it. Sodium switched off alone left Sodium Extra and
+/// Reese's Sodium Options asking for it, and the next start failed on that instead. Returns the
+/// titles of the mods that went off after it.
+pub(crate) async fn disable_with_dependents(profile: &str, file: &str) -> Result<Vec<String>, String> {
+    let runs = build_runs(&ctx_of(profile, "mod"));
+    let locals = scan_mods(profile).await;
+    let off = with_dependents(&locals, &enabled_mod_files(profile), &runs, file);
+    for name in &off {
+        toggle_content(profile, "mod", name, false)?;
+    }
+    Ok(off[1..].iter().map(|name| locals.iter().find(|m| &m.file_name == name).map(shown_title).unwrap_or_else(|| name.clone())).collect())
+}
+
+/// Of `files`, those no staying mod needs. An updated library is a new file too: the build never
+/// started with this one, yet the mods it has always had cannot load without it.
+pub(crate) fn not_needed_by_others(profile: &str, files: &[String]) -> Vec<String> {
+    let runs = build_runs(&ctx_of(profile, "mod"));
+    let locals = scan_local_meta(profile, "mod", false);
+    let enabled: Vec<String> = enabled_mod_files(profile).into_iter().collect();
+    super::bisect::removable(&locals, &enabled, &runs, files)
 }
 
 /// Asked before mods are switched off: which of them enabled mods still need.
@@ -1575,22 +1656,42 @@ fn retry_dep(picked: &Result<DepNode, String>, project: &str) -> String {
 /// Mod ids the enabled mods of a build require and nothing enabled answers for, with the title
 /// of the first mod that asks for each. Read from the jars alone: no catalogue, no network.
 pub(crate) fn launch_missing(locals: &[LocalMeta], runs: &[String], loader_id: &str, loader_version: Option<&str>) -> Vec<(String, String)> {
-    let have: HashSet<&str> = locals
+    let bridged = runs.len() > 1;
+    let have: HashSet<String> = locals
         .iter()
         .flat_map(|m| std::iter::once(m.mod_id.as_str()).chain(m.provides.iter().map(String::as_str)))
         .filter(|id| !id.is_empty())
+        .map(|id| compared_id(id, bridged))
         .collect();
+    let has_fabric_api = ["fabric-api", "fabric_api", "fabric"].iter().any(|id| have.contains(*id));
     let mut out: Vec<(String, String)> = vec![];
     for m in locals {
         let Some((requires, _)) = relations_on(m, runs) else { continue };
         for id in requires {
-            if have.contains(id.as_str()) || is_env_mod_id(id) || loader_provides(loader_id, loader_version, id) || out.iter().any(|(o, _)| o == id) {
+            // With the API in place a module it lacks is a mod for another game: that id stays as it is.
+            let id = if !has_fabric_api && fabric_api_module(id) { "fabric-api" } else { id.as_str() };
+            if have.contains(&compared_id(id, bridged)) || is_env_mod_id(id) || loader_provides(loader_id, loader_version, id) || out.iter().any(|(o, _)| o == id) {
                 continue;
             }
-            out.push((id.clone(), if m.title.is_empty() { m.file_name.clone() } else { m.title.clone() }));
+            out.push((id.to_string(), if m.title.is_empty() { m.file_name.clone() } else { m.title.clone() }));
         }
     }
     out
+}
+
+/// A mod id as two jars are compared by it. The case is not told apart: a wrong «нет мода» stops a
+/// build that works. Under Sinytra Connector a Fabric mod asks a Forge one, whose id cannot hold a
+/// dash, and two libraries go by another name there (ConnectorUtil.DEFAULT_GLOBAL_MOD_ALIASES).
+fn compared_id(id: &str, bridged: bool) -> String {
+    let low = id.to_ascii_lowercase();
+    if !bridged {
+        return low;
+    }
+    match low.replace('-', "_").as_str() {
+        "cloth_config2" => "cloth_config".into(),
+        "player_animator" => "playeranimator".into(),
+        same => same.to_string(),
+    }
 }
 
 /// Fewest-first cap on what one launch looks for: a build that misses more than this is broken in
@@ -1601,13 +1702,26 @@ pub(crate) const LAUNCH_DEPS_MAX: usize = 6;
 const LAUNCH_DEPS_MISS_TTL: u64 = 24 * 3600;
 const LAUNCH_DEPS_MISS_FILE: &str = "millida-deps-miss.json";
 
+/// A mod switched back on, and the titles of those that cannot load without it.
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SwitchedOn {
+    pub file: String,
+    pub title: String,
+    pub by: Vec<String>,
+}
+
 /// What the launch did about missing dependencies.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct LaunchDeps {
     /// Titles of the mods it put in.
     pub installed: Vec<String>,
+    /// Mods it switched back on because other enabled ones need them. The player may have switched
+    /// them off himself, so he is told and can put them back.
+    pub switched_on: Vec<SwitchedOn>,
+    /// Some needed mod lies switched off and only Play switches it on, with the player there to see it.
+    pub waits_for_play: bool,
     /// Mod ids it put nothing in for: no file for this build, or the mod is in the build in a form
-    /// the jars do not show (another name, switched off).
+    /// the jars do not show (another name).
     pub unresolved: Vec<String>,
     /// A removed mod is still required by an enabled mod. The player must
     /// choose which of those mods to keep; launch must not restore it silently.
@@ -1615,6 +1729,8 @@ pub(crate) struct LaunchDeps {
     /// Required mods nothing could be found for (id, title of the mod that asks): the loader will
     /// refuse the build, so the player is told before the start and not after the crash.
     pub unfound: Vec<MissingDep>,
+    /// Mods in a version another mod refuses, with no file that suits both.
+    pub stuck: Vec<VersionDemand>,
     /// Mods whose manifest does not accept the game of the build.
     pub wrong_game: Vec<GameMismatch>,
     /// Titles of the mods moved to a version another mod of the build asks for.
@@ -1626,9 +1742,9 @@ pub(crate) struct LaunchDeps {
 impl LaunchDeps {
     /// Something the game cannot start with, as the player is shown it.
     pub(crate) fn problems(&self) -> Vec<ModProblem> {
-        let missing = self.unfound.iter().map(|m| ModProblem { kind: "missing_dep", file: m.by_file.clone(), title: m.by_title.clone(), need: m.id.clone() });
-        let wrong = self.wrong_game.iter().map(|g| ModProblem { kind: "wrong_game", file: g.file.clone(), title: g.title.clone(), need: g.range.clone() });
-        missing.chain(wrong).collect()
+        let missing = self.unfound.iter().map(|m| ModProblem { kind: "missing_dep", file: m.by_file.clone(), title: m.by_title.clone(), need: m.id.clone(), ..Default::default() });
+        let wrong = self.wrong_game.iter().map(|g| ModProblem { kind: "wrong_game", file: g.file.clone(), title: g.title.clone(), need: g.range.clone(), ..Default::default() });
+        missing.chain(self.stuck.iter().map(VersionDemand::problem)).chain(wrong).collect()
     }
 }
 
@@ -1638,11 +1754,73 @@ fn removed_requirements(missing: Vec<(String, String)>, removed: &std::collectio
 
 /// The enabled mods of the build: their files without `.disabled`.
 pub(crate) fn enabled_mod_files(profile: &str) -> HashSet<String> {
-    let dir = profile_dir(profile).join(content_dir("mod"));
-    std::fs::read_dir(dir)
-        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| !n.to_ascii_lowercase().ends_with(".disabled")).collect())
-        .unwrap_or_default()
+    mod_files(profile, false)
 }
+
+/// Files in the mods folder; with `off`, the ones switched off too, under the name they have when on.
+fn mod_files(profile: &str, off: bool) -> HashSet<String> {
+    let dir = profile_dir(profile).join(content_dir("mod"));
+    let mut out = HashSet::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.to_ascii_lowercase().ends_with(".disabled") {
+            out.insert(name);
+        } else if off {
+            out.insert(name[..name.len() - ".disabled".len()].to_string());
+        }
+    }
+    out
+}
+
+/// Mods lying switched off that answer for what the enabled ones miss, as (id asked, file). Only a
+/// jar this build can load, and never one the player left off on purpose (`kept_off`). A copy of the
+/// version asked for goes first.
+fn switched_off_answers(missing: &[(String, String)], off: &[LocalMeta], runs: &[String], game: &str, kept_off: &std::collections::BTreeSet<String>, ranges: &HashMap<String, String>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for (id, _) in missing.iter().filter(|(id, _)| !kept_off.contains(&id.to_ascii_lowercase())) {
+        // A module of Fabric API is asked for by its own id. Any other mod is not switched on for a
+        // library it happens to carry.
+        let answers = |m: &LocalMeta| &m.mod_id == id || matches!(m.mod_id.as_str(), "fabric-api" | "fabric_api" | "fabric") && m.provides.contains(id);
+        let loads = |m: &LocalMeta| relations_on(m, runs).is_some() && wrong_game_mods(std::slice::from_ref(m), runs, game).is_empty();
+        let fits = |m: &LocalMeta| ranges.get(id).is_none_or(|r| version_satisfies(&m.version, r));
+        let found: Vec<&LocalMeta> = off.iter().filter(|m| answers(m) && loads(m) && !is_injected_skin_mod(&m.file_name)).collect();
+        let Some(best) = found.iter().find(|m| fits(m)).or_else(|| found.first()) else { continue };
+        if !out.iter().any(|(_, file)| file == &best.file_name) {
+            out.push((id.clone(), best.file_name.clone()));
+        }
+    }
+    out
+}
+
+/// Switches the mods other enabled ones need back on, in as many rounds as the chain has links: a
+/// mod that comes back may need another one that is off.
+async fn switch_back_needed(profile: &str, out: &mut LaunchDeps) -> Option<LaunchReqs> {
+    let mut reqs = launch_requirements(profile).await?;
+    let kept_off = kept_off_mod_ids(profile);
+    for _ in 0..SWITCH_BACK_ROUNDS {
+        let mut switched = false;
+        for (id, file) in reqs.switched_off(&kept_off) {
+            let on = toggle_content(profile, "mod", &file, true).is_ok();
+            out.steps.push(DepStep { id, result: if on { "enabled" } else { "error" }, source: "switched_off", ms: 0 });
+            if on {
+                let title = reqs.off.iter().find(|m| m.file_name == file).map(shown_title).unwrap_or_else(|| file.clone());
+                out.switched_on.push(SwitchedOn { file, title, by: vec![] });
+                switched = true;
+            }
+        }
+        if !switched {
+            break;
+        }
+        reqs = launch_requirements(profile).await?;
+    }
+    for back in &mut out.switched_on {
+        let needed = mod_dependents(profile.to_string(), vec![back.file.clone()]).await.unwrap_or_default();
+        back.by = needed.into_iter().flat_map(|d| d.by).map(|m| m.title).collect();
+    }
+    Some(reqs)
+}
+
+const SWITCH_BACK_ROUNDS: usize = 4;
 
 /// What the build's mods folder looks like (names, sizes, times) and which game it is for, as a key:
 /// a build found complete is not read again until this changes, and a dependency that could not be
@@ -1715,8 +1893,18 @@ struct LaunchReqs {
     wrong_game: Vec<GameMismatch>,
     /// Mods another enabled mod refuses the version of.
     demands: Vec<VersionDemand>,
+    /// Some enabled mod declares that it breaks with another one as they are.
+    clashing: bool,
     /// What the enabled mods ask of the version of each missing id.
     ranges: HashMap<String, String>,
+    /// The mods lying switched off.
+    off: Vec<LocalMeta>,
+}
+
+impl LaunchReqs {
+    fn switched_off(&self, kept_off: &std::collections::BTreeSet<String>) -> Vec<(String, String)> {
+        switched_off_answers(&self.missing, &self.off, &build_runs(&self.ctx), &self.ctx.game_version, kept_off, &self.ranges)
+    }
 }
 
 /// The build's enabled mods and what they require that nothing answers for. None for a build that
@@ -1732,13 +1920,19 @@ async fn launch_requirements(profile: &str) -> Option<LaunchReqs> {
     let loader_version = load_profiles().into_iter().find(|p| p.name == profile).and_then(|p| p.loader_version);
     let runs: Vec<String> = std::iter::once(ctx.loader_id.clone()).chain(ctx.bridge.iter().cloned()).collect();
     let enabled = enabled_mod_files(profile);
-    let locals: Vec<LocalMeta> = scan_mods(profile).await.into_iter().filter(|m| enabled.contains(&m.file_name)).collect();
+    let (locals, off): (Vec<LocalMeta>, Vec<LocalMeta>) = scan_mods(profile).await.into_iter().partition(|m| enabled.contains(&m.file_name));
     let missing = launch_missing(&locals, &runs, &ctx.loader_id, loader_version.as_deref());
     let files = locals.iter().map(|m| (shown_title(m), m.file_name.clone())).collect();
     let wrong_game = wrong_game_mods(&locals, &runs, &ctx.game_version);
-    let demands = unmet_launch_demands(&locals, &runs);
+    let mut demands = unmet_launch_demands(&locals, &runs);
+    for known in known_break_demands(&ctx.game_version, &ctx.loader_id, loader_version.as_deref(), &locals) {
+        if !demands.iter().any(|d| d.on_file == known.on_file) {
+            demands.push(known);
+        }
+    }
     let ranges = missing.iter().map(|(id, _)| (id.clone(), demanded_range(&locals, &runs, id))).collect();
-    Some(LaunchReqs { ctx, missing, files, wrong_game, demands, ranges })
+    let clashing = !clashes::declared_clashes(&locals, &runs).is_empty();
+    Some(LaunchReqs { ctx, missing, files, wrong_game, demands, clashing, ranges, off })
 }
 
 /// How many requirements of the build's mods are missing, from the jars alone (no network): the
@@ -1758,8 +1952,9 @@ pub(crate) async fn missing_launch_deps(profile: &str) -> u32 {
 /// Missing dependencies of the build's mods, put in before the game starts: a mod requiring one the
 /// build does not have stops the loader before the window, and that is 17.5 % of all crashes. Only
 /// when something is missing does this go to Modrinth; a catalogue build is its author's and is
-/// left as shipped.
-pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> LaunchDeps {
+/// left as shipped. `on_play`: the player has pressed Play and sees what is switched back on; a look
+/// over the builds in the background leaves such mods for it.
+pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str, on_play: bool) -> LaunchDeps {
     let mut out = LaunchDeps::default();
     let key = folder_key(profile);
     if known_complete(profile, &key) {
@@ -1769,24 +1964,42 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
     // so it comes back (and stops counting as removed) rather than the launch being refused.
     let removed = removed_mod_ids(profile);
     let mut restore: Vec<(String, String)> = vec![];
-    let Some(reqs) = launch_requirements(profile).await else { return out };
+    // Switched off by a repair or an older launcher while others need it: it comes back before anything
+    // is looked for, and the version it has is judged with the rest.
+    let found = if on_play { switch_back_needed(profile, &mut out).await } else { launch_requirements(profile).await };
+    let Some(mut reqs) = found else { return out };
+    // Ahead of the other demands: a mod that goes back changes what the rest ask for.
+    if reqs.clashing {
+        let (moved, steps) = clashes::settle_clashes(profile, &build_runs(&reqs.ctx)).await;
+        out.steps.extend(steps);
+        if !moved.is_empty() {
+            out.refitted = moved;
+            let Some(again) = launch_requirements(profile).await else { return out };
+            reqs = again;
+        }
+    }
+    let key = if out.switched_on.is_empty() && out.refitted.is_empty() { key } else { folder_key(profile) };
     if !removed.is_empty() {
         restore = removed_requirements(reqs.missing.clone(), &removed);
     }
-    let LaunchReqs { ctx, missing, files, wrong_game, demands, ranges } = reqs;
+    let waiting: HashSet<String> = if on_play { HashSet::new() } else { reqs.switched_off(&kept_off_mod_ids(profile)).into_iter().map(|(id, _)| id).collect() };
+    out.waits_for_play = !waiting.is_empty();
+    let LaunchReqs { ctx, missing, files, wrong_game, demands, ranges, off: _, clashing: _ } = reqs;
     out.wrong_game = wrong_game;
     let unfound_of = |id: &str, by: &str| MissingDep { id: id.to_string(), by_file: files.get(by).cloned().unwrap_or_default(), by_title: by.to_string() };
     // A mod that is there in a version another mod refuses stops the loader the same way a missing one
     // does: it is moved to the file the asking mods take, and what no file meets is told before the start.
     if !demands.is_empty() {
         let (moved, stuck, steps) = settle_version_demands(profile, demands).await;
-        out.refitted = moved;
+        out.refitted.extend(moved);
         out.steps.extend(steps);
-        out.unfound.extend(stuck.into_iter().map(|d| MissingDep { id: d.on_id, by_file: d.by_file, by_title: d.by_title }));
+        out.stuck = stuck;
     }
     // Switched off on purpose while other mods need it: the player chose that, a copy must not come back.
     let kept_off = kept_off_mod_ids(profile);
-    let missing: Vec<(String, String)> = missing.into_iter().filter(|(id, _)| !kept_off.contains(&id.to_ascii_lowercase())).collect();
+    let missing: Vec<(String, String)> = missing.into_iter().filter(|(id, _)| !waiting.contains(id)).collect();
+    let (left_off, missing): (Vec<_>, Vec<_>) = missing.into_iter().partition(|(id, _)| kept_off.contains(&id.to_ascii_lowercase()));
+    out.steps.extend(left_off.into_iter().map(|(id, _)| DepStep { id, result: "kept_off", source: "player", ms: 0 }));
     if missing.is_empty() {
         // What is left to say (a mod for another game) is said once: the same folder is not judged
         // again, so a player who starts the game as it is gets the start he asked for.
@@ -1815,7 +2028,8 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
     };
     let mut pessimistic: Vec<String> = known.iter().cloned().chain(todo.iter().map(|(id, _)| id.clone())).collect();
     record_misses(&mut pessimistic);
-    let installed = installed_index(profile);
+    // What is still switched off here cannot run in this build, so it does not stand for the mod.
+    let installed = index_of(load_content_manifest(profile), load_local_meta(profile), &enabled_mod_files(profile));
     let picks: Vec<_> = todo.iter().map(|(id, _)| pick_launch_dep(&ctx, id, ranges.get(id).map(String::as_str).unwrap_or("*"))).collect();
     type Picked = (Result<(Pick, &'static str), String>, u64);
     let picked: Vec<Picked> = futures::stream::iter(picks).buffered(PARALLEL).collect().await;
@@ -1832,9 +2046,9 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
                 continue;
             }
         };
-        // Already in the build under another name, or switched off by the player: theirs to decide,
-        // and not looked for again while the mods stay the same.
+        // Already on in the build under another name: not looked for again while the mods stay the same.
         if installed.has(&p.node.project_id, &p.node.title) {
+            out.steps.push(DepStep { id: id.clone(), result: "present", source, ms });
             out.unresolved.push(id.clone());
             continue;
         }
@@ -1869,7 +2083,7 @@ pub(crate) async fn settle_launch_deps(app: &AppHandle, profile: &str) -> Launch
 /// Puts it back (the launch does the same once more, now by the player's word) and says whether
 /// nothing required stays missing.
 pub async fn restore_removed_deps(app: &AppHandle, profile: &str) -> bool {
-    settle_launch_deps(app, profile).await.removed_required.is_empty()
+    settle_launch_deps(app, profile, false).await.removed_required.is_empty()
 }
 
 /// A catalogue pack is judged by its author, not by the files in `mods/`: a
@@ -1919,7 +2133,9 @@ fn push_missing(audit: &mut DepAudit, needed_by: String, missing: String, kind: 
 
 #[cfg(test)]
 mod tests {
-    use super::{dependents_in, jar_blockers, known_misses, launch_missing, modrinth_version_ids, other_loader_dep, removed_requirements, retry_dep, BreakRule, DepNode, LocalMeta};
+    use super::{BreakRule, DepNode, LocalMeta, dependents_in, index_of, jar_blockers, known_misses, launch_missing, modrinth_version_ids, other_loader_dep, removed_requirements, retry_dep, switched_off_answers, with_dependents};
+    use crate::engine::content::localmeta::LoaderRelations;
+    use crate::engine::content::modrinth::ContentEntry;
 
     #[test]
     fn a_player_removed_dependency_is_not_restored_at_launch() {
@@ -2159,6 +2375,76 @@ mod tests {
         }
     }
 
+    /// 40a716, 23.12.2026: Sodium was switched off by the crash window, and the next start failed on
+    /// Reese's Sodium Options asking for it. (mod switched off) -> everything that goes off with it.
+    #[test]
+    fn a_mod_goes_off_together_with_those_that_cannot_load_without_it() {
+        let runs = ["fabric".to_string()];
+        let build = [
+            declared_jar("sodium.jar", "sodium", "0.8.13", &[], &[]),
+            declared_jar("sodium-extra.jar", "sodium-extra", "1", &["sodium"], &[]),
+            declared_jar("extra-addon.jar", "extra-addon", "1", &["sodium-extra"], &[]),
+            declared_jar("lithium.jar", "lithium", "1", &[], &[]),
+            declared_jar("millida-mod-fabric-1.21.1-0.3.36.jar", "millida", "0.3.36", &["sodium"], &[]),
+        ];
+        let on: std::collections::HashSet<String> = build.iter().map(|m| m.file_name.clone()).collect();
+        let cases: [(&str, &[&str], &str); 3] = [
+            ("sodium.jar", &["sodium.jar", "sodium-extra.jar", "extra-addon.jar"], "the chain goes with it, our own mod does not"),
+            ("sodium-extra.jar", &["sodium-extra.jar", "extra-addon.jar"], "what it needs itself stays"),
+            ("lithium.jar", &["lithium.jar"], "nobody needs it"),
+        ];
+        for (file, want, why) in cases {
+            assert_eq!(with_dependents(&build, &on, &runs, file), want, "{why}");
+        }
+        let mut without_extra = on.clone();
+        without_extra.remove("sodium-extra.jar");
+        assert_eq!(with_dependents(&build, &without_extra, &runs, "sodium.jar"), ["sodium.jar"], "a mod already off is not touched");
+        let twin = [build[0].clone(), LocalMeta { file_name: "sodium-new.jar".into(), ..build[0].clone() }, build[1].clone()];
+        let on: std::collections::HashSet<String> = twin.iter().map(|m| m.file_name.clone()).collect();
+        assert_eq!(with_dependents(&twin, &on, &runs, "sodium.jar"), ["sodium.jar"], "a duplicate goes alone: the other copy answers");
+    }
+
+    #[test]
+    fn a_needed_mod_lying_switched_off_comes_back() {
+        let runs = ["fabric".to_string()];
+        let ask = |id: &str| vec![(id.to_string(), "Asking mod".to_string())];
+        let old = declared_jar("sodium-old.jar", "sodium", "0.6.0", &[], &[]);
+        let new = declared_jar("sodium-new.jar", "sodium", "0.8.13", &[], &[]);
+        let mut forge = declared_jar("sodium-forge.jar", "sodium", "0.8.13", &[], &[]);
+        forge.loader = "forge".into();
+        let mut other_game = declared_jar("sodium-1.20.jar", "sodium", "0.8.13", &[], &[]);
+        other_game.relations = vec![LoaderRelations { loader: "fabric".into(), game_range: "1.20.1".into(), ..Default::default() }];
+        let mut create = declared_jar("create.jar", "create", "6", &[], &[]);
+        create.provides = vec!["flywheel".into()];
+        let mut api = declared_jar("fabric-api.jar", "fabric-api", "0.92", &[], &[]);
+        api.provides = vec!["fabric-rendering-v1".into()];
+        let none = std::collections::BTreeSet::new();
+        let left_off: std::collections::BTreeSet<String> = ["sodium".to_string()].into();
+        let any = std::collections::HashMap::new();
+        let newer: std::collections::HashMap<String, String> = [("sodium".to_string(), ">=0.8".to_string())].into();
+        let files = |id: &str, off: &[LocalMeta], kept: &std::collections::BTreeSet<String>, ranges: &std::collections::HashMap<String, String>| -> Vec<String> {
+            switched_off_answers(&ask(id), off, &runs, "1.21.1", kept, ranges).into_iter().map(|(_, file)| file).collect()
+        };
+        assert_eq!(files("sodium", &[old.clone(), new.clone()], &none, &newer), ["sodium-new.jar"], "the copy of the version asked for");
+        assert_eq!(files("sodium", std::slice::from_ref(&old), &none, &newer), ["sodium-old.jar"], "the only copy: its version is judged next");
+        assert!(files("sodium", std::slice::from_ref(&new), &left_off, &any).is_empty(), "the player chose to leave it off");
+        assert!(files("sodium", &[forge, other_game], &none, &any).is_empty(), "a jar for another loader or game would not load");
+        assert!(files("flywheel", &[create], &none, &any).is_empty(), "a whole mod is not switched on for a library inside it");
+        assert_eq!(files("fabric-rendering-v1", &[api], &none, &any), ["fabric-api.jar"], "a module of Fabric API is Fabric API");
+    }
+
+    /// A jar deleted in the folder by hand leaves its entry behind, and the mod then counted as there.
+    #[test]
+    fn an_entry_without_its_file_does_not_stand_for_the_mod() {
+        let entry = |file: &str, id: &str, title: &str| ContentEntry { kind: "mod".into(), file_name: file.into(), project_id: id.into(), title: title.into(), ..Default::default() };
+        let manifest = || vec![entry("sodium.jar", "AANobbMI", "Sodium"), entry("iris.jar", "YL57xq9U", "Iris Shaders")];
+        let locals = || vec![declared_jar("sodium.jar", "sodium", "0.8.13", &[], &[]), declared_jar("iris.jar", "iris", "1.8", &[], &[])];
+        let folder: std::collections::HashSet<String> = ["iris.jar".to_string()].into();
+        let idx = index_of(manifest(), locals(), &folder);
+        assert!(!idx.has("AANobbMI", "Sodium") && !idx.has("sodium", ""), "the file is gone");
+        assert!(idx.has("YL57xq9U", "Iris Shaders") && idx.has("iris", ""));
+    }
+
     /// The launch looks for exactly what the enabled mods require and nothing in the build answers
     /// for: a library bundled inside another jar, the loader itself and Fabric Loader's own
     /// MixinExtras are not missing, and a requirement asked for twice is looked for once.
@@ -2179,6 +2465,29 @@ mod tests {
         let (id, by) = launch_missing(&[culling], &runs, "fabric", None).remove(0);
         assert_eq!((id.as_str(), by.as_str()), ("cloth-config", "moreculling"), "the player hears which mod asked for it");
         assert!(missing(&[api], None).is_empty(), "a complete build costs no lookup at all");
+    }
+
+    /// 24.12.2026: `fabric-api-base` was looked for in vain on 410 computers in three days. (build,
+    /// loaders it runs) -> what is really missing.
+    #[test]
+    fn fabric_api_and_its_forge_port_answer_for_their_modules() {
+        let asks = |ids: &[&str]| declared_jar("asks.jar", "asks", "1", ids, &[]);
+        let missing = |locals: &[LocalMeta], runs: &[&str]| -> Vec<String> {
+            let runs: Vec<String> = runs.iter().map(|s| s.to_string()).collect();
+            launch_missing(locals, &runs, &runs[0], Some("0.16.10")).into_iter().map(|(id, _)| id).collect()
+        };
+        let mut port = declared_jar("forgified.jar", "fabric_api", "0.92", &[], &[]);
+        port.loader = "forge".into();
+        port.provides = vec!["fabric_api_base".into(), "fabric_rendering_v1".into()];
+        let mut cloth = declared_jar("cloth.jar", "cloth_config", "11", &[], &[]);
+        cloth.loader = "forge".into();
+        let wants = asks(&["fabric-api-base", "fabric-rendering-v1", "cloth-config2", "fabric-api"]);
+        assert!(missing(&[wants.clone(), port, cloth.clone()], &["forge", "fabric"]).is_empty(), "a Forge id cannot hold a dash");
+        assert_eq!(missing(&[wants, cloth], &["fabric"]), ["fabric-api", "cloth-config2"], "without a bridge ids are ids, and three modules are one API");
+        let api = declared_jar("fabric-api.jar", "fabric-api", "0.150", &[], &[]);
+        assert_eq!(missing(&[asks(&["fabric-resource-loader-v0"]), api], &["fabric"]), ["fabric-resource-loader-v0"], "the API is there and has no such module: another API will not help");
+        assert_eq!(missing(&[asks(&["fabric-permissions-api-v0"])], &["fabric"]), ["fabric-permissions-api-v0"], "a mod of its own");
+        assert!(missing(&[asks(&["Waila"]), declared_jar("w.jar", "waila", "1", &[], &[])], &["fabric"]).is_empty(), "the case is not told apart");
     }
 
     /// (files leaving the build, who must be named, why). A removal warns only about mods that
@@ -2329,12 +2638,16 @@ mod tests {
     /// looked like from the player's side.
     #[test]
     fn declared_mod_ids_reach_their_catalog_project() {
-        let cases: [(&str, &str, &str); 5] = [
+        let cases: [(&str, &str, &str); 9] = [
             ("fabric", "fabric-api", "самая частая зависимость вообще: на Modrinth нет проекта «fabric»"),
             ("architectury", "architectury-api", "то же самое у второй по частоте библиотеки"),
+            ("ritchiesprojectilelib", "rpl", "Create Big Cannons: поиск по id не находит Ritchie's Projectile Library, его slug — rpl"),
             ("roughlyenoughitems", "rei", "id и slug разошлись исторически"),
             ("cloth-config", "cloth-config", "совпадающие id проходят насквозь"),
             ("sodium", "sodium", "неизвестный id — сам себе slug, иначе таблица стала бы белым списком"),
+            ("tacz", "timeless-and-classics-zero", "по id такого проекта нет, и окно вело на пустую страницу"),
+            ("CodeChickenLib", "codechicken-lib", "на 1.7.10 тот же мод пишет id с большими буквами"),
+            ("voicechat_api", "simple-voice-chat", "API голосового чата лежит внутри самого мода"),
         ];
         for (id, want, why) in cases {
             assert_eq!(catalog_slug(id), want, "«{id}» обязан вести на «{want}». Зачем случай закреплён: {why}");

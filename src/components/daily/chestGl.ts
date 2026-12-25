@@ -1,5 +1,7 @@
 import { WebGLRenderer, type Camera, type Scene } from 'three'
+import { requestSceneryFrame } from '../../lib/renderGate'
 import { noteContextCreated, noteContextLost } from '../../lib/gpuLite'
+import { trackSharedParts } from '../../vendor/mine3d/core/shared-parts'
 
 /**
  * Один WebGL-контекст на все 3D-сундуки (06.10.2026). Раньше каждый сундук
@@ -15,19 +17,22 @@ import { noteContextCreated, noteContextLost } from '../../lib/gpuLite'
 /** A fresh context recompiles every chest shader, so an emptied shelf keeps it for a minute. */
 const IDLE_DROP_MS = 60_000
 
-const tickers = new Set<(now: number) => void>()
+/** `true` — the chest is being opened: a scrolled feed must not hold it. */
+type Tick = (now: number) => boolean
+const tickers = new Set<Tick>()
 let loopRaf = 0
 
 function loop(now: number) {
   loopRaf = 0
-  for (const tick of [...tickers]) tick(now)
-  if (tickers.size && !loopRaf) loopRaf = requestAnimationFrame(loop)
+  let plays = false
+  for (const tick of [...tickers]) plays = tick(now) || plays
+  if (tickers.size && !loopRaf) loopRaf = plays ? requestAnimationFrame(loop) : requestSceneryFrame(loop)
 }
 
-/** One animation loop for every chest on screen instead of one per chest. */
-export function onChestFrame(tick: (now: number) => void): () => void {
+/** One animation loop for every chest on screen instead of one per chest. While a feed scrolls the resting chests stand still. */
+export function onChestFrame(tick: Tick): () => void {
   tickers.add(tick)
-  if (!loopRaf) loopRaf = requestAnimationFrame(loop)
+  if (!loopRaf) loopRaf = requestSceneryFrame(loop)
   return () => {
     tickers.delete(tick)
     if (!tickers.size && loopRaf) {
@@ -37,7 +42,7 @@ export function onChestFrame(tick: (now: number) => void): () => void {
   }
 }
 
-type Shared = { r: WebGLRenderer; canvas: HTMLCanvasElement; w: number; h: number; onLost: (e: Event) => void }
+type Shared = { r: WebGLRenderer; canvas: HTMLCanvasElement; w: number; h: number; onLost: (e: Event) => void; letGo: () => void }
 let shared: Shared | null = null
 let users = 0
 let idle = 0
@@ -49,10 +54,15 @@ function drop() {
   shared = null
   s.canvas.removeEventListener('webglcontextlost', s.onLost)
   try {
+    // The beams and the glow outlive the context (chestScene, effects): without this they would keep it alive.
+    s.letGo()
     s.r.dispose()
     s.r.forceContextLoss()
   } catch {}
 }
+
+/** Outside `release` on purpose: a timer made in there would hold the last chest, and the shop page around it, for a minute. */
+const dropIfIdle = () => void (!users && drop())
 
 function get(): Shared | null {
   if (shared) return shared
@@ -71,7 +81,7 @@ function get(): Shared | null {
       for (const f of [...lostSubs]) f()
     }
     canvas.addEventListener('webglcontextlost', onLost)
-    shared = { r, canvas, w: 2, h: 2, onLost }
+    shared = { r, canvas, w: 2, h: 2, onLost, letGo: trackSharedParts(r) }
     return shared
   } catch {
     return null
@@ -116,7 +126,7 @@ export function acquireChestGl(onLost: () => void): ChestGl | null {
       users = Math.max(0, users - 1)
       if (!users) {
         window.clearTimeout(idle)
-        idle = window.setTimeout(() => !users && drop(), IDLE_DROP_MS)
+        idle = window.setTimeout(dropIfIdle, IDLE_DROP_MS)
       }
     },
   }

@@ -1,0 +1,70 @@
+/* Сцена «Сборок» и лобби: крупное название, строка фактов, одна большая кнопка. Задник рисует src/motion/scene.ts. */
+
+/* ---------- задник ---------- */
+.mo-scenes, .mo-scene, .mo-scrim, .mo-dusk { position: absolute; inset: 0; pointer-events: none; }
+.mo-scene { overflow: hidden; background: hsl(var(--ink) 8%); }
+.mo-scene > :is(img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mo-dusk { background: hsl(var(--ink, 220 24%) 8%); opacity: 0; }
+/* Низ и край под текстом уходят в тон самой сцены, а не в чёрный. */
+#mo-bg:not([data-look='play'], [data-look='page']) .mo-scrim {
+  background:
+    linear-gradient(0deg, hsl(var(--ink) 8%) 0, hsl(var(--ink) 8%) 26%, hsl(var(--ink) 8% / .72) 40%, hsl(var(--ink) 8% / 0) 72%),
+    linear-gradient(90deg, hsl(var(--ink) 8% / .9) 0, hsl(var(--ink) 8% / .62) 30%, hsl(var(--ink) 8% / 0) 62%),
+    linear-gradient(180deg, hsl(var(--ink) 8% / .7) 0, hsl(var(--ink) 8% / 0) 18%);
+}
+/* Плотный экран поверх сцены (каталог): обложки сборок — часто логотип буквами, под словами и карточками картинка темнее. */
+#mo-bg:not([data-look='play'], [data-look='page']) .mo-scene.dim .mo-scrim {
+  background:
+    linear-gradient(0deg, hsl(var(--ink) 8%) 0, hsl(var(--ink) 8%) 24%, hsl(var(--ink) 8% / .8) 46%, hsl(var(--ink) 8% / .22) 78%, hsl(var(--ink) 8% / .5) 100%),
+    linear-gradient(90deg, hsl(var(--ink) 8% / .94) 0, hsl(var(--ink) 8% / .84) 24%, hsl(var(--ink) 8% / .56) 50%, hsl(var(--ink) 8% / 0) 88%);
+}
+/* Фон лобби выбрал человек: темнеют только низ и левый угол, где стоят название и кнопки. */
+#mo-bg[data-look='play'] .mo-scrim {
+  background:
+    linear-gradient(0deg, hsl(var(--ink) 7% / .72) 0, hsl(var(--ink) 7% / .4) 16%, hsl(var(--ink) 7% / 0) 36%),
+    radial-gradient(ellipse 52% 46% at 0% 100%, hsl(var(--ink) 6% / .6) 0, hsl(var(--ink) 6% / 0) 100%);
+}
+
+/* Подложки вокруг сцены — в её тон: выбрал другое, и меню, кнопки, плитки потемнели в её цвет. Тон ставит motion/scene.ts. */
+:is(.topbar, .lb-me, .v8-tabs-nav, .lobby-left, .hst, .screen [data-scene-tint]) {
+  --m-surface: hsl(var(--scene-h, 220) 20% 12%);
+  --m-surface-2: hsl(var(--scene-h, 220) 18% 18%);
+  --m-raised: hsl(var(--scene-h, 220) 20% 14%);
+}
+
+/* Имя сборки в плитке — целиком, до двух строк. */
+:root:root:root:root:root:root:root:root:root #s-playhub .has-stage .hub-grid.v8-grid > .ph-mine > .ph-card-body { height: 58px; }
+:root:root:root:root:root:root:root:root:root #s-playhub .has-stage .hub-grid.v8-grid > .ph-card:not(.ph-mine) > .ph-card-body { height: 58px; }
+:root:root:root:root:root:root:root:root:root #s-playhub .has-stage .hub-grid.v8-grid > .ph-mine > .ph-card-body b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; line-height: 1.15; text-wrap: balance; }
+
+/* Плитка сборки — вход в неё и больше ничего: «Играть», правка и «⋯» — на её странице (владелец 24.12.2026). */
+#s-playhub .has-stage .v8-grid > .ph-mine :is(.ph-mine-acts, .ph-mine-more, .ph-mine-edit) { display: none; }
+
+/* Ряды ниже первого экрана браузер не считает, пока до них не долистали: вход на экран и возврат — в разы дешевле.
+   Поля по бокам — место для рамки выбора: за границей ряда он обрезает. */
+#s-playhub .has-stage > .v8-sec:nth-child(n + 3) { content-visibility: auto; contain-intrinsic-size: auto 420px; margin-inline: -12px; padding-inline: 12px; }
+
+/* ---------- сцена «Сборок» ---------- */
+.hst { position: relative; display: flex; align-items: flex-end; height: clamp(230px, calc(100vh - 420px), 560px); padding-bottom: 6px; }
+.hst-in.can { cursor: pointer; }
+.hst-in { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; }
+.hst-t { max-width: 13em; margin: 0; font: 900 52px/1.02 var(--m-font); letter-spacing: -.02em; color: #fff; text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .06em; }
+.hst-m { display: flex; align-items: center; gap: 14px; font: 700 16px/1.2 var(--m-font); color: rgba(255, 255, 255, .82); }
+.hst-m > span { display: inline-flex; align-items: center; gap: 6px; }
+.hst-m svg { width: 16px; height: 16px; }
+.hst-d { max-width: 720px; margin: 0; font: 600 16px/1.4 var(--m-font); color: rgba(255, 255, 255, .72); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hst-go { display: flex; gap: 8px; margin-top: 8px; }
+.hst-go .hst-play { min-width: 210px; height: 60px; font-size: 24px; font-weight: 900; }
+.hst-go .hst-play svg { width: 24px; height: 24px; }
+.hst-go .hst-more { width: 60px; min-width: 60px; height: 60px; padding: 0; }
+.hst-go .hst-more svg { width: 24px; height: 24px; }
+.hst-obj { width: 128px; height: 128px; margin-bottom: -4px; pointer-events: none; }
+.hst-obj img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; transform: scale(var(--bi-fit, 1)); }
+
+@media (min-width: 1700px) and (min-height: 900px) { .hst { height: calc(100vh - 470px); max-height: 760px; } .hst-in { zoom: 1.4; } }
+@media (max-height: 700px) {
+  .hst { height: clamp(210px, calc(100vh - 340px), 560px); }
+  .hst-t { font-size: 40px; }
+  .hst-go .hst-play, .hst-go .hst-more { height: 52px; }
+  .hst-obj { width: 84px; height: 84px; }
+}

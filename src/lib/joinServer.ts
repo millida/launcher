@@ -19,7 +19,6 @@ import { ensureVersionBuild, pvpBuildName } from './versionBuild'
 import { pickVersionForServer } from './mcVersion'
 import { ensureMcVersionList, useMcVersionList } from '../state/mcVersionList'
 import { isOwnServerAddr, serverNeedsMillidaAuth } from './ownServer'
-import { SKIP_JOIN, serverPackBuild } from './serverPack'
 import { t } from '../i18n'
 
 const addrKey = (ip: string) =>
@@ -190,6 +189,8 @@ async function millidaSmpBuild(wanted: string[]): Promise<string | null> {
 /** `ratedSlug` — the caller already knows the rating card (the website rating screen lists servers the local page has not loaded). */
 export async function quickJoin(ip: string, name: string, licensed?: boolean, versions?: string[], ratedSlug?: string, stillWanted?: () => boolean): Promise<void> {
   if (!hasTauri()) {
+    // Показ в браузере: запуск проходит те же шаги по таймеру (в сборку для людей не попадает).
+    if (import.meta.env.DEV) return void import('./launch').then((m) => m.startPrelaunch('demo'))
     showToast(t('Подключение к серверу доступно в приложении'), 'error')
     return Promise.reject(new Error('no-tauri'))
   }
@@ -202,6 +203,7 @@ export async function quickJoin(ip: string, name: string, licensed?: boolean, ve
     ...(rated ? { addr: ip.slice(0, 64), name: name.slice(0, 64), slug: rated.slug.slice(0, 80) } : { rated: false }),
     ...launchAttribution('other'),
   })
+  const { SKIP_JOIN, serverPackBuild } = await import('./serverPack')
   const pack = await serverPackBuild(ip, name)
   if (pack === SKIP_JOIN) return
   const mods = await import('./serverMods')

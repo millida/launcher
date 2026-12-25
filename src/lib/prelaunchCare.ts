@@ -13,6 +13,8 @@ import { GRAPHICS_PRESETS_PUBLIC } from './graphicsRelease'
 
 const BIG_PACK_MODS = 20
 const MIN_GAP_MB = 1024
+/** Сколько игра берёт у системы кроме кучи: классы, код, буферы драйвера. */
+const BESIDE_HEAP_MB = 1024
 const SKIP_MS = 7 * 86_400_000
 /** ПК «на 4 ГБ»: ядро видит 3,5–4,2 ГБ. Системе остаётся половина, игре — меньше 2 ГБ при любом числе модов. */
 const WEAK_TOTAL_MB = 4608
@@ -25,6 +27,8 @@ export type RamAdvice =
   | { kind: 'ok' }
   | { kind: 'raise'; toGb: number; haveGb: number }
   | { kind: 'busy' }
+  /** Сборке каталога нужно больше, чем этот ПК может дать: говорим до запуска, а не после вылета. */
+  | { kind: 'short'; needGb: number; haveGb: string }
   | { kind: 'weak'; mods: number; needGb: number; haveGb: string; totalGb: number; preset: WeakPreset }
 
 const oneDecimal = (mb: number) => (mb / 1024).toFixed(1).replace(/\.0$/, '')
@@ -41,6 +45,11 @@ export function ramAdvice(c: RamCheck): RamAdvice {
       totalGb: Math.max(1, Math.round(c.totalMb / 1024)),
       preset: c.mods > POTATO_MODS ? 'potato' : 'low',
     }
+  const packNeed = c.packNeedMb ?? 0
+  if (packNeed > 0 && c.ownArgsMb === 0 && !c.packMinMb && packNeed - c.heapMb >= MIN_GAP_MB) {
+    if (c.manual && c.fitMb - c.heapMb >= MIN_GAP_MB) return { kind: 'raise', toGb: Math.floor(c.fitMb / 1024), haveGb: Math.max(1, Math.round(c.heapMb / 1024)) }
+    return { kind: 'short', needGb: Math.round(packNeed / 1024), haveGb: oneDecimal(c.heapMb) }
+  }
   // The build's own JVM arguments set the memory: raising the slider would change nothing.
   if (c.packOwned || c.ownArgsMb > 0 || c.totalMb <= 0) return { kind: 'ok' }
   const target = Math.min(c.needMb, c.fitMb)
@@ -48,6 +57,8 @@ export function ramAdvice(c: RamCheck): RamAdvice {
     return { kind: 'raise', toGb: Math.floor(target / 1024), haveGb: Math.max(1, Math.round(c.heapMb / 1024)) }
   // The heap is only a ceiling, but a game that cannot get even half of it swaps from the first minute.
   if (c.availableMb > 0 && c.availableMb * 2 < c.heapMb) return { kind: 'busy' }
+  // Без файла подкачки Windows не выдаст игре больше, чем осталось: дальше только вылет «не хватило памяти».
+  if ((c.commitFreeMb ?? 0) > 0 && (c.commitFreeMb ?? 0) < c.heapMb + BESIDE_HEAP_MB) return { kind: 'busy' }
   return { kind: 'ok' }
 }
 
@@ -162,6 +173,12 @@ export async function prelaunchCare(profile: string): Promise<void> {
   }
   if (advice.kind === 'busy') {
     showToast(t('Компьютеру мало свободной памяти — закрой браузер, чтобы игра не тормозила'), 'error')
+    return
+  }
+  if (advice.kind === 'short') {
+    if (skipped(profile)) return
+    remember(profile, skipKey)
+    showToast(t('Сборке нужно {need} ГБ памяти, этот компьютер даёт ей {have} ГБ. Закрой лишние программы: она может вылететь', { need: advice.needGb, have: advice.haveGb }), 'error')
     return
   }
   if (advice.kind !== 'raise' || skipped(profile)) return

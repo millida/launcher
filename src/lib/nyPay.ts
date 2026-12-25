@@ -2,7 +2,7 @@ import { api } from './api'
 import { liveInterval } from './liveInterval'
 import { openPaymentUrl } from './openPayment'
 import { isPaymentUrl, isSbpQrUrl } from './payHosts'
-import { closePayQr, usePayQr } from './payQr'
+import { closePayQr, usePayQr, type PayGoods } from './payQr'
 import { usdCentsCoveringKopecks } from './money'
 import { refreshMoney } from './useMoney'
 
@@ -155,13 +155,13 @@ interface SbpInit {
  * валюта не рубли, сбой) — открываем страницу оплаты в браузере, как раньше.
  * 'qr' — показан QR, 'browser' — открыта страница, false — ссылка не прошла проверку.
  */
-export async function startPay(start: Extract<PayStart, { status: 'topup' }>): Promise<'qr' | 'browser' | false> {
+export async function startPay(start: Extract<PayStart, { status: 'topup' }>, goods?: PayGoods): Promise<'qr' | 'browser' | false> {
   const init = await api<SbpInit>(
     '/core/wallet/topups/' + encodeURIComponent(start.topupId) + '/payment-init?method=sbp&qr=1',
   ).catch(() => null)
   const url = init?.sbpQrUrl ?? null
   if (isSbpQrUrl(url)) {
-    usePayQr.getState().open({ topupId: start.topupId, url: url as string, amountKopecks: start.amountKopecks, checkoutUrl: start.checkoutUrl })
+    usePayQr.getState().open({ topupId: start.topupId, url: url as string, amountKopecks: start.amountKopecks, checkoutUrl: start.checkoutUrl, goods })
     return 'qr'
   }
   return openCheckout(start) ? 'browser' : false

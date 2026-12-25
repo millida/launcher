@@ -3,6 +3,7 @@ import { convertFileSrc, downloadUiSounds, uiSounds } from '../ipc/commands'
 import { hasTauri } from '../ipc/tauri'
 import { writePref } from './prefs'
 import { sharedAudio } from './audioHub'
+import { initUiSound, uiSoundEnabled } from './uiSound'
 
 export type SoundEvent =
   | 'click'
@@ -51,6 +52,66 @@ const GAIN: Record<SoundEvent, number> = {
   chest_epic: 0.6,
   chest_gold: 0.6,
   case_burst: 0.7,
+}
+
+/**
+ * Живой набор звуков (millida-ui-live, 16.12.2026): файлы лежат в бандле (public/sounds/ui), не в ассетах Mojang.
+ * Играют без RATE/CLICK_STEPS: сдвиг высоты портит живые записи. Остальные события — по-старому, из Mojang.
+ *
+ *   событие  -> файл            событие  -> файл
+ *   click    -> click           success  -> purchase
+ *   nav      -> swoosh          install  -> purchase-alt
+ *   toggle   -> toggle          launch   -> launch
+ *   open     -> confirm         error    -> error
+ *   close    -> back            login    -> confirm-alt
+ *   notify   -> notify
+ *
+ * Без своих файлов: achievement, delete, crash, chest_*, case_burst.
+ */
+const BUNDLED: Partial<Record<SoundEvent, string>> = {
+  click: 'click',
+  nav: 'swoosh',
+  toggle: 'toggle',
+  open: 'confirm',
+  close: 'back',
+  notify: 'notify',
+  success: 'purchase',
+  install: 'purchase-alt',
+  launch: 'launch',
+  error: 'error',
+  login: 'confirm-alt',
+}
+const bundledUrl = (name: string) => `${import.meta.env?.BASE_URL ?? '/'}sounds/ui/${name}.ogg`
+
+// Старт лаунчера не ждёт звуков (штаб 16.12 12:25, «пустой экран 60 с»): на старте только адреса,
+// скачивание и декодирование — по первому нажатию мыши или клавиши. До него звук, если понадобится, играет через <audio>.
+let bundledDecoded = false
+function decodeBundled() {
+  if (bundledDecoded) return
+  bundledDecoded = true
+  const ac = audioCtx()
+  if (!ac) return
+  for (const ev of Object.keys(BUNDLED) as SoundEvent[]) {
+    if (buffers.has(ev)) continue
+    const src = bundledUrl(BUNDLED[ev]!)
+    void fetch(src)
+      .then((r) => r.arrayBuffer())
+      .then((raw) => ac.decodeAudioData(raw))
+      .then((buf) => void buffers.set(ev, buf))
+      .catch(() => {})
+  }
+}
+
+async function loadBundled() {
+  for (const ev of Object.keys(BUNDLED) as SoundEvent[]) urls.set(ev, bundledUrl(BUNDLED[ev]!))
+  if (typeof window === 'undefined' || bundledDecoded) return
+  const first = () => {
+    window.removeEventListener('pointerdown', first, true)
+    window.removeEventListener('keydown', first, true)
+    decodeBundled()
+  }
+  window.addEventListener('pointerdown', first, true)
+  window.addEventListener('keydown', first, true)
 }
 
 const UI_EVENTS: SoundEvent[] = ['click', 'nav', 'toggle', 'open', 'close']
@@ -128,7 +189,7 @@ async function collect(list: { event: string; path: string }[]) {
   await Promise.all(
     list.map(async (f) => {
       const ev = f.event as SoundEvent
-      if (!(ev in GAIN) || buffers.has(ev)) return
+      if (!(ev in GAIN) || buffers.has(ev) || ev in BUNDLED) return
       const src = convertFileSrc(f.path)
       urls.set(ev, src)
       if (!ac) return
@@ -162,6 +223,7 @@ export function soundAllowed(ev: SoundEvent, mode: SoundMode, gestureActive: boo
 }
 
 export function playSound(ev: SoundEvent) {
+  if (UI_EVENTS.includes(ev) && uiSoundEnabled()) return // свои синтез-щелчки (uiSound.ts) заменяют клики из игры
   if (!soundAllowed(ev, soundMode(), gestureBusy())) return
   emit(ev)
 }
@@ -196,7 +258,7 @@ function playBuffer(ac: AudioContext, ev: SoundEvent, level: number): boolean {
     const node = ac.createBufferSource()
     const gain = ac.createGain()
     node.buffer = buf
-    node.playbackRate.value = ev === 'click' ? CLICK_STEPS[clickStep++ % CLICK_STEPS.length]! : RATE[ev] ?? 1
+    node.playbackRate.value = ev in BUNDLED ? 1 : ev === 'click' ? CLICK_STEPS[clickStep++ % CLICK_STEPS.length]! : RATE[ev] ?? 1
     gain.gain.value = level
     node.connect(gain)
     gain.connect(ac.destination)
@@ -310,7 +372,8 @@ export function playSample(ev: SoundEvent, rate = 1) {
 }
 
 async function load(force: boolean): Promise<number> {
-  if (!hasTauri()) return 0
+  await loadBundled()
+  if (!hasTauri()) return urls.size
   const have = await uiSounds().catch(() => [])
   if (have.length) await collect(have)
   if (!force && have.length >= Object.keys(GAIN).length) return ready()
@@ -351,7 +414,7 @@ function onDown(e: PointerEvent) {
   }
   if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return
   if (t.closest('[data-nosound]')) return
-  if (!soundEnabled() || !uiClicksEnabled()) return
+  if (!soundEnabled() || !uiClicksEnabled() || uiSoundEnabled()) return
 
   if (el.classList.contains('nav-item') && el.classList.contains('active')) return
 
@@ -369,6 +432,7 @@ export function initSounds() {
   if (w[INIT_FLAG]) return
   w[INIT_FLAG] = true
   void ensure(0)
+  initUiSound()
 
   window.addEventListener('mc-started', onGameStart)
 

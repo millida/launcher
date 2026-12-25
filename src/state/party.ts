@@ -17,8 +17,9 @@ import {
   type PartyRoom,
   type PartyTarget,
 } from '../lib/party'
-import { showToast } from './ui'
+import { showToast, type ToastAction } from './ui'
 import { t } from '../i18n'
+import { awakeInterval } from '../lib/renderGate'
 
 export interface PartySafety {
   ageBracket: AgeBracket | null
@@ -76,6 +77,7 @@ interface PartyState {
   /** Открытые комнаты на выбранную цель, видимые мне: строка над «Играть». */
   here: PartyHere | null
   lfgOpen: boolean
+  ageOpen: boolean
   packAsk: PackConfirmAsk | null
   reportAsk: ReportAsk | null
   set: (patch: Partial<PartyState>) => void
@@ -92,6 +94,7 @@ export const usePartyStore = create<PartyState>((set) => ({
   seeking: 0,
   here: null,
   lfgOpen: false,
+  ageOpen: false,
   packAsk: null,
   reportAsk: null,
   set: (patch) => set(patch as PartyState),
@@ -166,12 +169,22 @@ async function partyCall(path: string, body?: unknown): Promise<Party | null> {
 }
 
 /** Each action reports its own failure in words and returns null; success is returned, never assumed. */
-async function attempt<T>(run: () => Promise<T>, fallback: string): Promise<T | null> {
+async function attempt<T>(run: () => Promise<T>, fallback: string, fix?: (e: unknown) => ToastAction | undefined): Promise<T | null> {
   try {
     return await run()
   } catch (e) {
-    showToast(apiErrorText(e, fallback), 'error')
+    showToast(apiErrorText(e, fallback), 'error', undefined, fix?.(e))
     return null
+  }
+}
+
+const OTHER_AGE_GROUP = /другой возрастной группы/i
+
+function ageFix(e: unknown): ToastAction | undefined {
+  if (!OTHER_AGE_GROUP.test(String((e as { message?: string } | null)?.message ?? e ?? ''))) return undefined
+  return {
+    label: st().safety.ageBracket ? t('Сменить возраст') : t('Указать возраст'),
+    run: () => st().set({ ageOpen: true }),
   }
 }
 
@@ -308,7 +321,7 @@ export async function partyInviteCode(): Promise<{ code: string; url: string; ex
 }
 
 export const joinPartyByCode = (raw: string) =>
-  attempt(() => partyCall('/join', { code: normalizePartyCode(raw) }), t('Не удалось войти в пати'))
+  attempt(() => partyCall('/join', { code: normalizePartyCode(raw) }), t('Не удалось войти в пати'), ageFix)
 
 export async function acceptPartyInvite(id: string): Promise<Party | null> {
   const party = await attempt(() => partyCall('/invites/' + encodeURIComponent(id) + '/accept'), t('Не удалось войти в пати'))
@@ -373,12 +386,12 @@ export function initParty(onChange: () => void): () => void {
   refresh()
   if (import.meta.env.DEV) setDemoPartyPoke(refresh)
   const off = onRealtime('party', refresh)
-  const timer = setInterval(() => {
+  const timer = awakeInterval(() => {
     const busy = !!st().party || st().invites.length > 0
     const every = partyPollEveryMs(isRealtimeLive(), busy, document.hidden)
     if (every === null || Date.now() - last < every) return
     refresh()
-  }, 5000)
+  }, 5000, 60_000)
   return () => {
     started = false
     off()

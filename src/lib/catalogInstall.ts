@@ -8,6 +8,7 @@ import {
   cfInstall,
   cfInstallModpack,
   fetchTexture,
+  installCatalogFile,
   installCatalogPack,
   installContent,
   installModpack,
@@ -240,6 +241,21 @@ function viaMirror(prof: string, kind: string, item: CatalogItem, file: CatalogF
   })
 }
 
+function viaSignedLink(prof: string, kind: string, item: CatalogItem, file: CatalogFile): boolean {
+  const startedAt = performance.now()
+  return runInstall<ContentInstall>({
+    key: keyMillida(prof, kind, item.slug),
+    title: item.title,
+    running: t('Скачивание…'),
+    run: () => installCatalogFile(prof, kind, item.slug, file.id, item.title, file.sha1),
+    onDone: (r) => {
+      trackTimed('content_install', startedAt, { name: item.title, kind, source: 'millida' })
+      done(prof, kind, r.file, r.warning)
+    },
+    onError: (e) => showToast('' + e, 'error'),
+  })
+}
+
 const PLAN_KINDS = ['mod', 'resourcepack', 'shader', 'datapack']
 
 /// Установка по плану API вместе с зависимостями (как install_project_with_dependencies
@@ -319,6 +335,7 @@ async function installContentItem(section: string, slug: string, kind: string, o
   const mr = kind === 'world' ? null : modrinthSlugOf(item.sourceUrl)
   if (kind === 'mod' && mr) return viaModrinth(prof, kind, mr, file, item.title)
   if (file.mirrored && item.articleSlug) return viaMirror(prof, kind, item, file, opts)
+  if (file.privateFile) return viaSignedLink(prof, kind, item, file)
   if (mr) return viaModrinth(prof, kind, mr, file, item.title)
   const cfid = kind === 'world' ? null : await cfProjectOf(item)
   if (cfid) return viaCurseforge(prof, kind, cfid, file, item.title)

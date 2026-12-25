@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { openHosting, useMyServerCount } from '../../state/hostingEntry'
+import { openHosting } from '../../state/hostingEntry'
+import { ServerArt, serverTileAction, useMyServers } from './HubTiles'
+import { Tile } from '../v8/Tile'
 import { createPortal } from 'react-dom'
+import { HostPlanPicker } from '../HostPlanPicker'
 import type { ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { LOADER_NAME } from '../../lib/format'
@@ -11,6 +14,8 @@ import { openBuildSettings } from '../../state/instance'
 import { parseIcon } from '../../lib/buildIcon'
 import { DEFAULT_ICON, buildIconOf } from '../../lib/buildIcon'
 import { usePackCover } from './packCover'
+import { useStageItem } from '../../stage/store'
+import { buildScene, coverScene } from '../../lib/sceneArt'
 import type { CSSProperties } from 'react'
 import type { FoundInstance, Profile } from '../../ipc/commands'
 import { DEMO_USER } from '../../lib/demo'
@@ -23,7 +28,7 @@ import { usePlayStats } from '../../state/playStats'
 import { useGuarded, useProfiles } from '../../state/profiles'
 import { useLobby } from '../../state/lobbyMode'
 import { openModal, showToast } from '../../state/ui'
-import { BuildIcon, IconPicker } from './BuildIcon'
+import { BuildIcon, IconPicker, fitIcon } from './BuildIcon'
 import { hoursText } from './Hours'
 import '../../styles/pixel/playhub.css'
 import { trackImportFailure } from '../../lib/importTrack'
@@ -50,6 +55,11 @@ function ownChoice(icon?: string | null): boolean {
 }
 
 /** Иконку сохраняем в данных сборки (поле `icon` профиля). */
+/** Плотный фон плитки: у значков Modrinth фон задан градиентом, на плитке нужен сплошной цвет (первый из пары). */
+function solidBg(bg: string): string {
+  return /^linear-gradient/.test(bg) ? (bg.match(/#[0-9a-fA-F]{3,8}/)?.[0] ?? '#2a2017') : bg
+}
+
 export async function saveIcon(name: string, icon: string): Promise<void> {
   if (hasTauri()) {
     const list = await setProfileIcon(name, icon)
@@ -245,8 +255,30 @@ export function MyBuildCard({
   // Свою иконку игрок выбрал сам — она главнее обложки каталога.
   const packCover = usePackCover(p)
   const cover = packCover && !ownChoice(p.icon) ? packCover : null
+  const stage = useStageItem(
+    'build:' + p.name,
+    {
+      title: p.name,
+      meta: (
+        <>
+          <span>{LOADER_NAME(p) + ' · ' + p.version}</span>
+          {seconds >= 60 ? (
+            <span>
+              <Icon id="i-clock" />
+              {hoursText(seconds)}
+            </span>
+          ) : null}
+        </>
+      ),
+      scene: packCover ? coverScene(packCover) : buildScene(p.name, p.version, useProfiles.getState().profiles),
+      object: cover ? undefined : <img src={art.src} alt="" draggable={false} onLoad={art.kind === 'photo' ? undefined : fitIcon} />,
+      enter: onPick,
+    },
+    [p, seconds, packCover, cover],
+  )
   return (
     <div
+      {...stage}
       className={'ph-card ph-mine' + (on ? ' on' : '') + (menu ? ' menu-open' : '')}
       role="button"
       tabIndex={0}
@@ -259,7 +291,7 @@ export function MyBuildCard({
       onClick={onPick}
       onKeyDown={(e) => e.target === e.currentTarget && e.key === 'Enter' && onPick()}
     >
-      <span className="ph-card-art ph-mine-art" style={{ '--mine-bg': art.bg } as CSSProperties}>
+      <span className="ph-card-art ph-mine-art" style={{ '--mine-bg': solidBg(art.bg) } as CSSProperties}>
         <button
           ref={moreRef}
           type="button"
@@ -387,7 +419,7 @@ function foundText(list: FoundInstance[]): string {
  * Modrinth App, официальный .minecraft — scan_imports ядра) и забирает все
  * одним кликом. Не нашёл — «Импорт»: файл сборки.
  */
-export function TakeAllCard({ have, bar }: { have: string[]; bar?: boolean }) {
+export function TakeAllCard({ have, bar, tile }: { have: string[]; bar?: boolean; /** Квадратная плитка ряда «Мои сборки» (v8): стрелка в папку, бейдж с числом найденных. */ tile?: boolean }) {
   const t = useT()
   const [found, setFound] = useState<FoundInstance[] | null>(null)
   const [done, setDone] = useState(0)
@@ -453,6 +485,25 @@ export function TakeAllCard({ have, bar }: { have: string[]; bar?: boolean }) {
       .finally(() => setBusy(false))
   }
 
+  if (tile) {
+    const n = rest.length
+    return (
+      <Tile
+        className="v8-imp"
+        title={busy ? t('Импорт…') : t('Импорт')}
+        sub={busy && n ? t('{n} из {max}', { n: done, max: n }) : n ? (<><span className="v8-imp-n">{t('Доступно {n}', { n })}</span><span className="v8-imp-src">{t('Из других лаунчеров')}</span></>) : t('Из других лаунчеров')}
+        art={
+          <span className="v8-imp-art">
+            <Icon id="i-download" />
+            {n ? <b>{n}</b> : null}
+          </span>
+        }
+        action={n ? t('Перенести') : undefined}
+        track={n ? 'import_found' : 'import'}
+        onClick={() => (busy ? undefined : openModal('impModal'))}
+      />
+    )
+  }
   // В верхней полосе экрана — обычной кнопкой рядом с «Новой сборкой».
   if (bar) {
     if (busy)
@@ -564,26 +615,62 @@ export function useMyBuilds(profiles: Profile[]): Profile[] {
  * карточками во вкладке «Мои сборки» (владелец 24.09.2026: «убрать дубли»),
  * поэтому полоса пустая. Компонент оставлен: его ставит Sidebar.
  */
-/** «Импорт» и «Новая сборка» — всегда справа в верхней полосе хаба, напротив
- *  «Лобби» (владелец 24.09.2026, 15:24: «пусть везде висит, всегда»). */
+/** «Импорт» и «Мои серверы» — справа в верхней полосе хаба, напротив «Лобби», в том же стиле, что «Библиотека» и «Каталог».
+ *  «Новая сборка» переехала первой плиткой «+ Создать» в «Мои сборки» (владелец 15.12.2026). */
 export function PlayhubBar() {
+  // «Импорт» и «Мои серверы» теперь плитки в ряду «Мои сборки» (v8, 15.12.2026); полоса пустая.
+  return null
+}
+
+/** Плитка «Мои серверы»: мир, онлайн/выключен, игроки; «Играть» (или «Включить») по наведению, клик — в хостинг. */
+export function MyServersTile() {
   const t = useT()
-  const have = useProfiles((s) => s.profiles.map((p) => p.name).join('\n'))
-  const nServers = useMyServerCount()
+  const list = useMyServers()
+  const [more, setMore] = useState(false)
+  if (!list || !list.length) return null
+  const live = list.find((s) => s.status === 'RUNNING') || list[0]!
+  const n = list.length
   return (
-    <span className="ph-bar">
-      {/* «Импорт» мельче «Новой сборки» — не перетягивает внимание (17:24). */}
-      <span className="ph-bar-imp">
-        <TakeAllCard have={have ? have.split('\n') : []} bar />
-      </span>
-      {nServers ? (
-        <button className="btn md secondary" data-sound="open" data-track="hub_my_servers" onClick={() => openHosting('hub_bar')}>
-          {t('Мои серверы · {n}', { n: nServers })}
-        </button>
-      ) : null}
-      <button className="btn md primary" data-sound="open" data-track="new_build" onClick={() => openModal('nbModal')}>
-        <Icon id="i-plus" /> {t('Новая сборка')}
-      </button>
-    </span>
+    <>
+    <Tile
+      title={n > 1 ? t('Мои серверы') + ' · ' + n : live.name || t('Мой сервер')}
+      sub={
+        /* Второй сервер — это деньги, не прятать (штаб 16.12): кнопка живёт под названием, на обложке она налезала на «Играть» (владелец 23.12). */
+        <span
+          role="button"
+          tabIndex={0}
+          className="v8-srv-more"
+          data-track="server_create_more"
+          onClick={(e) => {
+            e.stopPropagation()
+            setMore(true)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              e.stopPropagation()
+              setMore(true)
+            }
+          }}
+        >
+          <Icon id="i-plus" />
+          {t('Ещё сервер')}
+        </span>
+      }
+      className="v8-srv"
+      art={
+        <>
+          <ServerArt s={live} />
+          <span className="v8-srv-kind">
+            <Icon id="i-server" />
+          </span>
+        </>
+      }
+      action={serverTileAction(live, t)}
+      track="hub_my_servers"
+      onClick={() => openHosting('hub_bar')}
+    />
+      {more ? createPortal(<HostPlanPicker mode="create" onClose={() => setMore(false)} onDone={() => {}} onOpenServer={() => openHosting('hub_bar')} />, document.body) : null}
+    </>
   )
 }

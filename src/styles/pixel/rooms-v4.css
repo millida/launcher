@@ -118,7 +118,6 @@
 .rmw-seek i { width: 8px; height: 8px; background-color: var(--m-accent); animation: rmw-blink 1.4s steps(2) infinite; }
 @keyframes rmw-blink { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .rmw-seek i { animation: none; } }
-.rmw .rooms-field .input { height: 44px; }
 .rmw-nav { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; }
 .rmw-next { margin-inline-start: auto; }
 .rmw-nav-end { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
@@ -228,7 +227,7 @@
 /* v10: «Назад» слева сверху вместо крестика; шапка и фильтры переносятся под любую ширину окна. */
 :root .rooms-back { flex: none; height: 40px; padding: 0 16px; gap: 8px; font-size: 15px; white-space: nowrap; }
 .rooms-bar { justify-content: center; flex-wrap: wrap; gap: 8px; }
-:root .rooms-big { width: auto; flex: 1 1 150px; max-width: 210px; min-width: 0; }
+:root .rooms-big { width: auto; flex: 1 1 150px; max-width: 240px; min-width: 0; }
 :root .rooms-bar .rooms-refresh { position: static; flex: none; }
 .rooms-filters { flex-wrap: wrap; gap: 8px; }
 .rooms-filters .rsel { flex: none; }
@@ -305,3 +304,6 @@
 /* Нехватка баланса на шаге «Срок»: строка «С баланса» над «К оплате», мельче и тише. */
 .rmw-total.is-sub { padding-top: 6px; }
 .rmw-total.is-sub b { font-size: 18px; color: var(--m-fg-muted); }
+.rmw-voice { display: flex; align-items: center; gap: 12px; cursor: pointer; font: 800 15px/1.2 var(--m-font); }
+.rmw-voice svg { width: 22px; height: 22px; }
+.rmw-voice .tgl { margin-inline-start: auto; }

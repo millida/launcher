@@ -1,0 +1,202 @@
+/* One comparison, one fitting room. Colour is scoped to the offer, never to the whole shop. */
+.pv-offer, .pv-page { --a: #ffc531; --tc: #1b1300; --pv-bg: #302817; --pv-soft: #47391b; }
+.pv-offer.is-diamond, .pv-page.is-diamond { --a: #3fc6ff; --tc: #04243a; --pv-bg: #102b3c; --pv-soft: #193f55; }
+.pv-page .pv-tag, .pv-offer .pv-tag { color: var(--tc); background: var(--a); height: 42px; font-size: 23px; padding: 0 12px 0 7px; gap: 7px; }
+.pv-page .pv-main-glint, .pv-offer .pv-main-glint { display: none; }
+.pv.pv-offer { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'tiles' 'samples' 'order'; gap: 12px; align-items: start; padding: 18px; background: var(--pv-bg); }
+.pv.pv-offer h3 { margin: 0; color: var(--a); font: 800 15px/1.2 var(--m-font); }
+.pvo-benefits { grid-area: benefits; display: grid; gap: 12px; }
+.pvo-reward-list { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.pvo-reward-list > span { display: inline-flex; gap: 4px; align-items: center; font: 800 14px/1.2 var(--m-font); }
+.pvo-reward-list .dc-art, .pvo-reward-list .cur-ic { flex: none; }
+.pv-offer > .mk-px-ring, .pvt > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--a); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.pv-lead { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pvo-select, .pv-details, .pv-included, .pv-sample, .pvt-option { cursor: pointer; border: 0; font: inherit; color: var(--m-fg); }
+.pvo-select { display: flex; gap: 9px; background: transparent; padding: 0; align-items: center; }
+.pv-lead > strong { color: var(--a); font: 900 18px/1.2 var(--m-font); }
+.pv-lead > span { font: 800 16px/1.1 var(--m-font); color: var(--m-fg); }
+.pv-order { grid-area: order; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.pv-offer .pv-main { height: 52px; font-size: 17px; padding-inline: 8px; gap: 6px; }
+.pv-details { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 5px 12px; background: var(--pv-soft); color: var(--a); clip-path: var(--px-5); font: 800 14px/1.2 var(--m-font); }
+.pv-details > svg { width: 18px; height: 18px; }
+.pv-details:is(:hover,:focus-visible) { background: var(--a); color: var(--tc); }
+.pv-pair { grid-area: pair; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+.pv-included, .pv-pair > .skel { height: 124px; position: relative; display: grid; grid-template-rows: minmax(0,1fr) 30px; gap: 2px; padding: 6px; min-width: 0; background: var(--pv-soft); clip-path: var(--px-5); }
+.pv-worn { display: block; position: relative; min-width: 0; }
+.pv-worn .sv-shot { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; }
+.pv-worn .sv-scene { display: none; }
+.pv-included b { align-self: center; font: 800 13px/1.1 var(--m-font); overflow-wrap: anywhere; }
+.pv-pair > h3, .pv-samples > h3 { grid-column: 1 / -1; }
+.pv-samples { grid-area: samples; display: grid; grid-template-columns: repeat(auto-fill,minmax(min(88px, 30%),1fr)); gap: 8px; }
+.pv-sample { position: relative; display: grid; place-items: center; aspect-ratio: 1; padding: 6px; background: var(--pv-soft); clip-path: var(--px-5); min-width: 0; }
+.pv-sample .ica, .pv-sample .sh-art { position: absolute; inset: 6px; width: auto; height: auto; display: grid; place-items: center; background: transparent; }
+.pv-sample .ica img, .pv-sample .sh-art img { width: 100%; height: 100%; object-fit: contain; }
+.pv-offer .pvo-gift { position: relative; min-height: 52px; font-size: 16px; }
+.pvo-gift:focus-visible { outline: none; }
+.pvo-gift:focus-visible > .mk-px-ring { --px-n: 5px; --px-fw: 3px; --px-f: var(--m-fg); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-5); }
+.pv-included > .mk-px-ring, .pv-sample > .mk-px-ring, .pvt-option > .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: color-mix(in srgb,var(--a) 25%,transparent); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-5); }
+.pv-offer [data-try]:not(.sic):is(:hover,:focus-visible,[aria-pressed=true]) { background: color-mix(in srgb,var(--a) 32%,var(--pv-bg, #302817)); }
+.pv-offer [data-try]:is(:hover,:focus-visible,[aria-pressed=true]) > .mk-px-ring { --px-f: var(--a); --px-fw: 3px; }
+.pv-offer [data-try]:active { transform: translateY(2px); }
+.pv-stage .sv-stage .sv-scene, .v8-shop .v8-shop-fig.pv-stage .sv-scene { background: var(--sh-tone); }
+.pv-stage .sv-stage .sv-rays { display: none; }
+.pv-stage .sv-stage .sv-glow, .pv-stage .sv-stage .sv-glow::after { background: rgb(0 0 0 / .17); }
+.pv-stage .sv-stage .sv-spark { display: block; background: white; opacity: .8; }
+.pv-stage .sv-spark:nth-child(odd) { box-shadow: 0 -4px 0 #fff,0 4px 0 #fff,4px 0 0 #fff,-4px 0 0 #fff; }
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.m-lite) .pv-stage .sv-spark { animation: pvo-flash 2.4s steps(4) infinite alternate; }
+  html:not(.m-lite) .pv-stage .sv-spark:nth-child(3n) { animation-delay: -1.3s; }
+  html:not(.m-lite) .pv-stage .sv-spark:nth-child(even) { animation-delay: -.6s; }
+}
+@keyframes pvo-flash { from { opacity:.28; transform:translateY(4px) } to { opacity:.95; transform:translateY(-5px) } }
+.pvo-compare { display: grid; grid-template-columns: minmax(0, 1fr) clamp(254px,26vw,420px); gap: 18px; align-items: start; }
+.pvo-stage { position: sticky; top: 0; height: clamp(410px,calc(100vh - 156px),780px); display: flex; overflow: hidden; clip-path: var(--px-10); background: var(--sh-tone); }
+.pvo-stage .sv-stage .sv-glow { inset: var(--feet) auto auto 50%; width: 55%; height: 6%; transform: translate(-50%, calc(-50% + var(--fig-drop, 0px))); border-radius: 50%; }
+.pvo-plans { min-width: 0; display: grid; gap: 14px; }
+.pvo-tiers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.pvo-tiers .pv.pv-offer { grid-template-columns:minmax(0,1fr); grid-template-areas:'head' 'tiles' 'samples' 'order'; grid-template-rows:auto 1fr auto auto; align-items: stretch; }
+.pvo-tiers .pv-offer[data-selected=false] > .mk-px-ring { --px-f: color-mix(in srgb,var(--a) 44%,var(--pv-bg, #302817)); }
+.pvo-tiers .pv-offer[data-selected=true] > .mk-px-ring { --px-fw:4px; }
+.pvo-rule { margin:8px 0 0; font:700 15px/1.35 var(--m-font); color:var(--m-fg); }
+.pvo-tiers .pv-included, .pvo-tiers .pv-pair > .skel { height:164px; }
+.pvo-tiers .pv-lead { justify-content: space-between; }
+.pvo-tiers .pv-main { font-size:20px; height:56px; }
+.pvt { margin:clamp(20px,8vh,80px) auto; width:min(660px,100%); background:var(--pv-bg); color:var(--m-fg); position:relative; clip-path:var(--px-10); display:grid; gap:22px; padding:28px; }
+.pvt-head, .pvt-label, .pvt-retry { display:flex; align-items:center; gap:10px; }
+.pvt-head { justify-content:space-between; }
+.pvt h2 { margin:0; font:900 28px/1.2 var(--m-font); }
+.pvt-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr)); gap:12px; }
+.pvt-option, .pvt-options .skel { position:relative; display:grid; align-content:center; min-height:130px; gap:16px; padding:20px; text-align:start; background:var(--m-surface-2); clip-path:var(--px-5); }
+.pvt-option[aria-checked=true] { background:var(--pv-soft); }
+.pvt-option:is(:hover,:focus-visible,[aria-checked=true]) .mk-px-ring { --px-f:var(--a); --px-fw:3px; }
+.pvt-option strong { font:900 34px/1.1 var(--m-font); }
+.pvt-label { font:800 19px/1 var(--m-font); }
+.pvt-note { display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px; font:700 14px/1.2 var(--m-font); color:var(--m-fg-muted); font-variant-numeric:tabular-nums; }
+.pvt-note > b { font-weight:900; color:var(--m-accent); }
+.pvt-next { margin:0; text-align:center; font:700 14px/1.35 var(--m-font); color:var(--m-fg-muted); text-wrap:balance; }
+.pv-order > .pyp { grid-column:1 / -1; }
+.pvt-label i { width:16px; height:16px; background:var(--m-fg-muted); clip-path:var(--px-4); }
+.pvt-label { min-height: 28px; }
+.pvt-option[aria-checked=true] i { background:var(--a); }
+.pvt-label em { margin-inline-start:auto; font:900 16px/1 var(--m-font); font-style:normal; background:#e0302f; color:#fff; padding:6px 8px; clip-path:var(--px-4); }
+.pvt .pv-main { font-size:21px; }
+.pvt [disabled] { opacity:.65; cursor:default; }
+@media (max-width: 1240px) {
+  .sv-plus .pv.pv-offer { padding:14px; gap:10px; }
+  .pvo-tiers .pv.pv-offer { grid-template-columns:minmax(0,1fr); grid-template-areas:'head' 'tiles' 'samples' 'order'; grid-template-rows:auto; padding:14px; gap:10px; }
+  .pvo-tiers .pv-included, .pvo-tiers .pv-pair > .skel { height:130px; }
+  .pv-lead > strong { font-size:15px; }
+  .pv-lead > span { font-size:14px; }
+}
+@media (max-width: 760px) {
+  .app#scr-app[data-screen='plus'] .tb-title { display:none; }
+  .pvo-compare { display:flex; flex-direction:column; gap:12px; }
+  .pvo-plans, .pvo-stage { width:100%; }
+  .pvo-stage { order:-1; top:0; z-index:2; height:190px; position:relative; }
+  .pvo-stage .sv-stage { min-height:0; }
+  .app#scr-app[data-screen='rubies'] .v8-shop-body { --fig-w:0px; --fig-gap:0px; grid-template-columns:minmax(0,1fr); gap:12px; }
+  .v8-shop-figcol { grid-row:1; top:0; position:relative; }
+  .v8-shop-figcol > .v8-shop-fig { height:172px; }
+  .v8-shop-figcol .fg-under { min-height:0; }
+  .app#scr-app[data-screen='rubies'] .topbar .wt { position:static; transform:none; margin:auto; gap:3px; }
+  .app#scr-app[data-screen='rubies'] .wt-b { padding:0 6px; font-size:12px; }
+  .app#scr-app[data-screen='rubies'] .tb-right { display:none; }
+  .sv-plus .pv.pv-offer, .pvo-tiers .pv.pv-offer { grid-template-columns:minmax(0,1fr); grid-template-areas:'head' 'tiles' 'samples' 'order'; grid-template-rows:auto; padding:14px; gap:10px; }
+  .pv-offer .pv-tag, .pv-page .pv-tag { font-size:18px; padding:0 8px; gap:4px; height:36px; }
+  .pv-lead { justify-content:space-between; }
+  .pv-lead > span { font-size:12px; }
+  .pv-pair, .pv-samples { gap:5px; }
+  .pv-included, .pvo-tiers .pv-included { height:126px; }
+  .pv-order .pv-main, .pv-offer .pvo-gift { font-size:14px; gap:4px; }
+  .pv-order .pv-main svg { width:20px; }
+  .pvt { padding:18px; gap:14px; margin:12px auto; }
+  .pvt h2 { font-size:23px; }
+  .pvt .pv-main { font-size:16px; padding-inline:6px; }
+  .pvt-option { min-height:94px; gap:10px; padding:14px; }
+  .pvt-option strong { font-size:26px; }
+}
+
+/* Блёстки (i.sh-tw) — тоже дети сетки: без одной общей клетки картинка уезжала четвёртой строкой и резалась наполовину. */
+.pv-worn .sv-shot .sh-art { inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%; height: 100%; }
+.pv-worn .sv-shot .sh-art > * { grid-area: 1 / 1; }
+.pv-worn .sv-shot .sh-art img { width: 100%; height: 100%; object-fit: contain; }
+.app#scr-app[data-screen='plus'] .tb-plus, .app#scr-app[data-screen='plus']:has(#s-plus.on:not([data-step="compare"])) .tb-title { display: none; }
+
+.pv-order .pv-main b { white-space: normal; }
+
+/* Что входит — квадратные плитки «значок, число, слово» (владелец 20.12: без абзацев). Рамка — слой .mk-px-ring по ступенькам. */
+/* Одной строкой: десятая плитка одна на втором ряду выглядела обрывком (20.12). */
+.pvo-tiles { grid-area: tiles; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pvo-tile { position: relative; aspect-ratio: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; text-align: center; background: var(--pv-soft); --px-n: 5px; clip-path: var(--px-5); }
+.pvo-tile.is-wait > i.skel { width: 62%; height: 11px; border-radius: 0; background: color-mix(in srgb, var(--a) 24%, transparent); }
+.pvo-tile.is-wait > i.skel + i.skel { width: 78%; height: 8px; }
+.pvo-tile.is-wait > .pvo-tile-art > i.skel { width: 34px; height: 34px; border-radius: 0; background: color-mix(in srgb, var(--a) 24%, transparent); }
+.pvo-tile > .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: color-mix(in srgb, var(--a) 30%, transparent); }
+.pvo-tile-art { display: grid; place-items: center; height: 36px; }
+.pvo-tile-art .ra { --ra-size: 34px; }
+.pvo-tile > b { max-width: 100%; font: 900 16px/1.05 var(--m-font); color: var(--m-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pvo-tile small { max-width: 100%; font: 700 11px/1.1 var(--m-font); color: var(--m-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Вещь даром: рендер на всю плитку, подпись цветом тира; наведение примеряет на фигуре. */
+.pvo-tile-item { padding: 0; aspect-ratio: auto; }
+.pvo-tile-item .pv-included { position: absolute; inset: 0; height: auto; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 4px 6px; background: transparent; clip-path: none; }
+.pvo-tile-item .pv-worn { flex: 1; width: 100%; min-height: 0; }
+/* «Пока есть подписка» и длинные переводы — в две строки, а не «Пока есть…». */
+.pvo-tile small { letter-spacing: -.01em; }
+.pvo-tile-item small { white-space: normal; text-wrap: balance; overflow: visible; }
+.pvo-tile-item b { font: 900 14px/1.05 var(--m-font); color: var(--a); }
+.pvo-tile-item b::first-letter { text-transform: uppercase; }
+.pvo-tile-item:has(.pv-included:is(:hover, :focus-visible, [aria-pressed=true])) { background: color-mix(in srgb, var(--a) 32%, var(--pv-bg, #302817)); }
+.pvo-tile-item:has(.pv-included:is(:hover, :focus-visible, [aria-pressed=true])) > .mk-px-ring { --px-f: var(--a); --px-fw: 3px; }
+.pvo-tile-item .pv-included:focus-visible { outline: none; }
+/* Лавка — те же карточки, что у остальных витрин (ShopItemCard), одной строкой: самое ценное слева, лишнее не переносится. */
+.pv-samples { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pv-lavka { display: grid; grid-template-columns: repeat(auto-fit, minmax(142px, 1fr)); grid-auto-rows: 0; grid-template-rows: auto; row-gap: 0; column-gap: 10px; overflow: hidden; }
+.pv-lavka .sic-buy svg.px-icon { color: var(--m-fg-muted); }
+.pv-offer .pv-lavka .sic[data-try]:is(:hover, [aria-pressed=true]) > .sic-ring, .pv-offer .pv-lavka .sic.on > .sic-ring { --px-f: var(--a); }
+.pv-lavka .sic-name { font-size: 13px; }
+.pv-offer .pv-main, .pv-offer .pvo-gift { height: 46px; min-height: 46px; }
+.pvo-tiers .pv-order { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.pvo-tiers .pv-offer .pv-main { font-size: 16px; white-space: nowrap; padding-inline: 6px; }
+.pvo-tiers .pv-offer .pvo-gift { font-size: 13px; padding-inline: 6px; gap: 5px; white-space: nowrap; }
+.pvo-tiers .pv-offer .pv-main b { white-space: nowrap; }
+.pv-lavka .sic:not(.sic-compact) .rar-plate { max-width: 100%; font-size: 10px; padding-inline: 5px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Узкое окно: десять плиток в два ряда по пять, иначе подписи режутся («осколк…»). */
+@media (max-width: 1239px) {
+  .pvo-tiles { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .pvo-tile { aspect-ratio: auto; min-height: 96px; padding-inline: 2px; }
+}
+/* Небольшое окно: тарифы всё равно рядом — выбирают из двух, и обе цены видны сразу. Плитки по четыре, лавка — когда хватает высоты. */
+@media (min-width: 761px) and (max-width: 1239px) {
+  .pvo-compare { grid-template-columns: minmax(0, 1fr) clamp(190px, 21vw, 260px); gap: 14px; }
+  .pvo-tiers { gap: 12px; }
+  .pvo-tiers .pvo-tiles { display: flex; flex-wrap: wrap; }
+  .pvo-tiers .pvo-tile { flex: 1 1 22%; min-height: 102px; }
+  .pvo-tiers .pvo-tile-art { height: 32px; }
+  .pvo-tiers .pv-lead > strong { font-size: 13px; text-align: end; text-wrap: balance; }
+  .pvo-tiers .pv-offer .pv-main { font-size: 15px; }
+  /* В половине узкого окна слова не помещаются: остаётся подарок квадратной кнопкой, название — в подсказке. */
+  .pvo-tiers .pv-order { grid-template-columns: minmax(0, 1fr) 46px; }
+  .pvo-tiers .pv-offer .pvo-gift { padding: 0; }
+  .pvo-tiers .pvo-gift > span:not(.mk-px-ring) { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1239px) and (max-height: 859px) { .pvo-tiers .pv-samples { display: none; } }
+/* Два тарифа рядом: в половине экрана десять плиток — тоже в два ряда по пять. */
+@media (min-width: 1240px) {
+  .pvo-tiers .pvo-tiles { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .pvo-tiers .pvo-tile { aspect-ratio: auto; min-height: 100px; padding-inline: 2px; }
+}
+
+/* Низкое окно (ноутбук 1366×768): цена и «Купить» сразу под плитками, Лавка ниже, до неё можно долистать. */
+@media (min-width: 761px) and (max-height: 899px) {
+  .pvo-tiers .pv.pv-offer { grid-template-areas: 'head' 'tiles' 'order' 'samples'; grid-template-rows: auto; }
+}
+.pvo-tile > b[data-long] { font-size: 13px; line-height: 1; white-space: normal; text-overflow: clip; text-wrap: balance; }
+/* Самое маленькое окно: у длинных языков цена не переносится, и кнопка помещается целиком. */
+@media (min-width: 761px) and (max-width: 1239px) and (max-height: 679px) {
+  .pvo-tiers .pvo-tile { min-height: 88px; }
+  .pvo-tiers .pv.pv-offer { gap: 8px; }
+  .pvo-tiers .pyp-row { flex-wrap: nowrap; gap: 6px; }
+  .pvo-tiers .pyp-row > b { font-size: 25px; }
+  .pvo-tiers .pyp-row > i, .pvo-tiers .pyp-row > s { font-size: 13px; }
+}

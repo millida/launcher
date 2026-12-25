@@ -2,8 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Head } from '../Head'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
-import { ChestLive } from '../daily/ChestLive'
-import { CHEST_NAME } from '../daily/rewards'
+import { openChestFlow } from '../daily/ChestOpen'
 import { showReward } from '../reward/RewardReveal'
 import { openExt } from '../../lib/api'
 import { apiErrorText } from '../../lib/apiError'
@@ -21,7 +20,6 @@ import {
 } from '../../lib/creator'
 import { useDaily } from '../../state/daily'
 import { showToast } from '../../state/ui'
-import { useShopGift } from './giftState'
 import { useT } from '../../i18n'
 
 /**
@@ -81,17 +79,9 @@ export function CreatorCode() {
       markBonusUsed()
       const head = { name: res.name, art: <Head nick={res.name} src={res.avatarUrl} size={128} className="sh-cc-rw-head" /> }
       if (res.bonus) {
-        const tier = res.bonus.tier
-        // Сундук ложится в «Мои сундуки» — они в пассе наверху магазина.
+        // Сундук прилетает и открывается здесь же; «Позже» оставляет его в «Моих сундуках».
         void useDaily.getState().load()
-        showReward({
-          kicker: t('Ты поддерживаешь {name}', { name: res.name }),
-          title: t('{name} сундук', { name: CHEST_NAME[tier] }),
-          sub: t('Подарок за первый код автора'),
-          items: [{ name: t('{name} сундук', { name: CHEST_NAME[tier] }), rarity: tier, art: <ChestLive ready tier={tier} size={150} look="model" /> }],
-          doneLabel: t('В сундуки'),
-          onDone: () => useShopGift.getState().setTab('chests'),
-        })
+        openChestFlow([{ id: res.bonus.chestId, tier: res.bonus.tier, source: 'creator', title: '', createdAt: new Date().toISOString() }], { from: t('Ты поддерживаешь {name}', { name: res.name }) })
       } else {
         showReward({
           kicker: t('Код автора'),

@@ -1,0 +1,26 @@
+/* «Мой сервер» на сцене: свой сервер крупно, ниже серверы и друзья в сети. Страница сервера — HostingManage на StagePage. */
+.hos-bar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 40px; }
+.hos-bar > :first-child:is(.host-inv-chip) { margin-inline-end: auto; }
+#s-hosting .hst { height: clamp(220px, calc(100vh - 470px), 540px); }
+#s-hosting .hst-obj .hos-duo { width: auto; image-rendering: auto; }
+.hos-body { position: relative; z-index: 1; margin-top: 14px; }
+.hos-body .v8-sec + .v8-sec { margin-top: 22px; }
+.hos-body .fps-call .fps-ava { display: grid; place-items: center; }
+.hos-body .fps-call svg { width: 32px; height: 32px; }
+.svp-live.is-warn > i { background: var(--m-warning); }
+.svp-live.is-danger > i { background: var(--m-danger); }
+.svp-live.is-off > i { background: rgb(255 255 255 / .4); }
+
+/* ---------- страница сервера ---------- */
+.stage-page .sh-link { margin-inline-start: 10px; padding: 0; font: inherit; font-weight: 800; color: #fff; background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+.stage-page .sh-link:hover { color: var(--m-accent); }
+.stage-page .sh-warn { color: #ff8a7a; }
+.stage-page .hsx-tabs { flex: none; margin: 4px 20px 0; }
+.stage-page .sh-core { text-transform: capitalize; }
+:root:root:root .stage-page .hsx-tabs .hsx-tab { height: 34px; min-height: 0; padding: 0 12px; font-size: 13px; background: var(--m-surface); }
+:root:root:root .stage-page .hsx-tabs .hsx-tab:is(:hover, .on) { background: var(--m-surface-2); }
+:root:root:root .stage-page .hsx-tabs .hsx-tab.on { color: #fff; --px-fb: transparent; }
+.stage-page .hsx-more-pop { left: 0; right: auto; }
+.stage-page .host-console { height: clamp(240px, calc(100vh - 430px), 620px); }
+@media (max-width: 1100px) { .stage-page .sh-core { display: none; } }
+@media (max-height: 700px) { #s-hosting .hst { height: clamp(190px, calc(100vh - 430px), 540px); } }

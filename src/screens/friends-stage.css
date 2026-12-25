@@ -1,0 +1,91 @@
+/* «Друзья» на сцене: друг во весь рост, поиск и приглашение одной строкой, друзья плитками. Сама сцена — src/stage. */
+
+/* ---------- верхняя строка ---------- */
+.fps-bar { --m-accent-fg: #06200e; position: relative; z-index: 2; display: flex; align-items: stretch; gap: 8px; height: 40px; }
+.fps-bar > * { flex: none; }
+.fps-q { width: 210px; height: 40px; }
+.fps-bar .fr-to-chat { height: 40px; }
+.ivb { flex: 1 1 auto !important; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 0 0 10px; color: #fff; background: hsl(var(--scene-h, 206) 20% 10%); --px-n: 5px; clip-path: var(--px-5); }
+.ivb > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 14px/1.2 var(--m-font); }
+.ivb > svg { flex: none; }
+.ivb-slots { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+.ivb-slots > .wait { opacity: .55; }
+.ivb-slots em { margin: 0 6px; font: 700 13px/1 var(--m-font); font-style: normal; color: rgb(255 255 255 / .74); white-space: nowrap; }
+.ivb .btn { height: 40px; }
+
+/* ---------- сцена: друг во весь рост справа ---------- */
+/* Герой сцены — друг: на обложках свои герои, поэтому арт здесь глуше, а за другом почти тёмный. */
+#mo-bg[data-look='friends'] .mo-scrim {
+  background:
+    linear-gradient(0deg, hsl(var(--ink) 8%) 0, hsl(var(--ink) 8%) 26%, hsl(var(--ink) 8% / .72) 40%, hsl(var(--ink) 8% / 0) 72%),
+    radial-gradient(ellipse 34% 60% at 80% 52%, hsl(var(--ink) 8% / .86) 0, hsl(var(--ink) 8% / .6) 55%, hsl(var(--ink) 8% / 0) 100%),
+    linear-gradient(90deg, hsl(var(--ink) 8% / .9) 0, hsl(var(--ink) 8% / .4) 40%, hsl(var(--ink) 8% / .2) 100%),
+    hsl(var(--ink) 8% / .5);
+}
+#s-friends .hst { height: clamp(230px, calc(100vh - 404px), 560px); }
+.hst-obj:has(> .skin-body3d-slot), #s-friends .hst-obj { position: absolute; right: 9%; bottom: -26px; width: auto; height: 360px; margin: 0; }
+/* Размер фигура несёт в своём style — на низком окне её рост задаёт место на сцене. */
+.hst-obj > .skin-body3d-slot { display: block; width: auto !important; height: 100% !important; }
+.hst-obj > .skin-body3d-slot > img { height: 100% !important; }
+/* Без 3D — плоская фигура: свой рост в точках она тоже отдаёт месту на сцене, иначе ноги лежат под строкой заявок. */
+.hst-obj > .flat-figure { display: block; width: auto !important; height: 100% !important; }
+.hst-obj:has(> .skin-body3d-slot) img, #s-friends .hst-obj img { width: auto; height: 100%; transform: none; }
+#s-friends .hst-obj > svg { width: 220px; height: 220px; margin-top: 70px; }
+
+/* ---------- плитки ---------- */
+.fps-body { position: relative; z-index: 1; margin-top: 14px; }
+.fps-body .v8-sec + .v8-sec { margin-top: 22px; }
+.fps-count { font-style: normal; color: rgb(255 255 255 / .5); }
+.fps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); gap: 12px; }
+.fps-tile { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 72px; padding: 0 12px; color: #fff; text-align: start; cursor: pointer; background: hsl(var(--scene-h, 206) 18% 13%); border: 0; --px-n: 10px; clip-path: var(--px-10); }
+.fps-tile:focus-visible { outline: none; }
+.fps-tile.off .fps-ava > :first-child { opacity: .5; }
+.fps-ava { position: relative; z-index: 1; flex: none; width: 48px; height: 48px; }
+.fps-n { position: absolute; right: -6px; top: -6px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; font: 800 12px/1 var(--m-font); color: #fff; background: var(--m-danger); clip-path: var(--px-4); }
+.fps-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fps-txt b { display: flex; align-items: center; gap: 6px; min-width: 0; font: 800 15px/1.2 var(--m-font); }
+.fps-txt b > bdi, .fps-txt > span:last-child, .fps-txt .svp-live > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fps-txt > span:last-child { font: 600 12.5px/1.25 var(--m-font); color: rgb(255 255 255 / .7); }
+.fps-call { background: #3a2c05; }
+.fps-call .fps-txt > span:last-child { color: #ffe39a; }
+.fps-place { flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; font: 800 12px/1 var(--m-font); font-style: normal; color: #2a1d00; background: #f2c230; clip-path: var(--px-4); }
+.fps-place.p2 { background: #c5ccd3; }
+.fps-place.p3 { background: #c98a4b; }
+.fps-reqs { display: grid; grid-template-columns: repeat(auto-fill, minmax(370px, 1fr)); gap: 10px; }
+.fps-reqs .fp-row { background: hsl(var(--scene-h, 206) 18% 13%); }
+.fps-reqs .fp-row > .mk-px-ring { display: none; }
+.fps-reqs .fp-x { width: 36px; min-width: 36px; padding: 0; justify-content: center; }
+.fps-reqs .fp-x svg { margin: 0; }
+/* Уведомление зовёт к разделу: он встаёт под верхней полосой, а не за ней. */
+.fps-body .v8-sec { scroll-margin-top: 72px; }
+
+/* ---------- лесенка наград ---------- */
+.ivl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.ivl-step { display: flex; align-items: center; gap: 12px; min-width: 0; height: 76px; padding: 0 14px; color: #fff; background: hsl(var(--scene-h, 206) 18% 11%); clip-path: var(--px-5); }
+.ivl-step.later { opacity: .62; }
+.ivl-step.next { background: #3a2c05; }
+.ivl-art { flex: none; width: 48px; height: 48px; display: grid; place-items: center; }
+.ivl-art > * { max-width: 48px; max-height: 48px; }
+.ivl-t { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ivl-t b { font: 800 14px/1.15 var(--m-font); }
+.ivl-t small { display: inline-flex; align-items: center; gap: 4px; font: 600 12px/1.2 var(--m-font); color: rgb(255 255 255 / .7); }
+.ivl-t small svg { width: 12px; height: 12px; }
+
+/* ---------- без входа ---------- */
+.fps-host { position: relative; z-index: 1; display: flex; align-items: center; gap: 16px; width: min(460px, 100%); height: 96px; margin-top: 16px; padding: 0 20px 0 12px; color: #fff; text-align: start; background: hsl(var(--scene-h, 21) 18% 13%); border: 0; clip-path: var(--px-10); --px-n: 10px; cursor: pointer; }
+.fps-host img { align-self: flex-end; height: 88px; }
+.fps-host > span { display: flex; flex-direction: column; gap: 4px; font: 600 13px/1.25 var(--m-font); color: rgb(255 255 255 / .74); }
+.fps-host b { font: 800 18px/1.15 var(--m-font); color: #fff; }
+
+@media (max-width: 1100px) {
+  .fps-q { width: 196px; }
+  .fps-q input { text-overflow: ellipsis; }
+  .ivb-slots > span { display: none; }
+  #s-friends .hst-obj { right: 4%; }
+}
+@media (max-height: 700px) {
+  #s-friends .hst { height: clamp(200px, calc(100vh - 372px), 560px); }
+  /* Ноги — над строкой заявок: ниже её плашки накрывали фигуру по колено. */
+  .hst-obj:has(> .skin-body3d-slot), #s-friends .hst-obj { height: 250px; bottom: -8px; }
+  #s-friends .hst-obj > svg { width: 160px; height: 160px; }
+}

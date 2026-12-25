@@ -1,0 +1,15 @@
+/* «Оптимизировать сборку» (components/build/OptimizeBuild.tsx): подложка со срезом 10px, рамка — слой .mk-px-ring, без градиентов. */
+.opt { position: relative; display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin: 0 0 12px; background-color: var(--m-surface-2); clip-path: var(--px-10); }
+.opt .mk-px-ring { --px-n: 10px; --px-fw: 2px; --px-f: var(--m-accent); }
+.opt.is-done .mk-px-ring { --px-f: rgba(255, 255, 255, .16); }
+.opt > svg { flex: none; width: 24px; height: 24px; color: var(--m-accent); }
+.opt.is-done > svg { color: var(--m-fg-subtle); }
+.opt-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.opt-txt b { font: 800 16px/1.15 var(--m-font); }
+.opt-txt span { font: 600 13px/1.25 var(--m-font); color: var(--m-fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt .btn { flex: none; }
+.opt-bar { position: absolute; inset-inline: 10px; bottom: 0; height: 4px; background: var(--m-inset); }
+.opt-bar i { display: block; height: 100%; background: var(--m-accent); transition: width 160ms steps(4, end); }
+@media (max-width: 640px) { .opt { flex-wrap: wrap; } .opt .btn { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .opt-bar i { transition: none; } }
+:root.m-lite .opt-bar i { transition: none; }

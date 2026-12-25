@@ -1,5 +1,7 @@
-import { ModalX } from '../components/ModalX'
+import { PageHeader } from '../components/v8/PageHeader'
+import { Tabs } from '../components/v8/Tabs'
 import { ModDownloader } from '../components/build/ModDownloader'
+import { OptimizeBuild } from '../components/build/OptimizeBuild'
 import { UpdateAllModal } from '../components/build/UpdateAllModal'
 import { TagEditor } from '../components/build/TagEditor'
 import { FilesTab } from '../components/build/FilesTab'
@@ -20,9 +22,9 @@ import { PackwizRow } from '../components/build/PackwizRow'
 import { FtbUpdateRow } from '../components/build/FtbUpdateRow'
 import { DEMO_MODS } from '../lib/demoMods'
 import { DEMO_USER } from '../lib/demo'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react'
 import { Icon } from '../components/Icon'
-import { BuildIcon } from '../components/playhub/BuildIcon'
+import { BuildIcon, DiceIcon } from '../components/playhub/BuildIcon'
 import { BuildIconPicker, BuildMenuItems, useMenuDismiss } from '../components/playhub/MyBuilds'
 import { WorldManager } from '../components/WorldManager'
 import { ScreenshotGallery } from '../components/ScreenshotGallery'
@@ -145,6 +147,11 @@ import { useLobby } from '../state/lobbyMode'
 import { catalogPackSlug } from '../lib/packUpdate'
 import { useInstance } from '../state/instance'
 import { closeModal, setScreen, showToast, useUi, openModal } from '../state/ui'
+import { usePageHead } from '../motion/usePageHead'
+import { usePageScene } from '../stage/scenes'
+import { usePackCover } from '../components/playhub/packCover'
+import { buildScene, coverScene } from '../lib/sceneArt'
+import '../stage/page-stage.css'
 import { repairPack } from '../lib/repair'
 import { joinWithAuth, realLaunch, showLaunchError, startPrelaunch } from '../lib/launch'
 import { ALL_CATEGORIES, useMods } from '../state/mods'
@@ -516,7 +523,7 @@ export function InstancePage() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       const typing = !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)
-      if (document.querySelector('.mdl-back, .ip-bg, .modal-bg.open:not(#bsModal)')) return
+      if (document.querySelector('.v8-ov, .ip-bg, .modal-bg.open:not(#bsModal)')) return
       if (e.key === '/' && !typing) {
         e.preventDefault()
         document.getElementById('bsSearch')?.focus()
@@ -1130,6 +1137,21 @@ export function InstancePage() {
     }
   }, [modal.open, addFiles])
 
+  // Закрытие идёт в два шага (vis, затем open): страница складывается в плитку на первом.
+  const wasVis = useRef(false)
+  if (modal.vis) wasVis.current = true
+  if (!modal.open) wasVis.current = false
+  const cover = usePackCover(modal.open ? pr : null)
+  const { top } = usePageScene(modal.open && modal.vis && pr ? (cover ? coverScene(cover) : buildScene(pr.name, pr.version, profiles)) : null)
+  const head = usePageHead<HTMLDivElement>(modal.open && (modal.vis || !wasVis.current))
+
+  // Шапка встаёт в кадре нажатия, содержимое React дорисовывает следом кусками: целиком страница держала кадр 170 мс.
+  const [full, setFull] = useState(false)
+  useEffect(() => {
+    if (modal.open) startTransition(() => setFull(true))
+    else setFull(false)
+  }, [modal.open])
+
   if (!modal.open) return null
 
   // The build's own -Xmx beats the slider; a catalogue pack's bounds do too, outside of them.
@@ -1505,31 +1527,31 @@ export function InstancePage() {
 
   return (
     <div
-      className={'modal-bg instance-page' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
+      className={'modal-bg instance-page' + (modal.open ? ' open' : '') + (modal.vis && top ? ' vis' : '')}
       id="bsModal"
       onClick={(e) => {
         if ((e.target as HTMLElement).id === 'bsModal') close()
       }}
     >
       <div className="instance-shell">
-        <ModalX onClick={close} />
-        <div className="inst-head">
-          <button className="inst-back" id="bsClose" data-sound="close" onClick={close}>
-            <Icon id="i-chev-l" /> {t('К сборкам')}
+        <div className="inst-head" ref={head}>
+          {/* Одна стрелка на том же месте, что и на экранах: вход сюда бывает и из «Сборок», и с полки лобби. */}
+          <button className="tb-back" id="bsClose" data-sound="close" aria-label={t('Назад')} onClick={close}>
+            <Icon id="i-chev-l" />
           </button>
-          <div className="inst-hero">
-            <div className="inst-icon" id="bsIconBig">
-              <BuildIcon icon={pr ? pr.icon : null} name={profile || ''} size={70} />
-            </div>
-            <div className="inst-titles">
-              <h1 id="bsTitle">{profile}</h1>
-              <div className="inst-sub" id="bsSub">
-                {(pr ? LOADER_NAME(pr) + ' · ' + pr.version : '—') +
-                  (counts.mod ? ' · ' + counts.mod + ' ' + plural(counts.mod, t('мод'), t('мода'), t('модов')) : '') +
-                  playtime}
+          <PageHeader
+            back={
+              <div className="inst-icon" id="bsIconBig">
+                <BuildIcon icon={pr ? pr.icon : null} name={profile || ''} size={96} />
               </div>
-            </div>
-            <div className="inst-actions">
+            }
+            title={profile}
+            line={
+              (pr ? LOADER_NAME(pr) + ' · ' + pr.version : '—') +
+              (counts.mod ? ' · ' + counts.mod + ' ' + plural(counts.mod, t('мод'), t('мода'), t('модов')) : '') +
+              playtime
+            }
+          >
               <button
                 className="btn md secondary inst-share"
                 onClick={() => {
@@ -1580,7 +1602,7 @@ export function InstancePage() {
                     else startPrelaunch(profile!)
                   }}
                 >
-                  <Icon id="i-play" /> {t('Играть')}
+                  <Icon id="i-play" flat /> {t('Играть')}
                 </button>
               )}
               {/* «⋯» — те же изменения, что на карточке «Мои сборки» (24.09.2026, 18:35). */}
@@ -1589,6 +1611,7 @@ export function InstancePage() {
                   type="button"
                   className={'btn lg secondary inst-more' + (moreOpen ? ' on' : '')}
                   aria-label={t('Управление сборкой')}
+                  title={t('Управление сборкой')}
                   aria-expanded={moreOpen}
                   data-track="build_menu"
                   onClick={() => setMoreOpen((v) => !v)}
@@ -1615,41 +1638,31 @@ export function InstancePage() {
                   </span>
                 ) : null}
               </span>
-            </div>
-          </div>
+          </PageHeader>
         </div>
         <div className="inst-body">
-          <nav className="inst-tabs">
-            {[
-              ['content', 'i-blocks', t('Контент')],
-              ...(rustBuild ? [['hzmods', 'i-box2', t('Моды Horizon')]] : []),
-              ['worlds', 'i-server', t('Миры и серверы')],
-              ['shots', 'i-image', t('Скриншоты')],
-              ['logs', 'i-list', t('Логи')],
-              ['files', 'i-folder', t('Файлы')],
-              ['snaps', 'i-clock', t('Снимки')],
-              ['opts', 'i-settings', t('Параметры')],
-            ].map(([id, ic, label]) => (
-              <button
-                key={id}
-                className={'inst-tab' + (tab === id ? ' on' : '')}
-                data-bstab={id}
-                onClick={() => {
-                  setTab(id)
-                  if (id === 'worlds') loadWorlds()
-                  if (id === 'logs') loadLogs()
-                }}
-              >
-                <Icon id={ic} /> {label}
-                {id === 'shots' && /^\d/.test(shotCount) ? (
-                  <span className="nav-count" style={{ marginLeft: 'auto' }}>
-                    {parseInt(shotCount)}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </nav>
+          <Tabs
+            label={t('Разделы сборки')}
+            value={tab}
+            onChange={(id) => {
+              setTab(id)
+              if (id === 'worlds') loadWorlds()
+              if (id === 'logs') loadLogs()
+            }}
+            tabs={[
+              { key: 'content', icon: 'i-blocks', label: t('Контент') },
+              ...(rustBuild ? [{ key: 'hzmods', icon: 'i-box2', label: t('Моды Horizon') }] : []),
+              { key: 'worlds', icon: 'i-server', label: t('Миры и серверы') },
+              { key: 'shots', icon: 'i-image', label: t('Скриншоты'), count: /^\d/.test(shotCount) ? parseInt(shotCount) : null },
+              { key: 'logs', icon: 'i-list', label: t('Логи') },
+              { key: 'files', icon: 'i-folder', label: t('Файлы') },
+              { key: 'snaps', icon: 'i-clock', label: t('Снимки') },
+              { key: 'opts', icon: 'i-settings', label: t('Параметры') },
+            ]}
+          />
           <div className="inst-content">
+            {full ? (
+            <>
             {modal.open && profile ? <PackUpdateRow profile={profile} onUpdated={() => loadMods()} /> : null}
             <div id="bsTabContent" style={{ display: tab === 'content' ? '' : 'none' }}>
               {dlOpen && pr ? (
@@ -1740,7 +1753,7 @@ export function InstancePage() {
                 >
                   <Icon id="i-upload" /> {dropBusy ? t('Добавляем…') : t('Из файла')}
                 </button>
-                <button className="btn md primary" id="bsAddContent" data-track="build_download" onClick={() => setDlOpen(true)}>
+                <button className="btn md secondary" id="bsAddContent" data-track="build_download" onClick={() => setDlOpen(true)}>
                   <Icon id="i-plus" /> {addLabel()[kind] || t('Добавить')}
                 </button>
                 </>
@@ -1766,13 +1779,14 @@ export function InstancePage() {
                   </button>
                 </div>
               ) : null}
+              {kind === 'mod' && pr && !guarded ? <OptimizeBuild build={pr} installed={items} onChanged={() => loadMods()} /> : null}
               {kind === 'mod' && fabricOnForge.length && !hasConnector ? (
                 <div className="bx-note">
                   <Icon id="i-blocks" />
                   <span>{t('Fabric-модов в сборке: {n} — на {loader} они запустятся через Sinytra Connector', { n: fabricOnForge.length, loader: pr ? LOADER_NAME(pr) : '' })}</span>
                   <button
                     type="button"
-                    className="btn sm primary"
+                    className="btn sm secondary"
                     onClick={() =>
                       installExtras(profile!, 'mod', CONNECTOR_ITEMS, () => {
                         loadMods('mod')
@@ -2001,6 +2015,7 @@ export function InstancePage() {
                       className="btn sm ghost bpg-more"
                       id="bsMore"
                       aria-label={t('Ещё')}
+                      title={t('Ещё')}
                       onClick={(e) => {
                         const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
                         setMoreMenu({ x: r.right - 220, y: r.bottom + 4 })
@@ -2278,7 +2293,6 @@ export function InstancePage() {
                           <Icon id="i-map" />
                         </span>
                         <b>{t('Миров пока нет')}</b>
-                        <span>{t('Мир появится здесь, когда создашь его в игре. Или поставь готовую карту — паркур, хоррор, выживание на острове.')}</span>
                         <div className="bpg-empty-acts">
                           <button className="btn md primary" onClick={openMapsCatalog}>
                             <Icon id="i-map" /> {t('Карты из каталога')}
@@ -2719,7 +2733,7 @@ export function InstancePage() {
                           .catch((e) => showToast(t('Иконка не сохранилась: {error}', { error: tx(e) }), 'error'))
                       }}
                     >
-                      <span aria-hidden="true">🎲</span> {t('Случайная')}
+                      <DiceIcon /> {t('Случайная')}
                     </button>
                   </div>
                 </div>
@@ -2819,6 +2833,7 @@ export function InstancePage() {
                   {ownHeapMb > 0 ? t('{n} ГБ · из аргументов JVM', { n: ramGbOf(ownHeapMb) }) : ram > 0 ? t('{n} ГБ', { n: ram }) : t('Авто')}
                 </span>
                 <Slider
+                  label={t('Оперативная память')}
                   width={200}
                   min={0}
                   max={ramMax}
@@ -3306,6 +3321,8 @@ export function InstancePage() {
                 </button>
               </div>
             </div>
+            </>
+            ) : null}
           </div>
         </div>
       </div>

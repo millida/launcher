@@ -1,6 +1,5 @@
-import { ModalX } from './ModalX'
-import { useEffect, useRef, useState } from 'react'
-import { backdropClose } from '../lib/dismiss'
+import { Overlay } from './v8/Overlay'
+import { useRef, useState } from 'react'
 import { cropScreenshot, type Screenshot } from '../ipc/commands'
 import { coreErrorText } from '../lib/coreErrors'
 import { showToast } from '../state/ui'
@@ -31,14 +30,6 @@ export function ShotCrop({ shot, src, onClose, onSaved }: { shot: Screenshot; sr
   const [busy, setBusy] = useState(false)
   const start = useRef<{ x: number; y: number } | null>(null)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const point = (e: React.PointerEvent) => {
     const r = img.current?.getBoundingClientRect()
     if (!r) return { x: 0, y: 0 }
@@ -65,9 +56,8 @@ export function ShotCrop({ shot, src, onClose, onSaved }: { shot: Screenshot; sr
   const norm = box ? { left: Math.min(box.x, box.x + box.w), top: Math.min(box.y, box.y + box.h), width: Math.abs(box.w), height: Math.abs(box.h) } : null
 
   return (
-    <div className="modal-bg open vis" style={{ zIndex: 965 }} {...backdropClose(onClose)}>
-      <div className="modal mw-xl shot-crop" role="dialog" aria-modal="true" aria-label={t('Обрезать скриншот')}>
-        <ModalX onClick={onClose} />
+    <Overlay center size={760} z={965} label={t('Обрезать скриншот')} onClose={onClose}>
+      <div className="shot-crop">
         <h3>{t('Обрезать скриншот')}</h3>
         <div
           className="shot-crop-stage"
@@ -98,6 +88,6 @@ export function ShotCrop({ shot, src, onClose, onSaved }: { shot: Screenshot; sr
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

@@ -205,7 +205,7 @@ export function WorkshopBlock({
   return (
     <div className="card sh-block sh-work" id="shop-work" data-section="workshop">
       <Head title={t('Осколки')}>
-        {data.workshop.rotatesAt ? <Timer to={data.workshop.rotatesAt} label={t('Новые через')} /> : null}
+        {data.workshop.rotatesAt ? <Timer to={data.workshop.rotatesAt} /> : null}
       </Head>
       <div className="sh-work-how">
         <span className="sh-work-eq" aria-label={t('Осколки меняются на фрагменты вещей')}>
@@ -355,7 +355,7 @@ export function ParcelBlock({ data, busy, onClaim }: { data: WeeklyParcel; busy:
   return (
     <div className={'card sh-block sh-weekly' + (choices ? ' is-ready' : '') + (claimed ? ' is-claimed' : '')} id="shop-weekly" data-section="weekly">
       <Head title={t('Посылка недели')}>
-        <Timer to={data.resetsAt} label={claimed ? t('Новая через') : t('Сгорит через')} />
+        <Timer to={data.resetsAt} />
       </Head>
       <div className="sh-meter sh-parcel-meter">
         <Icon id="i-clock" />
@@ -370,7 +370,10 @@ export function ParcelBlock({ data, busy, onClaim }: { data: WeeklyParcel; busy:
             <Icon id="i-check" />
             {t('Забрана')}
           </span>
-        ) : choices ? null : (
+        ) : choices ? (
+          // подсказка выбора — подписью в строке над рядом, а не кнопкой-сиротой под ним (штаб 16.12 12:29)
+          chosen ? null : <span className="sh-meter-cap">{t('Выбери одну')}</span>
+        ) : (
           <span className="sh-meter-cap">{t('Ещё {n} ч в игре', { n: hrs(left) })}</span>
         )}
       </div>
@@ -400,16 +403,13 @@ export function ParcelBlock({ data, busy, onClaim }: { data: WeeklyParcel; busy:
               </button>
             ))}
           </div>
-          <div className="sh-pick-foot">
-            <button
-              className="btn md primary"
-              disabled={!chosen || busy === 'weekly'}
-              data-track="weekly_claim"
-              onClick={() => chosen && onClaim(chosen)}
-            >
-              {chosen ? t('Забрать фрагменты') : t('Выбери одну')}
-            </button>
-          </div>
+          {chosen ? (
+            <div className="sh-pick-foot">
+              <button className="btn md primary" disabled={busy === 'weekly'} data-track="weekly_claim" onClick={() => onClaim(chosen)}>
+                {t('Забрать фрагменты')}
+              </button>
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>
@@ -448,7 +448,7 @@ export function WeeklyPathBlock({
   return (
     <div className={'card sh-block sh-wp' + (done && !owned ? ' is-ready' : '')} id="shop-weekly">
       <Head title={workshop ? t('Мастерская Деда Мороза') : t('Задания недели')}>
-        <Timer to={data.resetsAt} label={t('Новые через')} />
+        <Timer to={data.resetsAt} />
       </Head>
       {data.gold?.choices.length && onGold ? (
         <div className="sh-wp-gold">
@@ -683,7 +683,7 @@ export function EventAchievements({ list }: { list: Achievement[] }) {
           <span className="sh-tag">
             {done}/{list.length}
           </span>
-          {ends ? <Timer to={ends} label={t('До конца')} /> : null}
+          {ends ? <Timer to={ends} /> : null}
         </Head>
         <div className="sh-wp-tasks" style={taskCols(list.length)}>
           {list.map((a) => {

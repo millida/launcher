@@ -21,7 +21,7 @@ import { readAnimations } from '../../lib/cosmeticAnimation'
 import { CosmeticEmote, emoteClip } from '../../lib/cosmeticEmote'
 import { emoteSequence } from '../../lib/emoteSequence'
 import { gpuLite, noteContextCreated, noteContextLost } from '../../lib/gpuLite'
-import { onRenderGate, renderLive } from '../../lib/renderGate'
+import { cancelBeat, onRenderGate, renderLive, requestBeat } from '../../lib/renderGate'
 import { Icon } from '../Icon'
 import { boardValueText, type Board, type BoardEntry } from '../../state/boards'
 
@@ -296,9 +296,12 @@ export function PodiumScene({ board, items, onOpen, onFail }: { board: Board; it
       if (!alive) return
 
       e.setStageYaw(FACE_CAMERA)
+      // Размер помнится от наблюдателя: чтение его в каждом кадре пересчитывало всю вёрстку, 140 мс за заход на слабом ПК.
+      let w = 0
+      let h = 0
       const fit = () => {
-        const w = wrap.clientWidth
-        const h = wrap.clientHeight
+        w = wrap.clientWidth
+        h = wrap.clientHeight
         if (!w || !h) return
         e.setSize(w, h)
         e.fitPlayerToFrame({ fillY: 0.78, maxFillX: 0.92, offsetY: -0.12 })
@@ -340,13 +343,12 @@ export function PodiumScene({ board, items, onOpen, onFail }: { board: Board; it
       cleanups.push(() => window.removeEventListener('mousemove', onMove))
 
       const p = new Vector3()
+      const spots: string[] = []
       const loop = () => {
         raf = 0
         if (!alive) return
         yaw += (aim - yaw) * 0.06
         e.setStageYaw(FACE_CAMERA + yaw)
-        const w = wrap.clientWidth
-        const h = wrap.clientHeight
         top3.forEach((_, i) => {
           const tag = tagRefs.current[i]
           const head = e.figureHead(i)
@@ -354,16 +356,16 @@ export function PodiumScene({ board, items, onOpen, onFail }: { board: Board; it
           head.getWorldPosition(p)
           p.y += 9
           p.project(e.stageCamera)
-          tag.style.transform =
-            'translate(' + Math.round(((p.x + 1) / 2) * w) + 'px,' + Math.round(((1 - p.y) / 2) * h) + 'px) translate(-50%,-100%)'
+          const spot = 'translate(' + Math.round(((p.x + 1) / 2) * w) + 'px,' + Math.round(((1 - p.y) / 2) * h) + 'px) translate(-50%,-100%)'
+          if (spots[i] !== spot) tag.style.transform = spots[i] = spot
         })
-        if (renderLive() && !document.hidden) raf = requestAnimationFrame(loop)
+        if (renderLive() && !document.hidden) raf = requestBeat(loop)
       }
       const run = () => {
         if (!alive) return
         if (renderLive() && !document.hidden) {
           e.start()
-          if (!raf) raf = requestAnimationFrame(loop)
+          if (!raf) raf = requestBeat(loop)
         } else e.stop()
       }
       run()
@@ -375,7 +377,7 @@ export function PodiumScene({ board, items, onOpen, onFail }: { board: Board; it
 
     return () => {
       alive = false
-      cancelAnimationFrame(raf)
+      cancelBeat(raf)
       timers.forEach((t) => window.clearTimeout(t))
       cleanups.forEach((f) => f())
       canvas.removeEventListener('webglcontextlost', onLost)

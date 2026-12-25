@@ -31,6 +31,7 @@ import { milliPc, withMilliLang } from './milli'
 import { t } from '../i18n'
 import { pushMilliAction, registerStep, type MilliAction, type MilliActionRow, type MilliStep, type StepResult } from './milliActions'
 import { coreCrashFixes } from './crashFixKinds'
+import { isHang } from './crashWhy'
 
 // ─── Контракт сервера (milli-server/src/doctor.ts) ─────────────────────────
 
@@ -339,7 +340,7 @@ export function crashAction(info: CrashInfo): { text: string; action: MilliActio
   rows.push({ id: 'scan', label: t('Осмотреть всю сборку'), note: t('Найду конфликты и старые моды'), sev: 'info', optional: true, on: !acts.length, steps: [steps.length] })
   steps.push({ op: 'scan', mode: 'scan' })
   const culprit = info.culprits?.[0]
-  const text = (culprit ? t('Игра упала из-за «{mod}».', { mod: culprit }) : t('Игра вылетела.')) + ' ' + (acts.length ? t('Могу починить — потом запусти снова.') : t('Давай осмотрю сборку?'))
+  const text = (culprit ? t('Игра упала из-за «{mod}».', { mod: culprit }) : isHang(info.kind) ? t('Игра зависла.') : t('Игра вылетела.')) + ' ' + (acts.length ? t('Могу починить — потом запусти снова.') : t('Давай осмотрю сборку?'))
   return {
     text,
     action: { id: 'crash-' + Date.now().toString(36), kind: 'crashfix', profile: info.profile, title: t('Вылет'), reason: info.reason.slice(0, 200), rows, steps, risky: true, cta: t('Починить'), restart: true },

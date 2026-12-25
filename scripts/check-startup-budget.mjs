@@ -70,6 +70,10 @@ import { gzipSync } from 'node:zlib'
 // 30.11.2026: main merged into feat/new-year-wave1: start 854.5 → 857 KB, gzip 327.4 → 328.4 KB (Bun 1.2 locally
 // 856 947 / 326 891 bytes + the 1.4 KB CI gap). Nothing new: the sum of main's retry policy (above) and the New Year wave.
 //
+// 18.12.2026: start 857 → 859 KB. The rarity glyph (8×8 pixel block in the rarity colour, RarityGlyph.tsx) is drawn by
+// the shared rarity chip, which the lobby, daily rewards and welcome screens use at start. The 3D item card and the
+// shop styles it pulled into the start were moved back to a lazy chunk in the same change.
+//
 // 30.11.2026: лимиты опущены (index 352,6 → 305,5 КБ, весь JS 848,8 → 790 КБ, gzip 323,5 → 292,5 КБ, CSS 415 → 411,5 КБ).
 // В ленивые чанки вынесено только то, что открывается по действию или не рисуется на первом экране: апдейтер, карточка
 // лагов (lateMount), окно покупки (в старте флаг paidOpen), compat-сигнал, прогрев Arcania, сцены фона героя.
@@ -84,6 +88,7 @@ import { gzipSync } from 'node:zlib'
 // 3D menu icon sizes and the gift wrap on the splash.
 // 08.12.2026: CSS 411.9 → 412.1 KB for the white one-tone section icons in Settings (two short rules).
 // 11.12.2026: CSS 412.1 → 413.6 KB: фиксы размеров окна (зона клика 24 px у тумблера, точек слайдера и реакции, кнопки-значки, две строки в названиях, колонка лобби на низком окне).
+// 15.12.2026 (v8): CSS 414,4 → 419 КБ: верхняя полоса разделов на всех экранах (17-v8-nav.css, ~3,5 КБ) стоит в оболочке с первого кадра; кит v8 (17-v8-kit.css) уехал в чанки экранов.
 // 15.12.2026: CSS 413,6 → 414,4 КБ: окно вылета про виновного мода — рамка фокуса «Подробностей» слоем .mk-px-ring и строка вывода (5 коротких правил в 05-media.css).
 // Запуск: после `vite build` из корня репозитория: `bun scripts/check-startup-budget.mjs`.
 
@@ -91,9 +96,9 @@ const LIMITS = {
   /** Входной index-*.js, байт. Цель 300 000 (react-dom ≈183 КБ из них). */
   entryJs: 352_700,
   /** Whole startup JS (index + modulepreload), bytes. */
-  startJs: 857_000,
+  startJs: 859_000,
   /** Весь стартовый CSS, байт. */
-  startCss: 414_400,
+  startCss: 419_000,
   /** Startup JS in gzip, bytes. Measured with the Bun that CI installs (setup-bun latest): its gzip
    *  comes out about 1.4 KB above Bun 1.2 for the same files. */
   startJsGzip: 328_400,

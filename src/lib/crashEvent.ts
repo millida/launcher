@@ -1,10 +1,12 @@
-// Builds the game_crash event for statistics: crash class and reason (up to 300 characters), suspicious mods, game version. The nickname and the modpack name are masked.
+// Builds the game_crash event for statistics: crash class, reason and the first 15 stack frames (up to 2000 characters each), suspicious mods, game version. The nickname and the modpack name are masked.
 import { ramCheck, type Profile, type RamCheck } from '../ipc/commands'
 import type { CrashInfo } from '../ipc/events'
 import { maskValues } from './errorReport'
 import { buildTag } from './telemetryPrivacy'
 
 const LONG_MAX = 300
+/// Причина и стек: строка исключения мода с миксином в 300 символов не влезала (20.12.2026).
+const CAUSE_MAX = 2000
 const CODE_MAX = 120
 const SUSPECTS = 12
 
@@ -32,7 +34,7 @@ export function gameCrashData(
   const kind = (info?.kind || '').trim()
   if (kind) data.kind = kind.slice(0, 40)
   const cause = hide((info?.cause || '').trim())
-  if (cause) data.cause = cause.slice(0, LONG_MAX)
+  if (cause) data.cause = cause.slice(0, CAUSE_MAX)
   const suspects = (info?.culprits || [])
     .map((c) => hide(String(c).trim()))
     .filter(Boolean)
@@ -43,7 +45,12 @@ export function gameCrashData(
   if (modJar) data.modJar = modJar.slice(0, 80)
   const exit = (info?.exit || '').trim()
   if (exit) data.exit = exit.slice(0, 16)
+  const fixes = (info?.fixes || '').trim()
+  if (fixes) data.fixes = fixes.slice(0, 60)
   if (typeof info?.ranS === 'number' && info.ranS >= 0) data.ranS = String(Math.round(info.ranS))
+  if (info?.row) data.row = String(info.row)
+  const detail = (info?.detail || '').trim()
+  if (detail) data.detail = detail.slice(0, LONG_MAX)
   const frame = hide((info?.nativeFrame || '').trim())
   if (frame) data.hs = frame.slice(0, LONG_MAX)
   if (profile?.version) data.mc = profile.version
@@ -56,6 +63,8 @@ export function gameCrashData(
   if (settings?.modpackSlug) data.modpack = settings.modpackSlug
   const build = buildTag(info?.profile, pack || null)
   if (build) data.build = build
+  const stack = hide((info?.stack || '').trim())
+  if (stack) data.stack = stack.slice(0, CAUSE_MAX)
   return data
 }
 

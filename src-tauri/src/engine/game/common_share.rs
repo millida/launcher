@@ -29,6 +29,10 @@ fn common_dir() -> PathBuf {
     game_root().join("common")
 }
 
+pub(crate) fn common_servers_file() -> PathBuf {
+    common_dir().join(SERVERS)
+}
+
 /// The launcher's switch «Синхронизировать настройки между версиями», on until the player turns it off.
 const SYNC_PREF: &str = "m-sync-options";
 
@@ -108,6 +112,17 @@ fn options_into_shared(shared: &mut Vec<(String, String)>, build: &[(String, Str
     }
 }
 
+/// Which packs are switched on names files of one build. Handed to a build without those files, the
+/// list is emptied by the game («Removed resource pack … it doesn't seem to exist anymore»), and the
+/// emptied one came back to the first build: packs switched themselves off in both. Every build has
+/// shared its options since 08.12.2026, the first complaints are of 10.12.
+const PACK_LISTS: [&str; 2] = ["resourcePacks", "incompatibleResourcePacks"];
+
+/// The rows that travel between builds: the pack lists only together with the packs themselves.
+fn travelling(rows: &[(String, String)], packs_shared: bool) -> Vec<(String, String)> {
+    rows.iter().filter(|(k, _)| packs_shared || !PACK_LISTS.contains(&k.as_str())).cloned().collect()
+}
+
 fn read_opts(path: &Path) -> Option<Options> {
     std::fs::read(path).ok().map(|b| decode_options(&b))
 }
@@ -117,7 +132,12 @@ fn options_base(build: &Path) -> PathBuf {
     build.with_file_name("millida-common-options.txt")
 }
 
-fn sync_options(build: &Path, shared: &Path, into_build: bool) -> Result<(), String> {
+/// When this build last took the shared options or gave its own, `None` if it never did.
+pub(super) fn last_shared(build: &Path) -> Option<std::time::SystemTime> {
+    mtime(&options_base(&build.join(OPTIONS)))
+}
+
+fn sync_options(build: &Path, shared: &Path, into_build: bool, packs_shared: bool) -> Result<(), String> {
     let base_path = options_base(build);
     let base = read_opts(&base_path);
     let base_rows = base.as_ref().map(|b| b.rows.as_slice());
@@ -130,20 +150,20 @@ fn sync_options(build: &Path, shared: &Path, into_build: bool) -> Result<(), Str
         if let (Some(base_rows), Some(own)) = (base_rows, read_opts(build)) {
             if own.rows != base_rows {
                 let mut dst = read_opts(shared).unwrap_or(Options { rows: vec![], bytewise: own.bytewise });
-                options_into_shared(&mut dst.rows, &own.rows, Some(base_rows));
+                options_into_shared(&mut dst.rows, &travelling(&own.rows, packs_shared), Some(base_rows));
                 write_bytes_atomic(shared, &encode_options(&dst))?;
             }
         }
         let Some(src) = read_opts(shared) else { return Ok(()) };
         let mut dst = read_opts(build).unwrap_or(Options { rows: vec![], bytewise: src.bytewise });
-        options_into_build(&mut dst.rows, &src.rows);
+        options_into_build(&mut dst.rows, &travelling(&src.rows, packs_shared));
         let body = encode_options(&dst);
         write_bytes_atomic(build, &body)?;
         write_bytes_atomic(&base_path, &body)
     } else {
         let Some(src) = read_opts(build) else { return Ok(()) };
         let mut dst = read_opts(shared).unwrap_or(Options { rows: vec![], bytewise: src.bytewise });
-        options_into_shared(&mut dst.rows, &src.rows, base_rows);
+        options_into_shared(&mut dst.rows, &travelling(&src.rows, packs_shared), base_rows);
         write_bytes_atomic(shared, &encode_options(&dst))?;
         write_bytes_atomic(&base_path, &encode_options(&src))
     }
@@ -215,7 +235,7 @@ fn sync(profile: &str, s: CommonShare, into_build: bool) -> Result<(), String> {
     std::fs::create_dir_all(&shared).map_err(|e| e.to_string())?;
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if s.options {
-        sync_options(&build.join(OPTIONS), &shared.join(OPTIONS), into_build)?;
+        sync_options(&build.join(OPTIONS), &shared.join(OPTIONS), into_build, s.resourcepacks)?;
     }
     if s.servers {
         if into_build {
@@ -395,25 +415,104 @@ mod tests {
         let (build, shared) = (dir.join("options.txt"), dir.join("shared-options.txt"));
         let read = |p: &Path| std::fs::read_to_string(p).unwrap();
         std::fs::write(&shared, "renderDistance:8\nfov:0.5\n").unwrap();
-        sync_options(&build, &shared, true).unwrap();
+        sync_options(&build, &shared, true, false).unwrap();
         assert!(read(&build).contains("renderDistance:8"), "the build takes the shared copy");
         // The game changes the render distance and closes unseen; another build changes fov meanwhile.
         std::fs::write(&build, "renderDistance:16\nfov:0.5\n").unwrap();
         std::fs::write(&shared, "renderDistance:8\nfov:0.9\n").unwrap();
-        sync_options(&build, &shared, true).unwrap();
+        sync_options(&build, &shared, true, false).unwrap();
         assert!(read(&build).contains("renderDistance:16"), "the build keeps what the game wrote last");
         assert!(read(&shared).contains("renderDistance:16"), "and the shared copy learns it");
         assert!(read(&shared).contains("fov:0.9") && read(&build).contains("fov:0.9"), "another build's newer fov is not overwritten");
         // Nothing changed in the game: the shared copy wins whatever the file times say.
         std::fs::write(&shared, "renderDistance:12\nfov:0.9\n").unwrap();
-        sync_options(&build, &shared, true).unwrap();
+        sync_options(&build, &shared, true, false).unwrap();
         assert!(read(&build).contains("renderDistance:12"));
         // A normal exit gives back only the changed keys too.
         std::fs::write(&build, "renderDistance:12\nfov:0.7\n").unwrap();
         std::fs::write(&shared, "renderDistance:6\nfov:0.9\n").unwrap();
-        sync_options(&build, &shared, false).unwrap();
+        sync_options(&build, &shared, false, false).unwrap();
         assert!(read(&shared).contains("fov:0.7") && read(&shared).contains("renderDistance:6"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Chat 39827 and 39873 (10.12.2026), 41622 (19.12.2026): resource packs switched themselves off
+    /// after another build was played. Two builds are played in turn, each with a pack of its own.
+    #[test]
+    fn a_pack_list_stays_with_the_build_that_has_the_packs() {
+        // (packs shared too, pack line of the second build, pack line of the first one after both were played, why)
+        let cases = [
+            (false, "resourcePacks:[\"file/Second.zip\"]", "resourcePacks:[\"file/First.zip\"]", "only the options are shared: each build keeps its own packs"),
+            (true, "resourcePacks:[\"file/First.zip\"]", "resourcePacks:[\"file/First.zip\"]", "the packs themselves are shared: the choice goes with them"),
+        ];
+        for (n, (packs_shared, second_packs, first_packs, why)) in cases.into_iter().enumerate() {
+            let dir = std::env::temp_dir().join(format!("millida-common-pack-list-{}-{}", n, std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            for d in ["first", "second", "shared"] {
+                std::fs::create_dir_all(dir.join(d)).unwrap();
+            }
+            let file = |d: &str| dir.join(d).join(OPTIONS);
+            let read = |d: &str| std::fs::read_to_string(file(d)).unwrap();
+            std::fs::write(file("first"), "fov:0.5\nresourcePacks:[\"file/First.zip\"]\n").unwrap();
+            std::fs::write(file("second"), "fov:0.1\nresourcePacks:[\"file/Second.zip\"]\n").unwrap();
+            sync_options(&file("first"), &file("shared"), false, packs_shared).unwrap();
+            sync_options(&file("second"), &file("shared"), true, packs_shared).unwrap();
+            assert!(read("second").contains("fov:0.5"), "a plain setting still travels: {why}");
+            assert!(read("second").contains(second_packs), "{why}: {}", read("second"));
+            sync_options(&file("second"), &file("shared"), false, packs_shared).unwrap();
+            sync_options(&file("first"), &file("shared"), true, packs_shared).unwrap();
+            assert!(read("first").contains(first_packs), "{why}: {}", read("first"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// The first build, the second one, the first again, and what the game does to a list on the way:
+    /// it throws out the files it does not have and writes the list back.
+    #[test]
+    fn packs_stay_on_after_a_visit_to_another_build() {
+        let dir = std::env::temp_dir().join(format!("millida-common-visit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shared = dir.join("shared").join(OPTIONS);
+        std::fs::create_dir_all(dir.join("shared")).unwrap();
+        for (build, packs) in [("first", ["Titles.zip", "Fresh.zip"]), ("second", ["Own.zip", "Fresh.zip"])] {
+            std::fs::create_dir_all(dir.join(build).join("resourcepacks")).unwrap();
+            for p in packs {
+                std::fs::write(dir.join(build).join("resourcepacks").join(p), "").unwrap();
+            }
+        }
+        let first = "resourcePacks:[\"vanilla\",\"file/Titles.zip\",\"file/Fresh.zip\"]";
+        let second = "resourcePacks:[\"vanilla\",\"file/Own.zip\"]";
+        std::fs::write(dir.join("first").join(OPTIONS), format!("fov:0.5\n{first}\n")).unwrap();
+        std::fs::write(dir.join("second").join(OPTIONS), format!("fov:0.1\n{second}\n")).unwrap();
+        // A list another build left there before the fix.
+        std::fs::write(&shared, "fov:0.9\nresourcePacks:[]\n").unwrap();
+        let play = |build: &str| {
+            let own = dir.join(build).join(OPTIONS);
+            sync_options(&own, &shared, true, false).unwrap();
+            let mut opts = read_opts(&own).unwrap();
+            for (_, value) in opts.rows.iter_mut().filter(|(k, _)| k == "resourcePacks") {
+                let mut on: Vec<String> = serde_json::from_str(value).unwrap();
+                on.retain(|e| e.strip_prefix("file/").is_none_or(|n| dir.join(build).join("resourcepacks").join(n).exists()));
+                *value = serde_json::to_string(&on).unwrap();
+            }
+            std::fs::write(&own, encode_options(&opts)).unwrap();
+            sync_options(&own, &shared, false, false).unwrap();
+            std::fs::read_to_string(&own).unwrap()
+        };
+        for (build, want) in [("first", first), ("second", second), ("first", first), ("second", second), ("first", first)] {
+            let got = play(build);
+            assert!(got.contains(want), "{build}: {got}");
+            assert!(got.contains("fov:0.9"), "a plain setting still travels: {got}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A shared copy written before the fix still carries a list of another build.
+    #[test]
+    fn an_old_shared_pack_list_is_not_handed_out() {
+        let shared = rows(&[("fov", "0.5"), ("resourcePacks", "[]"), ("incompatibleResourcePacks", "[]")]);
+        assert_eq!(travelling(&shared, false), rows(&[("fov", "0.5")]));
+        assert_eq!(travelling(&shared, true), shared);
     }
 
     fn rows(pairs: &[(&str, &str)]) -> Vec<(String, String)> {

@@ -1,0 +1,47 @@
+/* ══ Содержимое страницы товара (шапка и сцена — src/stage/StagePage.tsx) ══
+   Галерея, коротко описание («Ещё» раскрывает), остальное — в свёрнутом «Подробнее». Рамок нет — только заливки. */
+
+.ci.ci-store { display: flex; flex-direction: column; gap: 16px; padding-bottom: 32px; }
+
+/* Действия в шапке страницы: одна большая кнопка, остальное спокойное и той же высоты. */
+.stage-page .ci-acts, .stage-page .ci-acts .mr-actions { display: flex; align-items: center; gap: 8px; }
+:root:root:root .stage-page .ci-acts .mr-actions > .btn { height: 60px; font-size: 16px; }
+:root:root:root .stage-page .ci-acts .mr-actions > .btn.primary { min-width: 210px; font-size: 22px; font-weight: 900; }
+:root:root:root .stage-page .ci-acts .mr-actions > .btn.primary svg { width: 22px; height: 22px; }
+/* Стрелка «в какую сборку» — часть кнопки, а не вторая такая же. */
+:root:root:root .stage-page .ci-acts .mr-actions > .btn.ii-arrow { min-width: 0; width: 46px; padding: 0; margin-inline-start: -6px; }
+:root:root .stage-page .ci-acts .mr-star { position: static; inset: auto; opacity: 1; visibility: visible; width: 60px; height: 60px; display: grid; place-items: center; transform: none; }
+@media (max-width: 1100px) {
+  :root:root:root .stage-page .ci-acts .mr-actions > .btn { height: 52px; font-size: 14px; padding: 0 12px; }
+  :root:root:root .stage-page .ci-acts .mr-actions > .btn.primary { min-width: 160px; font-size: 19px; }
+  :root:root:root .stage-page .ci-acts .mr-actions > .btn.ii-arrow { min-width: 0; width: 40px; }
+  :root:root .stage-page .ci-acts .mr-star { width: 52px; height: 52px; }
+}
+
+/* Описание: коротко, «Ещё» раскрывает целиком. Текст в разметке всегда полностью. */
+.ci-store-desc { position: relative; max-height: 220px; overflow: hidden; }
+.ci-store-desc.is-open { max-height: none; }
+.ci-store-desc:not(.is-open) { padding-bottom: 64px; }
+.btn.ci-store-more-btn { position: absolute; z-index: 2; left: 50%; bottom: 12px; transform: translateX(-50%); }
+
+.ci-store-details > summary { cursor: pointer; font: 750 15px/1.2 var(--m-font); color: var(--m-fg); list-style: none; display: flex; align-items: center; gap: 8px; }
+.ci-store-details > summary::-webkit-details-marker { display: none; }
+.ci-store-details > summary .icon { width: 12px; height: 12px; transition: transform 150ms ease; }
+.ci-store-details[open] > summary .icon { transform: rotate(180deg); }
+.ci-store-details-body { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+
+/* Сборка из каталога на общей странице: покупка и «Установить» в шапке, хостинг — первой строкой содержимого. */
+.stage-page .pp-acts, .stage-page .pp-acts > .pp-cta-wrap { display: flex; align-items: center; gap: 8px; width: auto; margin: 0; }
+:root:root:root .stage-page .pp-acts .btn { width: auto; height: 60px; min-width: 210px; padding: 0 22px 3px; font-size: 20px; }
+.stage-page .pp-acts .pp-skel-cta { width: 210px; height: 60px; }
+.pp-kin { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1100px) {
+  :root:root:root .stage-page .pp-acts .btn { height: 52px; min-width: 160px; padding: 0 16px 3px; font-size: 17px; }
+  .stage-page .pp-acts .pp-skel-cta { width: 160px; height: 52px; }
+}
+.stage-page .v8-head-line > span { display: inline-flex; flex: none; align-items: center; gap: 5px; }
+/* Узкое окно: лишние факты уходят на вторую строку, а она скрыта, — обрезанного слова не остаётся. */
+:root:root:root .stage-page:not(#bsModal) .v8-head-line { flex-wrap: wrap; height: 1.35em; overflow: hidden; }
+.stage-page .v8-head-line svg { width: 14px; height: 14px; flex: none; }
+/* Разделы страницы: открытый — на светлой плашке, цвет держим для главной кнопки. */
+:root:root .stage-page .ci-tabs .on { color: #fff; background: var(--m-surface-2); }

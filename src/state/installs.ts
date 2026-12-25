@@ -44,6 +44,7 @@ export function trackInstallFailure(key: string, err: unknown) {
     job: t.kind.slice(0, 24),
     build: buildTag(t.profile, t.catalogPack),
     pack: t.catalogPack,
+    item: t.item?.slice(0, 60),
   })
 }
 

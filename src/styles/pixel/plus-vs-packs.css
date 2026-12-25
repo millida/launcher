@@ -1,0 +1,51 @@
+/* «Рубины»: разово и с PLUS рядом (components/plus/PlusVsPacks). */
+.pvp { --a: #FFC531; --px-n: 10px; container-type: inline-size; position: relative; display: grid; grid-template-columns: minmax(130px, 180px) 34px minmax(0, 1fr) minmax(200px, 250px); align-items: stretch; margin-bottom: 12px; background: color-mix(in srgb, var(--a) 22%, #14161a); clip-path: var(--px-10); }
+.pvp > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--a); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.pvp-once { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 10px; background: color-mix(in srgb, #e2384a 34%, #14161a); }
+.pvp-once > small { font: 800 14px/1 var(--m-font); color: rgb(255 255 255 / .8); }
+.pvp-n { display: inline-flex; align-items: center; gap: 7px; }
+.pvp-n > b { font: 900 28px/1 var(--m-font); font-variant-numeric: tabular-nums; }
+.pvp-once > i { font: 900 19px/1 var(--m-font); font-style: normal; color: var(--m-accent); }
+.pvp-go { position: relative; display: grid; place-items: center; color: #fff; }
+.pvp-go::before { content: ''; position: absolute; inset: 0 50% 0 0; background: color-mix(in srgb, #e2384a 34%, #14161a); }
+.pvp-go > svg { position: relative; padding: 3px; background: #0b0d12; --px-n: 5px; clip-path: var(--px-5); }
+.pvp-plus { display: flex; flex-direction: column; justify-content: center; gap: 12px; min-width: 0; padding: 16px 12px 16px 14px; }
+.pvp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.pvp-head > b { font: 900 24px/1 var(--m-font); }
+.pvp-head > small { font: 800 14px/1.2 var(--m-font); color: color-mix(in srgb, var(--a) 60%, #fff); }
+.pvp-head > em { padding: 6px 10px; --px-n: 5px; clip-path: var(--px-5); background: var(--m-accent); color: #06200e; font: 900 15px/1 var(--m-font); font-style: normal; white-space: nowrap; }
+.pvp-plus > ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pvp-plus li { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 0 8px; min-width: 0; padding: 8px 10px; background: color-mix(in srgb, var(--a) 24%, #101214); --px-n: 5px; clip-path: var(--px-5); }
+.pvp-plus li > span { grid-row: 1 / 3; display: grid; place-items: center; width: 32px; height: 32px; }
+.pvp-plus li > b { align-self: end; font: 900 19px/1.05 var(--m-font); font-variant-numeric: tabular-nums; }
+.pvp-plus li > small { align-self: start; font: 700 12px/1.15 var(--m-font); color: rgb(255 255 255 / .78); }
+.pvp-buy { display: flex; flex-direction: column; justify-content: center; gap: 9px; padding: 14px 18px 14px 6px; }
+:root .pvp-buy .pv-main { width: 100%; height: 48px; min-height: 0; padding: 0 10px 4px; font-size: 17px; }
+.pvp-buy .pv-main b { white-space: nowrap; }
+.pvp-buy .pyp-row { gap: 3px 7px; flex-wrap: nowrap; }
+.pvp-buy .pyp-row > b { font-size: 26px; }
+.pvp-buy .pyp-row > i { font-size: 13px; }
+.pvp-buy .pyp-row > s { font-size: 15px; }
+.pvp-buy .pyp-row > em { font-size: 13px; padding: 4px 6px 5px; }
+@media (max-width: 1099px) {
+  .pvp { grid-template-columns: 118px 26px minmax(0, 1fr); }
+  .pvp-once { grid-row: 1 / 3; padding: 12px 6px; }
+  .pvp-go { grid-row: 1 / 3; }
+  .pvp-n > b { font-size: 22px; }
+  .pvp-once > i { font-size: 17px; }
+  .pvp-plus { gap: 9px; padding: 13px 14px 6px 10px; }
+  .pvp-head > b { font-size: 20px; }
+  .pvp-head > small { font-size: 12px; }
+  .pvp-head > em { padding: 5px 8px; font-size: 13px; }
+  .pvp-plus > ul { gap: 6px; }
+  .pvp-plus li { grid-template-columns: 26px minmax(0, 1fr); gap: 0 5px; padding: 6px; }
+  .pvp-plus li > span { width: 26px; height: 26px; }
+  .pvp-plus li > b { font-size: 16px; }
+  .pvp-plus li > small { font-size: 11px; }
+  .pvp-buy { grid-column: 3; flex-direction: row; align-items: center; padding: 4px 14px 13px 10px; }
+  :root .pvp-buy .pv-main { flex: 0 0 172px; width: 172px; height: 42px; font-size: 15px; }
+  .pvp-buy > .pyp { flex: 1; }
+  /* Окно выбора тарифа держит .pvp-buy узким (plus-v4.css): здесь цена и кнопка стоят в ряд, на 420 px кнопка ложилась на скидку. */
+  .pvp .pvp-buy { max-width: none; }
+  .pvp-buy .pyp-row > * { flex: none; white-space: nowrap; }
+}

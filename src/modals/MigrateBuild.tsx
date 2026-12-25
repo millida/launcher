@@ -1,4 +1,4 @@
-import { ModalX } from '../components/ModalX'
+import { Overlay } from '../components/v8/Overlay'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Select } from '../components/Select'
@@ -6,7 +6,6 @@ import { migrateProfile } from '../ipc/commands'
 import { keyMigrate } from '../lib/installKeys'
 import { useLoaderBlocks, type LoaderId } from '../lib/loaderSupport'
 import { BUILD_NAME_MAX } from '../lib/format'
-import { backdropClose } from '../lib/dismiss'
 import { runInstall } from '../state/installs'
 import { useMigrate } from '../state/migrate'
 import { useProfiles } from '../state/profiles'
@@ -92,15 +91,10 @@ export function MigrateBuildModal() {
     if (!started) setBusy(false)
   }
 
+  if (!modal.open) return null
   return (
-    <div
-      id="mgModal"
-      className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
-      {...backdropClose(close)}
-    >
-      <div className="modal mw-lg" style={{ maxHeight: '88%' }}>
-        <ModalX onClick={close} />
-        <h3>{t('Перенос сборки на другую версию')}</h3>
+    <Overlay center size={680} id="mgModal" title={t('Перенос сборки на другую версию')} onClose={close} onSubmit={() => !(loading || busy || !plan || blockOf(loader)) && start()}>
+      <div>
         <div className="sub">
           {t('Соберём копию «{name}» под другую версию Minecraft: миры, конфиги и настройки скопируем, а каждому моду подберём файл под новую версию. Исходная сборка останется как есть.', { name: profile ?? '' })}
         </div>
@@ -194,6 +188,6 @@ export function MigrateBuildModal() {
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

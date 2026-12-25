@@ -12,11 +12,28 @@ pub(crate) struct VersionDemand {
     pub on_file: String,
     pub on_id: String,
     pub on_title: String,
+    pub on_version: String,
     /// What is asked, in predicate syntax.
     pub range: String,
     /// The mod that asks.
     pub by_file: String,
     pub by_title: String,
+}
+
+impl VersionDemand {
+    /// What the player is told when no file meets the demand. The mod is there, so the window must not
+    /// say that it is missing.
+    pub(super) fn problem(&self) -> ModProblem {
+        ModProblem {
+            kind: "wrong_dep",
+            file: self.by_file.clone(),
+            title: self.by_title.clone(),
+            need: self.on_id.clone(),
+            dep: self.on_title.clone(),
+            have: self.on_version.clone(),
+            range: self.range.split_whitespace().map(|c| c.trim_end_matches(".+")).collect::<Vec<_>>().join(" "),
+        }
+    }
 }
 
 /// The enabled mods of the build whose version another enabled mod refuses. A requirement the range
@@ -32,6 +49,7 @@ pub(crate) fn unmet_launch_demands(locals: &[LocalMeta], runs: &[String]) -> Vec
                     on_file: on.file_name.clone(),
                     on_id: on.mod_id.clone(),
                     on_title: shown_title(on),
+                    on_version: on.version.clone(),
                     range: rule.range.clone(),
                     by_file: by.file_name.clone(),
                     by_title: shown_title(by),
@@ -40,6 +58,66 @@ pub(crate) fn unmet_launch_demands(locals: &[LocalMeta], runs: &[String]) -> Vec
         }
     }
     out
+}
+
+/// What broke older versions of a mod without a word in any jar.
+enum Breaker {
+    /// The loader, from this build of it on.
+    Loader(&'static str),
+    /// Another mod of the build, from this version of it on.
+    Mod(&'static str, &'static str),
+}
+
+/// A pair no jar declares: found in crashes and proved by the bytecode of both sides.
+struct KnownBreak {
+    mc: &'static str,
+    loader: &'static str,
+    by: Breaker,
+    id: &'static str,
+    /// The versions that work with it.
+    range: &'static str,
+}
+
+const KNOWN_BREAKS: [KnownBreak; 3] = [
+    // The mod is woven into GameData.postRegisterEvents at a call Forge changed in 47.4.28; its own
+    // 1.1.25a is the first to know both («Critical injection failure: Callback method
+    // postRegisterEvents», 228 computers in two weeks of December 2026).
+    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Loader("47.4.28"), id: "supermartijn642corelib", range: ">=1.1.26" },
+    // More Culling 1.8.2 is the newest release and Sodium 0.9.4 (08.12.2026) moved the method it calls
+    // (MutableQuadViewWrapper.getWrapper): the game dies while it draws the menu. 44 of 1,000 launches of
+    // 26.2 Fabric, 2,253 installs in two weeks. The betas from 1.8.3 on know the new Sodium.
+    KnownBreak { mc: "26.2", loader: "fabric", by: Breaker::Mod("sodium", "0.9.4-beta.1"), id: "moreculling", range: ">=1.8.3" },
+    KnownBreak { mc: "26.3", loader: "fabric", by: Breaker::Mod("sodium", "0.9.3"), id: "moreculling", range: ">=1.9.2" },
+];
+
+/// The mods of the build its loader or another of its mods is known to break. A build with no pinned
+/// loader runs the newest one.
+pub(crate) fn known_break_demands(mc: &str, loader: &str, pinned: Option<&str>, locals: &[LocalMeta]) -> Vec<VersionDemand> {
+    let since = |have: &str, first: &str| version_satisfies(have, &format!(">={first}"));
+    KNOWN_BREAKS
+        .iter()
+        .filter(|k| k.mc == mc && k.loader == loader)
+        .filter_map(|k| {
+            let (by_file, by_title) = match k.by {
+                Breaker::Loader(first) => pinned.is_none_or(|v| since(v, first)).then(|| (String::new(), "Forge".to_string()))?,
+                Breaker::Mod(id, first) => {
+                    let by = locals.iter().find(|m| m.mod_id == id && since(&m.version, first))?;
+                    (by.file_name.clone(), shown_title(by))
+                }
+            };
+            let on = locals.iter().find(|m| m.mod_id == k.id)?;
+            let readable = on.version.starts_with(|c: char| c.is_ascii_digit());
+            (readable && !version_satisfies(&on.version, k.range)).then(|| VersionDemand {
+                on_file: on.file_name.clone(),
+                on_id: on.mod_id.clone(),
+                on_title: shown_title(on),
+                on_version: on.version.clone(),
+                range: k.range.to_string(),
+                by_file,
+                by_title,
+            })
+        })
+        .collect()
 }
 
 /// What the enabled mods together ask of the version of `id`, as one predicate (`*` when nothing).
@@ -59,8 +137,10 @@ pub(crate) fn demanded_range(locals: &[LocalMeta], runs: &[String], id: &str) ->
 }
 
 /// One thing the launch did about a dependency, as telemetry sends it: `result` is installed,
-/// refitted, not_found, error (the network or the catalogue failed) or timeout (the stage ran out
-/// of time); `source` is slug_table, modrinth, modrinth_search or curseforge.
+/// enabled (it lay switched off), refitted, not_found, error (the network or the catalogue failed),
+/// timeout (the stage ran out of time), present (on in the build under another id) or kept_off (the
+/// player left it off); `source` is slug_table, modrinth, modrinth_search, curseforge, switched_off
+/// or player.
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DepStep {
     pub id: String,
@@ -188,6 +268,46 @@ async fn pick_launch_dep_from(ctx: &Ctx, id: &str, range: &str) -> Result<(Pick,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mod_the_loader_is_known_to_break_is_moved() {
+        // (game, loader, pinned build, version of the mod, moved, why)
+        type Case<'a> = (&'a str, &'a str, Option<&'a str>, &'a str, bool, &'a str);
+        let cases: [Case; 7] = [
+            ("1.20.1", "forge", Some("47.4.28"), "1.1.20", true, "dragon-ring"),
+            ("1.20.1", "forge", None, "1.1.17", true, "nothing pinned: the newest Forge"),
+            ("1.20.1", "forge", Some("47.4.27"), "1.1.20", false, "the Forge it was made for"),
+            ("1.20.1", "forge", Some("47.10.0"), "1.1.20", true, "numbers, not letters"),
+            ("1.20.1", "forge", Some("47.4.28"), "1.1.28", false, "already fits"),
+            ("1.20.1", "neoforge", Some("47.1.106"), "1.1.20", false, "another loader"),
+            ("1.19.2", "forge", None, "1.1.20", false, "another game"),
+        ];
+        for (mc, loader, pinned, version, moved, why) in cases {
+            let mods = [LocalMeta { file_name: "corelib.jar".into(), mod_id: "supermartijn642corelib".into(), version: version.into(), ..Default::default() }];
+            assert_eq!(!known_break_demands(mc, loader, pinned, &mods).is_empty(), moved, "{why}");
+        }
+    }
+    #[test]
+    fn a_mod_another_one_has_left_behind_is_moved_before_the_start() {
+        let build = |sodium: &str, culling: &str| {
+            [("sodium", sodium), ("moreculling", culling)].map(|(id, version)| LocalMeta { file_name: format!("{id}.jar"), mod_id: id.into(), title: id.into(), version: version.into(), ..Default::default() })
+        };
+        for (mc, sodium, culling, moved, why) in [
+            ("26.2", "0.9.4+mc26.2", "1.8.2", true, "both newest releases on Modrinth, and the menu never opens"),
+            ("26.2", "0.9.4-beta.1+mc26.2", "1.8.1", true, "the change came with the beta"),
+            ("26.2", "0.9.2+mc26.2", "1.8.2", false, "the pair that worked until December"),
+            ("26.2", "0.9.4+mc26.2", "1.8.4", false, "already fits"),
+            ("26.3", "0.9.4+mc26.3", "1.9.1", true, "the same change a version later"),
+            ("26.3", "0.9.4+mc26.3", "1.9.2", false, "knows it"),
+            ("1.21.11", "0.9.4+mc1.21.11", "1.6.0", false, "nothing known there"),
+        ] {
+            let got = known_break_demands(mc, "fabric", None, &build(sodium, culling));
+            assert_eq!(!got.is_empty(), moved, "{why}");
+            assert!(got.iter().all(|d| d.on_id == "moreculling" && d.by_file == "sodium.jar"), "Sodium stays, the add-on moves: {why}");
+        }
+        assert!(known_break_demands("26.2", "fabric", None, &build("0.9.4+mc26.2", "1.8.2")[1..]).is_empty(), "without Sodium there is nothing to break");
+    }
+
     use crate::engine::content::localmeta::{BreakRule, LoaderRelations};
 
     fn jar(file: &str, id: &str, version: &str, asks: &[(&str, &str)]) -> LocalMeta {
@@ -220,6 +340,27 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].on_file, "sodium.jar");
         assert_eq!(got[0].range, ">=0.9.4");
+        let told = LaunchDeps { stuck: got, ..Default::default() }.problems();
+        assert_eq!(told.len(), 1);
+        assert_eq!((told[0].kind, told[0].file.as_str(), told[0].dep.as_str()), ("wrong_dep", "reese.jar", "sodium"), "Sodium is in the build: the window says which version is asked");
+        assert_eq!((told[0].have.as_str(), told[0].range.as_str()), ("0.9.3+mc26.3", ">=0.9.4"));
+    }
+
+    /// Sophisticated Backpacks 3.26 with Core 0.6 stood on the error screen of Forge (live check, 24.12.2026):
+    /// the bound it writes was taken for one nobody can judge.
+    #[test]
+    fn a_lower_bound_with_a_plus_is_judged_like_the_version_before_it() {
+        let runs = ["fabric".to_string()];
+        let with = |core: &str| [jar("core.jar", "sophisticatedcore", core, &[]), jar("packs.jar", "sophisticatedbackpacks", "3.26.27.2293", &[("sophisticatedcore", ">=1.5.45.+")])];
+        let got = unmet_launch_demands(&with("0.6.27.687"), &runs);
+        assert_eq!(got.iter().map(|d| d.on_file.as_str()).collect::<Vec<_>>(), ["core.jar"]);
+        assert_eq!(LaunchDeps { stuck: got, ..Default::default() }.problems()[0].range, ">=1.5.45", "the player reads a version, not a pattern");
+        assert!(unmet_launch_demands(&with("1.5.45.2100"), &runs).is_empty());
+        assert!(unmet_launch_demands(&with("1.5.50.2543"), &runs).is_empty());
+        assert_eq!(demanded_range(&with("1.0"), &runs, "sophisticatedcore"), ">=1.5.45.+", "a missing Core is picked inside it too");
+        for unclear in ["<1.6.+", "=1.5.+", ">=1.5.x", "1.5.+"] {
+            assert!(!exact_range(unclear), "{unclear}: nobody promised what it means");
+        }
     }
 
     #[test]

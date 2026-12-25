@@ -26,6 +26,17 @@ test('новая сцена лобби сразу надевает прошлы�
   for (const [needle, why] of rules) at(needle, why)
 })
 
+test('образ лобби перечитывается, когда вернулась сеть, без ухода на другую вкладку', () => {
+  const rules: [string, string][] = [
+    ["window.addEventListener('online', retry)", 'после запуска без сети модель возвращалась только после ухода из лобби и возврата'],
+    ['if (live) retry()', 'сеть на ПК бывает поднята, а служба недоступна: второй сигнал — живое соединение realtime'],
+    ['readMissed.current = true', 'повторяется только сорванное чтение, иначе каждое переподключение читало бы образ заново'],
+    ['lookVer, netBack])', 'эффект чтения образа должен перезапускаться по сигналу возврата сети'],
+    ['lookAfterFailedRead(cur, l, lastLook)', 'сорванное чтение не подменяет сохранённый скин заглушкой по нику (lib/lobbyLook)'],
+  ]
+  for (const [needle, why] of rules) at(needle, why)
+})
+
 test('грань головы не зеркалит световую панель добела', () => {
   for (const name of ['SKIN_ROUGHNESS_INNER', 'SKIN_ROUGHNESS_OUTER']) {
     const found = new RegExp('const ' + name + ' = ([0-9.]+);').exec(visuals)

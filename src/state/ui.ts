@@ -1,9 +1,9 @@
-import { startTransition } from 'react'
-import { screenReady } from '../lib/screenReady'
 import { create } from 'zustand'
 import { playSound } from '../lib/sound'
+import { playUiSound } from '../lib/uiSound'
 import { TOAST_TEXT_MAX, clipText } from '../lib/format'
 import { screenClicked } from '../lib/screenOpen'
+import { bus } from '../motion/bus'
 import { tx } from '../i18n'
 import type { SoundEvent } from '../lib/sound'
 
@@ -50,6 +50,8 @@ export interface PrelaunchState {
   pct: number
   mode: 'launch' | 'repair'
   label?: string | null
+  /** Этап ядра как пришёл (files, java, assets, mod, content, launch, pack): экран загрузки светит нужный из четырёх. */
+  raw?: string
   /** Игра запущена, ждём её окно: сборка, кнопка карточки — «Остановить». */
   waiting?: string
 }
@@ -66,8 +68,6 @@ export interface ToastAction {
 interface UiState {
   logged: boolean
   screen: ScreenId
-  /** Переход на экран идёт в фоне (код экрана загружен, он ещё рисуется): старый экран притушен. */
-  navPending: boolean
   toastMsg: string
   toastKind: ToastKind
   toastShow: boolean
@@ -114,7 +114,6 @@ const closeTimers: Partial<Record<ModalId, ReturnType<typeof setTimeout>>> = {}
 export const useUi = create<UiState>((set, get) => ({
   logged: hasStoredMillidaAccount(),
   screen: 'play',
-  navPending: false,
   toastMsg: 'Скопировано',
   toastKind: 'ok',
   toastShow: false,
@@ -138,14 +137,17 @@ export const useUi = create<UiState>((set, get) => ({
   },
   prelaunch: { open: false, sub: 'Fabulously Optimized · Fabric', stage: 0, msg: null, pct: 0, mode: 'launch' },
   setLogged: (v) => set({ logged: v }),
-  // Код экрана уже в памяти: рисуем его переходом (старый экран остаётся, пока новый не готов, и
-  // притушен — нажатие видно сразу). Кода ещё нет — переключаем сразу: вместо пустого ожидания
-  // человек видит скелетон, пока чанк грузится.
+  // Меню и шапка меняются сразу; сам экран рисует переходом App (motion/useShown), старый в это время уходит.
   setScreen: (s) => {
+    // Отдельного гардероба нет (владелец 18.12.2026): «Скины/Гардероб» — блок скинов внутри магазина.
+    if (s === 'skins') {
+      void import('../lib/openShopAt').then((m) => m.openShopAt('shop-skins'))
+      return
+    }
+    if (s !== get().screen) playUiSound('nav')
     screenClicked(s, get().screen)
-    if (!screenReady(s)) return set({ screen: s, navPending: false })
-    set({ navPending: true })
-    startTransition(() => set({ screen: s, navPending: false }))
+    bus.leave?.(s, get().screen)
+    set({ screen: s })
   },
   showToast: (msg, kind, sound, action, ms) => {
     const k = kind || (ERROR_RE.test(msg) ? 'error' : 'ok')
@@ -176,7 +178,7 @@ export const useUi = create<UiState>((set, get) => ({
   closeModal: (id) => {
     const cur = get().modals[id]
     if (!cur.open || (!cur.vis && closeTimers[id])) return
-    playSound('close')
+    playUiSound('back')
     set({ modals: { ...get().modals, [id]: { open: true, vis: false } } })
     clearTimeout(closeTimers[id])
     closeTimers[id] = setTimeout(() => {

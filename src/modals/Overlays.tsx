@@ -1,4 +1,4 @@
-import { ModalX } from '../components/ModalX'
+import { Overlay } from '../components/v8/Overlay'
 import { convertFileSrc, installModpackVersion, openScreenshots, updateModpack } from '../ipc/commands'
 import { keyMrModpack } from '../lib/installKeys'
 import { runInstall } from '../state/installs'
@@ -8,7 +8,6 @@ import { useScreens } from '../state/screens'
 import { useModpackVersions } from '../state/modpack'
 import { useProfiles } from '../state/profiles'
 import { openImage } from '../components/lightboxStore'
-import { backdropClose } from '../lib/dismiss'
 import { tx, useT } from '../i18n'
 
 export function ScreenshotsOverlay() {
@@ -18,13 +17,8 @@ export function ScreenshotsOverlay() {
   if (!modal.open) return null
   const close = () => closeModal('shotOverlay')
   return (
-      <div
-        id="shotOverlay"
-        className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
-        {...backdropClose(close)}
-      >
-        <div className="modal mw-xl" style={{ maxHeight: '88%' }}>
-          <ModalX onClick={close} />
+      <Overlay center id="shotOverlay" size={760} backdrop onClose={close}>
+        <div>
           <h3>{t('Скриншоты · {n}', { n: paths.length })}</h3>
           <div
             style={{
@@ -62,7 +56,7 @@ export function ScreenshotsOverlay() {
             </button>
           </div>
         </div>
-      </div>
+      </Overlay>
   )
 }
 
@@ -74,13 +68,8 @@ export function ModpackVersionsOverlay() {
   if (!modal.open) return null
   const close = () => closeModal('mpOverlay')
   return (
-    <div
-      id="mpOverlay"
-      className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
-      {...backdropClose(close)}
-    >
-      <div className="modal mw-lg" style={{ maxHeight: '88%' }}>
-        <ModalX onClick={close} />
+    <Overlay center id="mpOverlay" size={640} backdrop onClose={close}>
+      <div>
         <h3>{install ? t('Установить «{name}»', { name: title }) : t('Версии сборки')}</h3>
         <div className="sub">
           {install
@@ -167,6 +156,6 @@ export function ModpackVersionsOverlay() {
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

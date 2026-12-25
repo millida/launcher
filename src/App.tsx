@@ -1,10 +1,13 @@
 import { Suspense, lazy, useEffect } from 'react'
+import { Keep } from './motion/Keep'
+import { useShown } from './motion/useShown'
 import { bisectTakesCrash } from './state/bisect'
 import { SvgSprite } from './components/SvgSprite'
 import { Titlebar } from './components/Titlebar'
 import { HubTopTabs, Sidebar } from './components/Sidebar'
 import { useLayout } from './state/layout'
 import type { ScreenId } from './state/ui'
+import { openShopAt } from './lib/openShopAt'
 import { LaunchToast, Toast } from './components/Toast'
 import { initChatScreen } from './state/chatScreen'
 // Screens are mounted only while open, and their chunks are prewarmed after boot
@@ -46,6 +49,7 @@ import {
   BuildPicker,
   VisualsPicker,
   BuyModal,
+  RubyTopupModal,
   CallPanel,
   CommandPalette,
   ConfirmModal,
@@ -54,6 +58,7 @@ import {
   ImageLightbox,
   DepPlanModal,
   ServerModsModal,
+  ProfileHost,
   ImportModal,
   Login,
   MigrateBuildModal,
@@ -66,14 +71,15 @@ import {
   PixelTip,
   PlayhubBar,
   RewardHost,
+  FirstStepsBack,
   GiftOpenHost,
+  GameChestHost,
   GiftForHost,
   RoomModals,
   ScreenshotsOverlay,
   ServerDetail,
   Tour,
   LagCard,
-  OgonekSkate,
   LobbyKeeper,
   McNewsModal,
   WallpaperLibrary,
@@ -104,8 +110,8 @@ import { refreshGameNick } from './state/gameNick'
 import { warmHeads } from './lib/heads'
 import { Guard } from './components/Guard'
 import { useUi, closeModal, setScreen as gotoScreen, showToast } from './state/ui'
-import { openBuildSettings } from './state/instance'
-import { modalToClose, openLayers } from './lib/escClose'
+import { modalToClose, openLayers, overlayOpen } from './lib/escClose'
+import { useTopBar } from './state/topbar'
 import { installModalFocus } from './lib/modalFocus'
 import { useWallpaper } from './state/wallpaper'
 import { loadLiveRating } from './state/servers'
@@ -249,6 +255,7 @@ import { claimJoin, watchJoinClaims } from './lib/joinClaim'
 import { quickJoin } from './lib/joinServer'
 import { findProfile, refreshProfiles } from './state/profiles'
 import { gameCrashData, heapFacts } from './lib/crashEvent'
+import { buildTag } from './lib/telemetryPrivacy'
 import { initMusic, startMusicAfterLogin, stopMusicNow } from './state/music'
 import { initSounds, playSound } from './lib/sound'
 import { initUiTracking } from './lib/uiTrack'
@@ -265,9 +272,9 @@ import { useMods } from './state/mods'
 import { refreshMsAccounts } from './state/msLogin'
 import { enterApp, noAccountReason, showLogin } from './lib/session'
 import { initSecrets, refreshSessionState, type SessionCheck } from './lib/secure'
-import { listenBuildHealed, listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenOwnModOff, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
+import { listenBuildHealed, listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
 import { useCrash } from './state/crash'
-import { fixMark, forgetCrash, rememberCrash } from './lib/repair'
+import { fixMark, forgetCrash, rememberCrash } from './lib/crashMemory'
 import { exitToastWithFps } from './lib/gfxFpsToast'
 import { sendCompatSignal } from './lib/compatSignal'
 import { syncRunningGame, useGame } from './state/game'
@@ -279,12 +286,13 @@ import { hideBoot } from './lib/boot'
 import { frontendReady } from './ipc/commands'
 import { initTelemetry, track, trackAppExit } from './lib/telemetry'
 import { screenPainted } from './lib/screenOpen'
-import { reportWebviewFailure, setLauncherIdleMemory, watchHeap, watchWebviewContext } from './lib/webviewHealth'
+import { reportWebviewFailure, setLauncherIdleMemory, watchWebviewContext } from './lib/webviewHealth'
 import { onRenderGate, renderLive } from './lib/renderGate'
 import { currentDeviceTier } from './lib/deviceTier'
 import { liteOn } from './lib/liteMode'
-import { flushPrefs, hydratePrefs } from './lib/prefs'
+import { flushPrefs, hydratePrefs, readPref } from './lib/prefs'
 const checkOfflineEntry = () => import('./lib/offlineEntry').then((m) => m.checkOfflineEntry())
+const launchedModsSet = (profile: string) => import('./lib/modsSet').then((m) => m.launchedSet(profile)).catch(() => '')
 
 /// The window may be unloaded and rebuilt while the game runs (lib/window.ts): the
 /// start time has to outlive the page for the exit's duration and «calm» check.
@@ -323,7 +331,6 @@ const installUpdateOnExit = () => (updater ? updater.installUpdateOnExit() : Pro
 import { pickReplies, replyText } from './lib/bugReplies'
 import { BootUpdate } from './components/BootUpdate'
 import { Welcome } from './components/Welcome'
-import { useSlidingSegs } from './lib/slidingSegs'
 import { adoptRunningGame, beatAfterReconnect, gameSession, gameWindowNever, gameWindowShown, heartbeat, launchInProgress, ramMbFor, reconcileGameSession, setGameSession, updateSessionServer } from './lib/launch'
 import { POLL_BASE_MS, pollIntervalFrom } from './lib/pollPace'
 import { retryAfterFrom } from './lib/net/backoff'
@@ -354,6 +361,7 @@ import { SESSION_EXPIRED_EVENT, api, hasMillidaAccount } from './lib/api'
 import { hasTauri, tauri } from './ipc/tauri'
 import type { UnlistenFn } from './ipc/tauri'
 import { syncLocaleFromPrefs, t, useT } from './i18n'
+import { awakeInterval } from './lib/renderGate'
 
 function joinAction(f: Friend): (() => void) | undefined {
   const addr = f.serverIp || ''
@@ -418,11 +426,12 @@ function ScreenOpenProbe({ screen }: { screen: ScreenId }) {
   return null
 }
 
+/** Экран ещё грузится: ряд плиток под верхней строкой, а не полоски поверх кнопки «назад». */
 function ScreenSkeleton() {
   return (
-    <div aria-hidden="true" style={{ display: 'grid', gap: 12, padding: '24px 28px' }}>
-      {[0, 1, 2, 3, 4].map((i) => (
-        <span key={i} className="skel skel-line" style={{ width: 280 + ((i * 61) % 240) + 'px', maxWidth: '100%', height: 18 }} />
+    <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, padding: '80px 16px 0' }}>
+      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+        <span key={i} className="skel" style={{ height: 180, borderRadius: 0, clipPath: 'var(--px-10)', ['--px-n' as string]: '10px' }} />
       ))}
     </div>
   )
@@ -431,14 +440,12 @@ function ScreenSkeleton() {
 export function App() {
   // Subscribes the shell to language changes; long-lived effects below read the global t, not a captured one.
   useT()
-  useSlidingSegs()
   const classic = useLayout((st) => st.layout === 'classic')
   // Subscribe field by field: subscribing to the whole store re-rendered the active
   // screen on every toast, animation frame and install progress event.
   const logged = useUi((s) => s.logged)
-  const screen = useUi((s) => s.screen)
-  const navPending = useUi((s) => s.navPending)
   const setScreen = useUi((s) => s.setScreen)
+  const shown = useShown()
   const instanceMounted = useUi((s) => s.modals.bsModal.open || s.modals.bsModal.vis)
   const projectMounted = useEverTrue(useUi((s) => s.modals.pjModal.open || s.modals.pjModal.vis))
   const newBuildMounted = useEverTrue(useUi((s) => s.modals.nbModal.open || s.modals.nbModal.vis))
@@ -612,7 +619,7 @@ export function App() {
       void windowReopened()
         .then((again) => initTelemetry(performance.now(), again))
         .then(reportWebviewFailure)
-      watchHeap()
+      void import('./lib/heapWatch').then((m) => m.watchHeap(readPref('m-beta', '') === '1')).catch(() => {})
     })
     return () => {
             stopRelay()
@@ -699,19 +706,18 @@ export function App() {
 
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
-    let unlistenOwnMod: UnlistenFn | null = null
     void listenLaunchWarning((msg) => showToast(msg, 'error')).then((u) => {
       unlisten = u
     })
-    void listenOwnModOff((n) =>
-      showToast(n.message, 'error', undefined, { label: t('Вернуть мод'), run: () => openBuildSettings(n.profile, 'content') }),
-    ).then((u) => {
-      unlistenOwnMod = u
-    })
     return () => {
       if (unlisten) unlisten()
-      if (unlistenOwnMod) unlistenOwnMod()
     }
+  }, [])
+
+  // Мод Millida выключен или проверялся: всё об этом — отдельным чанком.
+  useEffect(() => {
+    const stop = import('./lib/ownModNotices').then((m) => m.watchOwnMod())
+    return () => void stop.then((off) => off())
   }, [])
 
   useEffect(() => startAccountsBridge(), [])
@@ -731,7 +737,7 @@ export function App() {
     })
     // Что этап deps сделал с каждой зависимостью: по этому видно, помогает ли он (content_install, stage=deps).
     void listenDepSteps((steps) => {
-      for (const s of steps) track('content_install', { stage: 'deps', id: s.id, result: s.result, source: s.source }, { durationMs: s.ms, ok: s.result === 'installed' || s.result === 'refitted' })
+      for (const s of steps) track('content_install', { stage: 'deps', id: s.id, result: s.result, source: s.source }, { durationMs: s.ms, ok: ['installed', 'enabled', 'refitted'].includes(s.result) })
     }).then((u) => {
       unlistenDeps = u
     })
@@ -771,12 +777,12 @@ export function App() {
     // The backend keeps a friend online for 60s after the last beat, so beating
     // faster than 45s is pointless; hidden windows only slow down, never stop.
     let lastBeat = 0
-    const beat = setInterval(() => {
+    const beat = awakeInterval(() => {
       const quiet = document.hidden && !gameSession()
       if (Date.now() - lastBeat < (quiet ? 55000 : 45000)) return
       lastBeat = Date.now()
       void reconcileGameSession().then(() => heartbeat('lobby'))
-    }, 15000)
+    }, 15000, 28000)
     const t0 = setTimeout(() => heartbeat('lobby'), 1500)
     let settledBeat: ReturnType<typeof setTimeout> | undefined
     const offSettled = onRealtimeSettled(() => {
@@ -839,7 +845,12 @@ export function App() {
       // а починка перед ним засчитывается.
       const calm = !!gameStartedAt && Date.now() - gameStartedAt > 180_000
       const fixed = fixMark(profile, calm)
-      track('game_exit', fixed ? { fix: fixed } : {}, { durationMs: gameStartedAt ? Date.now() - gameStartedAt : undefined })
+      const played = gameStartedAt ? Date.now() - gameStartedAt : undefined
+      // Сборка в событии: по ней видно, играют ли в неё после вылета.
+      void Promise.all([loadProfileSettings(profile).catch(() => null), launchedModsSet(profile)]).then(([s, set]) => {
+        const build = buildTag(profile, s?.catalogPackSlug || null)
+        track('game_exit', { ...(fixed ? { fix: fixed } : {}), ...(build ? { build } : {}), ...(set ? { set } : {}) }, { durationMs: played })
+      })
       if (calm) {
         forgetCrash(profile, gameStartedAt)
         void import('./lib/crashGuardPlan').then((m) => m.clearGuard(profile))
@@ -886,16 +897,15 @@ export function App() {
       void Promise.all([
         crashed ? loadProfileSettings(crashed).catch(() => null) : Promise.resolve(null),
         crashed ? heapFacts(crashed) : Promise.resolve({}),
-      ]).then(([s, heap]) => {
+        launchedModsSet(crashed),
+      ]).then(([s, heap, set]) => {
         const fixed = crashed ? fixMark(crashed, true) : undefined
-        track('game_crash', { ...gameCrashData(info, prof, s, crashed ? [[crashed, '<build>'], [effectiveNick(), '<nick>']] : []), ...heap, ...(fixed ? { fix: fixed } : {}) }, {
+        track('game_crash', { ...gameCrashData(info, prof, s, crashed ? [[crashed, '<build>'], [effectiveNick(), '<nick>']] : []), ...heap, ...(set ? { set } : {}), ...(fixed ? { fix: fixed } : {}) }, {
           ok: false,
         })
       })
       // Вылет на проверке поиска виновника — ответ мастеру, а не окно вылета и не авто-починка.
       if (bisectTakesCrash(info?.profile ?? '')) return
-      // Игру закрыли снаружи (окно, диспетчер задач): ошибки нет, экран вылета не нужен; событие уже ушло в статистику.
-      if (info?.kind === 'closed_outside') return
       // Известную причину чиним сами и запускаем снова, один раз; повтор той же причины и неизвестную — окну вылета.
       const startedAt = lastGameStartAt
       if (info?.profile)
@@ -1173,15 +1183,13 @@ export function App() {
     const timer = setTimeout(() => {
       if (!hasMillidaAccount()) return
       void import('./lib/plusRenew')
-        .then(({ fetchRenewOffer, renewFromWallet }) => fetchRenewOffer().then((o) => ({ o, renewFromWallet })))
-        .then(({ o, renewFromWallet }) => {
-          if (off || !o) return
-          showToast(t('PLUS не продлён. Продлить с баланса за {sum} ₽?', { sum: Math.round(o.priceKopecks / 100).toLocaleString('ru-RU') }), 'ok', undefined, {
+        .then(({ fetchRenewOffer }) => fetchRenewOffer())
+        .then((offer) => {
+          if (off || !offer || (offer.tier !== 'PLUS' && offer.tier !== 'DIAMOND')) return
+          const plan = offer.tier
+          showToast(t('Подписка') + ' ' + plan, 'ok', undefined, {
             label: t('Продлить с баланса'),
-            run: () =>
-              void renewFromWallet()
-                .then(() => showToast(t('PLUS продлён'), 'ok'))
-                .catch(() => showToast(t('Не удалось продлить'), 'error')),
+            run: () => void import('./state/plusFlow').then((m) => m.showPlus(plan, 'wallet')),
           })
         })
         .catch(() => {})
@@ -1193,15 +1201,30 @@ export function App() {
   }, [logged])
 
   useEffect(() => {
+    // Окно со своим Esc закрывается раньше, чем очередь дойдёт до нас: было ли оно, запоминаем в начале нажатия.
+    let covered = false
+    const before = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') covered = overlayOpen()
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const id = modalToClose(openLayers())
       if (id) closeModal(id)
       useWallpaper.getState().setPopOpen(false)
+      // Esc в разделе без открытого окна — назад в лобби (владелец 17.12.2026); в поле ввода Esc остаётся полю.
+      const el = document.activeElement
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable)
+      if (id || covered || typing || useUi.getState().screen === 'play') return
+      // Открыт раздел внутри экрана — Esc делает то же, что стрелка наверху: на шаг назад, а не сразу в лобби.
+      const up = useTopBar.getState().back
+      if (up) up()
+      else gotoScreen('play')
     }
+    window.addEventListener('keydown', before, true)
     document.addEventListener('keydown', onKey)
     const offFocus = installModalFocus()
     return () => {
+      window.removeEventListener('keydown', before, true)
       document.removeEventListener('keydown', onKey)
       offFocus()
     }
@@ -1212,19 +1235,21 @@ export function App() {
       <SvgSprite />
       <BootUpdate />
       <Welcome />
-      <div className="window" id="win">
+      <div className="window" id="win" data-at={shown}>
         <Titlebar />
         <ResizeEdges />
         <UpdateBanner />
 
         <Login on={!logged} />
 
-        <div className="app" id="scr-app" style={{ display: logged ? 'flex' : 'none' }}>
+        <div className="app" id="scr-app" data-screen={shown} style={{ display: logged ? 'flex' : 'none' }}>
           {(() => {
             const onNav = (s: ScreenId) => {
               if (s === 'hosting') track('hosting_open', {})
               if (s === 'servers') track('rating_open', {})
               if (s === 'mods') useMods.getState().scopeTo(null)
+              // Пункт «Скины»/«Гардероб» ведёт в блок скинов внутри магазина (приказ владельца 18.12.2026).
+              if (s === 'skins') return openShopAt('shop-skins')
               setScreen(s)
               const c = document.querySelector('.content')
               if (c) c.scrollTop = 0
@@ -1237,9 +1262,9 @@ export function App() {
               <Sidebar onNav={onNav} />
             )
           })()}
-          <main className={'content' + (navPending ? ' nav-pending' : '')}>
+          <main className="content">
             {/* Классика: шапки с вкладками нет — переключатель «Мои сборки / Каталог» над экраном. */}
-            {classic && screen === 'playhub' ? (
+            {classic && shown === 'playhub' ? (
               <div className="cl-hubbar">
                 <HubTopTabs libLabel={t('Мои сборки')} />
                 <span className="cl-hubbar-act">
@@ -1250,73 +1275,74 @@ export function App() {
             {/* Navigation runs in a transition, so the fallback only ever shows on
                 the very first render. */}
             <Suspense fallback={<ScreenSkeleton />}>
-              <ScreenOpenProbe screen={screen} />
-              {screen === 'play' && (
+              <ScreenOpenProbe screen={shown} />
+              {/* Лобби и «Сборки» после первого захода не снимаются, а прячутся: возврат к ним не рисует экран заново. */}
+              <Keep on={shown === 'play'}>
                 <Guard what="Лобби">
                   {classic ? <ClassicHome on /> : <Play on />}
                 </Guard>
-              )}
-              {screen === 'premium' && (
+              </Keep>
+              {shown === 'premium' && (
                 <Guard what="PLUS">
                   <Premium on />
                 </Guard>
               )}
-              {screen === 'plus' && (
+              {shown === 'plus' && (
                 <Guard what="PLUS">
                   <Plus on />
                 </Guard>
               )}
-              {screen === 'builds' && (
+              {shown === 'builds' && (
                 <Guard what="Сборки">
                   <Builds on />
                 </Guard>
               )}
-              {screen === 'servers' && (
+              {shown === 'servers' && (
                 <Guard what="Серверы">
                   <Servers on />
                 </Guard>
               )}
-              {screen === 'mods' && (
+              {shown === 'mods' && (
                 <Guard what="Каталог">
                   <Mods on />
                 </Guard>
               )}
-              {screen === 'skins' && (
+              {shown === 'skins' && (
                 <Guard what="Экран скинов">
                   <Skins on />
                 </Guard>
               )}
-              {screen === 'rubies' && (
+              {shown === 'rubies' && (
                 <Guard what="Магазин">
                   <Rubies on />
                 </Guard>
               )}
-              {screen === 'friends' && (
+              {shown === 'friends' && (
                 <Guard what="Друзья">
                   <Friends on />
                 </Guard>
               )}
-              {screen === 'top' && (
+              {shown === 'top' && (
                 <Guard what="Топ">
                   <Top on />
                 </Guard>
               )}
-              {screen === 'chat' && (
+              {shown === 'chat' && (
                 <Guard what="Сообщения">
                   <Messages on />
                 </Guard>
               )}
-              {screen === 'hosting' && (
+              {shown === 'hosting' && (
                 <Guard what="Хостинг">
                   <Hosting on />
                 </Guard>
               )}
-              {screen === 'playhub' && (
+              <Keep on={shown === 'playhub'} warm>
                 <Guard what="Библиотека">
                   <PlayHub on />
                 </Guard>
-              )}
-              {screen === 'settings' && (
+              </Keep>
+              {shown === 'settings' && (
                 <Guard what="Настройки">
                   <Settings on />
                 </Guard>
@@ -1348,6 +1374,7 @@ export function App() {
         <AccountAddModal />
         <AccountManagerModal />
         <BuyModal />
+        <RubyTopupModal />
         <ScreenshotsOverlay />
         <ModpackVersionsOverlay />
         <MigrateBuildModal />
@@ -1356,12 +1383,12 @@ export function App() {
         <PackKeyHost />
         <DepPlanModal />
         <ServerModsModal />
+        <ProfileHost />
         <PackCodeHost />
         <PartyHost />
         <CrashModal />
         <BisectWizard />
         <LagCard />
-        <OgonekSkate />
         <LiveLog />
         <ServerDetail />
         <ChatNotify />
@@ -1384,8 +1411,10 @@ export function App() {
         <PackDrop />
         <LaunchToast />
         <Toast />
+        <FirstStepsBack />
         <RewardHost />
         <GiftOpenHost />
+        <GameChestHost />
         <GiftForHost />
         <PayQrHost />
         <Suspense fallback={null}>

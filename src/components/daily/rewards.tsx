@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react'
+import { CHEST_NAME } from './chestName'
+import { lazy, Suspense, type CSSProperties } from 'react'
 import { Ruby } from '../Ruby'
 import { PxIcon } from '../PxIcon'
 import { CurrencyIcon, type CurrencyArt } from '../CurrencyIcon'
@@ -6,7 +7,9 @@ import { useVariantPreview } from '../../lib/variantArt'
 import { Shard } from '../shop/parts'
 import { ChestLive } from './ChestLive'
 import { RARITY_NAME_SHORT, RARITY_TONE } from '../shop/rarity'
-import type { ChestTier, Rarity, Reward } from '../../lib/rubies'
+// Карточка вещи с 3D тянет рендер и стили магазина — в стартовый набор её не берём (бюджет 18.12).
+const ShopItemCard = lazy(() => import('../shop/ShopItemCard').then((m) => ({ default: m.ShopItemCard })))
+import type { ChestTier, ItemRef, Rarity, Reward } from '../../lib/rubies'
 import type { TrackReward } from './track'
 import { t } from '../../i18n'
 
@@ -16,12 +19,7 @@ import { t } from '../../i18n'
  * Как в Brawl Stars: видно ВЕЩЬ, а не слово «награда».
  */
 
-export const CHEST_NAME: Record<ChestTier, string> = {
-  get COMMON() { return t('Обычный') },
-  get RARE() { return t('Редкий') },
-  get EPIC() { return t('Эпический') },
-  get LEGEND() { return t('Легендарный') },
-}
+export { CHEST_NAME }
 
 const CHEST_RARITY: Record<ChestTier, Rarity> = { COMMON: 'COMMON', RARE: 'RARE', EPIC: 'EPIC', LEGEND: 'LEGENDARY' }
 
@@ -82,10 +80,21 @@ export function itemArt(it: { code?: string; preview?: string | null } | undefin
   return null
 }
 
-export function RewardArt({ reward, size, inScene }: { reward: TrackReward; size: number; inScene?: boolean }) {
+export function RewardArt({ reward, size, inScene, cell }: { reward: TrackReward; size: number; inScene?: boolean; cell?: boolean }) {
   const it = reward.kind === 'ITEM' || reward.kind === 'FRAGMENTS' ? reward.item : undefined
   const preview = useVariantPreview(itemArt(it), it?.tintFrom, it?.tintFrom ? it.color : null)
   const style = { '--ra-size': size + 'px', '--ra-tone': rarityTone(reward) } as CSSProperties
+  // Клетка пропуска: вещь — тот же 3D-рендер на цвете редкости, что в магазине, и слово редкости крупно.
+  if (cell && reward.kind === 'ITEM' && it?.code) {
+    const ref: ItemRef = { code: it.code, name: it.name || '', slot: it.slot || '', rarity: reward.rarity || it.rarity || 'EPIC', preview: itemArt(it), variant: it.variant, color: it.color, tintFrom: it.tintFrom }
+    return (
+      <span className="ra ra-card" style={style}>
+        <Suspense fallback={<span className="skel" style={{ display: 'block', width: '100%', height: '100%' }} />}>
+          <ShopItemCard item={ref} name={ref.name} rarity={ref.rarity} static compact />
+        </Suspense>
+      </span>
+    )
+  }
   if (reward.kind === 'MYSTERY') {
     // Закрытая карта: вещь той недели клиенту ещё неизвестна.
     const q = <b className="ra-q">?</b>

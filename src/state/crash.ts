@@ -1,22 +1,18 @@
 import { create } from 'zustand'
 import type { CrashInfo } from '../ipc/events'
-import type { CulpritVerdict } from '../lib/crashCulprit'
 import { playSound } from '../lib/sound'
 
 interface State {
   info: CrashInfo | null
-  /** Что лаунчер понял про виновного мода: окно вылета говорит об этом словами. */
-  verdict: CulpritVerdict | null
-  show: (info: CrashInfo, verdict?: CulpritVerdict | null) => void
+  show: (info: CrashInfo) => void
   close: () => void
 }
 
 export const useCrash = create<State>((set) => ({
   info: null,
-  verdict: null,
-  show: (info, verdict = null) => {
+  show: (info) => {
     playSound('crash')
-    set({ info, verdict })
+    set({ info })
   },
-  close: () => set({ info: null, verdict: null }),
+  close: () => set({ info: null }),
 }))

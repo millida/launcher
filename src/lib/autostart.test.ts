@@ -40,10 +40,6 @@ mock.module('../state/ui', () => ({
 }))
 
 const { initAutostart } = await import('./autostart')
-const { finishOnboarding, useOnboarding } = await import('../state/onboarding')
-const { stopTour, useTour } = await import('../state/tour')
-
-const tick = () => new Promise((r) => setTimeout(r, 5))
 
 beforeEach(() => {
   store.clear()
@@ -53,8 +49,6 @@ beforeEach(() => {
   toasts.length = 0
   answer = 'no'
   enableFails = false
-  useOnboarding.setState({ open: false, step: 0 })
-  useTour.setState({ active: false, index: 0 })
 })
 
 const settledCases: Array<{ answer: 'yes' | 'no' | 'dismiss'; stored: string | null; enabled: boolean[]; why: string }> = [
@@ -74,26 +68,14 @@ for (const c of settledCases) {
   })
 }
 
-test('nothing is enabled before the person answers', async () => {
+test('the first run is not interrupted: the question comes with the next start', async () => {
   answer = 'yes'
-  void initAutostart()
-  await tick()
-  expect(setCalls, 'the launcher turned autostart on silently while the wizard was still pending').toEqual([])
-  expect(questions, 'the question must wait for the wizard, not cover it').toEqual([])
-})
-
-test('the question waits for the wizard and the guide that follows it', async () => {
-  useOnboarding.setState({ open: true, step: 4 })
-  answer = 'yes'
-  const done = initAutostart()
-  await tick()
-  expect(questions, 'asked on top of the onboarding wizard').toEqual([])
-  finishOnboarding(true)
-  await tick()
-  expect(questions, 'asked on top of the guide that starts when the wizard closes').toEqual([])
-  stopTour()
-  await done
-  expect(questions.length, 'the question never came after the guide ended').toBe(1)
+  await initAutostart()
+  expect(questions, 'asked on top of the first steps').toEqual([])
+  expect(setCalls, 'the launcher turned autostart on silently').toEqual([])
+  prefs.set('m-onb-done', '1')
+  await initAutostart()
+  expect(questions.length).toBe(1)
   expect(setCalls).toEqual([true])
 })
 
