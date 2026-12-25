@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { lobbyFigureBox } from '../../lib/lobbyFrame'
 import { stageGeom } from '../../lib/lobbyStill'
-import { bodyBox, heroScale, heroWalls, putShadow } from '../../lib/heroRoom'
 import { FlatFigure } from '../character/FlatFigure'
 
 /**
@@ -17,12 +16,7 @@ export function FlatStand({ url, slim, onReady }: { url: string; slim?: boolean;
     if (!stage) return
     const place = () => {
       const g = stageGeom(stage)
-      let { feet, tall } = lobbyFigureBox(g.h, g.top, g.scene, g.feetAt, g.k)
-      if (g.k) {
-        const foot = { x: g.w / 2, y: feet }
-        tall *= heroScale([bodyBox(foot, tall)], foot, heroWalls(stage))
-      }
-      putShadow(stage, feet, tall)
+      const { feet, tall } = lobbyFigureBox(g.h, g.top, g.scene)
       setBox({ top: feet - tall, height: tall })
     }
     place()

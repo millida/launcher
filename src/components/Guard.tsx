@@ -3,22 +3,6 @@ import { track } from '../lib/telemetry'
 import { t } from '../i18n'
 
 /**
- * Код куска не скачался: файлы сменились под открытым окном (обновление). Повтор не поможет — lazy() помнит отказ,
- * поэтому окно перезагружается само, но не чаще раза в минуту.
- */
-export function reloadOnLostCode(error: unknown, now = Date.now()): boolean {
-  if (!/dynamically imported module|importing a module script|unable to preload css/i.test(String(error))) return false
-  try {
-    if (now - Number(sessionStorage.getItem('m-code-reload') || 0) < 60_000) return false
-    sessionStorage.setItem('m-code-reload', String(now))
-  } catch {
-    return false
-  }
-  location.reload()
-  return true
-}
-
-/**
  * Ловит падение куска интерфейса.
  *
  * Без неё любая ошибка в отрисовке гасит всё окно: React снимает дерево, и
@@ -45,7 +29,6 @@ export class Guard extends Component<
     try {
       track('error', { where: 'ui_block', block: this.props.what.slice(0, 40), code: String(error instanceof Error ? error.message : error).slice(0, 160) }, { ok: false })
     } catch {}
-    reloadOnLostCode(error)
   }
 
   render() {

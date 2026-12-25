@@ -29,6 +29,7 @@ mock.module('../lib/api', () => ({
       refuse = no
     }),
 }))
+mock.module('../lib/rubies', () => ({ claimWelcome: async () => {} }))
 mock.module('../lib/telemetry', () => ({ track() {}, trackFailure() {}, flushTelemetry: async () => {} }))
 mock.module('./onboarding', () => ({ markMillidaEver() {}, millidaEver: () => true }))
 mock.module('./firstRun', () => ({ firstRunState: () => null, gameStepDue: () => false, hasGameAccount: () => true, startGameStep() {} }))

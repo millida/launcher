@@ -104,26 +104,6 @@ OFL 1.1 совместима с GPL: шрифты — самостоятельн
 
 Изменения: громкость выровнена (EBU R128, −18 LUFS), файлы перекодированы в MP3.
 
-## Звуки интерфейса
-
-Звуки интерфейса (`public/sounds/ui/`). Лицензия Mixkit: https://mixkit.co/license/#sfxFree (коммерческое использование без указания автора). CC0: https://creativecommons.org/publicdomain/zero/1.0/
-
-| Файл | Исходник | Автор | Лицензия | Ссылка |
-|---|---|---|---|---|
-| `public/sounds/ui/click.ogg` | click2.ogg, UI Audio | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://kenney.nl/assets/ui-audio |
-| `public/sounds/ui/swoosh.ogg` | minimize_008.ogg, Interface Sounds | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://kenney.nl/assets/interface-sounds |
-| `public/sounds/ui/toggle.ogg` | switch_005.ogg, Interface Sounds | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://kenney.nl/assets/interface-sounds |
-| `public/sounds/ui/confirm.ogg` | select_006.ogg, Interface Sounds | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://kenney.nl/assets/interface-sounds |
-| `public/sounds/ui/confirm-alt.ogg` | confirmation_001.ogg, Interface Sounds | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://kenney.nl/assets/interface-sounds |
-| `public/sounds/ui/back.ogg` | back_002.ogg, Interface Sounds | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://kenney.nl/assets/interface-sounds |
-| `public/sounds/ui/notify.ogg` | question_004.ogg, Interface Sounds | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://kenney.nl/assets/interface-sounds |
-| `public/sounds/ui/purchase.ogg` | mixkit-253 (Unlock game notification) | Mixkit (Envato) | Mixkit Sound Effects Free License | https://assets.mixkit.co/active_storage/sfx/253/253-preview.mp3 |
-| `public/sounds/ui/purchase-alt.ogg` | mixkit-1107 (Page forward single chime) | Mixkit (Envato) | Mixkit Sound Effects Free License | https://assets.mixkit.co/active_storage/sfx/1107/1107-preview.mp3 |
-| `public/sounds/ui/launch.ogg` | mixkit-2578 (Opening software interface) | Mixkit (Envato) | Mixkit Sound Effects Free License | https://assets.mixkit.co/active_storage/sfx/2578/2578-preview.mp3 |
-| `public/sounds/ui/error.ogg` | mixkit-2569 (Negative tone interface tap) | Mixkit (Envato) | Mixkit Sound Effects Free License | https://assets.mixkit.co/active_storage/sfx/2569/2569-preview.mp3 |
-
-Изменения: обрезана тишина, края по 3 мс, выровнена громкость (около −20 LUFS, пик ≤ −6 dBFS), перекодировано в Ogg Vorbis. Сопоставление событий и файлов — в `src/lib/sound.ts`.
-
 ## Прочие ресурсы
 
 - Фоновые изображения и видео (`public/bg/`, `media/bg/`), иконки

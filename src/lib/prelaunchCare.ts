@@ -13,8 +13,6 @@ import { GRAPHICS_PRESETS_PUBLIC } from './graphicsRelease'
 
 const BIG_PACK_MODS = 20
 const MIN_GAP_MB = 1024
-/** Сколько игра берёт у системы кроме кучи: классы, код, буферы драйвера. */
-const BESIDE_HEAP_MB = 1024
 const SKIP_MS = 7 * 86_400_000
 /** ПК «на 4 ГБ»: ядро видит 3,5–4,2 ГБ. Системе остаётся половина, игре — меньше 2 ГБ при любом числе модов. */
 const WEAK_TOTAL_MB = 4608
@@ -57,8 +55,6 @@ export function ramAdvice(c: RamCheck): RamAdvice {
     return { kind: 'raise', toGb: Math.floor(target / 1024), haveGb: Math.max(1, Math.round(c.heapMb / 1024)) }
   // The heap is only a ceiling, but a game that cannot get even half of it swaps from the first minute.
   if (c.availableMb > 0 && c.availableMb * 2 < c.heapMb) return { kind: 'busy' }
-  // Без файла подкачки Windows не выдаст игре больше, чем осталось: дальше только вылет «не хватило памяти».
-  if ((c.commitFreeMb ?? 0) > 0 && (c.commitFreeMb ?? 0) < c.heapMb + BESIDE_HEAP_MB) return { kind: 'busy' }
   return { kind: 'ok' }
 }
 

@@ -77,16 +77,6 @@ fn property_of(text: &str, key: &str) -> Option<String> {
     })
 }
 
-/// The shader pack the build draws with, by its file name.
-pub(crate) fn active_shader(profile: &str) -> Option<String> {
-    let config = profile_dir(profile).join("config");
-    ["iris.properties", "oculus.properties"].iter().find_map(|name| {
-        let text = std::fs::read_to_string(config.join(name)).ok()?;
-        let on = property_of(&text, "enableShaders").is_some_and(|v| v == "true");
-        property_of(&text, "shaderPack").filter(|p| on && !p.is_empty())
-    })
-}
-
 /// Turns the pack on in the loader's config and returns what was there before,
 /// so turning the mode off puts the player's own choice back.
 fn switch_on(profile: &str, shaders: &str, pack: &str) -> Result<Value, String> {

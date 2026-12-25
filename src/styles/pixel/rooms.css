@@ -33,12 +33,39 @@
 :root .rooms-mine .btn, :root .rooms-upsell .btn { flex: none; height: 40px; padding: 0 18px; white-space: nowrap; font-size: 15px; }
 /* Управление комнатой: слева игроки, справа настройки. */
 .rooms-mine-acts { display: inline-flex; gap: 6px; flex: none; }
+.rooms-manage { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; min-height: 0; flex: 1 1 0; }
+.rooms-manage-col { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.rooms-manage-cap { display: flex; align-items: baseline; gap: 8px; }
+.rooms-manage-cap b { font: 900 17px/1 var(--m-font); }
+.rooms-manage-cap span { font: 800 14px/1 var(--m-font); color: var(--m-fg-muted); font-variant-numeric: tabular-nums; }
 .rooms-players { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; flex: 1 1 0; scrollbar-width: thin; }
+.rooms-player { flex: none; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 8px 0 10px; background-color: var(--m-surface-2); clip-path: var(--px-5); }
+.rooms-player.rooms-skel { background-color: rgba(255, 255, 255, 0.05); }
+.rooms-player .rooms-text b { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; }
+.rooms-mod-mark { width: 13px; height: 13px; color: var(--m-accent); }
+.rooms-player-acts { display: inline-flex; gap: 2px; flex: none; }
+.rooms-player-acts .pty-ico.danger:hover { color: var(--m-danger); }
+.rooms-player-acts .pty-ico.on { color: var(--m-accent); }
+.rooms-field { display: flex; flex-direction: column; gap: 5px; }
+.rooms-field > span { font: 800 12px/1 var(--m-font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--m-fg-muted); }
+.rooms-field input { height: 38px; padding: 0 12px; border: 0; outline: 0; color: var(--m-fg); font: 700 15px/1 var(--m-font); background-color: rgba(0, 0, 0, 0.35); clip-path: var(--px-5); }
+.rooms-field.bad input { background-color: rgba(255, 90, 90, 0.18); }
+.rooms-field > i { font: 700 12px/1.2 var(--m-font); font-style: normal; color: var(--m-danger); }
 .rooms-fact { flex-direction: row; align-items: baseline; gap: 8px; }
 .rooms-fact > span { min-width: 64px; }
 .rooms-fact b { font: 800 15px/1 var(--m-font); }
 .rooms-fact i { font: 700 12.5px/1 var(--m-font); font-style: normal; color: var(--m-fg-muted); }
+.rooms-switch { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 0; color: var(--m-fg); font: 800 14px/1 var(--m-font); background-color: var(--m-surface-2); clip-path: var(--px-5); cursor: pointer; text-align: start; }
+.rooms-switch svg { width: 15px; height: 15px; flex: none; }
+.rooms-switch span { flex: 1; }
+.rooms-switch i { width: 30px; height: 16px; flex: none; background-color: rgba(255, 255, 255, 0.18); clip-path: var(--px-4); position: relative; }
+.rooms-switch i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; background-color: var(--m-fg-muted); transition: translate 120ms var(--m-ease-smooth); }
+.rooms-switch.on i { background-color: var(--m-accent); }
+.rooms-switch.on i::after { translate: 14px 0; background-color: #06200e; }
 .rooms-note { margin: 0; font: 700 12.5px/1.3 var(--m-font); color: var(--m-warning); }
+.rooms-settings-acts { display: flex; gap: 8px; margin-top: 4px; }
+:root .rooms-settings-acts .btn, :root .rooms-close { height: 40px; padding: 0 16px; white-space: nowrap; font-size: 15px; }
+:root .rooms-close { margin-top: auto; align-self: flex-start; gap: 6px; color: var(--m-danger); }
 
 /* Браузер комнат как в Goose Goose Duck: большие кнопки, фильтры, плотная таблица. */
 .rooms-browser { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1 1 0; }

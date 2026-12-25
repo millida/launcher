@@ -69,8 +69,7 @@ export const usePlayStats = create<State>((set) => ({
 /** Демо-вход (только dev): `&play-hours=47` — сколько наиграно; без параметра — первый день. */
 function demoStats(): PlayStats {
   const h = Number(new URLSearchParams(location.search).get('play-hours')) || 0
-  const server = (key: string, label: string, share: number) => ({ key, label, seconds: Math.round(h * 3600 * share), last: 0, sessions: 1 })
-  return h > 0 ? { ...EMPTY, total_seconds: Math.round(h * 3600), sessions: 12, servers: [server('funtime.su', 'FunTime', 0.5), server('mc.reallyworld.me', 'ReallyWorld', 0.3), server('friend.aternos.me', '', 0.1)] } : EMPTY
+  return h > 0 ? { ...EMPTY, total_seconds: Math.round(h * 3600), sessions: 12 } : EMPTY
 }
 
 export const refreshPlayStats = () => usePlayStats.getState().refresh()

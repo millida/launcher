@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { ShopCard, ShopDay, ShopPack, ShopSource } from '../../lib/rubies'
-import { MONTH_ART, packArtAt, SECOND_ART, sortPacks, STARTER_ART } from './packMath'
+import { MONTH_ART, packArtAt, SECOND_ART, sortPacks } from './packMath'
 import { shopCards } from './wish'
 
 /** Полоску «не хватает» показываем, только когда до вещи остаётся немного. */
@@ -20,13 +20,10 @@ export interface PickOption {
   pack: ShopPack
 }
 
-/** Стартовый (пока служба его отдаёт) первым, пакеты по цене, доступные разовые офферы (Второй шаг, месяц). */
+/** Пакеты по цене плюс доступные разовые офферы (Второй шаг, месяц) как варианты пополнения. */
 export function pickOptions(day: ShopDay): PickOption[] {
   const { list } = sortPacks(day.packs.filter((p) => !p.oneTime))
-  const starter: PickOption[] = day.packs
-    .filter((p) => p.oneTime)
-    .map((p) => ({ code: p.code, title: p.title, rubies: p.rubies, kopecks: p.kopecks, art: STARTER_ART, badgePct: p.badgePct, oneTime: true, pack: p }))
-  const usual: PickOption[] = list.map((p, i) => ({
+  const out: PickOption[] = list.map((p, i) => ({
     code: p.code,
     title: p.title,
     rubies: p.rubies,
@@ -35,7 +32,6 @@ export function pickOptions(day: ShopDay): PickOption[] {
     badgePct: p.badgePct,
     pack: p,
   }))
-  const out = [...starter, ...usual]
   const offer = (o: { code: string; title: string; rubies: number; kopecks: number; badgePct?: number; endsAt: string }, art: string): PickOption => ({
     code: o.code,
     title: o.title,
@@ -54,11 +50,11 @@ export function pickOptions(day: ShopDay): PickOption[] {
 
 /**
  * Рекомендуемый вариант: самый дешёвый по деньгам, которого ХВАТАЕТ на цель с
- * учётом баланса и уже доступных разовых; при равной цене — где больше рубинов. Если не хватает ни одного — самый
+ * учётом баланса и уже доступных разовых. Если не хватает ни одного — самый
  * крупный, чтобы подойти ближе всего.
  */
 export function recommendPack(options: PickOption[], held: number, target: number): PickOption | null {
-  const enough = options.filter((o) => held + o.rubies >= target).sort((a, b) => a.kopecks - b.kopecks || b.rubies - a.rubies)
+  const enough = options.filter((o) => held + o.rubies >= target).sort((a, b) => a.kopecks - b.kopecks)
   if (enough.length) return enough[0]
   return [...options].sort((a, b) => b.rubies - a.rubies)[0] ?? null
 }

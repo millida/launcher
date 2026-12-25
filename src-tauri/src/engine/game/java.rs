@@ -859,13 +859,8 @@ fn is_sha256(digest: &str) -> bool {
 
 /// Azul answers a package listing without digests, so the uuid from the listing
 /// is resolved to the package record that carries sha256_hash.
-///
-/// A Linux listing mixes builds for ordinary systems with musl ones (Alpine) and may put a musl one
-/// first: its java names a loader an ordinary system does not have, and every start ended with
-/// "No such file or directory" about a file that is there (24.12.2026, Java 17, 21 and 25).
 fn azul_uuid(list: &serde_json::Value) -> Option<String> {
-    let runs_here = |p: &&serde_json::Value| !p["name"].as_str().is_some_and(|n| n.contains("_musl") || n.contains("-crac-"));
-    let uuid = list.as_array()?.iter().find(runs_here)?["package_uuid"].as_str()?;
+    let uuid = list.as_array()?.first()?["package_uuid"].as_str()?;
     if uuid.len() > 64 || !uuid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
     }
@@ -944,7 +939,7 @@ async fn azul_source(release: Release, t: &Target) -> Result<JavaPackage, String
         None => (release.major.to_string(), "&latest=true"),
     };
     let list_url = format!(
-        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={}&os={}&arch={}&archive_type={}&java_package_type=jre&javafx_bundled=false&release_status=ga{}&availability_types=CA&page_size=10",
+        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={}&os={}&arch={}&archive_type={}&java_package_type=jre&javafx_bundled=false&release_status=ga{}&availability_types=CA&page_size=1",
         version, os, t.arch, t.ext, latest
     );
     let list_cache = data_dir().join("java").join(format!("azul-{}-{}-{}.json", release.tag(), os, t.arch));
@@ -2148,33 +2143,6 @@ mod tests {
         assert!(azul_uuid(&list("../../etc/passwd")).is_none(), "the uuid reaches a URL and a cache file name");
         assert!(azul_uuid(&list("a b")).is_none(), "a space would split the request line");
         assert!(azul_uuid(&serde_json::json!([])).is_none(), "an empty listing offers no JRE");
-    }
-
-    /// Names as api.azul.com listed them on 24.12.2026.
-    #[test]
-    fn a_linux_player_never_gets_a_musl_java() {
-        let list = |names: &[&str]| {
-            serde_json::Value::Array(names.iter().enumerate().map(|(i, n)| serde_json::json!({ "package_uuid": format!("p{i}"), "name": n })).collect())
-        };
-        let cases: [(&[&str], Option<&str>, &str); 5] = [
-            (
-                &[
-                    "zulu25.38.203-ca-crac-jre25.0.5.1.1-linux_musl_x64.tar.gz",
-                    "zulu25.38.203-ca-crac-jre25.0.5.1.1-linux_x64.tar.gz",
-                    "zulu25.38.201-ca-jre25.0.5.1-linux_x64.tar.gz",
-                    "zulu25.38.201-ca-jre25.0.5.1-linux_musl_x64.tar.gz",
-                ],
-                Some("p2"),
-                "the plain build, wherever it stands",
-            ),
-            (&["zulu21.54.201-ca-jre21.0.13.1-linux_musl_aarch64.tar.gz", "zulu21.54.201-ca-jre21.0.13.1-linux_aarch64.tar.gz"], Some("p1"), "the same on ARM"),
-            (&["zulu8.98.0.201-ca-jre8.0.514-linux_x64.tar.gz", "zulu8.98.0.201-ca-jre8.0.514-linux_musl_x64.tar.gz"], Some("p0"), "Java 8 was listed right already"),
-            (&["zulu25.38.201-ca-jre25.0.5.1-linux_musl_x64.tar.gz"], None, "no build at all beats one that cannot start: the other vendor is asked"),
-            (&["zulu8.98.0.201-ca-jre8.0.514-macosx_aarch64.tar.gz"], Some("p0"), "Mac and Windows take the first one, as before"),
-        ];
-        for (names, want, why) in cases {
-            assert_eq!(azul_uuid(&list(names)).as_deref(), want, "{why}");
-        }
     }
 
     #[test]

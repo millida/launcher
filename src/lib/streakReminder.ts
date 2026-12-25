@@ -5,7 +5,6 @@ import { REMIND_BEFORE_MS, keepWeek, reminderDue, toMskMidnight } from './retent
 import { dailyReady, useDaily } from '../state/daily'
 import { daysWord } from '../components/daily/track'
 import { t } from '../i18n'
-import { awakeInterval } from './renderGate'
 
 const ON_KEY = 'm-streak-remind'
 const LOG_KEY = 'm-streak-remind-log'
@@ -86,7 +85,7 @@ async function check() {
  */
 export function initStreakReminder(): () => void {
   if (!hasTauri()) return () => {}
-  const id = awakeInterval(() => void check().catch(() => {}), TICK_MS)
+  const id = window.setInterval(() => void check().catch(() => {}), TICK_MS)
   const first = window.setTimeout(() => void check().catch(() => {}), 60_000)
   return () => {
     window.clearInterval(id)

@@ -1,4 +1,3 @@
-import { openPlayerProfile } from '../state/profileView'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
@@ -56,7 +55,6 @@ import { timeHM } from '../lib/format'
 import { getLocale, t, useT } from '../i18n'
 import { banReason, ensureChatRules, useChatSafety } from '../state/chatSafety'
 import { maskProfanity } from '../lib/chatProfanity'
-import '../styles/pixel/v8-chat.css'
 
 function InviteCard({ addr, name, version, me }: { addr: string; name: string; version?: string; me?: boolean }) {
   const t = useT()
@@ -626,7 +624,7 @@ function Composer() {
     const left = Math.max(0, VOICE_MAX_MS - recMs)
     return (
       <div className="chat-input chat-rec">
-        <button className="btn sm secondary sq chat-rec-x" title={t('Отменить')} data-track="voice_cancel" onClick={() => void stopRecording(false)}>
+        <button className="chat-rec-x" title={t('Отменить')} data-track="voice_cancel" onClick={() => void stopRecording(false)}>
           <Icon id="i-trash" />
         </button>
         <span className="chat-rec-dot" />
@@ -640,7 +638,7 @@ function Composer() {
           })}
         </div>
         {left < 10_000 ? <span className="chat-rec-left">{fmtVoiceTime(left)}</span> : null}
-        <button className="btn sm primary sq chat-send" title={t('Отправить')} data-track="voice_send" onClick={() => void stopRecording(true)}>
+        <button className="chat-send" title={t('Отправить')} data-track="voice_send" onClick={() => void stopRecording(true)}>
           <Icon id="i-send" />
         </button>
       </div>
@@ -659,7 +657,7 @@ function Composer() {
         <span><EltText text={replyLabel({ text: quoted.text, deleted: quoted.deleted, kind: quoted.attachment?.kind })} /></span>
       </span>
       <button
-        className="btn sm ghost sq xs chat-quote-x"
+        className="chat-quote-x"
         title={t('Отменить')}
         data-track="quote_cancel"
         onClick={() => {
@@ -708,7 +706,7 @@ function Composer() {
         }}
       />
       <button
-        className={'btn sm secondary sq chat-emoji-btn chat-elt-btn' + (emojiOpen ? ' on' : '')}
+        className={'chat-emoji-btn chat-elt-btn' + (emojiOpen ? ' on' : '')}
         aria-label={t('Смайлы')}
         data-track="emoji_open"
         onClick={(e) => {
@@ -718,7 +716,7 @@ function Composer() {
       >
         <img className="elt-emoji" src={eltUrl('41')} alt="" draggable={false} />
       </button>
-      <button className="btn sm secondary sq chat-emoji-btn" aria-label={t('Картинка')} disabled={busy} data-track="attach_image" onClick={() => fileRef.current?.click()}>
+      <button className="chat-emoji-btn" aria-label={t('Картинка')} disabled={busy} data-track="attach_image" onClick={() => fileRef.current?.click()}>
         <Icon id="i-image" />
       </button>
       <div className="input sm">
@@ -742,7 +740,7 @@ function Composer() {
       </div>
       {text.trim() || editing ? (
         <button
-          className="btn sm primary sq chat-send"
+          className="chat-send"
           title={editing ? t('Сохранить') : t('Отправить')}
           data-track={editing ? 'msg_save_edit' : 'send'}
           disabled={busy || (!!editing && !text.trim())}
@@ -751,7 +749,7 @@ function Composer() {
           <Icon id={editing ? 'i-check' : 'i-send'} />
         </button>
       ) : (
-        <button className="btn sm primary sq chat-send" title={t('Записать голосовое')} disabled={busy} data-track="voice_record" onClick={() => void startRecording()}>
+        <button className="chat-send" title={t('Записать голосовое')} disabled={busy} data-track="voice_record" onClick={() => void startRecording()}>
           <Icon id="i-mic" />
         </button>
       )}
@@ -884,7 +882,7 @@ function FilterToggle() {
   const { filter, setFilter } = useChatSafety()
   return (
     <button
-      className={'btn sm secondary sq tb-btn' + (filter ? ' on' : '')}
+      className={'tb-btn' + (filter ? ' on' : '')}
       title={filter ? t('Фильтр мата включён') : t('Фильтр мата выключен')}
       aria-pressed={filter}
       onClick={() => setFilter(!filter)}
@@ -900,7 +898,7 @@ function CallButton({ uid, nick }: { uid: string; nick: string }) {
   if (!uid || !callSupported()) return null
   return (
     <button
-      className="btn sm secondary sq tb-btn call-start"
+      className="tb-btn call-start"
       data-track="call"
       title={status === 'idle' ? t('Позвонить') : t('Уже идёт звонок')}
       disabled={status !== 'idle'}
@@ -937,7 +935,7 @@ function RoomHead({ room }: { room: Room }) {
       <InvitePlay target={{ id: room.id, nick: room.title, room: true }} />
       {callSupported() ? <RoomCallButton room={room} here={here} busy={status !== 'idle'} /> : null}
       <FilterToggle />
-      <button className="btn sm secondary sq tb-btn" title={t('Участники группы')} data-track="room_manage" onClick={() => openRoomManage(room.id)}>
+      <button className="tb-btn" title={t('Участники группы')} data-track="room_manage" onClick={() => openRoomManage(room.id)}>
         <Icon id="i-dots" />
       </button>
     </>
@@ -950,14 +948,12 @@ const JUMP_FRAMES = 12
 
 /// Одна строка о собеседнике в шапке: где он сейчас.
 function PeerHead({ uid, nick }: { uid: string; nick: string }) {
-  const t = useT()
   const streak = useFriendStreaks((s) => (uid ? s.byId[uid] : undefined))
   const f = useFriends((s) => s.friends.find((x) => x.userId === uid))
   const sub = f ? statusText(f) : ''
   return (
     <>
-      <button type="button" className="chat-peer" data-sound="open" data-track="chat_profile" disabled={!uid} aria-label={t('Профиль') + ' ' + nick} onClick={() => openPlayerProfile(uid, nick)}>
-      <Head id="chatAva" nick={nick || 'MHF_Steve'} size={48} />
+      <Head id="chatAva" nick={nick || 'MHF_Steve'} size={36} />
       <span className="chat-head-body">
         <b id="chatNick">
           {nick || '—'}
@@ -970,7 +966,6 @@ function PeerHead({ uid, nick }: { uid: string; nick: string }) {
           </span>
         ) : null}
       </span>
-      </button>
       {uid ? <InvitePlay target={{ id: uid, nick }} /> : null}
       <CallButton uid={uid} nick={nick} />
       <FilterToggle />
@@ -1249,7 +1244,7 @@ export function ChatThread() {
               </div>
               {actionable ? (
                 <button
-                  className="btn sm ghost sq xs msg-act"
+                  className="msg-act"
                   title={t('Действия с сообщением')}
                   data-track="msg_menu"
                   onClick={(e) => {
@@ -1267,7 +1262,7 @@ export function ChatThread() {
                   {m.reactions.map((r) => (
                     <button
                       key={r.emoji}
-                      className={'btn xs ' + (r.mine ? 'primary' : 'secondary') + ' msg-reaction' + (r.mine ? ' on' : '')}
+                      className={'msg-reaction' + (r.mine ? ' on' : '')}
                       data-track="msg_react"
                       onClick={() =>
                         toggleChatReaction(m.id || '', r.emoji).catch(() =>
@@ -1309,7 +1304,7 @@ export function ChatThread() {
         ) : null}
       </div>
       {!atBottom ? (
-        <button className="btn sm secondary sq chat-down" title={t('К последним')} data-track="chat_scroll_down" onClick={scrollDown}>
+        <button className="chat-down" title={t('К последним')} data-track="chat_scroll_down" onClick={scrollDown}>
           <Icon id="i-arrow-dn" />
         </button>
       ) : null}

@@ -6,8 +6,6 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
-mod legacy_mod;
-
 const DESC_LIMIT: usize = 600;
 const ICON_LIMIT: usize = 320_000;
 
@@ -20,7 +18,7 @@ const NESTED_DEPTH: u32 = 3;
 /// Bumped whenever the parser starts extracting a new field: cache entries are
 /// keyed by (size, mtime), so without it an old cache would keep answering with
 /// fields the previous version never filled in.
-const META_REV: u32 = 16;
+const META_REV: u32 = 15;
 
 /// A `breaks` entry as the mod author wrote it: which mod, and under what
 /// version range. `"breaks": {"fabric-api": "<0.144.3+26.1"}` means "needs a
@@ -94,7 +92,7 @@ pub struct LocalMeta {
 /// "fabricloader" as a missing dependency would be noise, not a finding.
 const ENV_IDS: &[&str] = &[
     "minecraft", "java", "mcp", "forge", "neoforge", "fml", "javafml", "lowcodefml",
-    "mod_minecraftforge", "minecraftforge", "forgemodloader",
+    "mod_minecraftforge", "forgemodloader",
     "fabricloader", "fabric-loader", "quilt_loader", "quilt_base", "quilt_loader_api",
 ];
 
@@ -261,11 +259,6 @@ fn forge_mod_ids(text: &str) -> Vec<String> {
             continue;
         }
         if let Some(id) = kv.get("modId") {
-            push_id(&mut out, id);
-        }
-        // `provides = ["fabric-api-base"]`: Fabric API for Forge names its modules fabric_api_base
-        // and answers for the Fabric spelling this way, which Sinytra Connector goes by.
-        for id in kv.get("provides").into_iter().flat_map(|list| list.split(['[', ']', ',', '"', '\''])) {
             push_id(&mut out, id);
         }
     }
@@ -655,22 +648,7 @@ fn fabric_loader_range(v: &Value) -> String {
 
 fn fabric_rules(v: &Value, quilt: bool) -> (Vec<String>, Vec<BreakRule>) {
     let root = if quilt { &v["quilt_loader"] } else { v };
-    let mut requires = id_list(&root["depends"], true);
-    // An entrypoint read by the Kotlin adapter: Fabric Loader refuses the mod without the library that
-    // brings the adapter. Zoomify 2.17 uses it and does not list the library (187 crashes in a week).
-    if entrypoint_adapters(&root["entrypoints"]).any(|a| a == "kotlin") {
-        push_id(&mut requires, "fabric-language-kotlin");
-    }
-    (requires, break_list(&root["breaks"]))
-}
-
-/// Adapters the entrypoints of a Fabric manifest ask for: `{"client": [{"adapter": "kotlin", ...}]}`.
-fn entrypoint_adapters(v: &Value) -> impl Iterator<Item = &str> {
-    v.as_object()
-        .into_iter()
-        .flat_map(|groups| groups.values())
-        .flat_map(|group| group.as_array().into_iter().flatten().chain(group.is_object().then_some(group)))
-        .filter_map(|e| e["adapter"].as_str())
+    (id_list(&root["depends"], true), break_list(&root["breaks"]))
 }
 
 /// Relations of every manifest in the jar, keyed by the loader that reads it.
@@ -714,27 +692,12 @@ fn mcmod_ids(v: &Value) -> Vec<String> {
         None => v.as_array().into_iter().flatten().filter_map(Value::as_str).collect(),
     };
     let mut out = vec![];
-    for spec in specs.into_iter().flat_map(mcmod_specs) {
+    for spec in specs.into_iter().flat_map(|s| s.split(';')) {
         if let Some(id) = mcmod_dep_id(spec) {
             push_id(&mut out, id);
         }
     }
     out
-}
-
-/// One string can hold several: "forge,cofhcore,thermalfoundation" or "after:a;after:b". A comma
-/// inside a version range ("jei@[1.0,)") parts nothing.
-fn mcmod_specs(s: &str) -> Vec<&str> {
-    let mut depth = 0i32;
-    s.split(|c: char| {
-        match c {
-            '[' | '(' => depth += 1,
-            ']' | ')' => depth -= 1,
-            _ => {}
-        }
-        c == ';' || c == ',' && depth <= 0
-    })
-    .collect()
 }
 
 fn pack_description(v: &Value) -> String {
@@ -898,16 +861,10 @@ fn from_mcmod_info(jar: &mut Jar, meta: &mut LocalMeta) -> bool {
     meta.authors = clean_text(&names_of(&first["authorList"]), 120);
     meta.mc = clean_text(first["mcversion"].as_str().unwrap_or(""), 60);
     meta.mod_id = first["modid"].as_str().unwrap_or("").to_string();
-    let mods = legacy_mod::forge_mods(jar);
-    // mcmod.info may carry the id of the example mod, or forget a module: the loader goes by the classes.
-    for m in &mods {
-        if meta.mod_id.is_empty() {
-            meta.mod_id = m.id.clone();
-        } else if m.id != meta.mod_id {
-            push_id(&mut meta.provides, &m.id);
-        }
+    meta.requires = mcmod_ids(&first["requiredMods"]);
+    if meta.requires.is_empty() {
+        meta.requires = mcmod_ids(&first["dependencies"]);
     }
-    meta.requires = legacy_mod::hard_requirements(&mods, &first);
     let mut icons: Vec<String> = vec![];
     if let Some(logo) = first["logoFile"].as_str() {
         icons.push(logo.to_string());
@@ -1799,78 +1756,6 @@ type="incompatible"
         let m = read_file_meta(&jar, "mod", "old.jar");
         assert_eq!(m.mod_id, "oldmod");
         assert_eq!(m.requires, vec!["cofhcore".to_string()]);
-    }
-
-    /// The jars behind «Моду X нужен MinecraftForge», «… forge,cofhcore»: an entry is a list of its own,
-    /// and the loader is not a mod to look for.
-    #[test]
-    fn one_mcmod_string_can_name_several_mods() {
-        let cases: [(&str, &[&str], &str); 4] = [
-            ("forge,cofhcore,thermalfoundation", &["cofhcore", "thermalfoundation"], "a comma parts mods"),
-            ("MinecraftForge", &[], "a spelling of the loader itself"),
-            ("required-after:a@[1.0,2.0);after:b", &["a"], "a comma inside a range parts nothing"),
-            ("a@[1.0,), c", &["a", "c"], "nor does the open end of a range"),
-        ];
-        for (spec, want, why) in cases {
-            assert_eq!(mcmod_ids(&serde_json::json!([spec])), want, "{why}");
-        }
-    }
-
-    /// A 1.12.2 jar is judged by its classes: what mcmod.info lists is not asked for, what the
-    /// annotation requires is, and a module the file forgot is known to be there.
-    #[test]
-    fn an_old_forge_jar_is_judged_by_its_classes() {
-        let class = |id: &str, deps: &str| legacy_mod::class_with_mod("Lnet/minecraftforge/fml/common/Mod;", id, deps, None);
-        let (main, module) = (class("litematica", "required-after:malilib@[0.51,)"), class("litematica-api", "required-after:litematica"));
-        let jar = tmp("litematica-1.12.2.jar");
-        make_jar(
-            &jar,
-            &[
-                ("mcmod.info", br#"[{"modid":"litematica","name":"Litematica","dependencies":["metallurgy","galaticraft api"]}]"#),
-                ("fi/dy/masa/litematica/Litematica.class", &main),
-                ("fi/dy/masa/litematica/Api.class", &module),
-                ("fi/dy/masa/litematica/Broken.class", b"Lnet/minecraftforge/fml/common/Mod;"),
-            ],
-        );
-        let m = read_file_meta(&jar, "mod", "litematica-1.12.2.jar");
-        assert_eq!(m.requires, vec!["malilib".to_string()]);
-        assert_eq!(m.provides, vec!["litematica-api".to_string()]);
-    }
-
-    /// Fabric API built for Forge: the modules are fabric_api_base there, and `provides` keeps the
-    /// name the Fabric mods run by Connector ask for.
-    #[test]
-    fn a_forge_manifest_answers_for_what_it_provides() {
-        let inner = tmp("fabric-api-base-forge.jar");
-        make_jar(&inner, &[("META-INF/mods.toml", b"[[mods]]\nmodId = \"fabric_api_base\"\nprovides = [\"fabric-api-base\"]\n")]);
-        let bytes = std::fs::read(&inner).unwrap();
-        let jar = tmp("fabric-api-forge.jar");
-        make_jar(
-            &jar,
-            &[
-                ("META-INF/mods.toml", b"[[mods]]\nmodId = \"fabric_api\"\nprovides = [\"fabric\", \"fabric-api\"]\n"),
-                ("META-INF/jarjar/fabric-api-base.jar", &bytes),
-            ],
-        );
-        let m = read_file_meta(&jar, "mod", "fabric-api-forge.jar");
-        assert_eq!(m.mod_id, "fabric_api");
-        for id in ["fabric", "fabric-api", "fabric_api_base", "fabric-api-base"] {
-            assert!(m.provides.iter().any(|p| p == id), "«{id}» is there, got {:?}", m.provides);
-        }
-    }
-
-    /// Fabric Loader: «Could not find adapter 'kotlin'». The manifest is the one of Zoomify 2.17.2.
-    #[test]
-    fn a_kotlin_entrypoint_needs_the_kotlin_library() {
-        let of = |v: Value| fabric_rules(&v, false).0;
-        let zoomify = serde_json::json!({
-            "depends": { "minecraft": ">=26.3 <26.4", "yet_another_config_lib_v3": "*", "fabricloader": ">=0.19" },
-            "entrypoints": { "client": [{ "value": "dev.isxander.zoomify.fabric.ZoomifyBootstrap", "adapter": "kotlin" }] }
-        });
-        assert_eq!(of(zoomify), ["yet_another_config_lib_v3", "fabric-language-kotlin"]);
-        let listed = serde_json::json!({ "depends": { "fabric-language-kotlin": "*" }, "entrypoints": { "main": [{ "value": "x", "adapter": "kotlin" }] } });
-        assert_eq!(of(listed), ["fabric-language-kotlin"], "named once");
-        assert!(of(serde_json::json!({ "entrypoints": { "main": ["a.B", { "value": "a.C" }] } })).is_empty());
     }
 
     /// mcmod.info dependency spec -> required id, if any.

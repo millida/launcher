@@ -1,7 +1,5 @@
-import { RARITY_PALETTE } from '../../lib/rarityPalette'
 import type { ChestDrop, ChestOpenResult, ChestTier, Rarity } from '../../lib/rubies'
-import { intlTag } from '../../i18n'
-import { TIER_ORDER, isTier } from './chestTier'
+import { intlTag, t } from '../../i18n'
 
 /**
  * Что лежит в сундуке и как его открывают (схема 24.09.2026, документ
@@ -11,7 +9,7 @@ import { TIER_ORDER, isTier } from './chestTier'
  * и для демо.
  */
 
-export { TIER_ORDER, isTier }
+export const TIER_ORDER: ChestTier[] = ['COMMON', 'RARE', 'EPIC', 'LEGEND']
 
 export const RARITY_ORDER: Rarity[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
 
@@ -82,7 +80,7 @@ export const ODDS_TOTAL = 10_000
 export const fragmentCap = (r: Rarity) => Math.max(0, FRAGMENTS_NEED[r] - 1)
 
 /** База цены докупки по рангу, рубинов (зеркало FRAGMENT_TOPUP_BASE службы). */
-const TOPUP_BASE: Record<Rarity, number> = { COMMON: 150, UNCOMMON: 350, RARE: 700, EPIC: 1400, LEGENDARY: 4200, MYTHIC: 9000, RELIC: 18000 }
+const TOPUP_BASE: Record<Rarity, number> = { COMMON: 150, UNCOMMON: 350, RARE: 700, EPIC: 1400, LEGENDARY: 2800, MYTHIC: 5600, RELIC: 11200 }
 
 /**
  * Цена дособрать вещь (зеркало службы): полная цена × недостающие / need, вверх до десятка,
@@ -129,8 +127,8 @@ export const PLUS_PASS = {
   shardBoost: 1.5,
 }
 
-/** Бесплатных рубинов нет с 18.12.2026 (было до 500 в месяц): трек и сундуки платят осколками и вещами. */
-export const FREE_RUBIES_MONTH_MAX = 0
+/** Бесплатные рубины: до 500 в месяц (трек 290 + редкие горсти из сундуков). */
+export const FREE_RUBIES_MONTH_MAX = 500
 
 /** На сколько фрагменты снижают цену вещи на витрине: до цены «дособрать» (fragmentPrice). */
 export const fragmentOff = (price: number, have: number, need: number) => (price <= 0 || need <= 0 || have <= 0 ? 0 : price - fragmentPrice(price, have, need))
@@ -139,15 +137,16 @@ export const PITY_AFTER = CHEST_CONFIG.pityAfter
 export const PITY_LEGEND_AFTER = CHEST_CONFIG.pityLegendAfter
 
 export const RARITY_NAME: Record<Rarity, string> = {
-  get COMMON() { return RARITY_PALETTE.COMMON.name() },
-  get UNCOMMON() { return RARITY_PALETTE.UNCOMMON.name() },
-  get RARE() { return RARITY_PALETTE.RARE.name() },
-  get EPIC() { return RARITY_PALETTE.EPIC.name() },
-  get LEGENDARY() { return RARITY_PALETTE.LEGENDARY.name() },
-  get MYTHIC() { return RARITY_PALETTE.MYTHIC.name() },
-  get RELIC() { return RARITY_PALETTE.RELIC.name() },
+  get COMMON() { return t('Обычная') },
+  get UNCOMMON() { return t('Необычная') },
+  get RARE() { return t('Редкая') },
+  get EPIC() { return t('Эпическая') },
+  get LEGENDARY() { return t('Легендарная') },
+  get MYTHIC() { return t('Мифическая') },
+  get RELIC() { return t('Невозможная') },
 }
 
+export const isTier = (t: unknown): t is ChestTier => typeof t === 'string' && t in CHEST_DROPS
 
 /** Сундук, как его показывает открытие: удары и награды по порядку. */
 export interface OpenedView {

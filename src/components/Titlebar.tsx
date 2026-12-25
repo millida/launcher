@@ -42,7 +42,7 @@ export function Titlebar() {
           <button
             className="tb-btn"
             id="winMin"
-            aria-label={t('window|Свернуть')}
+            aria-label={t('Свернуть')}
             onClick={() => windowAction((error) => t('Не удалось свернуть окно: {error}', { error: tx(error) }), (w) => w.minimize())}
           >
             <Icon id="i-minus" />

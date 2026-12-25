@@ -167,7 +167,7 @@ export function SkinPage({ k }: { k: SkinTile }) {
             </div>
           ) : null}
           <div className="sk-acts">
-            <button className="btn lg primary wear-on" data-track="skin_wear" onClick={wear}>
+            <button className="btn lg primary" data-track="skin_wear" onClick={wear}>
               <PxIcon name="shirt" size={14} />
               {t('Надеть')}
             </button>

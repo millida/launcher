@@ -3,7 +3,6 @@ import { create } from 'zustand'
 import { api, hasMillidaAccount, openExt } from './api'
 import { t, useI18n, useLocale } from '../i18n'
 import { showToast } from '../state/ui'
-import { nearPack, timesCheaper, usualKopecks, type UsualPack } from './plusWorth'
 import {
   balanceOf,
   canAfford,
@@ -108,20 +107,6 @@ export const rubyPackPrice = (code: string, packKopecks?: number): string | null
 
 export const rubyPackWas = (code: string, packKopecks: number, wasKopecks: number): string | null =>
   quoteText(scaleQuote(rubyQuote(code), packKopecks, wasKopecks))
-
-/** Сколько те же рубины стоят разово, в деньгах аккаунта: по курсу ближайшего обычного пакета. */
-export function oncePrice(rubies: number, packs: readonly (UsualPack & { code: string })[] | undefined): string | null {
-  const near = packs && nearPack(rubies, packs)
-  return near ? rubyPackWas(near.code, near.kopecks, usualKopecks(rubies, packs)) : null
-}
-
-/** Во сколько раз те же рубины в подписке дешевле, чем разово, по ценам аккаунта. null — цена та же. */
-export function plusCheaper(rubies: number, packs: readonly (UsualPack & { code: string })[] | undefined): number | null {
-  const near = packs && nearPack(rubies, packs)
-  const pack = near && rubyQuote(near.code)
-  const plus = plusQuote('PLUS')
-  return near && pack && plus && pack.displayCurrency === plus.displayCurrency ? timesCheaper((pack.priceMinor * rubies) / near.rubies, plus.priceMinor) : null
-}
 
 export const hostingPlanPrice = (code: string | null | undefined): string | null => quoteText(hostingQuote(code))
 

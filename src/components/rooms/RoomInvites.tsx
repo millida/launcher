@@ -8,7 +8,6 @@ import { joinFriendRoom } from '../../lib/roomJoin'
 import { showToast } from '../../state/ui'
 import { useT } from '../../i18n'
 import '../../styles/pixel/rooms-v4.css'
-import { awakeInterval } from '../../lib/renderGate'
 
 interface Invite {
   id: string
@@ -49,7 +48,7 @@ export function RoomInvites() {
       hidden: () => document.hidden,
     })
     refresh.poke()
-    const id = awakeInterval(refresh.tick, ROOM_INVITES_POLL_MS, 60_000)
+    const id = setInterval(refresh.tick, ROOM_INVITES_POLL_MS)
     const offPoke = onRealtime('roomInvites', refresh.poke)
     const offLive = onRealtimeLiveChange((up) => {
       droppedAt = up ? null : Date.now()

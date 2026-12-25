@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
+import { AccountMenu } from './AccountMenu'
 import { Head } from './Head'
 import { accKindLabel } from '../lib/format'
 import { getAccount, isMillidaKind, useAccounts } from '../state/accounts'
@@ -18,21 +19,18 @@ import { Slider } from './Slider'
 import { roomsUnreadTotal, useRooms } from '../state/rooms'
 import { openMessages } from '../state/chatScreen'
 import { GiftBellHost, PlayhubBar } from './hosts'
+import { PxIcon } from './PxIcon'
 import { openCatalogHome, useHubTab } from './playhub/hubTab'
-import { useTopBar } from '../state/topbar'
-import { openModal, useUi } from '../state/ui'
+import { SKINS_IMPORT_EVENT, SKINS_TAKE_OFF_EVENT, SKINS_UPLOAD_EVENT, useTopBar } from '../state/topbar'
+import { useUi } from '../state/ui'
 import type { ScreenId } from '../state/ui'
 import { useHasMillida } from '../state/auth'
 import { usePlus } from '../state/plus'
-// Кошелёк — своим чанком: его стили не идут в стартовый CSS (бюджет 419 КБ).
-const WardrobeTabs = lazy(() => import('./shop/WardrobeTabs'))
-const WalletBar = lazy(() => import('./WalletBar').then((m) => ({ default: m.WalletBar })))
 import { PlusMark } from './premium/PlusMark'
 import { onRealtime } from '../lib/realtime'
 import { preloadScreen } from '../screens/registry'
 import { useDaily } from '../state/daily'
 import { useT } from '../i18n'
-import '../styles/25-c6-shell.css'
 
 /* Навигация как в Brawl Stars: у каждого раздела ровно один вход (владелец
    23.09.2026: «всё дублируется»). В лобби вкладок нет — разделы живут на сцене,
@@ -114,46 +112,30 @@ function QuickSound() {
   )
 }
 
-/** Вкладки хаба в верхней полосе: «Сборки» (своё и рекомендации) и «Каталог» (разделы с фильтрами, как на сайте); поиск — справа. */
+/** Вкладки хаба в верхней полосе: библиотека (во что играть) и ресурсы (каталог). */
+/** libLabel — «Мои сборки» в раскладке «Классика», где так же назван пункт панели. */
 export function HubTopTabs({ libLabel }: { libLabel?: string }) {
   const t = useT()
   const all = useHubTab((s) => s.all)
+  const setAll = useHubTab((s) => s.setAll)
   const go = (v: boolean) => {
     if (v === all) return
     if (v) openCatalogHome()
-    else useHubTab.getState().setAll(false)
+    else setAll(v)
     const c = document.querySelector('.content')
     if (c) c.scrollTop = 0
   }
   return (
     <div className="tb-tabs" role="tablist" aria-label={t('Во что играем')}>
       <button role="tab" aria-selected={!all} className={'btn md tb-tab ' + (!all ? 'primary on' : 'secondary')} data-sound="nav" data-track="hub_tab_library" onClick={() => go(false)}>
-        <Icon id="i-box2" /> {libLabel ?? t('Сборки')}
+        {/* Библиотека — книжная полка, не сундук (владелец 10.10.2026). */}
+        <img className="tb-tab-block" src="/block-icons/Block52Millida.png" alt="" width={26} height={26} draggable={false} /> {libLabel ?? t('Библиотека')}
       </button>
       <button role="tab" aria-selected={all} className={'btn md tb-tab ' + (all ? 'primary on' : 'secondary')} data-sound="nav" data-track="hub_tab_resources" onClick={() => go(true)}>
-        <Icon id="i-grid" /> {t('Каталог')}
-      </button>
-      {/* Поиск — слой на весь экран (HubOmni в PlayHub); «/» и Ctrl K открывают его же. */}
-      <button className="btn md secondary tb-tab tb-search" aria-label={t('Поиск')} data-sound="open" data-track="hub_search" onClick={() => window.dispatchEvent(new Event('m-search-open'))}>
-        <Icon id="i-search" />
+        <PxIcon name="book" size={30} /> {t('Каталог')}
       </button>
     </div>
   )
-}
-
-/** Название раздела по центру верхней полосы (владелец 17.12.2026: «← Лобби» слева, заголовок по центру, без серой полосы). */
-const SCREEN_TITLE: Partial<Record<ScreenId, string>> = {
-  premium: 'Премиум',
-  plus: 'Millida PLUS',
-  builds: 'Сборки',
-  servers: 'Серверы',
-  skins: 'Гардероб',
-  rubies: 'Гардероб',
-  friends: 'Друзья',
-  top: 'Топ',
-  chat: 'Сообщения',
-  hosting: 'Хостинг',
-  settings: 'Настройки',
 }
 
 export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
@@ -161,25 +143,7 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
   const screen = useUi((s) => s.screen)
   const topBack = useTopBar((s) => s.back)
   const topBare = useTopBar((s) => s.bare)
-  // Заголовок плавающей строки прячется, когда страница уехала вниз, и возвращается у верха (владелец 18.12.2026).
-  useEffect(() => {
-    let raf = 0
-    const sync = () => {
-      raf = 0
-      const c = document.querySelector('.app > .content') as HTMLElement | null
-      document.documentElement.classList.toggle('tb-scrolled', !!c && c.scrollTop > 48)
-    }
-    const on = () => {
-      if (!raf) raf = requestAnimationFrame(sync)
-    }
-    document.addEventListener('scroll', on, { capture: true, passive: true })
-    // Не здесь: прокрутку пришлось бы читать посреди смены экрана.
-    on()
-    return () => {
-      document.removeEventListener('scroll', on, { capture: true })
-      cancelAnimationFrame(raf)
-    }
-  }, [screen])
+  const skinsWorn = useTopBar((s) => s.skinsWorn)
   const friends = useFriends((s) => s.friends)
   const reqIn = useFriends((s) => s.reqIn)
   const rooms = useRooms((s) => s.rooms)
@@ -192,8 +156,20 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
   // The Millida game profile has its own name, and that is what the server sees.
   const inGameNick = acc && isMillidaKind(acc.kind) && gameName ? gameName : acc ? acc.nick : ''
   const chipRef = useRef<HTMLDivElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [fbOpen, setFbOpen] = useState(false)
   const fbReward = !fbOpen && feedbackRewardReady()
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (t.closest('#accMenu') || t.closest('.account')) return
+      setMenuOpen(false)
+    }
+    document.addEventListener('click', onDoc)
+    return () => document.removeEventListener('click', onDoc)
+  }, [menuOpen])
+
   useEffect(() => {
     void usePlus.getState().load()
   }, [millida])
@@ -205,15 +181,6 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
   const frAlerts = millida ? unreadTotal(friends) + roomsUnreadTotal(rooms) + reqIn.length : 0
 
   const lobby = screen === 'play'
-  const titled = !lobby && screen !== 'playhub' && screen !== 'rubies' && !!SCREEN_TITLE[screen]
-  // Styles read these classes. `.app:has(.topbar…)` said the same, but was weighed again on every change inside the window:
-  // each card that came or was hovered cost a new look at all the others (24.12.2026: 200 times over one scroll of the shop).
-  useLayoutEffect(() => {
-    const app = document.getElementById('scr-app')
-    app?.classList.toggle('is-inner', !lobby)
-    app?.classList.toggle('is-titled', titled)
-  }, [lobby, titled])
-  useLayoutEffect(() => () => document.getElementById('scr-app')?.classList.remove('is-inner', 'is-titled'), [])
 
   if (lobby) {
     const onlineList = friends.filter((f) => f.online)
@@ -228,7 +195,6 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
       <>
       <header className="topbar is-lobby">
         <div className="lb-btns">
-          {/* В лобби кошелька нет (владелец 18.12.2026, 02:39) — только на остальных экранах. */}
           {/* Друзья — первыми, аккаунт за ними: друзей смотрят постоянно,
               аккаунт меняют редко (владелец 24.09.2026, 07:47). Лица тех, кто в сети, внахлёст (как пати в Fortnite):
               живые головы вместо контурной иконки. Никого — серые Стив и Алекс. */}
@@ -256,15 +222,11 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
           <div
             className="lb-btn lb-acc account"
             role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.defaultPrevented && e.target === e.currentTarget) e.currentTarget.click()
-            }}
             aria-label={t('Аккаунты')}
             data-track="nav_accounts"
             data-private
             ref={chipRef}
-            onClick={() => openModal('amModal')}
+            onClick={() => setMenuOpen((v) => !v)}
           >
             <span className={'ava' + (plusActive ? ' is-plus' : '')}>
               <Head
@@ -286,6 +248,7 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
                 <i>{acc ? accKindLabel(acc.kind) : t('Войти')}</i>
               )}
             </span>
+            <Icon id="i-chev-d" />
           </div>
           {/* Отзыв и баги — зелёный «жучок» между чатом и настройками (16:41). */}
           <button
@@ -319,6 +282,7 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
           </span>
           <GiftBellHost />
         </div>
+        <AccountMenu open={menuOpen} onClose={() => setMenuOpen(false)} chipRef={chipRef} />
       </header>
       </>
     )
@@ -328,47 +292,52 @@ export function Sidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
     /* Внутренние экраны: только шапка — возврат в лобби, ход запуска, рубины.
        Название раздела не пишем: у каждого экрана свой заголовок. Вкладок
        разделов нет: в другой раздел — через лобби, как в Brawl Stars. */
-    <header className={'topbar tb-clear' + (titled ? ' tb-titled' : '')}>
-      <button
-        className="tb-back"
-        data-screen="play"
-        data-sound="nav"
-        data-track={topBack ? 'nav_back' : 'nav_play'}
-        onClick={() => (topBack ? topBack() : onNav('play'))}
-        aria-label={topBack ? t('Назад') : t('Лобби')}
-      >
-        {/* Только стрелка, без слова (владелец 18.12.2026). */}
-        <Icon id="i-chev-l" />
-      </button>
+    <header className="topbar">
+      {/* Счётчик — красным значком на углу кнопки, как «!» у плиток лобби
+          (владелец 25.09.2026): внутри кнопки его срезал угол. */}
+      <span className="tb-back-wrap">
+        <button
+          className="tb-back"
+          data-screen="play"
+          data-sound="nav"
+          data-track={topBack ? 'nav_back' : 'nav_play'}
+          onClick={() => (topBack ? topBack() : onNav('play'))}
+        >
+          <Icon id="i-chev-l" />
+          {topBack ? t('Назад') : t('Лобби')}
+        </button>
+        {frAlerts ? (
+          <span className="tb-badge" aria-label={t('Новые сообщения и заявки')}>
+            {frAlerts > 99 ? '99+' : frAlerts}
+          </span>
+        ) : null}
+      </span>
       {/* «Библиотека | Ресурсы» — в самой верхней полосе, по центру
           (владелец 24.09.2026, 17:24). */}
       {screen === 'playhub' && !topBare ? <HubTopTabs /> : null}
-      {screen === 'rubies' ? (
-        <Suspense fallback={null}>
-          <WardrobeTabs />
-        </Suspense>
-      ) : null}
-      {screen !== 'playhub' && screen !== 'rubies' && SCREEN_TITLE[screen] ? <b className="tb-title">{t(SCREEN_TITLE[screen]!)}</b> : null}
       <div className="tb-right">
-        {/* Число новых — только вместе со значком чата, нажатие открывает друзей; в магазине его нет (владелец 23.12.2026: «что значит эта пять?»). */}
-        {frAlerts && screen !== 'rubies' && screen !== 'friends' ? (
-          <span className="tb-chat">
-            <button className="tb-icon" data-screen="friends" data-sound="nav" data-track="top_chat" title={t('Новые сообщения и заявки')} aria-label={t('Новые сообщения и заявки')} onClick={() => onNav('friends')}>
-              <Icon id="i-msg" />
+        {screen === 'playhub' && !topBare ? <PlayhubBar /> : null}
+        {screen === 'skins' ? (
+          <span className="ph-bar">
+            <button
+              className="btn md secondary"
+              data-track="skin_take_off_all"
+              disabled={!skinsWorn}
+              onClick={() => window.dispatchEvent(new Event(SKINS_TAKE_OFF_EVENT))}
+            >
+              <Icon id="i-x" /> {t('Снять всё')}
             </button>
-            <span className="tb-badge" aria-hidden="true">{frAlerts > 99 ? '99+' : frAlerts}</span>
+            <button className="btn md secondary" data-sound="open" data-track="skin_import" onClick={() => window.dispatchEvent(new Event(SKINS_IMPORT_EVENT))}>
+              <Icon id="i-download" /> {t('Импорт')}
+            </button>
+            <button className="btn md primary" data-sound="open" data-track="skin_upload" onClick={() => window.dispatchEvent(new Event(SKINS_UPLOAD_EVENT))}>
+              <Icon id="i-upload" /> {t('Загрузить скин')}
+            </button>
           </span>
         ) : null}
-        {screen === 'playhub' && !topBare ? <PlayhubBar /> : null}
         {/* Слот верхней полосы: магазин и хостинг ставят сюда баланс и действия,
             на один уровень с «← Лобби» (владелец 25.09.2026: убрать крупный
             заголовок, кошелёк — наверх). Экран заполняет его через TopbarPortal. */}
-        {/* Каталог и сборки — без кошелька и «Стать PLUS»: это не магазин (владелец 20.12.2026). */}
-        {screen !== 'playhub' && screen !== 'mods' ? (
-          <Suspense fallback={null}>
-            <WalletBar />
-          </Suspense>
-        ) : null}
         <span className="tb-slot" id="tbSlot" />
       </div>
     </header>
@@ -385,10 +354,9 @@ function NickStreak() {
   const n = status?.streak ?? 0
   if (n <= 0) return null
   return (
-    <span key={n} className={'acc-streak' + (status?.activeToday === false ? ' pending' : '')} data-tip={t('Серия: {n} дн.', { n })}>
+    <span className={'acc-streak' + (status?.activeToday === false ? ' pending' : '')} data-tip={t('Серия: {n} дн.', { n })}>
       <Icon id="i-flame" />
-      <b>{n}</b>
-      <span className="mk-px-ring" aria-hidden="true" />
+      {n}
     </span>
   )
 }

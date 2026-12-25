@@ -11,7 +11,7 @@
    ============================================================ */
 
 /* ---------- Ступенчатая рамка для своих плашек (копия слоёв 12-pixel) ---------- */
-:root:root #pjModal :is(.pjx-plate, .pjx-stage, .pjx-thumb, .pjx-nav, .pjx-chip, .pjx-table, .pjx-empty, .pjx-link) {
+:root:root #pjModal :is(.pjx-x, .pjx-plate, .pjx-stage, .pjx-thumb, .pjx-nav, .pjx-chip, .pjx-table, .pjx-empty, .pjx-link) {
   box-shadow: none !important;
   background-image:
     linear-gradient(var(--px-ol) 0 0),
@@ -52,12 +52,14 @@
 }
 
 /* ---------- Окно: размер от подложки, а не от содержимого ---------- */
-#pjModal .pjx-win {
+#pjModal .modal.pjx {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  height: min(900px, calc(100vh - 48px));
+  width: min(1280px, calc(100% - 32px));
+  max-width: none;
+  height: min(900px, calc(100% - 24px));
+  max-height: none;
   padding: 0;
   overflow: hidden;
   background-color: var(--m-raised);
@@ -98,6 +100,24 @@
 }
 #pjModal .pjx-glow > i { opacity: 0.22; }
 
+#pjModal .pjx-x {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--m-fg-subtle);
+  background-color: color-mix(in srgb, var(--m-fg) 6%, transparent);
+  --px-n: 4px;
+  clip-path: var(--px-4);
+  --px-fb: rgba(0, 0, 0, 0.3);
+  transition: background-color var(--m-t-fast), color var(--m-t-fast);
+}
+#pjModal .pjx-x:hover { color: var(--m-fg); background-color: color-mix(in srgb, var(--m-fg) 12%, transparent); }
+#pjModal .pjx-x:active { transform: translateY(1px); }
 
 #pjModal .pjx-id {
   display: flex;
@@ -783,7 +803,7 @@
   #pjModal .pjx-table.has-cm .pjx-tr { gap: 10px; }
   #pjModal .pjx-table .pjx-tr { grid-template-columns: minmax(0, 1fr) 112px 104px 96px 64px 118px; }
   #pjModal .pjx-table.has-cm .pjx-tr { grid-template-columns: 18px minmax(0, 1fr) 112px 104px 96px 64px 118px; }
-  #pjModal .pjx-cta { width: 220px; }
+  #pjModal .pjx-cta { width: 200px; }
 }
 @media (max-height: 720px) {
   #pjModal .pjx-head { padding-top: 16px; }
@@ -870,7 +890,3 @@
 #pjModal .pjx-deps-none { display: flex; align-items: center; gap: 7px; font: 650 12.5px/1.3 var(--m-font); color: var(--m-fg-subtle); }
 #pjModal .pjx-deps-none .px-icon { color: var(--m-accent); }
 #pjModal .pjx-stat.stale { padding: 0 6px; color: var(--m-danger); background: var(--m-danger-soft); }
-
-/* Окно проекта внутри слоя кита: без полей слоя, крестик и рамка — слоя. */
-.v8-dlg-in:has(> .pjx-win) { padding: 0; gap: 0; overflow: hidden; }
-#pjModal .pjx-head { padding-inline-end: 64px; }

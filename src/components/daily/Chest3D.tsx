@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChestTier } from '../../lib/rubies'
 import type { ChestLook, ChestMode, ChestScene } from './chestScene'
 import { ChestArt } from './ChestArt'
-import type { Theme } from './chestThemes'
 import { gpuLite } from '../../lib/gpuLite'
 import { holdShelfChests } from './chestShelf'
 
@@ -21,7 +20,6 @@ export function Chest3D({
   // Один вид сундуков во всём лаунчере (06.10.2026): модель, а не кубик.
   look = 'model',
   tint,
-  theme,
   onOpened,
   noFlat,
   holdShelf,
@@ -35,8 +33,6 @@ export function Chest3D({
   look?: ChestLook
   /** Свой цвет сундука: модель перекрашивается (ящики магазина). */
   tint?: string
-  /** Свой сундук ящика (chestSkins). */
-  theme?: Theme
   onOpened?: () => void
   /** Пока грузится 3D — пусто, а не плоский рисунок (иначе в открытии мелькал чужой сундук). */
   noFlat?: boolean
@@ -76,7 +72,6 @@ export function Chest3D({
           framing,
           look,
           tint,
-          theme,
           onOpened: () => openedRef.current?.(),
           onLost: () => {
             if (!alive) return
@@ -132,7 +127,7 @@ export function Chest3D({
       <canvas ref={canvas} className={state === 'ready' ? 'on' : ''} />
       {state === 'failed' || (state !== 'ready' && !noFlat) ? (
         <span className={'c3d-flat' + (mode === 'shake' ? ' shake' : '')}>
-          <ChestArt ready={mode === 'ready'} opening={mode === 'shake' || mode === 'open'} tier={tier} tint={tint} theme={theme} size={flatSize} />
+          <ChestArt ready={mode === 'ready'} opening={mode === 'shake' || mode === 'open'} tier={tier} tint={tint} size={flatSize} />
         </span>
       ) : null}
     </div>

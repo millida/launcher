@@ -70,7 +70,6 @@ export function ServersTile({ on }: { on: boolean }) {
       data-sound="nav"
       data-track="tile_servers"
       data-section="lobby_tiles"
-      data-cap={playing ? t('{n} играют', { n: fmtN(playing) }) : ''}
       onClick={open}
       aria-label={t('Серверы') + (playing ? ': ' + t('{n} играют', { n: fmtN(playing) }) : '')}
     >

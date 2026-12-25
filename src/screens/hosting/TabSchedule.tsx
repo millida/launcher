@@ -85,7 +85,7 @@ export function TabSchedule({ serverId }: { serverId: string }) {
         <button className="btn sm secondary" onClick={add} disabled={(list || []).length >= 10}>
           <Icon id="i-plus" /> {t('Добавить')}
         </button>
-        <button className="btn sm secondary" style={{ marginLeft: '8px' }} disabled={!dirty || saving} onClick={() => void save()}>
+        <button className="btn sm primary" style={{ marginLeft: '8px' }} disabled={!dirty || saving} onClick={() => void save()}>
           {t('Сохранить')}
         </button>
       </div>

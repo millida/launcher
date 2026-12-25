@@ -4,7 +4,6 @@ import { loadShopDay, type ShopDay } from '../../lib/rubies'
 import { openShopAt } from '../../lib/openShopAt'
 import { showToast } from '../../state/ui'
 import { t } from '../../i18n'
-import { CAT_OF, catAnchor } from './wardrobeLayout'
 import { shopCards } from './wish'
 
 /**
@@ -37,14 +36,14 @@ function writeSeen(seen: Seen) {
 }
 
 /** Новые для игрока вещи из «Хочу» на сегодняшней витрине: имя первой и сколько всего. */
-export function freshWishes(day: ShopDay, seen: Seen): { names: string[]; codes: string[]; slots: string[]; dayKey: string } {
+export function freshWishes(day: ShopDay, seen: Seen): { names: string[]; codes: string[]; dayKey: string } {
   const dayKey = day.day.refreshAt
   const known = new Set(seen.day === dayKey ? seen.codes : [])
   const wished = new Set(day.wishlist)
   const hits = shopCards(day).filter(([c]) => wished.has(c.item.code) && !c.owned && !known.has(c.item.code))
   const codes = [...new Set(hits.map(([c]) => c.item.code))]
-  const items = codes.map((code) => hits.find(([c]) => c.item.code === code)![0].item)
-  return { names: items.map((it) => it.name), codes, slots: items.map((it) => it.slot), dayKey }
+  const names = codes.map((code) => hits.find(([c]) => c.item.code === code)![0].item.name)
+  return { names, codes, dayKey }
 }
 
 export default function WishWatch() {
@@ -62,8 +61,7 @@ export default function WishWatch() {
           fresh.names.length === 1
             ? t('Вещь из «Хочу» сегодня в магазине: {name}', { name: fresh.names[0]! })
             : t('Вещей из «Хочу» сегодня в магазине: {n}', { n: fresh.names.length })
-        const cat = CAT_OF[fresh.slots[0]!]
-        showToast(text, 'ok', false, { label: t('Открыть'), run: () => openShopAt(cat ? catAnchor(cat) : 'shop-items') })
+        showToast(text, 'ok', false, { label: t('Открыть'), run: () => openShopAt('shop-wish') })
       })
       .catch(() => {})
     return () => {

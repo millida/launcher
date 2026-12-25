@@ -5,10 +5,10 @@
    .bp-arrow). */
 
 .bp {
-  --bp-w: 172px; --bp-free-h: 156px; --bp-plus-h: 228px; --bp-gold: var(--m-rarity-legendary);
+  --bp-w: 148px; --bp-free-h: 128px; --bp-plus-h: 196px; --bp-gold: var(--m-rarity-legendary);
   position: relative; display: grid; gap: 14px; min-width: 0;
 }
-.bp.compact { --bp-w: 164px; --bp-free-h: 148px; --bp-plus-h: 216px; }
+.bp.compact { --bp-w: 140px; --bp-free-h: 120px; --bp-plus-h: 184px; }
 
 /* ---------- Сцена на весь блок ---------- */
 .bp-stage {
@@ -91,7 +91,6 @@
   background: #ffc933; color: #3a2400; clip-path: var(--px-5);
   --px-n: 5px; --px-ft: #ffe79a; --px-ft-w: 3px; --px-fb: #c98a00; --px-fb-w: 4px;
 }
-.bp-hero-cta > .bp-plus { justify-content: center; grid-template-columns: auto auto; }
 .bp-plus > svg.icon { grid-row: 1 / 3; width: 24px; height: 24px; }
 .bp-plus > span { font-size: 16px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
 .bp-plus > small { font-size: 12px; font-weight: 800; opacity: 0.75; }
@@ -182,13 +181,12 @@
 /* Блик: светлая полоса проходит по золотой карточке раз в несколько секунд. */
 .bp-shine {
   position: absolute; z-index: 0; top: -20%; bottom: -20%; left: -40%; width: 22%;
-  background: rgba(255, 244, 200, 0.22); transform: translateX(0) skewX(-18deg); pointer-events: none;
+  background: rgba(255, 244, 200, 0.22); transform: skewX(-18deg); pointer-events: none;
   animation: bp-shine 4.2s steps(14, end) infinite;
 }
 .bp-col:nth-child(3n + 1) .bp-shine { animation-delay: -1.4s; }
 .bp-col:nth-child(3n + 2) .bp-shine { animation-delay: -2.8s; }
-/* Едет слоем: сдвиг через left заново верстал страницу на каждом шаге. Путь 170 % карточки — это 7,73 своей ширины. */
-@keyframes bp-shine { 0%, 70% { transform: translateX(0) skewX(-18deg); } 100% { transform: translateX(772.73%) skewX(-18deg); } }
+@keyframes bp-shine { 0%, 70% { left: -40%; } 100% { left: 130%; } }
 
 .bp-art { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 2px; align-self: center; min-height: 0; }
 .bp-art.many { flex-wrap: wrap; }
@@ -338,20 +336,3 @@
 /* «До конца события»: подпись и обратный отсчёт под названием; цифры одной ширины, строка не прыгает. */
 .bp-left { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; color: rgba(255, 255, 255, 0.72); font-size: 13px; font-weight: 800; }
 .bp-left > b { min-width: 9ch; color: #ffd25a; font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
-
-/* Клетки наград v3 (18.12.2026): вещь — рендер на цвете редкости, слово редкости крупно внутри картинки; деньги — крупная иконка. */
-.ra-card { display: block; border-radius: 0; }
-.ra-card .ica { position: absolute; inset: 0; width: 100%; height: 100%; --px-n: 5px; clip-path: var(--px-5); }
-.ra-card .rar-chip { left: 6px; bottom: 6px; height: 24px; padding: 0 9px; font-size: 13px; --px-n: 4px; }
-.bp-card.solo { padding: 6px; }
-.bp-card.solo.plus { padding-top: 8px; }
-.bp-card.solo .bp-art { align-self: stretch; }
-.bp-card.money .bp-tag { font-size: 20px; padding: 4px 12px 5px; }
-.bp-card.money.plus .bp-tag { font-size: 24px; }
-/* Текущая клетка — плотный акцент вместо тонированной подложки. */
-.bp-card.ready, .bp-card.plus.ready { background-color: var(--m-accent); --px-ol: #fff; --px-ol-w: 3px; color: var(--px-on-accent); }
-.bp-card.ready:hover, .bp-card.plus.ready:hover { background-color: color-mix(in srgb, var(--m-accent) 86%, #fff); }
-.bp-card.ready .bp-take { background: var(--px-on-accent); color: var(--m-accent); }
-/* Полученная: приглушена, галочка крупно. */
-.bp-card.claimed .bp-mark.got { width: 34px; height: 34px; opacity: 1; }
-.bp-card.claimed .bp-mark.got > svg.icon { width: 22px; height: 22px; }

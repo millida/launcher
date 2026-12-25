@@ -18,9 +18,6 @@ export interface RoomOrder {
   target?: PlayChoice['target']
   /** С телефонов и консолей (Geyser): как на сайте, только для сервера без модов. */
   crossplay?: boolean
-  /** Кто может войти и есть ли голос: только при включённом шаге «Кто войдёт» (ROOM_ACCESS_STEP). */
-  access?: 'all' | 'friends' | 'code'
-  voice?: boolean
 }
 
 export interface OrderedServer {
@@ -47,7 +44,7 @@ export function orderAfter(o: RoomOrder): AfterCreate {
 
 /** Намерение пополнения под этот заказ: тариф, срок, вид игры и сама комната — служба создаст сервер после оплаты. */
 export const orderIntent = (o: RoomOrder, lang: string): HostIntent =>
-  hostingNewIntent({ planCode: o.planCode, months: o.months, playKind: o.playKind, crossplay: o.crossplay, room: { name: o.name, lang, access: o.access, voice: o.voice } })
+  hostingNewIntent({ planCode: o.planCode, months: o.months, playKind: o.playKind, crossplay: o.crossplay, room: { name: o.name, lang } })
 
 export interface OpenedRoom {
   address: string
@@ -58,17 +55,11 @@ const ROOM_WAIT_MS = 4 * 60_000
 const ROOM_POLL_MS = 5_000
 
 /** Новый сервер поднимается минуту-две: служба отвечает ROOM_SERVER_NOT_RUNNING, пока он не встал. */
-export async function openRoomWhenUp(
-  serverId: string,
-  alive: () => boolean,
-  sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
-  /** Поля доступа и голоса: пусто, пока шаг «Кто войдёт» выключен флагом. */
-  extra: Record<string, unknown> = {},
-): Promise<OpenedRoom> {
+export async function openRoomWhenUp(serverId: string, alive: () => boolean, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<OpenedRoom> {
   const until = Date.now() + ROOM_WAIT_MS
   for (;;) {
     try {
-      const res = await api<{ room?: { address?: string; code?: string } }>('/rooms', { method: 'POST', body: JSON.stringify({ serverId, ...extra }) })
+      const res = await api<{ room?: { address?: string; code?: string } }>('/rooms', { method: 'POST', body: JSON.stringify({ serverId }) })
       return { address: res?.room?.address || '', code: res?.room?.code || '' }
     } catch (e) {
       const why = roomErrorCode(e) || String((e as Error)?.message || '')

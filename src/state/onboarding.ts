@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import { hydratePrefs, readPref, writePref } from '../lib/prefs'
 import { startTour } from './tour'
-import { openFirstSteps } from './firstSteps'
 import { GRAPHICS_PRESETS_PUBLIC } from '../lib/graphicsRelease'
 
 const DONE = 'm-onb-done'
@@ -33,12 +32,11 @@ export function markMillidaEver() {
 export const onboardingDone = (): boolean => readPref(DONE, '') === '1'
 
 /// The flag lives in the durable prefs file, which boot reads asynchronously —
-/// deciding before it lands would show the first steps to someone who already took them.
-/// The first run is the lobby itself (state/firstSteps); the old wizard no longer opens by itself.
+/// deciding before it lands would show the wizard to someone who already ran it.
 export async function maybeStartOnboarding() {
   await hydratePrefs()
   if (onboardingDone() || useOnboarding.getState().open) return
-  openFirstSteps()
+  useOnboarding.setState({ open: true, step: 0 })
 }
 
 export const onboardingNext = (skipInviter = false) =>

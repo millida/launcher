@@ -31,14 +31,14 @@ export function HonestOnline({ sv }: { sv: SnapshotServer }) {
 }
 
 /** Строка рейтинга: место, логотип, имя, онлайн, версия, теги, голоса, «Играть». */
-export function RatingRow({ sv, place, src = 'rating', more, fav, onFav }: { sv: SnapshotServer; place: number; src?: string; more?: boolean; fav?: boolean; onFav?: () => void }) {
+export function RatingRow({ sv, place, src = 'rating' }: { sv: SnapshotServer; place: number; src?: string }) {
   const t = useT()
   const { join, label, wakes, busy } = useServerJoin(sv)
   const on = sv.isOnline
   const ver = versionRange(sv.versions)
   return (
     <div
-      className={'srv-row srv-row-click rt-row' + (more ? ' more' : '') + (onFav ? ' fv' : '')}
+      className="srv-row srv-row-click rt-row"
       data-kind="server"
       data-id={sv.slug || sv.ip || undefined}
       data-pos={place - 1}
@@ -56,7 +56,7 @@ export function RatingRow({ sv, place, src = 'rating', more, fav, onFav }: { sv:
           <span className="rt-title-t">{sv.name}</span>
           {sv.boost ? (
             <span className="rt-boost" title={t('Баллы продвижения')}>
-              <Icon id="i-zap" />
+              <Icon id="i-rocket" />
               {fmtN(sv.boost)}
             </span>
           ) : null}
@@ -93,16 +93,6 @@ export function RatingRow({ sv, place, src = 'rating', more, fav, onFav }: { sv:
       ) : (
         <span className="rt-apply">{t('По заявке')}</span>
       )}
-      {more ? (
-        <button className="btn sm secondary srv-more" data-track="server_more" onClick={() => openServerDetail(sv)}>
-          {t('Подробнее')}
-        </button>
-      ) : null}
-      {onFav ? (
-        <button className={'btn sm secondary v8-fav' + (fav ? ' on' : '')} aria-pressed={!!fav} aria-label={fav ? t('Убрать из избранного') : t('В избранное')} data-track={fav ? 'server_unfav' : 'server_fav'} onClick={onFav}>
-          <Icon id="i-heart" />
-        </button>
-      ) : null}
     </div>
   )
 }

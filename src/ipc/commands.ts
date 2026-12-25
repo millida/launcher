@@ -784,10 +784,6 @@ export const launchGame = (version: string, nick: string, fabric: boolean, ramMb
 /// "running") comes back, or null when the core does not have that game (Play goes the usual way).
 export const raiseRunning = (profile: string) => invoke<string | null>('raise_running', { profile })
 
-/// The build of a running game by its process id (without one — the only game running), or null: a game this
-/// launcher did not start has no way back.
-export const runningProfile = (pid: number | null) => invoke<string | null>('running_profile', { pid })
-
 export const launchProfile = (profile: string, nick: string, ramMb: number, auth: LaunchAuth, prepMs?: number) =>
   invoke<string>('launch_profile', { profile, nick, ramMb, auth, prepMs })
 
@@ -1193,21 +1189,12 @@ export const readLog = (profile: string, name: string) => invoke<string>('read_l
 export const removeServer = (profile: string, ip: string) =>
   invoke<ServerEntry[]>('remove_server', { profile, ip })
 
-/** `true` — the player had this address in the list before the launcher: the entry is theirs. */
 export const pinServerDat = (profile: string, name: string, ip: string, autoAdd = false, replaces: ServerEntry[] = []) =>
-  invoke<boolean>('pin_server_dat', { profile, name, ip, autoAdd, replaces })
+  invoke<void>('pin_server_dat', { profile, name, ip, autoAdd, replaces })
 export const unpinServerDat = (profile: string, expired: ServerEntry[]) =>
   invoke<void>('unpin_server_dat', { profile, expired })
 export const unpinPaidServerDat = (profile: string, paid: ServerEntry[]) =>
   invoke<void>('unpin_paid_server_dat', { profile, paid })
-/** Which servers left which build; an empty profile is the list the builds share. */
-export interface ForgottenServer {
-  profile: string
-  ip: string
-}
-/** `written` — entries on record as the launcher's own; the core touches no untagged entry that is not among them. */
-export const forgetAutoServers = (written: ServerEntry[], listed: ServerEntry[]) =>
-  invoke<ForgottenServer[]>('forget_auto_servers', { written, listed })
 /** Набор визуалов для мода Millida: ядро кладёт `config/millida-preset.json` в папку сборки (lib/visualsPreset.ts). */
 export const writeVisualsPreset = (profile: string, preset: 'pvp189' | 'crystals' | 'anarchy') =>
   invoke<void>('write_visuals_preset', { profile, preset })
@@ -1736,9 +1723,6 @@ export const openWorldFolder = (profile: string, folder: string) =>
 export interface PictureRef {
   url?: string
   path?: string
-  /** Картинка, нарисованная в самом лаунчере: байты в base64 и имя файла для «Сохранить». */
-  data?: string
-  name?: string
 }
 
 export const copyPicture = (src: PictureRef) => invoke<void>('copy_picture', { src })
@@ -1840,22 +1824,7 @@ export interface RamCheck {
   packMaxMb: number
   /** Сколько памяти нужно этой сборке каталога по телеметрии, 0 — нет в списке. */
   packNeedMb?: number
-  /** Сколько памяти Windows ещё может выдать программам, 0 — неизвестно. */
-  commitFreeMb?: number
 }
-
-/** Моды каталога в сборке: номера проектов и версий, без имён файлов. */
-export interface ModsSet {
-  /** Отпечаток набора, 16 знаков. */
-  set: string
-  /** `источник:проект:версия`, `:1` в конце — мод поставил сам лаунчер. */
-  items: string[]
-  /** Сколько модов без номера проекта. */
-  unknown: number
-  shader: string
-}
-
-export const modsSet = (profile: string) => invoke<ModsSet>('mods_set', { profile })
 
 export const ramCheck = (profile: string, requested: number) => invoke<RamCheck>('ram_check', { profile, requested })
 

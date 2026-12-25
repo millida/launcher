@@ -188,8 +188,6 @@ export function InviteTab({ on }: { on: boolean }) {
 
   return (
     <>
-      {/* Главное — позвать: блок приглашения первым (владелец 18.12.2026). */}
-      <InviteHero data={data} onCopy={(text, what) => void copy(text, what)} />
       {data.canApply ? <ApplyCode key={pendingCode} initial={pendingCode} onApplied={applied} /> : null}
       {data.invitedBy ? (
         <p className="faint-note inv-by">
@@ -205,6 +203,7 @@ export function InviteTab({ on }: { on: boolean }) {
         </Suspense>
       ) : null}
 
+      <InviteHero data={data} onCopy={(text, what) => void copy(text, what)} />
       <p className="faint-note inv-rule">
         {/* «+1 день PLUS за друга · 2 ч за 2 дня» над ступенью «3 дня PLUS» не говорило, кто играет и что
             с чем связано (Максим Руденко, 07.12.2026). */}

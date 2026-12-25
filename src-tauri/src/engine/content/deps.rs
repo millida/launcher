@@ -480,7 +480,7 @@ impl Installed {
 /// declares `depends: {"fabric": "*"}`, and asking Modrinth for a project called
 /// "fabric" gets a 404 — so the launcher listed "нужен мод «fabric»" and had
 /// nothing to offer, on the single most common missing dependency there is.
-const ID_TO_SLUG: [(&str, &str); 28] = [
+const ID_TO_SLUG: [(&str, &str); 14] = [
     ("yet_another_config_lib_v3", "yacl"),
     ("cloth_config", "cloth-config"),
     ("sophisticatedcore", "sophisticated-core"),
@@ -495,21 +495,6 @@ const ID_TO_SLUG: [(&str, &str); 28] = [
     ("roughlyenoughitems", "rei"),
     ("kotlinforforge", "kotlin-for-forge"),
     ("ritchiesprojectilelib", "rpl"),
-    // Each read out of the published jar on 24.12.2026: the ids players asked for and got nothing.
-    ("cloth-config2", "cloth-config"),
-    ("farmersdelight", "farmers-delight"),
-    ("irons_spellbooks", "irons-spells-n-spellbooks"),
-    ("supermartijn642corelib", "supermartijn642s-core-lib"),
-    ("supermartijn642configlib", "supermartijn642s-config-lib"),
-    ("createbigcannons", "create-big-cannons"),
-    ("entity_texture_features", "entitytexturefeatures"),
-    ("codechickenlib", "codechicken-lib"),
-    ("cofh_core", "cofh-core"),
-    ("voicechat", "simple-voice-chat"),
-    ("voicechat_api", "simple-voice-chat"),
-    ("superbwarfare", "superb-warfare"),
-    ("tacz", "timeless-and-classics-zero"),
-    ("cataclysm", "l_enders-cataclysm"),
 ];
 
 /// The catalog slug for a mod id read out of a jar. Ids the table does not know
@@ -522,17 +507,9 @@ pub(crate) async fn dependency_item(ctx: &Ctx, id: &str, range: &str) -> Result<
 pub(crate) fn catalog_slug(mod_id: &str) -> &str {
     ID_TO_SLUG
         .iter()
-        .find(|(id, _)| id.eq_ignore_ascii_case(mod_id))
+        .find(|(id, _)| *id == mod_id)
         .map(|(_, slug)| *slug)
         .unwrap_or(mod_id)
-}
-
-/// A part of Fabric API asked for by its own name (`fabric-resource-loader-v0`, `fabric-api-base`).
-/// No such project exists: the whole API is what is missing. Permissions API only sounds like one.
-pub(crate) fn fabric_api_module(id: &str) -> bool {
-    let low = id.to_ascii_lowercase().replace('_', "-");
-    let versioned = low.rsplit_once("-v").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    low == "fabric-api-base" || low.starts_with("fabric-") && versioned && low != "fabric-permissions-api-v0"
 }
 
 const DEP_PACK_KINDS: [&str; 3] = ["resourcepack", "shader", "datapack"];
@@ -1656,42 +1633,22 @@ fn retry_dep(picked: &Result<DepNode, String>, project: &str) -> String {
 /// Mod ids the enabled mods of a build require and nothing enabled answers for, with the title
 /// of the first mod that asks for each. Read from the jars alone: no catalogue, no network.
 pub(crate) fn launch_missing(locals: &[LocalMeta], runs: &[String], loader_id: &str, loader_version: Option<&str>) -> Vec<(String, String)> {
-    let bridged = runs.len() > 1;
-    let have: HashSet<String> = locals
+    let have: HashSet<&str> = locals
         .iter()
         .flat_map(|m| std::iter::once(m.mod_id.as_str()).chain(m.provides.iter().map(String::as_str)))
         .filter(|id| !id.is_empty())
-        .map(|id| compared_id(id, bridged))
         .collect();
-    let has_fabric_api = ["fabric-api", "fabric_api", "fabric"].iter().any(|id| have.contains(*id));
     let mut out: Vec<(String, String)> = vec![];
     for m in locals {
         let Some((requires, _)) = relations_on(m, runs) else { continue };
         for id in requires {
-            // With the API in place a module it lacks is a mod for another game: that id stays as it is.
-            let id = if !has_fabric_api && fabric_api_module(id) { "fabric-api" } else { id.as_str() };
-            if have.contains(&compared_id(id, bridged)) || is_env_mod_id(id) || loader_provides(loader_id, loader_version, id) || out.iter().any(|(o, _)| o == id) {
+            if have.contains(id.as_str()) || is_env_mod_id(id) || loader_provides(loader_id, loader_version, id) || out.iter().any(|(o, _)| o == id) {
                 continue;
             }
-            out.push((id.to_string(), if m.title.is_empty() { m.file_name.clone() } else { m.title.clone() }));
+            out.push((id.clone(), if m.title.is_empty() { m.file_name.clone() } else { m.title.clone() }));
         }
     }
     out
-}
-
-/// A mod id as two jars are compared by it. The case is not told apart: a wrong «нет мода» stops a
-/// build that works. Under Sinytra Connector a Fabric mod asks a Forge one, whose id cannot hold a
-/// dash, and two libraries go by another name there (ConnectorUtil.DEFAULT_GLOBAL_MOD_ALIASES).
-fn compared_id(id: &str, bridged: bool) -> String {
-    let low = id.to_ascii_lowercase();
-    if !bridged {
-        return low;
-    }
-    match low.replace('-', "_").as_str() {
-        "cloth_config2" => "cloth_config".into(),
-        "player_animator" => "playeranimator".into(),
-        same => same.to_string(),
-    }
 }
 
 /// Fewest-first cap on what one launch looks for: a build that misses more than this is broken in
@@ -2467,29 +2424,6 @@ mod tests {
         assert!(missing(&[api], None).is_empty(), "a complete build costs no lookup at all");
     }
 
-    /// 24.12.2026: `fabric-api-base` was looked for in vain on 410 computers in three days. (build,
-    /// loaders it runs) -> what is really missing.
-    #[test]
-    fn fabric_api_and_its_forge_port_answer_for_their_modules() {
-        let asks = |ids: &[&str]| declared_jar("asks.jar", "asks", "1", ids, &[]);
-        let missing = |locals: &[LocalMeta], runs: &[&str]| -> Vec<String> {
-            let runs: Vec<String> = runs.iter().map(|s| s.to_string()).collect();
-            launch_missing(locals, &runs, &runs[0], Some("0.16.10")).into_iter().map(|(id, _)| id).collect()
-        };
-        let mut port = declared_jar("forgified.jar", "fabric_api", "0.92", &[], &[]);
-        port.loader = "forge".into();
-        port.provides = vec!["fabric_api_base".into(), "fabric_rendering_v1".into()];
-        let mut cloth = declared_jar("cloth.jar", "cloth_config", "11", &[], &[]);
-        cloth.loader = "forge".into();
-        let wants = asks(&["fabric-api-base", "fabric-rendering-v1", "cloth-config2", "fabric-api"]);
-        assert!(missing(&[wants.clone(), port, cloth.clone()], &["forge", "fabric"]).is_empty(), "a Forge id cannot hold a dash");
-        assert_eq!(missing(&[wants, cloth], &["fabric"]), ["fabric-api", "cloth-config2"], "without a bridge ids are ids, and three modules are one API");
-        let api = declared_jar("fabric-api.jar", "fabric-api", "0.150", &[], &[]);
-        assert_eq!(missing(&[asks(&["fabric-resource-loader-v0"]), api], &["fabric"]), ["fabric-resource-loader-v0"], "the API is there and has no such module: another API will not help");
-        assert_eq!(missing(&[asks(&["fabric-permissions-api-v0"])], &["fabric"]), ["fabric-permissions-api-v0"], "a mod of its own");
-        assert!(missing(&[asks(&["Waila"]), declared_jar("w.jar", "waila", "1", &[], &[])], &["fabric"]).is_empty(), "the case is not told apart");
-    }
-
     /// (files leaving the build, who must be named, why). A removal warns only about mods that
     /// lose the last jar answering for something they require.
     #[test]
@@ -2638,16 +2572,13 @@ mod tests {
     /// looked like from the player's side.
     #[test]
     fn declared_mod_ids_reach_their_catalog_project() {
-        let cases: [(&str, &str, &str); 9] = [
+        let cases: [(&str, &str, &str); 6] = [
             ("fabric", "fabric-api", "самая частая зависимость вообще: на Modrinth нет проекта «fabric»"),
             ("architectury", "architectury-api", "то же самое у второй по частоте библиотеки"),
             ("ritchiesprojectilelib", "rpl", "Create Big Cannons: поиск по id не находит Ritchie's Projectile Library, его slug — rpl"),
             ("roughlyenoughitems", "rei", "id и slug разошлись исторически"),
             ("cloth-config", "cloth-config", "совпадающие id проходят насквозь"),
             ("sodium", "sodium", "неизвестный id — сам себе slug, иначе таблица стала бы белым списком"),
-            ("tacz", "timeless-and-classics-zero", "по id такого проекта нет, и окно вело на пустую страницу"),
-            ("CodeChickenLib", "codechicken-lib", "на 1.7.10 тот же мод пишет id с большими буквами"),
-            ("voicechat_api", "simple-voice-chat", "API голосового чата лежит внутри самого мода"),
         ];
         for (id, want, why) in cases {
             assert_eq!(catalog_slug(id), want, "«{id}» обязан вести на «{want}». Зачем случай закреплён: {why}");

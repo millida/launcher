@@ -10,7 +10,6 @@ export function SkinBody({
   height = 132,
   fallback,
   yaw = 0,
-  onReady,
 }: {
   url: string
   model?: BodyModel
@@ -18,8 +17,6 @@ export function SkinBody({
   fallback?: ReactNode
   /** Поворот фигуры, рад. */
   yaw?: number
-  /** 3D-снимок готов: плоская заглушка под ним больше не нужна. */
-  onReady?: () => void
 }) {
   const holder = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(false)
@@ -56,7 +53,7 @@ export function SkinBody({
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
     setSrc('')
-    renderSkinBody(url, model, yaw, () => alive)
+    renderSkinBody(url, model, yaw)
       .then((data) => {
         if (!alive) return
         setFailed(false)
@@ -72,11 +69,6 @@ export function SkinBody({
       clearTimeout(timer)
     }
   }, [near, url, model, yaw, tries])
-
-  useEffect(() => {
-    if (src) onReady?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src])
 
   if (failed) return fallback ? <>{fallback}</> : <FlatFigure url={url} slim={model === 'auto-detect' ? undefined : model === 'slim'} height={height} />
 

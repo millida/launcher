@@ -6,15 +6,9 @@
 // что человек вошёл в аккаунт Millida, и все экраны показывают залогиненный
 // вид. Ответы «моих» ручек лежат в src/lib/demo.ts, публичные данные при этом
 // остаются живыми. Всё под import.meta.env.DEV: в релизе ветки нет.
-/** Всё, что модули читают при импорте: адреса и активный аккаунт. */
-const seen = () => ['m-api', 'm-ui-base', 'm-active'].map((k) => localStorage.getItem(k)).join('|')
-
 if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchParams(location.search).has('preview')) {
   const demo = new URLSearchParams(location.search).get('preview') === 'user'
-  const before = seen()
   localStorage.setItem('m-api', '/papi/v2')
-  // Собранный черновик без dev-сервера: сайта рядом нет, поправки переводов берём с millida.net (CORS открыт).
-  if (!import.meta.hot && !localStorage.getItem('m-ui-base')) localStorage.setItem('m-ui-base', 'https://millida.net/launcher-ui')
 
   // Засеянную запись переписываем, чужую (заведённую руками) не трогаем:
   // так переключение ?preview ↔ ?preview=user работает в обе стороны.
@@ -40,36 +34,9 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
   }
   if (!demo) localStorage.removeItem('m-millida-uid')
 
-  // В собранном черновике общие куски исполняются раньше этого файла и успевают прочитать пустой список аккаунтов:
-  // первый заход показывал вход вместо лобби (22.12.2026). Посев сменился — один раз перечитываем страницу.
-  if (!firstRun && !import.meta.hot && before !== seen()) location.reload()
-
-  // `?preview&newbie=1` — офлайн-ник, который ещё ни разу не входил в Millida: подарок новичка ведёт его на вход.
-  if (firstRun || (!demo && new URLSearchParams(location.search).has('newbie'))) localStorage.removeItem('m-mil-ever')
+  if (firstRun) localStorage.removeItem('m-mil-ever')
   else localStorage.setItem('m-mil-ever', '1')
-  // `&newbie=…` — первый вход: первые шаги с начала. Перезагрузка в той же вкладке — повторный запуск, «Заново» в углу — снова новичок.
-  if (new URLSearchParams(location.search).has('newbie')) {
-    const wipe = () => {
-      for (const k of Object.keys(localStorage)) if (/^m-(first-steps|onb-done|newbie-|welcome-gift:|last-|lobby-mode|welcomed)/.test(k)) localStorage.removeItem(k)
-      for (const k of Object.keys(sessionStorage)) if (k.startsWith('m-demo-')) sessionStorage.removeItem(k)
-    }
-    if (!sessionStorage.getItem('m-fs-tab')) {
-      wipe()
-      sessionStorage.setItem('m-fs-tab', '1')
-    }
-    const button = () => {
-      const el = document.createElement('button')
-      el.textContent = 'Заново'
-      el.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:2147483647;padding:7px 11px;border:0;cursor:pointer;font:600 12px/1 ui-sans-serif,system-ui,sans-serif;color:rgba(255,255,255,.8);background:rgba(18,18,20,.72)'
-      el.onclick = () => {
-        wipe()
-        location.reload()
-      }
-      document.body.appendChild(el)
-    }
-    if (document.body) button()
-    else document.addEventListener('DOMContentLoaded', button, { once: true })
-  } else localStorage.setItem('m-onb-done', '1')
+  localStorage.setItem('m-onb-done', '1')
 
   // Видно, что это не настоящий вход: маленькая неяркая плашка в углу.
   if (demo) {
@@ -77,7 +44,7 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
       if (document.getElementById('demo-mark')) return
       const el = document.createElement('div')
       el.id = 'demo-mark'
-      el.textContent = new URLSearchParams(location.search).get('jan') === '1' ? 'Показ: с 1 января 2027' : 'Демо-вход'
+      el.textContent = 'Демо-вход'
       el.style.cssText = [
         'position:fixed',
         'right:10px',
@@ -101,26 +68,13 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
   if (firstRun && new URLSearchParams(location.search).get('step') === 'game')
     setTimeout(() => void import('./state/firstRun').then((m) => m.useFirstRun.setState({ open: true })), 600)
 
-  // `&open=skins&draft=<id>` — скин из редактора сайта, как по ссылке millida://skins?draft=….
-  if (new URLSearchParams(location.search).get('draft'))
-    void import('./state/skinDraft').then((m) => m.useSkinDraft.setState({ draft: m.parseSkinDraft(new URLSearchParams(location.search)) }))
-
   // `&open=rubies` — сразу открыть экран (скриншоты магазина без кликов).
   const open = new URLSearchParams(location.search).get('open')
-  if (open && open !== 'plus' && open !== 'mine' && open !== 'shop') setTimeout(() => void import('./state/ui').then((m) => m.useUi.getState().setScreen(open as never)), 600)
+  if (open) setTimeout(() => void import('./state/ui').then((m) => m.useUi.getState().setScreen(open as never)), 600)
 
   // `&mods=ask|install|failed` — окно модов сервера при входе (src/lib/demoServerMods.ts).
   const modsDemo = new URLSearchParams(location.search).get('mods')
   if (modsDemo) setTimeout(() => void import('./lib/demoServerMods').then((m) => m.showServerModsDemo(modsDemo)), 900)
-
-  // `&gamechest=1|other` — сундук, купленный в игре (millida://chest).
-  const gameChest = new URLSearchParams(location.search).get('gamechest')
-  if (gameChest)
-    setTimeout(() => {
-      localStorage.setItem('m-millida-uid', 'demo0000000000000000me')
-      const userId = gameChest === 'other' ? 'demo000000000000other' : 'demo0000000000000000me'
-      void import('./state/gameChest').then((m) => m.useGameChest.setState({ link: { caseId: 'wings', requestId: 'demo-00000001', userId, nick: 'SlavaMine2', pid: 1 }, game: 'Выживание с друзьями' }))
-    }, 2500)
 
   // `&crash=dup|culprit|added|unknown` opens the crash dialog with a repair (demoCrashInfo in src/lib/demo.ts);
   // `&crash=lib|none|many` — окно с выводом о виновнике, `&crash=guard-plan|guard-off|guard-sweep|guard-leaf` — уведомления самопочинки сборки (demoCrashGuard там же).
@@ -168,16 +122,6 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
   if (empty === 'friends') void import('./state/friends').then((m) => setInterval(() => m.useFriends.setState({ friends: [] }), 200))
   // `&login=1` — экран входа поверх засеянного аккаунта (снимок «Вход»).
   if (q.get('login') === '1') setTimeout(() => void import('./lib/session').then((m) => m.showLogin('button')), 1500)
-  // `&note=1` — карточки уведомлений: сообщение, друг начал играть, подарок.
-  if (q.get('note') === '1')
-    setTimeout(
-      () =>
-        void import('./state/chatNotify').then(({ pushChatNotify }) => {
-          pushChatNotify({ uid: 'note-1', nick: 'Kirpich', text: 'Заходи, мы уже строим замок', kind: 'msg' })
-          pushChatNotify({ uid: 'note-2', nick: 'Nastya_Lis', text: 'Играет на Cobblemon RU', kind: 'play', actionLabel: 'Зайти к нему', action: () => {} })
-        }),
-      3500,
-    )
   if (empty === 'chat') void import('./state/friends').then((m) => setInterval(() => m.useFriends.setState({ chatWith: '', chatRoom: '' } as never), 200))
   if (empty === 'builds') void import('./state/profiles').then((m) => setInterval(() => m.useProfiles.setState({ profiles: [] }), 200))
 }
@@ -189,65 +133,3 @@ if (import.meta.env.DEV && import.meta.env.VITE_NO_MUSIC === '1') {
 }
 
 export {}
-
-// `?preview=user&open=shop|profile` — сразу нужный экран (показ владельцу в браузере, 18.12.2026).
-if (import.meta.env.DEV) {
-  const open = new URLSearchParams(location.search).get('open')
-  if (open === 'servers') setTimeout(() => void import('./state/ui').then((m) => m.setScreen('servers')), 2500)
-  if (open === 'friends') setTimeout(() => void import('./state/ui').then((m) => m.setScreen('friends')), 2500)
-  // `open=shop-set` — магазин, раздел «Наборы», первый набор уже выбран.
-  if (open === 'shop-set')
-    setTimeout(() => {
-      void import('./lib/openShopAt').then((m) => m.openShopAt('shop-sets'))
-      let n = 0
-      const t = window.setInterval(() => {
-        const b = document.querySelector<HTMLElement>('#shop-sets .sic-pick')
-        if (b) (b.click(), window.clearInterval(t))
-        else if (++n > 40) window.clearInterval(t)
-      }, 500)
-    }, 2500)
-  if (open === 'catalog') setTimeout(() => void import('./state/ui').then((m) => m.setScreen('mods')), 2500)
-  // «Гардероб»: старые open= ведут в нужную кнопку (Предметы · Скины · Мои вещи) и якорь внутри.
-  if (open === 'skins') setTimeout(() => void import('./lib/openShopAt').then((m) => m.openShopAt('shop-skins')), 2500)
-  if (open === 'mine') setTimeout(() => void import('./lib/openShopAt').then((m) => m.openShopAt('shop-items-mine')), 2500)
-  if (open === 'plus') setTimeout(() => void import('./state/ui').then((m) => m.setScreen('plus')), 2500)
-  // Магазин — первым же экраном: раньше он открывался через 2,5 с после лобби, и показ казался медленнее лаунчера.
-  if (open === 'shop') void Promise.all([import('./state/ui'), import('./screens/registry')]).then(([ui, r]) => (r.preloadScreen('rubies'), ui.setScreen('rubies')))
-  if (open === 'profile') setTimeout(() => void import('./state/profileView').then((m) => m.openOwnProfile()), 2500)
-}
-
-// `&topup=1` — сразу окно пополнения рубинов (показ владельцу, 18.12.2026).
-if (import.meta.env.DEV && new URLSearchParams(location.search).get('topup') === '1') {
-  setTimeout(() => void import('./state/rubyTopup').then((m) => m.openRubyTopup()), 3200)
-}
-
-// Только DEV: замер карточек (`window.__perf`, с `&perf`: сам он ходит по странице 50 раз в секунду и портил замеры покоя) и `&tab=mine&cat=Питомцы` — «Мои вещи» с нужной категорией.
-if (import.meta.env.DEV) {
-  const q2 = new URLSearchParams(location.search)
-  if (q2.has('perf')) void import('./lib/shopPerf').then((m) => m.startShopPerf())
-  const pickCat = () => {
-    const want = q2.get('cat')
-    if (!want) return
-    let n = 0
-    const t = window.setInterval(() => {
-      const b = [...document.querySelectorAll<HTMLElement>('.si-chips button')].find((x) => x.textContent?.includes(want))
-      if (b) (b.click(), window.clearInterval(t))
-      else if (++n > 60) window.clearInterval(t)
-    }, 400)
-  }
-  if (q2.get('tab') === 'mine') {
-    setTimeout(() => {
-      void import('./state/shopTab').then((m) => m.useShopTab.getState().setTab('mine'))
-      pickCat()
-    }, 4000)
-  } else if (q2.get('cat')) setTimeout(pickCat, 4500)
-}
-
-// Только DEV: `&bake` — съёмка вещей для пачки картинок (scripts/item-art-pack.mjs).
-if (import.meta.env.DEV && new URLSearchParams(location.search).has('bake')) void import('./lib/packBake').then(({ packBake }) => Object.assign(window, { __bake: packBake }))
-
-// Только DEV: `&sec=shop-items|shop-sets|shop-cases` — магазин, сразу нужный раздел.
-if (import.meta.env.DEV) {
-  const sec = new URLSearchParams(location.search).get('sec')
-  if (sec) setTimeout(() => void import('./lib/openShopAt').then((m) => m.openShopAt(sec)), 3000)
-}

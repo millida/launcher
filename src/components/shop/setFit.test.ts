@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Rarity, SetColorwayView } from '../../lib/rubies'
-import { apartSum, wornOf } from './setFit'
+import { wornOf } from './setFit'
 
 const x = (code: string, slot: string, price: number, rarity: Rarity = 'COMMON', owned = true) => ({
   item: { code, name: code, slot, rarity, preview: null },
@@ -51,9 +51,4 @@ describe('wornOf: что из набора встаёт на персонажа'
     expect(wornOf({ bundle: true }, w, { ownedFirst: true }).map((i) => i.code)).toEqual(['HAT_MINE', 'PET_B'])
     expect(wornOf({ bundle: true }, w).map((i) => i.code)).toEqual(['HAT_SHOP', 'PET_B'])
   })
-})
-
-test('зачёркнутая цена набора — только недостающие вещи: 1 150 с двумя своими → 850', () => {
-  const w = way([x('A', 'HAT', 350, 'COMMON', false), x('B', 'BACK', 150, 'COMMON', false), x('C', 'HEAD', 350, 'COMMON', false), x('D', 'TOP', 150), x('E', 'PANTS', 150)])
-  expect(apartSum(w)).toBe(850)
 })

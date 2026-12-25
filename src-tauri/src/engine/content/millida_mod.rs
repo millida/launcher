@@ -338,29 +338,9 @@ fn select_variant(state: &mut MillidaModState, manifest: &Value) {
             state.source = Some(jar_source(manifest, state));
         }
         None => {
-            state.reason = if mod_is_coming(manifest, &state.game_version, loader) {
-                MOD_COMING.into()
-            } else {
-                format!("Под {} {} мода пока нет", loader, state.game_version)
-            };
+            state.reason = format!("Под {} {} мода пока нет", loader, state.game_version);
         }
     }
-}
-
-/// Goes away by itself: with a variant in the list the state has something to install instead of a reason.
-const MOD_COMING: &str = "Одежда и визуалы Millida появятся на этой версии скоро";
-
-/// The game of the build is newer than every version the mod is out for with this loader. An old version we skipped
-/// (1.14, 1.6.4) is not «soon», and neither is a loader without a single variant.
-fn mod_is_coming(manifest: &Value, game_version: &str, loader: &str) -> bool {
-    let mut ends = manifest["variants"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|v| v["loaders"].as_array().is_some_and(|l| l.iter().any(|x| x.as_str() == Some(loader))))
-        .map(|v| v["minecraft"]["to"].as_str().filter(|to| !to.is_empty()))
-        .peekable();
-    ends.peek().is_some() && ends.all(|to| to.is_some_and(|to| version_at_least(game_version, to)))
 }
 
 /// Installs the variant that fits the build. The old jar is removed only after
@@ -555,20 +535,6 @@ fn jar_source(manifest: &Value, state: &MillidaModState) -> Result<JarSource, St
         sha256: sha256.to_string(),
         size: variant["size"].as_u64(),
     })
-}
-
-/// What a launch gave up on has landed while the rest of the game was still coming down: the jar the build needs is in
-/// the cache and, where it is needed, Fabric API is in the build. Asks the disk only.
-pub(crate) async fn millida_mod_landed(profile: &str) -> bool {
-    if !millida_mod_wanted(profile) {
-        return false;
-    }
-    let Ok(state) = mod_state(profile.to_string(), ManifestSource::Launch).await else { return false };
-    if state.available.is_empty() || fetch_running(&state.available) {
-        return false;
-    }
-    let jar = state.installed == state.available || jar_cache(&state.available).is_ok_and(|p| p.exists());
-    jar && (!needs_fabric_api(&state.loader) || fabric_api_state(profile, &state.game_version) == FabricApi::Ready)
 }
 
 fn fetch_running(artifact: &str) -> bool {
@@ -1183,17 +1149,6 @@ fn needs_fabric_api(loader: &str) -> bool {
     matches!(loader, "fabric" | "quilt")
 }
 
-/// The jar says itself whether it needs Fabric API: the Quilt one for 26.4 does not, and Fabric API
-/// for 26.4 asks for a newer Fabric Loader than Quilt stands in for. An unreadable jar is taken to need it.
-fn jar_needs_fabric_api(loader: &str, jar: &Path) -> bool {
-    needs_fabric_api(loader) && read_declared(jar).is_none_or(|d| d.asks_fabric_api)
-}
-
-/// The build an unpinned profile gets (loaders.rs); None when the list could not be read.
-async fn recommended_build(loader: &str, game_version: &str) -> Option<String> {
-    list_loader_versions(loader, game_version).await.ok()?.into_iter().find(|b| b.recommended).map(|b| b.version)
-}
-
 /// Что с Fabric API в сборке.
 #[derive(PartialEq, Debug)]
 enum FabricApi {
@@ -1258,9 +1213,6 @@ struct Declared {
     /// Fabric: предикаты версии игры (любой из них).
     fabric_mc: Vec<String>,
     fabric_loader: Vec<String>,
-    /// The same for Quilt, which numbers its loader on its own.
-    quilt_loader: Vec<String>,
-    asks_fabric_api: bool,
     /// Forge/NeoForge: диапазоны Maven.
     toml_mc: String,
     toml_loader: String,
@@ -1273,12 +1225,12 @@ impl Declared {
         fabric_ok && maven_range_ok(game_version, &self.toml_mc)
     }
 
-    fn fits_loader(&self, loader: &str, loader_version: &str) -> bool {
+    fn fits_loader(&self, loader_version: &str) -> bool {
         if loader_version.is_empty() {
             return true;
         }
-        let asked = if loader == "quilt" { &self.quilt_loader } else { &self.fabric_loader };
-        let fabric_ok = asked.is_empty() || asked.iter().any(|r| super::deps::version_satisfies(loader_version, r));
+        let fabric_ok = self.fabric_loader.is_empty()
+            || self.fabric_loader.iter().any(|r| super::deps::version_satisfies(loader_version, r));
         fabric_ok && maven_range_ok(loader_version, &self.toml_loader)
     }
 }
@@ -1310,8 +1262,6 @@ fn read_declared(path: &Path) -> Option<Declared> {
         d.ids.extend(predicates(&v["provides"]));
         d.fabric_mc = predicates(&v["depends"]["minecraft"]);
         d.fabric_loader = predicates(&v["depends"]["fabricloader"]);
-        d.quilt_loader = predicates(&v["depends"]["quilt_loader"]);
-        d.asks_fabric_api = FABRIC_API_IDS.iter().any(|id| !v["depends"][*id].is_null());
         return Some(d);
     }
     let Some(raw) = text("META-INF/neoforge.mods.toml").or_else(|| text("META-INF/mods.toml")) else {
@@ -1465,7 +1415,7 @@ fn jar_misfit(path: &Path, entry: &Profile) -> Option<Misfit> {
     if !d.fits_game(&entry.version) {
         return Some(Misfit::Game);
     }
-    if !d.fits_loader(&entry.loader_id(), &loader_version_of(entry)) {
+    if !d.fits_loader(&loader_version_of(entry)) {
         return Some(Misfit::Loader);
     }
     if !runs_on(jar_java(path), build_java(entry)) {
@@ -1550,7 +1500,7 @@ fn keep_installed(profile: &str, dir: &Path, nick: &str, licensed: bool) -> Opti
     // Сборку могли перевести на другую версию игры: старый jar при этом
     // остаётся в папке и роняет загрузчик.
     if !jar_fits(&dir.join("mods").join(&jar), &entry)
-        || (jar_needs_fabric_api(&loader, &dir.join("mods").join(&jar)) && fabric_api_state(profile, &entry.version) != FabricApi::Ready)
+        || (needs_fabric_api(&loader) && fabric_api_state(profile, &entry.version) != FabricApi::Ready)
     {
         remove_mod_from(profile);
         return None;
@@ -1967,6 +1917,14 @@ pub(crate) async fn ensure_millida_mod_with(
         own_mod_trial_begins(profile);
         return Ok(ModPlaced::Absent(NoMod::Trial));
     }
+    // The Fabric jar declares a hard dependency on Fabric API: without it the
+    // loader refuses the whole build before the game even opens.
+    let api_missing = needs_fabric_api(&state.loader) && !ensure_fabric_api(app, profile, &state.game_version).await;
+    laps.lap("fabricApi");
+    if api_missing {
+        remove_mod_from(profile);
+        return Ok(ModPlaced::Absent(NoMod::FabricApi));
+    }
     // Имя совпало - ещё не значит, что файл тот. Перезалитый под тем же номером
     // jar отличается только содержимым, и сверка суммы - единственное, что это
     // ловит.
@@ -1984,24 +1942,13 @@ pub(crate) async fn ensure_millida_mod_with(
     // Даже когда версия та самая: лишний jar рядом с ней роняет загрузчик, а
     // проверка выше сравнивает только ОДНО имя из папки.
     // Последнее слово за самим jar: объявленные им версии игры и загрузчика.
-    if let Some(mut entry) = profile_of(profile) {
-        if entry.loader_id() == "quilt" && entry.loader_version.as_deref().is_none_or(str::is_empty) {
-            entry.loader_version = recommended_build("quilt", &entry.version).await;
-        }
+    if let Some(entry) = profile_of(profile) {
         if let Some(misfit) = jar_misfit_cached(profile, &mods.join(&state.available), &entry) {
             remove_mod_from(profile);
             return Ok(ModPlaced::Absent(NoMod::Unfit(misfit)));
         }
     }
     laps.lap("misfit");
-    // The Fabric jar declares a hard dependency on Fabric API: without it the
-    // loader refuses the whole build before the game even opens.
-    let api_missing = jar_needs_fabric_api(&state.loader, &mods.join(&state.available)) && !ensure_fabric_api(app, profile, &state.game_version).await;
-    laps.lap("fabricApi");
-    if api_missing {
-        remove_mod_from(profile);
-        return Ok(ModPlaced::Absent(NoMod::FabricApi));
-    }
     let stuck = keep_only(profile, &state.available);
     if !stuck.is_empty() {
         warn(
@@ -2466,31 +2413,6 @@ mod tests {
     }
 
     #[test]
-    fn a_game_newer_than_the_mod_is_promised_it_and_a_skipped_one_is_not() {
-        let manifest = json!({ "version": "0.3.35", "variants": [
-            { "loaders": ["fabric", "quilt"], "minecraft": { "from": "1.16.4", "to": "1.17" } },
-            { "loaders": ["fabric", "quilt"], "minecraft": { "from": "26.3", "to": "26.4" }, "artifact": "millida-mod-fabric-26.3-{version}.jar" },
-            { "loaders": ["forge"], "minecraft": { "from": "1.8", "to": "1.9" } }
-        ] });
-        let cases = [
-            ("26.4.1", "fabric", true, "the mod for the fresh game is on its way"),
-            ("26.4", "quilt", true, "the first version past the last variant"),
-            ("1.14.4", "fabric", false, "older than the mod reaches: nobody promised it"),
-            ("1.20.1", "fabric", false, "a gap in the middle of the list is not «soon»"),
-            ("26.4.1", "neoforge", false, "a loader without a single variant"),
-        ];
-        for (version, loader, coming, why) in cases {
-            let mut state = MillidaModState { game_version: version.into(), loader: loader.into(), ..Default::default() };
-            select_variant(&mut state, &manifest);
-            assert!(state.available.is_empty(), "{version} {loader}");
-            assert_eq!(state.reason == MOD_COMING, coming, "{version} {loader}: {why}");
-        }
-        let mut out = MillidaModState { game_version: "26.3".into(), loader: "fabric".into(), ..Default::default() };
-        select_variant(&mut out, &manifest);
-        assert_eq!((out.reason.as_str(), out.available.is_empty()), ("", false), "the mod is out: the promise is gone by itself");
-    }
-
-    #[test]
     fn new_build_window_knows_a_version_without_the_mod() {
         let manifest = json!({ "variants": [
             { "loaders": ["fabric", "quilt"], "minecraft": { "from": "26.3", "to": "26.4" } },
@@ -2696,19 +2618,7 @@ mod tests {
         };
         let broken = dir.join("millida-mod-broken.jar");
         std::fs::write(&broken, b"not a zip").unwrap();
-        let quilt = jar_with(
-            &dir,
-            "millida-mod-quilt-26.4.jar",
-            "fabric.mod.json",
-            r#"{"id":"millida","depends":{"fabricloader":">=0.19.0","quilt_loader":">=0.31.0-beta.9","minecraft":">=26.4"}}"#,
-        );
-        assert!(!jar_needs_fabric_api("quilt", &quilt), "the jar does not ask for Fabric API");
-        assert!(jar_needs_fabric_api("quilt", &fabric) && jar_needs_fabric_api("fabric", &broken), "asked for, or unknown");
-        assert!(!jar_needs_fabric_api("forge", &fabric));
-        let cases: [(&PathBuf, Profile, Option<Misfit>, &str, &str); 8] = [
-            (&quilt, profile("26.4", "quilt", Some("0.30.2")), Some(Misfit::Loader), "unfit_loader", "Quilt older than the jar asks"),
-            (&quilt, profile("26.4", "quilt", Some("0.31.0-beta.9")), None, "", "the Quilt it was built for"),
-            (&fabric, profile("26.3", "quilt", Some("0.18.0")), None, "", "Quilt numbers its loader on its own: Fabric's number is not about it"),
+        let cases: [(&PathBuf, Profile, Option<Misfit>, &str, &str); 5] = [
             (&fabric, profile("26.3", "fabric", None), None, "", "the jar fits: nothing to report"),
             (&fabric, profile("26.1", "fabric", None), Some(Misfit::Game), "unfit_game", "game below the jar's range"),
             (&fabric, profile("26.3", "fabric", Some("0.18.4")), Some(Misfit::Loader), "unfit_loader", "loader older than the jar asks"),

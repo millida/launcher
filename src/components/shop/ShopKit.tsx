@@ -61,7 +61,9 @@ const EventFeed = lazy(() => import('./EventFeed'))
 import { useShopGift } from './giftState'
 import { Shard } from './parts'
 import { ShardsSection } from './Shards'
+import { AlmostDoneSection } from './AlmostDoneSection'
 import { takeTopUpReturn, useTopUpReturn } from './almostDone'
+import { usePlusPass } from '../daily/passTotals'
 import { CreatorBanner, CreatorCode } from './CreatorCode'
 import { useDaily } from '../../state/daily'
 import { purchaseFlow } from '../../lib/purchaseTrack'
@@ -86,32 +88,26 @@ import { claimFailure, type TaskFailure, type TaskKind } from './taskRules'
 import { SetsSection, type SetActs } from './SetsV2'
 import { wornOf } from './setFit'
 import { ShopStage } from './ShopStage'
-import { setLookBuyer, type Tried } from '../../state/shopLook'
-import { useShopLook } from '../../state/shopLook'
-import { CaseOpening, CaseStageArt, CasesSection, casePriceOf, type CaseHow, type CaseMode, type CaseRun } from './Cases'
+import { CaseArt, CaseOpening, CasesSection, caseHex, casePriceOf, type CaseMode, type CaseRun } from './Cases'
 import { BonusesSection, TasksSection } from './TasksSection'
-import { LazyGate, mountShopSection, useSectionPause } from './LazyGate'
-import { jumpToSection } from './shopJump'
-import { showPlus } from '../../state/plusFlow'
-import { TierCards, TierLavka } from '../plus/TierCards'
-import { PlusVsPacks } from '../plus/PlusVsPacks'
-import { openRubyTopup, setRubyBalance } from '../../state/rubyTopup'
+import { PlanCard } from './PlusBanner'
 import { SHOP_SECTIONS } from './ShopNav'
 import { PlusChip } from './PlusBanner'
-import { ItemShot, ItemStage, TrendSection, type TodayActs } from './Today'
+import { ItemShot, ItemStage, TodaySection, TrendSection, type TodayActs } from './Today'
 import { CollectionsSection } from './Collections'
-import { BuyLabel, BuySheetHost, GapLabel, openSheet, useBuySheet, type SheetDone } from './BuySheet'
-import { playBuyMoment, useBuyMoment } from '../../state/buyMoment'
+import { EffectsSection } from './Effects'
+import { BuyLabel, BuySheetHost, openSheet, useBuySheet } from './BuySheet'
 import { itemTones } from './sheetTones'
+import { PlusTermPer, PlusTermPrice, PlusTermSegs, plusTermMonths, resetPlusTerm } from './PlusTerms'
 import { openGiftPicker, openProductGift, type GiftTarget } from './giftPick'
 import { GiftPickerHost } from './giftPickerHost'
 import { GiftNote } from './GiftNote'
 import { topUpFragments } from './topUp'
 import { THEME_TONE } from './Sets'
 import { PriceRiseTag } from './priceRise'
-import { relatedCard } from './related'
 import { usePlus } from '../../state/plus'
 import { usePremiumTheme } from '../../lib/premiumTheme'
+import { StatusCompare } from '../premium/StatusCompare'
 import { intlTag, t, useT } from '../../i18n'
 import '../../styles/pixel/sets.css'
 import '../../styles/pixel/shop2.css'
@@ -127,20 +123,12 @@ function keepSame<T>(was: T, next: T): T {
   return JSON.stringify(was) === JSON.stringify(next) ? was : next
 }
 
-import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, movedCasePrice, payablePrice, type Workshop } from '../../lib/rubies'
+import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
 import { SHARDS_CHANGED } from '../feedbackStatus'
-import { accountCurrency, affords, openTopup, refreshMoney, rubPerUsd, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
-import { loadGap, paidCase, payGap, type GapOffer } from '../../lib/gapPay'
-import { heldPay, usePayQr } from '../../lib/payQr'
-import { packGap } from './useGap'
-import { EffectStage } from './Effects'
-import { RARITY_TONE } from './rarity'
-import { buyEffect, EFFECTS_CHANGED, equipEffect, type EffectGoods } from './effectsData'
-import { payAmount, payItem, payPack, startPay, watchPay } from '../../lib/nyPay'
-import { beforePayment } from '../../lib/payGate'
+import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubPerUsd, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
+import { itemPayKopecks, packFor, payAmount, payItem, payPack, startPay, watchPay } from '../../lib/nyPay'
 import { formatMoney, isQuote, moneyShortfall, quoteText, scaleQuote, shortfallText, type MoneyShortfall } from '../../lib/money'
-import { AuthorCodeField } from './AuthorCodeField'
-import { PackCodeField, forgetPackPromo } from './PackPromo'
+import { PackPromoField, forgetPackPromo } from './PackPromo'
 import { noted } from '../../lib/noted'
 
 /**
@@ -195,8 +183,6 @@ export function useShop(on: boolean) {
   const bumpTimer = useRef(0)
   /** Вещь, которую предложить купить, как только пополнение покроет её цену. */
   const pendingBuy = useRef<PackNeed['item'] | null>(null)
-  /** Ящик, который открыть сам, как только пополнение покроет его цену (не дольше 10 минут). */
-  const pendingCase = useRef<{ c: CaseView; mode: CaseMode; at: number } | null>(null)
   const claimed = useDaily((st) => st.reveal)
 
   // Service answers redraw the shop as a transition: React renders it in short slices instead of one long task
@@ -318,20 +304,14 @@ export function useShop(on: boolean) {
   }, [signedIn, who, day, sets, setsAt, cases, drops, casesAt, ofDayPct])
 
   const balance = day?.balance ?? 0
-  useEffect(() => {
-    if (day) setRubyBalance(day.balance)
-  }, [day?.balance])
   /** Уровень подписки: из магазина, иначе из экрана подписки. */
   const tier: ShopTier = day?.plusTier !== undefined ? day.plusTier : plus?.active ? plus.tier ?? 'PLUS' : day?.plus ? 'PLUS' : null
   useEffect(() => {
     if (day || plus) usePlus.getState().setTier(tier)
   }, [tier, !!day, !!plus])
 
-  const scrollTo = (id: string) => window.setTimeout(() => void mountShopSection(id).then(() => jumpToSection(() => document.getElementById(id), id)), 80)
-  // Пакеты рубинов живут на вкладке «Рубины»: якорь переключает вкладку (Rubies.tsx), эффект ниже докручивает (ревью 16.12)
-  const toPacks = () => openRubyTopup()
-  /** Осколки не продаются: их дают задания пропуска. */
-  const toTasks = () => scrollTo(document.getElementById('shop-pass') ? 'shop-pass' : 'shop-tasks')
+  const scrollTo = (id: string) => window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+  const toPacks = () => scrollTo('shop-rubies')
 
   // Прокрутка по просьбе снаружи («Пополнить», «Задания») — один раз, потом якорь сбрасывается.
   useEffect(() => {
@@ -416,7 +396,6 @@ export function useShop(on: boolean) {
       name: card.item.name,
       art: <ItemStage item={card.item} />,
       confirm: t('Надеть'),
-      wear: 'on',
       gift: () => doGift(card.item, source),
       run: async () => {
         wearItems([card.item])
@@ -443,7 +422,6 @@ export function useShop(on: boolean) {
           {t('Открыть сундук')}
         </>
       ),
-      tryCode: item.code,
       run: async () => {
         openChest(chest)
         return null
@@ -499,62 +477,29 @@ export function useShop(on: boolean) {
       return
     }
     const result = purchaseFlow('item', card.item.code, card.price, 'rubies')
-    // «Ещё к этому» ищется, пока человек читает окно; не нашлось — кнопки нет.
-    const nearby = relatedCard(card.item.code).catch(() => null)
-    const moreOf = async (got: ItemRef) => {
-      const near = await (got.code === card.item.code ? nearby : relatedCard(got.code).catch(() => null))
-      return near ? { more: { label: t('Ещё к этому'), onClick: () => void doBuy(near[0], near[1]) } } : {}
-    }
-    // Герой на экране — вещь летит к нему и садится, «Ещё к этому» приходит следом; иначе результат показывает само окно.
-    const settle = async (got: ItemRef): Promise<SheetDone | null> => {
-      const more = moreOf(got)
-      if (playBuyMoment({ items: [got], more: more.then((x) => ('more' in x && x.more ? { label: t('Ещё к этому'), run: x.more.onClick } : null)).catch(() => null) })) return null
-      return { onWear: () => wearItems([got]), ...(await more) }
-    }
-    // Не хватает рубинов — «Докупить 40 рубинов за 100 ₽»: одна оплата, служба докупает рубины и сразу покупает вещь.
-    // Сумму и остаток даёт служба (gapPay); без её ответа — пакет, который она возьмёт сама; не рубли — окно пакетов.
-    const gaps = new Map<string, GapOffer>()
-    const lacks = [{ code: card.item.code, price: card.price, source }, ...others.map((code) => ({ code, price: quoted?.get(code) ?? 0, source: 'wardrobe' as ShopSource }))].filter((x) => x.price > balanceRef.current)
-    await Promise.all(
-      lacks.map(async (x) => {
-        const gap = await loadGap({ code: x.code, source: x.source })
-        if (gap?.offer && gap.price === x.price) gaps.set(x.code, gap.offer)
-      }),
-    )
+    // Не хватает рубинов — «Купить · 149 ₽»: одна оплата, служба докупает пакет и сразу покупает вещь (06.12.2026).
+    // Пакет на кнопке — тот же, что возьмёт служба; не рубли или старая служба — прежнее окно пакетов.
     const view = (item: ItemRef, price: number, from: ShopSource) => {
-      const short = Math.max(0, price - balanceRef.current)
-      const offer = gaps.get(item.code)
-      const own = packGap(day?.packs ?? [], short)
-      const pack = own?.pack ?? null
-      const packSum = own?.sum ?? null
-      const sum = offer?.sum ?? packSum
-      const left = offer ? offer.left : pack ? balanceRef.current + pack.rubies - price : null
-      const held = heldPay(item.code)
+      const pack = price > balanceRef.current && accountCurrency() === 'RUB' ? packFor(day?.packs ?? [], price - balanceRef.current) : null
+      // На кнопке — та же сумма, что в QR: недостающее до пакета, не меньше минимального пополнения.
+      const packQuote = pack ? rubyQuote(pack.code) : null
+      const packCharge = packQuote && isQuote(packQuote) && packQuote.displayCurrency === 'RUB' ? packQuote.chargeKopecks : (pack?.kopecks ?? 0)
+      const packSum = pack ? formatMoney(itemPayKopecks(packCharge, shortfallFor(packQuote)?.missingKopecks ?? null, affords(packQuote) === true), 'RUB') : null
       return {
       name: item.name,
-      price,
-      gap: short && sum ? { short, track: short * 2 > price ? 'buy_gap_card' : 'buy_gap_topup', packs: () => openPackNeed({ target: price, from: 'item', title: item.name }) } : undefined,
       art: (
         <>
           <ItemStage item={item} />
           <PriceRiseTag rise={item.priceRise} corner />
         </>
       ),
-      confirm: held ? t('Продолжить оплату') : short && sum ? <GapLabel short={short} sum={sum} /> : <BuyLabel price={price} />,
-      tryCode: item.code,
+      confirm: pack && packSum ? t('Купить · {sum}', { sum: packSum }) : <BuyLabel price={price} />,
       gift: () => doGift(item, from),
-      // Не хватает рубинов: здесь платят деньгами за пакет, значит, и код автора нужен здесь.
-      extra: sum && !held ? <AuthorCodeField /> : undefined,
       run: async () => {
-        if (held && price > balanceRef.current) {
-          usePayQr.getState().open(held)
-          return null
-        }
         if (price > balanceRef.current) {
-          await beforePayment()
           let start: Awaited<ReturnType<typeof payItem>> = null
           try {
-            start = offer ? await payGap({ code: item.code, source: from }, price) : pack ? await payItem(item.code, from, pack.code) : null
+            start = pack ? await payItem(item.code, from, pack.code) : null
           } catch (e) {
             result(false, 'error', e)
             showToast(apiErrorText(e, err()), 'error')
@@ -566,19 +511,17 @@ export function useShop(on: boolean) {
             return null
           }
           if (start.status === 'topup') {
-            // Закрыл оплату — окно этой же вещи возвращается с «Продолжить оплату».
-            const back = () => reopen(item.code)
-            const how = await startPay(start, { code: item.code, name: item.name, art: <ItemShot item={item} chip={false} />, left, back })
+            const how = await startPay(start)
             if (!how) return null
             result(false, 'checkout')
-            track('pay_item_open', { item: item.code, pack: offer?.pack ?? pack?.code ?? '', kopecks: start.amountKopecks, gap: !!offer })
+            track('pay_item_open', { item: item.code, pack: pack?.code ?? '', kopecks: start.amountKopecks })
             watchPay(
               start.topupId,
               () => {
                 track('pay_item_done', { item: item.code })
                 void refreshMoney()
                 void reloadShop()
-                if (!playBuyMoment({ items: [item] })) showToast(t('Вещь твоя: {item}', { item: item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems([item]) })
+                showToast(t('Вещь твоя: {item}', { item: item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems([item]) })
               },
               () => showToast(t('Оплата не прошла'), 'error'),
             )
@@ -590,7 +533,7 @@ export function useShop(on: boolean) {
           if (start.balance !== undefined) setDay((d) => (d ? { ...d, balance: start.balance ?? d.balance } : d))
           void reloadShop()
           after?.()
-          return settle(item)
+          return { onWear: () => wearItems([item]) }
         }
         setBusy(item.code)
         try {
@@ -600,7 +543,7 @@ export function useShop(on: boolean) {
           void reloadShop()
           after?.()
           const got = res.granted[0] ?? item
-          return settle(got)
+          return { onWear: () => wearItems([got]) }
         } catch (e) {
           result(false, 'error', e)
           showToast(apiErrorText(e, err()), 'error')
@@ -624,122 +567,14 @@ export function useShop(on: boolean) {
         return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(item, price, 'wardrobe') }
       },
     )
-    const show = (at: number) =>
-      openSheet({
-        kind: 'item',
-        ...view(card.item, card.price, source),
-        onCancel: () => result(false, 'cancel'),
-        tones,
-        toneAt: at,
-      })
-    /** Оплату закрыли: то же окно на той же расцветке. */
-    const reopen = (code: string) => show(Math.max(0, tones?.findIndex((x) => x.view().tryCode === code) ?? 0))
-    show(toneAt)
+    openSheet({
+      kind: 'item',
+      ...view(card.item, card.price, source),
+      onCancel: () => result(false, 'cancel'),
+      tones,
+      toneAt,
+    })
   }
-
-  /**
-   * Эффект убийства или серии: окно с живой петлёй, после покупки — «Надеть». Не хватает рубинов — та же докупка
-   * одним нажатием, а эффект покупается сам, когда они придут.
-   */
-  const pendingFx = useRef<{ fx: EffectGoods; at: number } | null>(null)
-  const settleFx = async (fx: EffectGoods): Promise<SheetDone> => {
-    const res = await buyEffect(fx.code, fx.price)
-    setDay((d) => (d ? { ...d, balance: res.balance } : d))
-    window.dispatchEvent(new Event(EFFECTS_CHANGED))
-    return {
-      onWear: () =>
-        void equipEffect(fx.kind, fx.code)
-          .then(() => window.dispatchEvent(new Event(EFFECTS_CHANGED)))
-          .catch((e) => showToast(apiErrorText(e, err()), 'error')),
-    }
-  }
-  const doBuyFx = (fx: EffectGoods) => {
-    if (!signedIn) return showLogin()
-    const result = purchaseFlow('effect', fx.code, fx.price, 'rubies')
-    const art = <EffectStage kind={fx.kind} card={fx} />
-    const packs = () => openPackNeed({ target: fx.price, from: 'effect', title: fx.name })
-    const ask = () => {
-      const short = Math.max(0, fx.price - balanceRef.current)
-      const own = packGap(day?.packs ?? [], short)
-      const held = heldPay(fx.code)
-      openSheet({
-        kind: 'effect',
-        name: fx.name,
-        tone: RARITY_TONE[fx.rarity],
-        art,
-        price: fx.price,
-        gap: own ? { short, track: 'buy_gap_effect', packs } : undefined,
-        confirm: held ? t('Продолжить оплату') : own ? <GapLabel short={short} sum={own.sum} /> : <BuyLabel price={fx.price} />,
-        onCancel: () => result(false, 'cancel'),
-        run: async () => {
-          if (held && short) {
-            usePayQr.getState().open(held)
-            return null
-          }
-          if (short && !own) {
-            result(false, 'insufficient')
-            packs()
-            return null
-          }
-          setBusy('fx:' + fx.code)
-          try {
-            if (!short) {
-              const done = await settleFx(fx)
-              result(true)
-              return done
-            }
-            await beforePayment()
-            const start = await payPack(own!.pack.code)
-            const arrived = () => {
-              pendingFx.current = { fx, at: Date.now() }
-              void refreshMoney()
-              void reloadShop()
-            }
-            if (start.status === 'bought') {
-              arrived()
-              return null
-            }
-            const how = await startPay(start, { code: fx.code, name: fx.name, art, left: balanceRef.current + own!.pack.rubies - fx.price, back: ask })
-            if (!how) return null
-            result(false, 'checkout')
-            track('pay_item_open', { item: fx.code, pack: own!.pack.code, kopecks: start.amountKopecks, gap: false })
-            watchPay(
-              start.topupId,
-              () => {
-                track('pay_item_done', { item: fx.code })
-                arrived()
-              },
-              () => showToast(t('Оплата не прошла'), 'error'),
-            )
-            if (how === 'browser') showToast(t('Оплати в браузере — вещь придёт сама'), 'ok')
-            return null
-          } catch (e) {
-            result(false, 'error', e)
-            showToast(apiErrorText(e, err()), 'error')
-            throw e
-          } finally {
-            setBusy('')
-          }
-        },
-      })
-    }
-    ask()
-  }
-  /** Рубины пришли — эффект, ради которого платили, покупается сам. */
-  useEffect(() => {
-    const p = pendingFx.current
-    if (!p || !day) return
-    if (Date.now() - p.at > 600_000) {
-      pendingFx.current = null
-      return
-    }
-    if (balance < p.fx.price) return
-    pendingFx.current = null
-    settleFx(p.fx)
-      .then((done) => showToast(t('Вещь твоя: {item}', { item: p.fx.name }), 'ok', undefined, { label: t('Надеть'), run: () => done.onWear?.() }))
-      .catch((e) => showToast(apiErrorText(e, err()), 'error'))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [balance, !!day])
 
   /** Набор: окно с набором на игроке, после оплаты — вспышка и «Надеть». */
   const doBuySet = (set: SetView, way: SetColorwayView) => {
@@ -768,7 +603,6 @@ export function useShop(on: boolean) {
           setDay((d) => (d ? { ...d, balance: res.balance } : d))
           void reloadSets()
           void reloadShop()
-          if (playBuyMoment({ items: all, from: set.id })) return null
           return { onWear: () => wearItems(all) }
         } catch (e) {
           result(false, 'error', e)
@@ -784,209 +618,10 @@ export function useShop(on: boolean) {
   const doWearSet = (set: SetView, way: SetColorwayView) => wearItems(wornOf(set, way))
 
   /**
-   * «Забрать образ» из примерочной: цены даёт служба (shop/quote), не хватает рубинов — то же окно пополнения, что у вещи;
-   * подтверждение одно на весь образ, а платит он по вещам тем же buyShopCard, что и одна вещь (частичная неудача не отменяет купленное).
+   * Ящик: окно с сундуком, потом оверлей открытия сам шлёт запрос. ×10 — цена
+   * за девять в том же окне; бесплатный первый — сразу открытие, без окна.
    */
-  const pendingLook = useRef<{ list: Tried[]; at: number } | null>(null)
-  const doBuyLook = async (list: Tried[]) => {
-    if (!signedIn) return showLogin()
-    const answer = await quoteWardrobeWhy(list.map((x) => x.item.code)).catch(() => null)
-    if (!answer) return void showToast(t('Не удалось узнать цену, попробуй ещё раз'), 'error')
-    const bill = list.filter((x) => answer.prices.get(x.item.code) != null)
-    const skipped = list.filter((x) => !bill.includes(x))
-    const why = (x: Tried) => {
-      const r = answer.why.get(x.item.code)
-      return r === 'owned' ? t('уже твоя') : r === 'calendar' ? t('только в календаре') : t('снята с продажи')
-    }
-    if (!bill.length) {
-      showToast(t('Не куплено: {items}', { items: skipped.map((x) => x.item.name + ' (' + why(x) + ')').join(', ') }), 'error')
-      void reloadShop()
-      return
-    }
-    const priceOf = (x: Tried) => answer.prices.get(x.item.code) ?? 0
-    const total = bill.reduce((sum, x) => sum + priceOf(x), 0)
-    if (!payablePrice(total)) return void showToast(t('Цена этой вещи ещё не пришла — обновляю магазин'), 'error')
-    const result = purchaseFlow('bundle', 'look:' + bill.length, total, 'rubies')
-    // Не хватает на весь образ: сразу пополнение на недостающую сумму, после оплаты покупка стартует сама (см. эффект ниже).
-    if (short(total, result, { from: 'set', title: t('Образ') })) {
-      pendingLook.current = { list: bill, at: Date.now() }
-      return
-    }
-    const all = bill.map((x) => x.item)
-    openSheet({
-      kind: 'set',
-      name: bill.length === 1 ? all[0]!.name : t('Купить {n} вещей за {price}', { n: bill.length, price: total.toLocaleString('ru-RU') }),
-      art: <ShopStage on items={all} />,
-      confirm: <BuyLabel price={total} />,
-      onCancel: () => result(false, 'cancel'),
-      run: async () => {
-        setBusy('look')
-        const got: ItemRef[] = []
-        const failed: { name: string; why: string }[] = skipped.map((x) => ({ name: x.item.name, why: why(x) }))
-        let left = balanceRef.current
-        try {
-          // Покупка по одной вещи тем же buyShopCard: упала одна — остальные идут дальше, купленное не трогаем.
-          for (const x of bill) {
-            try {
-              const res = await buyShopCard(x.item.code, 'wardrobe', undefined, priceOf(x))
-              got.push(res.granted[0] ?? x.item)
-              left = res.balance
-            } catch (e) {
-              failed.push({ name: x.item.name, why: apiErrorText(e, err()) })
-            }
-          }
-          result(got.length > 0, got.length ? undefined : 'error')
-          setDay((d) => (d ? { ...d, balance: left } : d))
-          useShopLook.getState().dropCodes(got.map((g) => g.code))
-          void reloadShop()
-          if (!failed.length && playBuyMoment({ items: got })) return null
-          return {
-            ...(got.length ? { onWear: () => wearItems(got) } : null),
-            // Куплено всё — в окне сама вещь; список нужен, только если что-то не купилось.
-            art: !failed.length ? (
-              <ShopStage on items={got} />
-            ) : (
-              <div className="tt-sum" role="status">
-                {got.length ? (
-                  <p>
-                    <b>{t('Куплено')}</b>: {got.map((g) => g.name).join(', ')}
-                  </p>
-                ) : null}
-                {failed.length ? (
-                  <p className="bad">
-                    <b>{t('Не куплено')}</b>: {failed.map((f) => f.name + ' (' + f.why + ')').join(', ')}
-                  </p>
-                ) : null}
-              </div>
-            ),
-          }
-        } finally {
-          setBusy('')
-        }
-      },
-    })
-  }
-  // Пополнение покрыло образ — запускаем покупку сами.
-  useEffect(() => {
-    const p = pendingLook.current
-    if (!p || !day) return
-    if (Date.now() - p.at > 600_000) {
-      pendingLook.current = null
-      return
-    }
-    const need = p.list.reduce((sum, x) => sum + x.price, 0)
-    if (balance < need) return
-    pendingLook.current = null
-    void doBuyLook(p.list)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [balance, !!day])
-  useEffect(() => {
-    setLookBuyer((list) => void doBuyLook(list))
-    return () => setLookBuyer(null)
-  })
-
-  /**
-   * Ящик: оверлей открытия сам шлёт запрос; бесплатный первый — так же.
-   */
-  /**
-   * На сундук не хватает рубинов: одно окно «Докупить 1 600 рубинов за 229 ₽», после оплаты сундук открывается сам.
-   * Выбор из девяти пакетов остался второй кнопкой: на нём из 1 520 нажатий вышло 5 покупок (21.12.2026).
-   */
-  const doCaseGap = async (c: CaseView, mode: CaseMode, price: number, result: ReturnType<typeof purchaseFlow>, how: CaseHow) => {
-    const lack = price - balanceRef.current
-    const packs = () => {
-      pendingCase.current = { c, mode, at: Date.now() }
-      openPackNeed({ target: price, from: 'case', title: c.title })
-    }
-    if (how === 'packs') {
-      result(false, 'insufficient')
-      return packs()
-    }
-    setBusy(c.id)
-    const gap = await loadGap({ caseId: c.id, count: 1 }).finally(() => setBusy((b) => (b === c.id ? '' : b)))
-    const offer = gap?.offer && gap.price === price ? gap.offer : null
-    const own = packGap(day?.packs ?? [], lack)
-    const pack = own?.pack ?? null
-    const sum = offer?.sum ?? own?.sum
-    const left = offer ? offer.left : pack ? balanceRef.current + pack.rubies - price : null
-    if (!sum) {
-      result(false, 'insufficient')
-      return packs()
-    }
-    const pay = async (): Promise<SheetDone | null> => {
-      const held = heldPay(c.id)
-      if (held) {
-        usePayQr.getState().open(held)
-        return null
-      }
-      await beforePayment()
-      let start: Awaited<ReturnType<typeof payItem>> = null
-      try {
-        start = offer ? await payGap({ caseId: c.id, count: 1 }, price) : pack ? await payPack(pack.code) : null
-      } catch (e) {
-        result(false, 'error', e)
-        showToast(apiErrorText(e, err()), 'error')
-        throw e
-      }
-      if (!start) {
-        result(false, 'insufficient')
-        packs()
-        return null
-      }
-      // Рубины пришли пакетом — сундук откроет ожидание баланса; куплен этой же оплатой — открываем с её номером.
-      const paidAs = paidCase(start)
-      const arrived = () => {
-        void refreshMoney()
-        if (offer) {
-          caseResult.current = result
-          setOpening({ ...c, mode, paidAs })
-          void reloadShop()
-          return
-        }
-        pendingCase.current = { c, mode, at: Date.now() }
-        void reloadShop()
-      }
-      if (start.status === 'bought') {
-        arrived()
-        return null
-      }
-      const shown = await startPay(start, { code: c.id, name: c.title, art: <CaseStageArt view={c} size={96} />, left, chest: true, back: ask })
-      if (!shown) return null
-      result(false, 'checkout')
-      track('pay_item_open', { item: 'case:' + c.id, pack: offer?.pack ?? pack?.code ?? '', kopecks: start.amountKopecks, gap: !!offer })
-      watchPay(
-        start.topupId,
-        () => {
-          track('pay_item_done', { item: 'case:' + c.id })
-          arrived()
-        },
-        () => showToast(t('Оплата не прошла'), 'error'),
-      )
-      if (shown === 'browser') showToast(t('Оплати в браузере — сундук откроется сам'), 'ok')
-      return null
-    }
-    const ask = () =>
-      openSheet({
-        kind: 'case',
-        name: c.title,
-        art: <CaseStageArt view={c} size={210} />,
-        price,
-        gap: { short: lack, track: 'buy_gap_case', packs },
-        confirm: heldPay(c.id) ? t('Продолжить оплату') : <GapLabel short={lack} sum={sum} />,
-        extra: heldPay(c.id) ? undefined : <AuthorCodeField />,
-        onCancel: () => result(false, 'cancel'),
-        run: pay,
-      })
-    // Сумму уже показала кнопка окна сундука: второй раз не спрашиваем.
-    if (how === 'pay') {
-      setBusy(c.id)
-      await pay().catch(() => undefined).finally(() => setBusy((b) => (b === c.id ? '' : b)))
-      return
-    }
-    ask()
-  }
-
-  const doOpenCase = (c: CaseView, mode: CaseMode = 'one', how: CaseHow = 'ask') => {
+  const doOpenCase = (c: CaseView, mode: CaseMode = 'one') => {
     if (!signedIn) return showLogin()
     const shards = c.currency === 'shards'
     const price = casePriceOf(c, mode)
@@ -999,15 +634,30 @@ export function useShop(on: boolean) {
     if (shards) {
       if (workshop && price > workshop.shards) {
         result(false, 'insufficient')
-        return toTasks()
+        return showToast(t('Не хватает осколков'), 'error')
       }
-    } else if (price > balanceRef.current) {
-      void doCaseGap(c, mode, price, result, how)
-      return
-    }
-    // Ящик открывается сразу, без окна подтверждения: рубины списываются запросом открытия (владелец 20.12.2026).
-    caseResult.current = result
-    setOpening({ ...c, mode, paidAs: undefined })
+    } else if (short(price, result, { from: 'case' })) return
+    openSheet({
+      kind: 'case',
+      name: mode === 'x10' ? c.title + ' ×10' : c.title,
+      tone: caseHex(c),
+      art: <CaseArt view={c} size={230} />,
+      confirm: shards ? (
+        <>
+          {t('Открыть')}
+          <Shard size={18} />
+          {price.toLocaleString(intlTag())}
+        </>
+      ) : (
+        <BuyLabel verb={mode === 'x10' ? t('Открыть ×10') : t('Открыть')} price={price} />
+      ),
+      onCancel: () => result(false, 'cancel'),
+      run: async () => {
+        caseResult.current = result
+        setOpening({ ...c, mode })
+        return null
+      },
+    })
   }
 
   const doWeekly = async (at: number) => {
@@ -1097,8 +747,34 @@ export function useShop(on: boolean) {
     openProductGift(want === 'DIAMOND' ? t('PLUS Diamond на месяц') : t('PLUS на месяц'), { kind: 'PLUS', product: want })
   }
 
-  // Generic entry compares the plans; an explicit choice goes straight to its terms.
-  const doPlus = (want?: PlusTier) => showPlus(want ?? tier ?? 'PLUS', want ? 'term' : 'compare')
+  /**
+   * PLUS / DIAMOND: окно с короной и «◆2100 каждый месяц», кнопка с ценой ведёт
+   * в тот же путь оплаты, что и раньше (useDaily.startPlus: шлюз, ожидание,
+   * праздник после оплаты).
+   */
+  const doPlus = (_want: PlusTier = 'PLUS') => {
+    if (!signedIn) return showLogin()
+    const choice = (tier: PlusTier) => ({
+      key: tier.toLowerCase(),
+      tone: tier === 'DIAMOND' ? 'var(--m-rarity-rare)' : 'var(--m-rarity-legendary)',
+      art: <PlanCard tier={tier} />,
+      confirm: (
+        <>
+          {tier === 'DIAMOND' ? 'Diamond ' : 'PLUS '}
+          <PlusTermPrice tier={tier} />
+          <PlusTermPer tier={tier} />
+        </>
+      ),
+      run: async () => {
+        await useDaily.getState().startPlus(tier, plusTermMonths(tier))
+        return null
+      },
+    })
+    // Два тарифа бок о бок (владелец 06.10.2026): PLUS — награды по дням, Diamond — те же сразу.
+    // Знак у ника в игре (мод, BadgeMark) — под тарифами (владелец 06.10.2026).
+    resetPlusTerm()
+    openSheet({ kind: 'plus', name: 'Millida PLUS', confirm: null, art: null, choices: [choice('PLUS'), choice('DIAMOND')], note: <PlusTermSegs tier="PLUS" />, extra: <StatusCompare row />, gift: () => giftPlus('PLUS'), run: async () => null })
+  }
   // Настройки → «Тема лаунчера» → закрытый PLUS / Diamond: окно покупки здесь.
   const wantPlus = usePremiumTheme((st) => st.wantPlus)
   useEffect(() => {
@@ -1110,7 +786,7 @@ export function useShop(on: boolean) {
   /** Свой тариф — продлить и управлять: экран подписки. */
   const doManage = () => {
     if (!signedIn) return showLogin()
-    showPlus(tier ?? 'PLUS')
+    useUi.getState().setScreen('plus')
   }
 
   const doWalletTopUp = (s: MoneyShortfall) => {
@@ -1210,10 +886,9 @@ export function useShop(on: boolean) {
             openProductGift(t('{n} рубинов', { n: pack.rubies.toLocaleString(intlTag()) }), { kind: 'RUBIES', product: pack.code })
           }
         : undefined,
-      extra: <PackCodeField key={promo?.code ?? ''} pack={pack.code} applied={promo} onApplied={(next) => void doPack(pack, art, next, picked)} />,
+      extra: <PackPromoField key={promo?.code ?? ''} pack={pack.code} applied={promo} onApplied={(next) => void doPack(pack, art, next, picked)} />,
       onCancel: () => result(false, 'cancel'),
       run: async () => {
-        await beforePayment()
         if (missing && !oneStep) {
           result(false, 'insufficient')
           doWalletTopUp(missing)
@@ -1297,10 +972,7 @@ export function useShop(on: boolean) {
   /** Осколки → вещь целиком (осколочная линия): рубинами её не докупить. */
   const doCraft = (w: { item: ItemRef; cost: number }) => {
     if (!signedIn) return showLogin()
-    if (workshop && w.cost > workshop.shards) {
-      showToast(t('Не хватает осколков'), 'error')
-      return toTasks()
-    }
+    if (workshop && w.cost > workshop.shards) return showToast(t('Не хватает осколков'), 'error')
     const result = purchaseFlow('craft', w.item.code, w.cost, 'shards')
     openSheet({
       kind: 'craft',
@@ -1340,16 +1012,12 @@ export function useShop(on: boolean) {
       const res = await topUpFragments(f.item, f.topUp, progress, from ? { from, balance: day ? balance : null } : {})
       if (!res) return
       setDay((d) => (d ? { ...d, balance: res.balance } : d))
-      const got = res.granted.length ? res.granted : [f.item]
-      const seen = playBuyMoment({ items: got, from: f.item.code, collect: true })
-      // Карточка «Почти собрано» уходит из ленты, когда из неё уже вылетела вещь.
-      window.setTimeout(() => {
-        loadWorkshop().then(setWorkshop).catch(() => undefined)
-        void reloadShop()
-        window.dispatchEvent(new Event(FRAGMENTS_CHANGED))
-      }, seen ? 900 : 0)
+      loadWorkshop().then(setWorkshop).catch(() => undefined)
+      void reloadShop()
       void refreshMoney()
-      if (!seen) showToast(t('{name} собрана', { name: f.item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems(got) })
+      window.dispatchEvent(new Event(FRAGMENTS_CHANGED))
+      const got = res.granted.length ? res.granted : [f.item]
+      showToast(t('{name} собрана', { name: f.item.name }), 'ok', undefined, { label: t('Надеть'), run: () => wearItems(got) })
     } finally {
       setBusy('')
     }
@@ -1362,20 +1030,6 @@ export function useShop(on: boolean) {
     if (!p || !day || balance < p.card.price) return
     pendingBuy.current = null
     void doBuy(p.card, p.source)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [balance, !!day])
-
-  /** Пополнение покрыло цену ящика — открываем его сами (цикл «купил → открыл → ещё»). */
-  useEffect(() => {
-    const p = pendingCase.current
-    if (!p || !day) return
-    if (Date.now() - p.at > 600_000) {
-      pendingCase.current = null
-      return
-    }
-    if (balance < casePriceOf(p.c, p.mode)) return
-    pendingCase.current = null
-    doOpenCase(p.c, p.mode)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [balance, !!day])
 
@@ -1411,7 +1065,7 @@ export function useShop(on: boolean) {
     window.requestAnimationFrame(() => {
       const card = document.querySelector<HTMLElement>('[data-almost="' + CSS.escape(back.code) + '"]')
       card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      card?.querySelector<HTMLButtonElement>('.sic-act .btn')?.focus({ preventScroll: true })
+      card?.querySelector<HTMLButtonElement>('.sh-card-foot .btn')?.focus({ preventScroll: true })
     })
   }, [balance, day])
 
@@ -1419,7 +1073,7 @@ export function useShop(on: boolean) {
   const doNeedBuy = (option: PickOption, need: PackNeed, recommended: boolean) =>
     void doPack(option.pack, option.art, null, { recommended, target: need.target, item: need.item })
 
-  const todayActs: TodayActs = { balance, busy, sub: !!tier, onBuy: (card, source) => void doBuy(card, source), onWear: (it) => wearItems([it]), onBuyFx: doBuyFx, onTopUp: toPacks }
+  const todayActs: TodayActs = { balance, busy, sub: !!tier, onBuy: (card, source) => void doBuy(card, source), onWear: (it) => wearItems([it]) }
   const doBuySetItem = (item: ItemRef, price: number) =>
     void doBuy({ item, price, basePrice: price, discountPct: 0, owned: false, leavesAt: '' }, 'wardrobe', () => void reloadSets())
   const setActs: SetActs = { balance, busy, onBuy: doBuySet, onWear: doWearSet, sub: !!tier, onBuyItem: doBuySetItem }
@@ -1431,12 +1085,29 @@ export function useShop(on: boolean) {
   const dayList = sets ?? []
   const daySet = dayList.find((x) => x.ofDay) ?? dayList.find((x) => !x.bundle) ?? null
 
-  const plusTile = signedIn ? { onOpen: () => doPlus(), onPick: doPlus, onGift: giftPlus, tier } : undefined
+  /** Плитка подписки первой в рубинах: у подписчика — апгрейд или «Продлить».
+   *  Апгрейд PLUS → Diamond показывает состав Diamond: плитка продаёт то, что на кнопке. */
+  const plusPass = usePlusPass()
+  const plusTile = plus
+    ? tier === 'DIAMOND'
+      ? { rubies: plusPass.rubies, label: t('Продлить Diamond'), onOpen: doManage, sub: true, diamond: true, onGift: giftPlus }
+      : tier === 'PLUS'
+        ? { rubies: plusPass.rubies, label: 'Diamond · ' + (plusPrice('DIAMOND') ?? ''), onOpen: () => doPlus('DIAMOND'), sub: true, diamond: true, onGift: giftPlus }
+        : {
+            rubies: plusPass.rubies,
+            label: t('Купить · {price}', { price: plusPrice('PLUS') ?? '' }),
+            onOpen: () => doPlus('PLUS'),
+            prices: { PLUS: plusPrice('PLUS') ?? '', DIAMOND: plusPrice('DIAMOND') ?? '' },
+            onPick: (picked: PlusTier) => doPlus(picked),
+            onGift: giftPlus,
+          }
+    : undefined
+
 
   return {
     on, signedIn, day, setDay, rules, busy, plus, tier, balance, error, bump, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, setOpening, caseResult,
-    weekly, setWeekly, parcel, setParcel, quests, telegram, discord, workshop, habit, order, dayCase, daySet, plusTile, todayActs, setActs, scrollTo, toPacks, toTasks, setWorkshop,
-    reloadShop, reloadSets, reloadCases, doOpenCase, pendingCase, doWeekly, doPackQuest, claimTask, relinkTelegram, doPlus, doManage, doPack, doCraft, doNeedBuy, doTopUpFragments,
+    weekly, setWeekly, parcel, setParcel, quests, telegram, discord, workshop, habit, order, dayCase, daySet, plusTile, todayActs, setActs, scrollTo, toPacks,
+    reloadShop, reloadSets, reloadCases, doOpenCase, doWeekly, doPackQuest, claimTask, relinkTelegram, doPlus, doManage, doPack, doCraft, doNeedBuy, doTopUpFragments,
   }
 }
 
@@ -1465,9 +1136,7 @@ function ShardLabel({ n }: { n: number }) {
  * ящик дня, бонусы, скидки дня, наборы, ящики, за осколки, баннеры, код.
  */
 /** chip — чип подписки в шапке «Пополнить рубины» (гардероб: своей верхней панели магазина там нет). */
-export type ShopPart = 'plus' | 'rubies' | 'day' | 'sets' | 'cases' | 'effects' | 'more' | 'packs' | 'pass' | 'chests'
-
-export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: boolean; /** Экран магазина v8: показывается одна вкладка, остальные не рисуются. */ part?: ShopPart; /** Фигура игрока рядом с лентой: набор примеряется на ней. */ onTrySet?: SetActs['onTry'] }) {
+export function ShopFeed({ s, chip = false, onTrySet }: { s: Shop; chip?: boolean; /** Фигура игрока рядом с лентой: набор примеряется на ней. */ onTrySet?: SetActs['onTry'] }) {
   const t = useT()
   const { on, day, plus, busy, tier, balance, weekly, quests, plusTile } = s
   const signedIn = hasMillidaAccount()
@@ -1476,7 +1145,6 @@ export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: 
   // slices, and an urgent redraw skips them (FeedRest is memoized on this copy).
   // A fresh `s` arrives on every shop update, so memo on FeedRest never skipped: the view keeps identity until data changes.
   const stableShop = useStableView(s)
-  useSectionPause(on)
   const { onTrySet: stableTry } = useStableView({ onTrySet })
   const restNow = useMemo<FeedRestProps>(() => ({ s: stableShop, chip, onTrySet: stableTry }), [stableShop, chip, stableTry])
   const rest = useDeferredValue<FeedRestProps | null>(restNow, null)
@@ -1514,27 +1182,13 @@ export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: 
   return (
     <>
       <div className="sh-flow sv-flow">
-        {part && part !== 'plus' ? null : plusTile ? <section id="shop-plus" className="sv-sec sv-plus" data-section="plus">
-          <div className="sh-head pk-head">
-            <h2>{t('Подписка')}</h2>
-          </div>
-          <Guard what="Подписка" silent>
-            <TierCards season={s.rules?.season} packs={day.packs} until={plus?.paidUntil} onBuy={doPlus} />
-          </Guard>
-          <Guard what="Лавка PLUS" silent>
-            <div className="sh-head pk-head tc-lavka-h">
-              <h2>{t('Лавка PLUS')}</h2>
-            </div>
-            <TierLavka acts={s.todayActs} />
-          </Guard>
-        </section> : null}
-        {part && part !== 'rubies' && part !== 'packs' ? null : <section id="shop-rubies" className="sv-sec" data-section="rubies">
+        <section id="shop-rubies" className="sv-sec" data-section="rubies">
           <div className="sh-head pk-head">
             <h2>
               <Ruby size={26} />
-              {t('Рубины')}
+              {t('Пополнить рубины')}
             </h2>
-            {chip ? <PlusChip tier={tier} until={plusUntil(plus)} onClick={tier ? doManage : () => doPlus()} /> : null}
+            {chip ? <PlusChip tier={tier} until={plusUntil(plus)} onClick={tier ? doManage : () => doPlus('PLUS')} /> : null}
             {/* Баланс — в шапке магазина; здесь только в гардеробе, где своей шапки магазина нет. */}
             {chip ? (
               <span className="sh-bal pk-bal">
@@ -1544,10 +1198,9 @@ export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: 
             ) : null}
           </div>
           <Guard what="Рубины" silent>
-            {tier || !plusTile ? null : <PlusVsPacks rules={s.rules} packs={day.packs} onBuy={doPlus} />}
             <Packs
               packs={day.packs}
-              plus={tier || !plusTile ? null : s.rules}
+              plusTile={plusTile}
               busy={busy}
               onBuy={(p, art) => void doPack(p, art)}
               second={day.secondOffer}
@@ -1555,9 +1208,13 @@ export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: 
               onOfferEnd={() => void reloadShop()}
             />
           </Guard>
-        </section>}
+        </section>
 
-        {part && part !== 'more' && part !== 'rubies' && part !== 'pass' ? null : <Guard what="Пропуск" silent>
+        <Guard what="Почти собрано" silent>
+          <AlmostDoneSection s={s} />
+        </Guard>
+
+        <Guard what="Пропуск" silent>
           <TasksSection
             on={on}
             weekly={weekly}
@@ -1565,137 +1222,116 @@ export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: 
             busy={busy}
             onWeekly={(at) => void doWeekly(at)}
             onQuest={(q) => void doPackQuest(q)}
-            onPlus={() => (tier ? doManage() : doPlus())}
+            onPlus={() => (tier ? doManage() : doPlus('PLUS'))}
           />
-        </Guard>}
+        </Guard>
 
-        {part && part !== 'day' ? null : <Guard what="Событие" silent>
+        <Guard what="Событие" silent>
           <div className="sh-event-slot" data-hold={signedIn && eventWait ? '' : undefined}>
             <Suspense fallback={null}>
               <EventFeed s={s} />
             </Suspense>
           </div>
-        </Guard>}
+        </Guard>
 
-        <FeedRest rest={rest} part={part} />
+        <FeedRest rest={rest} />
       </div>
     </>
   )
 }
 
 type FeedRestProps = { s: Shop; chip: boolean; onTrySet?: SetActs['onTry'] }
-/** Какие блоки ленты показывает вкладка; без вкладки — все. */
-const PART_OF: Record<string, ShopPart> = { playchests: 'chests', month: 'day', collections: 'day', today: 'day', trend: 'day', bonuses: 'rubies', social: 'rubies', sets: 'sets', cases: 'cases', shards: 'rubies', effects: 'effects', banners: 'rubies' }
 
 /** The feed below the event block: rendered from ShopFeed's deferred copy, see there. */
-const FeedRest = memo(function FeedRest({ rest, part }: { rest: FeedRestProps | null; part?: ShopPart }) {
+const FeedRest = memo(function FeedRest({ rest }: { rest: FeedRestProps | null }) {
   const day = rest?.s.day
   if (!rest || !day) return <span className="skel sh-skel" style={{ height: '300px' }} aria-hidden="true" />
   const { s, onTrySet } = rest
   const { on, busy, tier, balance, sets, setsAt, cases, drops, casesAt, ofDayPct, opening, telegram, discord, todayActs, setActs } = s
-  const { reloadShop, reloadSets, doOpenCase, claimTask, relinkTelegram, doPack } = s
-  const sh = (k: string) => !part || PART_OF[k] === part
+  const { reloadShop, reloadSets, doOpenCase, claimTask, relinkTelegram, doPlus, doPack } = s
   return (
     <>
-
-      {day.monthOffer && sh('month') ? (
+      {day.monthOffer ? (
         <Guard what="Предложение месяца" silent>
           <MonthOfferBlock offer={day.monthOffer} packs={day.packs} busy={busy === day.monthOffer.code} onBuy={() => void doPack(day.monthOffer!, '/packs/vault.png')} onEnd={() => void reloadShop()} />
         </Guard>
       ) : null}
 
-      {sh('collections') ? <Guard what="Коллекции" silent>
+      <Guard what="Коллекции" silent>
         <CollectionsSection acts={todayActs} />
-      </Guard> : null}
+      </Guard>
 
-      {sh('trend') ? <LazyGate slots={[{ id: 'shop-trend', section: 'trend', guess: 520 }]}><Guard what="В тренде" silent>
+      <Guard what="Скидки дня" silent>
+        <TodaySection day={day} acts={todayActs} onEnd={() => void reloadShop()} />
+      </Guard>
+
+      <Guard what="В тренде" silent>
         <TrendSection acts={todayActs} />
-      </Guard></LazyGate> : null}
+      </Guard>
 
-      {sh('bonuses') ? <LazyGate slots={[{ id: 'shop-tasks', section: 'tasks', guess: 420 }]}><Guard what="Бонусы" silent>
+      <Guard what="Бонусы" silent>
         <BonusesSection on={on} />
-      </Guard></LazyGate> : null}
+      </Guard>
 
-      {sh('social') ? <LazyGate slots={[{ id: 'shop-social', section: 'social_tasks', guess: 300 }]}><Guard what="Задания Telegram и Discord" silent>
+      <Guard what="Задания Telegram и Discord" silent>
         <SocialTasks telegram={telegram} discord={discord} busy={busy} onClaim={claimTask} onRelink={relinkTelegram} />
-      </Guard></LazyGate> : null}
+      </Guard>
 
-      {sh('sets') ? <LazyGate slots={[{ id: 'shop-sets', section: 'sets', guess: 1000 }]}><Guard what="Наборы" silent>
+      <Guard what="Наборы" silent>
         <SetsSection sets={sets} refreshAt={setsAt} on={on} onEnd={() => void reloadSets()} acts={onTrySet ? { ...setActs, onTry: onTrySet } : setActs} />
-      </Guard></LazyGate> : null}
+      </Guard>
 
-      {sh('cases') ? <LazyGate slots={[{ id: 'shop-cases', section: 'cases', guess: 2100 }]}><Guard what="Ящики" silent>
-        <CasesSection packs={day.packs} cases={cases ?? null} shards={s.workshop?.shards} drops={drops} refreshAt={casesAt || undefined} ofDayPct={ofDayPct} balance={balance} busy={!!opening} sub={!!tier} onOpen={doOpenCase} />
-      </Guard></LazyGate> : null}
+      <Guard what="Ящики" silent>
+        <CasesSection cases={cases ?? null} shards={s.workshop?.shards ?? 0} drops={drops} refreshAt={casesAt || undefined} ofDayPct={ofDayPct} balance={balance} busy={!!opening} sub={!!tier} onOpen={doOpenCase} />
+      </Guard>
 
-      {sh('shards') ? <LazyGate slots={[{ id: 'shop-shards', section: 'shards', cls: 'card sh-block', tag: 'div', guess: 420 }]}><Guard what="За осколки" silent>
+      <Guard what="За осколки" silent>
         <ShardsSection s={s} />
-      </Guard></LazyGate> : null}
+      </Guard>
 
-      {sh('banners') ? <div className="sv-banners">
+      <Guard what="Эффекты" silent>
+        <EffectsSection balance={balance} signedIn={s.signedIn} plusActive={!!tier} onPlus={() => doPlus('PLUS')} onBalance={(rubies) => s.setDay((d) => (d ? { ...d, balance: rubies } : d))} />
+      </Guard>
+
+      <div className="sv-banners">
         <Guard what="Стать автором" silent>
           <CreatorBanner />
         </Guard>
         <Guard what="Код автора" silent>
           <CreatorCode />
         </Guard>
-      </div> : null}
+      </div>
     </>
   )
 })
 
 /** Окно покупки и открытие ящика: рисует только видимый экран. */
-const BuyMomentHost = lazy(() => import('./BuyMoment'))
-
 export function ShopOverlays({ s }: { s: Shop }) {
   const t = useT()
-  const moment = useBuyMoment((x) => !!x.now)
-  const { on, day, busy, opening, setOpening, balance, setDay, caseResult, doOpenCase, toPacks, toTasks, workshop, setWorkshop, reloadCases, reloadSets, doNeedBuy } = s
-  const byShards = opening?.currency === 'shards'
+  const { on, day, busy, opening, setOpening, balance, setDay, caseResult, toPacks, reloadCases, reloadSets, doNeedBuy } = s
   if (!on) return null
   return (
     <>
       <BuySheetHost />
-      {moment ? (
-        <Suspense fallback={null}>
-          <BuyMomentHost wear={(items) => wearNow(items.map((it) => ({ code: it.code, variant: it.variant })), { quiet: true, landed: true })} />
-        </Suspense>
-      ) : null}
       <GiftPickerHost />
-      {day ? <PackPicker day={day} busy={busy} onBuy={doNeedBuy} fragments={workshop?.fragments} onFinish={(f) => void s.doTopUpFragments(f, 'shop')} /> : null}
+      {day ? <PackPicker day={day} busy={busy} onBuy={doNeedBuy} /> : null}
       {opening ? (
         <CaseOpening
           view={opening}
-          balance={byShards ? workshop?.shards ?? Infinity : balance}
+          balance={balance}
           onBalance={(n) => {
             setDay((d) => (d ? { ...d, balance: n } : d))
-            // Цена списана с осколков, а награда могла их добавить: сразу вычитаем, потом перечитываем счёт.
-            if (byShards) setWorkshop((w) => (w ? { ...w, shards: Math.max(0, w.shards - casePriceOf(opening, opening.mode)) } : w))
-            window.dispatchEvent(new Event(SHARDS_CHANGED))
             caseResult.current?.(true)
             caseResult.current = null
           }}
           onFail={(e) => {
             setOpening(null)
             if (e === 'insufficient') {
-              // Осколков не хватило: рубины их не заменят, окно пакетов не нужно.
-              if (byShards) return toTasks()
-              // «Открыть ещё» без денег — сразу окно пополнения; после оплаты ящик откроется сам.
-              if (opening) {
-                return doOpenCase(opening, 'one')
-              }
               showToast(t('Не хватает рубинов'), 'error')
               return toPacks()
             }
             caseResult.current?.(false, 'error', e)
             caseResult.current = null
-            // Цена ящика изменилась, пока список был открыт: ничего не списано, показываем новую и обновляем карточку.
-            const moved = movedCasePrice(e)
-            if (moved) {
-              showToast(t('Цена изменилась') + (moved.price !== null ? ': ' + moved.price.toLocaleString(intlTag()) : ''), 'error')
-              void reloadCases()
-              return
-            }
             showToast(apiErrorText(e, err()), 'error')
           }}
           onDone={() => {

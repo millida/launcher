@@ -103,8 +103,7 @@ export function PixelTip() {
       ref={ref}
       className={'px-tip' + (tip.below ? '' : ' up')}
       role="tooltip"
-      // Ширина — по тексту: у края окна браузер сжимал плашку до столбика по одному слову.
-      style={{ left: tip.x + shift, top: tip.y, width: 'max-content' }}
+      style={{ left: tip.x + shift, top: tip.y }}
     >
       {tip.text}
     </div>,

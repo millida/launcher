@@ -94,7 +94,7 @@ export function HostRoads({
             <span className="skel skel-line" style={{ width: 140, height: 22 }}></span>
           ) : f.minPrice ? (
             <div className="hsx-price">
-              {t('price|от')} <b>{f.cheapest ? hostingPlanPrice(f.cheapest.code) : null}</b> {t('в месяц')}
+              {t('от')} <b>{f.cheapest ? hostingPlanPrice(f.cheapest.code) : null}</b> {t('в месяц')}
             </div>
           ) : null}
         </header>

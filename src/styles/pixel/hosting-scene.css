@@ -19,7 +19,7 @@
    Файл подключается из screens/Hosting.tsx после кита и 12-pixel.css.
    ============================================================ */
 
-:is(#s-hosting, .hsx-page) {
+#s-hosting {
   --hs-green: var(--m-surface-2);
   --hs-navy: var(--m-surface);
   --hs-pill: var(--m-inset);
@@ -31,7 +31,7 @@
   --hs-cut-l: polygon(10px 0, 100% 0, 100% 100%, 10px 100%, 10px calc(100% - 10px), 0 calc(100% - 10px), 0 10px, 10px 10px);
   --hs-cut-r: polygon(0 0, calc(100% - 10px) 0, calc(100% - 10px) 10px, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
 }
-:root:root :is(#s-hosting, .hsx-page) {
+:root:root #s-hosting {
   --hs-green: #1d7a36;
   --hs-navy: #10141d;
   --hs-pill: #ffffff;
@@ -114,17 +114,17 @@
 .hsx-status {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding: 0 14px;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
   background: var(--hs-pill);
   color: var(--hs-ink);
-  font-size: 16px;
+  font-size: 12.5px;
   font-weight: 800;
   border-radius: var(--m-r-ctl);
   white-space: nowrap;
 }
-.hsx-status .dot { width: 12px; height: 12px; background: var(--m-fg-faint); flex: none; border-radius: 50%; }
+.hsx-status .dot { width: 8px; height: 8px; background: var(--m-fg-faint); flex: none; border-radius: 50%; }
 .hsx-status.is-on .dot { background: var(--m-accent); box-shadow: 0 0 0 2px rgba(6, 32, 14, 0.25); }
 .hsx-status.is-warn .dot { background: var(--m-warning); }
 .hsx-status.is-danger .dot { background: var(--m-danger); }
@@ -439,10 +439,10 @@
 .hsx-main-set .set-row .lab { flex: 1 1 auto; font-size: 15px; font-weight: 700; min-width: 0; }
 .hsx-main-set .set-row > div:last-child { flex: none; }
 /* Плитки «Для опытных»: рамка 1px из кита — обводка, контракт её запрещает. */
-:is(#s-hosting, .hsx-page) .host-manage-body .host-set-grid .set-row { border-color: transparent; }
+#s-hosting .host-manage-body .host-set-grid .set-row { border-color: transparent; }
 
 /* Подписи капсом по экрану хостинга — обычным регистром (приказ 23.09.2026). */
-:is(#s-hosting, .hsx-page) :is(.host-manage-body .cap, .side-cap, .kpi .cap, .host-invite-cap) {
+#s-hosting :is(.host-manage-body .cap, .side-cap, .kpi .cap, .host-invite-cap) {
   text-transform: none;
   letter-spacing: 0;
   font-size: 13.5px;
@@ -450,8 +450,8 @@
   color: var(--m-fg-muted);
 }
 /* Полоски кита рисуются градиентом --m-grad — здесь плотный акцент. */
-:is(#s-hosting, .hsx-page) .bar i { background: var(--m-accent); }
-:is(#s-hosting, .hsx-page) .bar i.st-danger { background: var(--m-danger); }
+#s-hosting .bar i { background: var(--m-accent); }
+#s-hosting .bar i.st-danger { background: var(--m-danger); }
 
 /* ---------- Пиксельная форма ----------
    Рамки и грани — общим слоем «Ступенчатая рамка» (12-pixel.css):
@@ -473,13 +473,13 @@
 :root:root .hsx-tab.on { --px-fb: var(--m-accent); --px-fb-w: 3px; }
 :root:root .hsx-status .dot { border-radius: 0; }
 :root:root .hsx-green .host-invite-pop { border-radius: 0; clip-path: var(--px-10); border: 0; }
-:root:root :is(.hsx-main-set .set-row, :is(#s-hosting, .hsx-page) .host-manage-body .host-set-grid .set-row) {
+:root:root :is(.hsx-main-set .set-row, #s-hosting .host-manage-body .host-set-grid .set-row) {
   border-radius: 0;
   --px-n: 5px; clip-path: var(--px-5);
   box-shadow: none;
   --px-ol: var(--px-well-ol); --px-ol-w: 1px; --px-ft: var(--px-well-t); --px-ft-w: 3px; --px-fb: transparent; --px-fl: transparent; --px-fr: transparent;
 }
-:root:root :is(#s-hosting, .hsx-page) .host-console { border-radius: 0; clip-path: var(--px-10); }
+:root:root #s-hosting .host-console { border-radius: 0; clip-path: var(--px-10); }
 :root:root .hsx-settings .hsx-plate {
   border-radius: 0;
   --px-n: 10px; clip-path: var(--px-10);

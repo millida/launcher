@@ -302,6 +302,6 @@
   clip-path: var(--px-4);
 }
 .fr-hours svg { color: #2a1702; }
-.fr-row.off .fr-hours { color: #2a1702; background: color-mix(in srgb, var(--m-rarity-legendary, #ffc23a) 78%, var(--m-surface)); }
+.fr-row.off .fr-hours { color: #2a1702; background: color-mix(in srgb, var(--m-rarity-legendary, #ffc23a) 55%, var(--m-surface)); }
 
 .fr-invisible.on { color: var(--m-fg-subtle); }

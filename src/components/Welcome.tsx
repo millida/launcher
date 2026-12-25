@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
+import { claimWelcome, type FragmentProgress, type ItemRef } from '../lib/rubies'
 import { getAccount, isMillidaKind } from '../state/accounts'
 import { useGameNick } from '../state/gameNick'
 import { useUi } from '../state/ui'
 import '../styles/pixel/welcome.css'
 import { Burst, Confetti, Rays } from './reward/RewardFx'
+import { ItemArt } from './shop/parts'
+import { FragBar, RarityFx, RarityPlate } from './shop/rarityUi'
+import { rarityProps } from './shop/rarity'
 import { useT } from '../i18n'
+import { lazyHost } from '../lib/lateMount'
+
+const RewardMilli = lazyHost(() => import('./ogonek/MilliSays').then((m) => ({ default: m.RewardMilli })), () => true)
 
 /**
  * Заставка при запуске: «С возвращением, <ник>» на зелёной сцене лобби
@@ -13,12 +20,15 @@ import { useT } from '../i18n'
  * Уходит пиксельным растворением: клетки гаснут волной от центра, на фронте
  * вспыхивают зелёным (как переход Arcania Lab).
  *
- * Подарок новичку заставка не выдаёт: игрок забирает его сам в магазине
- * (components/shop/WelcomeGiftPlate, 23.12.2026).
+ * Первый запуск аккаунта Millida — подарок новичку (26.09.2026): половина
+ * фрагментов нимба, остаток докупается в магазине. Заставка держится дольше и
+ * показывает вещь карточкой с полосой фрагментов.
  */
 
 const SEEN_KEY = 'm-welcomed'
 const HOLD_MS = 1700
+/** С подарком — дольше: вещь должна успеть «упасть» и прочитаться. */
+const GIFT_HOLD_MS = 3400
 const CELL = 36
 const DISSOLVE_MS = 560
 const FLASH_MS = 70
@@ -40,6 +50,7 @@ export function Welcome() {
   const gameName = useGameNick((s) => s.name)
   const [phase, setPhase] = useState<'off' | 'in' | 'out'>('off')
   const [first, setFirst] = useState(false)
+  const [gift, setGift] = useState<{ item: ItemRef; fragments: FragmentProgress | null } | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -47,8 +58,15 @@ export function Welcome() {
     // Заставка встаёт сразу (слой выше #boot), чтобы лобби не мелькнуло, пока
     // гаснет загрузочный экран. Отсчёт показа начнётся, когда #boot уйдёт.
     shownThisRun = true
-    setFirst(firstEver() || new URLSearchParams(location.search).get('welcome') === 'first')
+    const isFirst = firstEver() || new URLSearchParams(location.search).get('welcome') === 'first'
+    setFirst(isFirst)
     setPhase('in')
+    const acc = getAccount()
+    if (isFirst && acc && isMillidaKind(acc.kind)) {
+      void claimWelcome()
+        .then((r) => r && r.item && setGift({ item: r.item, fragments: r.fragments ?? null }))
+        .catch(() => undefined)
+    }
   }, [logged])
 
   // Держим заставку положенное время только после того, как исчез #boot: иначе
@@ -62,14 +80,14 @@ export function Welcome() {
         poll = setTimeout(start, 80)
         return
       }
-      hold = setTimeout(() => setPhase('out'), HOLD_MS)
+      hold = setTimeout(() => setPhase('out'), gift ? GIFT_HOLD_MS : HOLD_MS)
     }
     start()
     return () => {
       clearTimeout(hold)
       clearTimeout(poll)
     }
-  }, [phase])
+  }, [phase, gift])
 
   // Растворение: весь слой — холст, клетки стираются по порядку.
   useEffect(() => {
@@ -138,6 +156,26 @@ export function Welcome() {
         <img className="welcome-logo" src="/millida-logo.svg" alt="" />
         <span className="welcome-hi">{first ? t('Добро пожаловать') : t('С возвращением,')}</span>
         <b className="welcome-nick">{first ? t('в Millida') : nick || t('игрок')}</b>
+        {gift ? (
+          <div className="welcome-gift-wrap">
+          {/* Милли цепляется за край подарка, как на большой награде (владелец 06.12: «заебись»). */}
+          <RewardMilli />
+          <div className="welcome-gift sh-card is-show" {...rarityProps(gift.item.rarity)}>
+            <RarityFx />
+            <span className="welcome-gift-tag">{t('Подарок')}</span>
+            <ItemArt item={gift.item} size="lg" />
+            <b className="sh-card-name">{gift.item.name}</b>
+            <span className="welcome-gift-foot">
+              <RarityPlate rarity={gift.item.rarity} small />
+              {gift.fragments ? (
+                <FragBar have={gift.fragments.have} need={gift.fragments.need} rarity={gift.item.rarity} />
+              ) : (
+                <span className="welcome-gift-on">{t('Надето')}</span>
+              )}
+            </span>
+          </div>
+          </div>
+        ) : null}
       </div>
     </div>
   )

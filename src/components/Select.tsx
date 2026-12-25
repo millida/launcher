@@ -51,7 +51,6 @@ export function Select({
   width,
   disabled,
   placeholder,
-  blank,
   align = 'left',
   search,
 }: {
@@ -61,8 +60,6 @@ export function Select({
   width?: number | string
   disabled?: boolean
   placeholder?: string
-  /** Подпись кнопки, пока выбрано «любое» (value ''): имя фильтра короче и понятнее, чем «Любая лицензия». */
-  blank?: string
   align?: 'left' | 'right'
   /// Long lists (game versions, loader builds) are unusable by scrolling alone.
   search?: boolean
@@ -162,7 +159,7 @@ export function Select({
         disabled={disabled}
         onClick={pop.toggle}
       >
-        <span className="m-select-val">{blank && !value ? blank : cur ? cur.label : placeholder || '—'}</span>
+        <span className="m-select-val">{cur ? cur.label : placeholder || '—'}</span>
         <Icon id="i-chev-d" />
       </button>
       {panel ? createPortal(panel, document.body) : null}

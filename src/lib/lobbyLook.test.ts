@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { answerOr, lookAfterFailedRead, lookAfterRead, lookStages, type ReadLook, type Wait } from './lobbyLook'
+import { answerOr, lookAfterFailedRead, lookStages, type ReadLook, type Wait } from './lobbyLook'
 
 function clock() {
   const timers: { ms: number; fire: () => void }[] = []
@@ -145,22 +145,4 @@ describe('a failed read never takes away the figure the lobby can show', () => {
       if (row.same) expect(look, row.why + ' (the same object, so the scene is not redressed)').toBe(row.cur!)
     })
   }
-})
-
-describe('the look after a successful read', () => {
-  type Dressed = ReadLook & { items: string }
-  const key = (l: Dressed) => [l.skin, l.slim, l.cape, l.items].join('|')
-  const bare: Dressed = { skin: 's', slim: false, cape: null, items: '' }
-  const halo: Dressed = { ...bare, items: 'ANGEL_HALO' }
-  it('a new item reaches the lobby even when the shop figure has already read it', () => {
-    expect(lookAfterRead(bare, halo, key), 'the lobby stood without the item until a restart').toBe(halo)
-  })
-  it('the same look keeps the object, so the scene is not redressed', () => {
-    const cur = { ...halo }
-    expect(lookAfterRead(cur, halo, key)).toBe(cur)
-  })
-  it('a kept first frame gives way to the real look', () => {
-    expect(lookAfterRead({ ...halo, provisional: true }, halo, key)).toBe(halo)
-    expect(lookAfterRead(null, halo, key)).toBe(halo)
-  })
 })

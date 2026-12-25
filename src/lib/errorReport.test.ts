@@ -348,10 +348,7 @@ describe('мелкие разборы', () => {
 
 describe('installTarget: каталожный мод и jar косметики', () => {
   test('мод каталога Millida — сборка отдельно от slug', () => {
-    expect(installTarget('millida-mod:Моя сборка:sodium')).toEqual({ kind: 'millida-mod', profile: 'Моя сборка', catalogPack: null, item: 'sodium' })
-  })
-  test('ресурс-пак каталога Millida тоже называет сборку и материал', () => {
-    expect(installTarget('millida-resourcepack:Моя сборка:better-leaves')).toEqual({ kind: 'millida-resourcepack', profile: 'Моя сборка', catalogPack: null, item: 'better-leaves' })
+    expect(installTarget('millida-mod:Моя сборка:sodium')).toEqual({ kind: 'millida-mod', profile: 'Моя сборка', catalogPack: null })
   })
   test('jar косметики — вся вторая часть это сборка', () => {
     expect(installTarget('millida-mod:Моя сборка')).toEqual({ kind: 'millida-mod', profile: 'Моя сборка', catalogPack: null })

@@ -11,7 +11,6 @@ import { classifyError, type ErrorKind } from './errorKind'
 import { readPref, writePref } from './prefs'
 import { noted } from './noted'
 import { apiFetch } from './net/apiOrigins'
-import { awakeInterval } from './renderGate'
 
 export type TelemetryEventType =
   | 'app_start'
@@ -60,7 +59,6 @@ export type TelemetryEventType =
   | 'lag_detected'
   | 'lag_fixed'
   | 'crash_guard'
-  | 'mods_set'
 
 interface QueuedEvent {
   type: TelemetryEventType
@@ -97,8 +95,6 @@ const ID_KEY = 'm-install-id'
 const OPT_OUT_KEY = 'm-telemetry-off'
 const QUEUE_KEY = 'm-telemetry-queue'
 const FORGET_KEY = 'm-telemetry-forget'
-/** Какой набор модов уже отправлен (lib/modsSet.ts): стирается вместе со статистикой. */
-export const MODS_SET_KEY = 'm-mods-set'
 const FLUSH_MS = 300_000
 const MAX_QUEUE = 200
 const TELEMETRY_PATH = '/launcher/telemetry'
@@ -119,7 +115,7 @@ let pausedUntil = 0
 let inited = false
 let exitTracked = false
 let exitEvent: QueuedEvent | null = null
-let timer: ReturnType<typeof setInterval> | null = null
+let timer: number | null = null
 let started = 0
 let lastBeatAt = 0
 let lastBeatStatus: 'idle' | 'playing' | null = null
@@ -232,11 +228,6 @@ export function setTelemetryEnabled(on: boolean) {
     queue = []
     unstamped = []
     saveQueue()
-    try {
-      localStorage.removeItem(MODS_SET_KEY)
-    } catch (e) {
-      noted('mods-set')(e)
-    }
     void forgetSentTelemetry()
   }
 }
@@ -651,7 +642,7 @@ export async function initTelemetry(bootMs: number, reopened = false): Promise<v
   void liveBeat('idle', undefined, true)
   void reportDiskKind()
   if (timer === null) {
-    timer = awakeInterval(() => void flushTelemetry(), FLUSH_MS, 6 * FLUSH_MS)
+    timer = window.setInterval(() => void flushTelemetry(), FLUSH_MS)
   }
   // Раньше app_exit писался на каждый beforeunload, а тот срабатывает и на
   // отменённые navguard переходы — отсюда по нескольку app_exit в пачке.

@@ -4,8 +4,6 @@ import { getAccount, useAccounts } from '../../state/accounts'
 import { setScreen } from '../../state/ui'
 import { MAX_WAIT_MS, lobby3dAllowed, mark3dLoaded, preloadQuietMs } from '../../lib/lazy3d'
 import { whenIdle } from '../../lib/idle'
-import { putShadow } from '../../lib/heroRoom'
-import { lobbyFigureBox } from '../../lib/lobbyFrame'
 import { STILL_LOOK_EVENT, readLobbyStill, stageGeom, stillPlacement, type LobbyStill, type StillPlace } from '../../lib/lobbyStill'
 import { hostEl, keep, notify, subscribe } from './lobbyKeep'
 import { noted } from '../../lib/noted'
@@ -126,12 +124,7 @@ export function LobbyFigure() {
   useLayoutEffect(() => {
     const el = box.current
     if (!still || !el) return setPlace(undefined)
-    const measure = () => {
-      const now = stageGeom(el)
-      const at = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k && (still.k ?? now.k))
-      putShadow(el, at.feet, at.tall)
-      setPlace(stillPlacement(still, now))
-    }
+    const measure = () => setPlace(stillPlacement(still, stageGeom(el)))
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)

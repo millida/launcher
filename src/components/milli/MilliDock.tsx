@@ -5,7 +5,7 @@ import { MilliPackCard } from './MilliPack'
 import { MilliActionCard } from './MilliAction'
 import { MilliPicker } from './MilliPicker'
 import { messageAction } from '../../lib/milliActions'
-import { openPlusSheet } from './MilliPlusSheet'
+import { MilliPlusSheet, openPlusSheet } from './MilliPlusSheet'
 import { MilliSizePick, saveMilliSize } from './MilliSizePick'
 import { MilliSetup } from './MilliSetup'
 import { MilliProgress, MilliSendGlobe, milliThinkStep, type MilliSendGlobeHandle } from './MilliGlobe'
@@ -815,7 +815,14 @@ function Panel() {
       data-section="milli"
     >
       <span className="ml-build" aria-hidden="true" />
-      <span className="ml-bg" aria-hidden="true" />
+      <span className="ml-bg" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
       <header className="ml-head">
         <MilliHead mode={mood} />
         {/* С PLUS/Diamond — плашка тарифа с остатком: игрок видит, что он «на максималках». */}
@@ -858,6 +865,7 @@ function Panel() {
       <div className="ml-scroll" ref={scroller}>
         {body}
       </div>
+      <MilliPlusSheet />
       {signed && !off && !blocked && view === 'chat' ? <Composer /> : null}
     </aside>
   )

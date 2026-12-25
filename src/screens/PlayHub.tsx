@@ -1,9 +1,3 @@
-import '../styles/15-hub-grid.css'
-import { Under } from '../motion/Under'
-import { HubStage } from '../stage/HubStage'
-import { useListShade } from '../stage/scenes'
-import type { StageItem } from '../stage/store'
-import { NEWEST, modeScene as stageScene } from '../lib/sceneArt'
 import { useTopBar } from '../state/topbar'
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -13,12 +7,10 @@ import { modeIcon } from '../components/playhub/modeIcon'
 import { Icon } from '../components/Icon'
 import { noteVisitKind, noteVisitSection } from '../lib/recsSignals'
 import { sectionBySlug } from '../components/catalog/site'
-import { openExt } from '../lib/api'
-import { useGridCols } from '../lib/useGridCols'
-import { RATING_ADD_URL, RATING_BOOST_URL } from './Servers'
 import { openItem } from '../components/catalog/itemStore'
+import { HubFind } from '../components/playhub/HubFind'
 import { fmtN, plural } from '../lib/format'
-import { openModal, setScreen } from '../state/ui'
+import { setScreen } from '../state/ui'
 import { useProfiles } from '../state/profiles'
 import { premiumMode, sameMode, serverMode, useLobby } from '../state/lobbyMode'
 import type { LobbyMode } from '../state/lobbyMode'
@@ -37,11 +29,11 @@ import {
 } from '../components/playhub/data'
 import type { FeedSort, HubPack, LiveMode, ModeStats, ServerModeDef } from '../components/playhub/data'
 import { HeroSkel } from '../components/playhub/HubTop'
-import { PackPage, isPromoPage, prefetchPackPage } from '../components/playhub/PackPage'
+import { PackPage, prefetchPackPage } from '../components/playhub/PackPage'
 import { diskGet, diskSet } from '../lib/diskCache'
 import { backfillPackIcons } from '../lib/packIcons'
 import { setPackPrefetcher } from '../components/catalog/packPrefetch'
-import { MyBuildCard, MyServersTile, TakeAllCard, useMyBuilds } from '../components/playhub/MyBuilds'
+import { MyBuildCard, useMyBuilds } from '../components/playhub/MyBuilds'
 import { VersionsView } from '../components/versions/VersionsView'
 import { ServerFeed } from '../components/playhub/ServerFeed'
 import { ServerTile, ServerTileSkel } from '../components/playhub/ServerTile'
@@ -50,9 +42,9 @@ import { useHubTab } from '../components/playhub/hubTab'
 import type { HubSection } from '../components/playhub/hubTab'
 import { ALL_CATEGORIES, ANY_LOADER, ANY_VERSION, useMods } from '../state/mods'
 import { ForYou } from '../components/playhub/ForYou'
-import { HostPromo, MapThemeRows } from '../components/catalog/CatalogMain'
+import { HubServers } from '../components/playhub/HubServers'
+import { PlayTogether } from '../components/playhub/PlayTogether'
 import { CatalogPane } from './Mods'
-import { OwnServerTile } from '../components/playhub/OwnServerButton'
 import { track } from '../lib/telemetry'
 import { ANARCHY, ONEBLOCK_PACK, anarchyMode, modeAction, ownServerMode, targetsOwnServer } from '../lib/ownServer'
 import { loadAnarchyOnline } from '../lib/anarchy'
@@ -60,21 +52,16 @@ import { PrisonTile } from '../components/playhub/PrisonTile'
 import { PIXELMON_SLUG, PRISON_SLUG, featuredSpot } from '../components/playhub/featured'
 import { shelfOrder, withPrison } from '../components/playhub/placement'
 import '../styles/pixel/playhub.css'
-import '../styles/21-v8-library.css'
-import '../styles/pixel/toggles.css'
-import { OwnModeTile, heroSlides } from '../components/playhub/HubHero'
+import { HostTile, OwnModeTile, heroSlides } from '../components/playhub/HubHero'
+import { useSite } from '../components/catalog/siteStore'
 import { useAnarchy } from '../lib/anarchy'
 import { openBuildSettings } from '../state/instance'
 import { langKey } from '../lib/langKey'
 import { t, useLocale, useMarketOffers, useT } from '../i18n'
 import { LoadFail } from '../components/loadfail/LoadFail'
-import { Section } from '../components/v8/Section'
-import { Tile } from '../components/v8/Tile'
-import { TileShelf } from '../components/v8/TileGrid'
 import { ARCANIA2_SLUG, ARCANIA_SLUG, isArcania2, useArcania2Live, withoutArcaniaLegacy } from '../lib/arcaniaRelease'
 import { enterArcania } from '../components/arcania/transition'
 import { BEDROCK_PLATFORM, useEdition } from '../state/edition'
-import { searchQ } from '../lib/searchQuery'
 
 /**
  * «Во что играем», версия 6 (владелец 30.09.2026, 15:06 — те же блоки и
@@ -161,7 +148,7 @@ function ModePage({
   useEffect(() => {
     if (!search || !found || found.search !== search) return
     const t = window.setTimeout(
-      () => track('catalog_search', { section: 'mode', mode: def.cat, ...searchQ(search), len: search.length, results: found.total }),
+      () => track('catalog_search', { section: 'mode', mode: def.cat, len: search.length, results: found.total }),
       800,
     )
     return () => window.clearTimeout(t)
@@ -249,8 +236,11 @@ function AllServers({ current, onPick }: { current: LobbyMode | null; onPick: (s
   const chips = (modes || []).slice(0, 14)
   return (
     <div className="ph-mode ph-allsrv srv2" data-section="servers">
-      {/* Раздел уже выделен в списке слева: заголовок — для чтеца, всё управление — одной строкой, как у «Модов». */}
-      <h1 className="mr-h1 vh">{t('Серверы Minecraft')}</h1>
+      <header className="srv2-head">
+        <h1 className="ph-allsrv-h">{t('Серверы Minecraft')}</h1>
+        {/* Сумма по режимам считала сервер в каждом его режиме — число было раздутым; вместо него — как играть. */}
+        <span className="srv2-live">{t('«Играть» — и лаунчер сам подберёт версию и зайдёт на сервер')}</span>
+      </header>
       <div className="srv2-tools">
         <label className="input hs-field ph-mode-find srv2-find">
           <Icon id="i-search" />
@@ -268,14 +258,6 @@ function AllServers({ current, onPick }: { current: LobbyMode | null; onPick: (s
             </button>
           ))}
         </div>
-        <span className="srv2-own">
-          <button className="btn sm secondary" data-sound="open" data-track="rating_add_server" onClick={() => openExt(RATING_ADD_URL)}>
-            <Icon id="i-plus" /> {t('Добавить')}
-          </button>
-          <button className="btn sm primary" data-sound="open" data-track="rating_boost_server" onClick={() => openExt(RATING_BOOST_URL)}>
-            <Icon id="i-zap" /> {t('Раскрутить')}
-          </button>
-        </span>
       </div>
       <nav className="srv2-modes" aria-label={t('Режимы')}>
         <button type="button" className={'srv2-mode' + (cat === null ? ' on' : '')} data-track="servers_mode_all" onClick={() => setCat(null)}>
@@ -321,9 +303,6 @@ function AllServers({ current, onPick }: { current: LobbyMode | null; onPick: (s
 
 const isArcania = (p: HubPack) => /arcania/i.test(p.slug || p.title)
 
-const HubOmni = lazy(() => import('../components/playhub/HubOmni'))
-const HubServerTiles = lazy(() => import('../components/playhub/HubServerTiles'))
-const HubMapsFeed = lazy(() => import('../components/playhub/HubMapsFeed'))
 const BedrockPanel = lazy(() => import('../components/playhub/BedrockPanel').then((m) => ({ default: m.BedrockPanel })))
 
 export function PlayHub({ on }: { on?: boolean }) {
@@ -344,8 +323,7 @@ export function PlayHub({ on }: { on?: boolean }) {
   const [mrPacks, setMrPacks] = useState<HubPack[] | null>(null)
   /** Режимы: 7 плиток, «Остальные» раскрывает остальные на месте. */
   const [allModes, setAllModes] = useState(false)
-  // «Рекомендации»: две строки, по «Показать все» — вся лента на месте.
-  const [recsAll, setRecsAll] = useState(false)
+  const [allBuilds, setAllBuilds] = useState(false)
   const lobbyLoaded = useLobby((s) => s.loadedFor !== null)
   const [openCat, setOpenCat] = useState<string | null>(null)
   /** Сборка на своей странице. */
@@ -360,19 +338,8 @@ export function PlayHub({ on }: { on?: boolean }) {
   // Ушли с экрана — следующий заход снова сверху. Layout-эффект: его
   // очистка идёт раньше, чем `Mods` при переходе `setScreen('mods')` успеет
   // выставить вкладку, — обычный useEffect затирал бы её.
-  // Экран при этом не снимается, а прячется (motion/Keep): открытое в нём закрываем сами.
-  useLayoutEffect(
-    () => () => {
-      useHubTab.getState().reset()
-      setPageId(null)
-      setOpenCat(null)
-      setRecsAll(false)
-      setAllModes(false)
-    },
-    [],
-  )
+  useLayoutEffect(() => () => useHubTab.getState().reset(), [])
   const mine = useMyBuilds(profiles)
-  const [paneRef, cols] = useGridCols<HTMLDivElement>(176)
   const locale = useLocale()
   /** «Повторить» у блока, которому прод не ответил. */
   const [tick, setTick] = useState(0)
@@ -420,12 +387,20 @@ export function PlayHub({ on }: { on?: boolean }) {
    * сверху, а его лента сама вернёт своё место (backTop в SiteCatalog).
    */
   const hubY = useRef(0)
-  const shownPage = useRef(false)
+  const shownPage = useRef<string | null>(null)
   const rememberHub = () => {
     if (shownPage.current) return
     const c = document.querySelector('.content')
     hubY.current = c ? c.scrollTop : 0
   }
+  useLayoutEffect(() => {
+    const was = shownPage.current
+    shownPage.current = pageId
+    if (was === pageId) return
+    const c = document.querySelector('.content')
+    if (!c) return
+    c.scrollTop = pageId || all ? 0 : hubY.current
+  }, [pageId])
 
   // Подстраница открыта — верхняя «← Лобби» становится «← Назад» (правка
   // владельца 22:38), своих кнопок «Назад» на подстраницах больше нет.
@@ -503,15 +478,6 @@ export function PlayHub({ on }: { on?: boolean }) {
     ? premiumPacks.find((p) => p.id === pageId) || catalogPacks.find((p) => p.id === pageId) || null
     : null
 
-  // Обычная страница сборки встаёт поверх окна, лента под ней не меняется; промо (Arcania) — на месте ленты.
-  const inPlace = !!page && isPromoPage(page.slug || '', arc2)
-  useLayoutEffect(() => {
-    if (shownPage.current === inPlace) return
-    shownPage.current = inPlace
-    const c = document.querySelector('.content')
-    if (c) c.scrollTop = inPlace || all ? 0 : hubY.current
-  }, [inPlace])
-
   useEffect(() => {
     setPackServer(null)
     if (!page) return
@@ -527,24 +493,9 @@ export function PlayHub({ on }: { on?: boolean }) {
     () => withPrison(shelfOrder(modes || []), prisonPack ? { def: { cat: PRISON_SLUG }, pack: prisonPack } : null),
     [modes, prisonPack],
   )
-  const omni = (
-    <Suspense fallback={null}>
-      <HubOmni
-        on={!!on}
-        onCatalog={(q, kind) => openSection(kind || 'modpack', q)}
-        onItem={(section, card) => {
-          if (section === 'modpacks' && openPackSlug(card.slug)) return
-          noteVisitSection(section)
-          openSection(sectionBySlug(section).kind)
-          requestAnimationFrame(() => openItem({ kind: 'card', section, card }))
-        }}
-      />
-    </Suspense>
-  )
   const wrap = (child: ReactNode) => (
     <section className={'screen playhub' + (on ? ' on' : '')} id="s-playhub">
       {child}
-      {omni}
     </section>
   )
 
@@ -581,8 +532,6 @@ export function PlayHub({ on }: { on?: boolean }) {
     useHubTab.setState({ section: null })
   }, [section, all, openCat, pageId, edition])
 
-  // Страница сборки каталога, режим, Bedrock: сцены на экране нет — арт под ними в тени. У каталога сцена своя (SiteCatalog).
-  useListShade('playhub', !!openCat || inPlace || edition === 'bedrock')
   // Режим из лобби, а режимы ещё грузятся — заглушка, а не мелькание «Каталога».
   if (openCat && modes === null) return wrap(<HeroSkel />)
   if (openMode)
@@ -595,26 +544,17 @@ export function PlayHub({ on }: { on?: boolean }) {
       />,
     )
 
-  // Страница сборки ложится рядом с хабом, а хаб под ней прячется, но не снимается: «Назад» складывает её в ту же
-  // плитку на том же месте прокрутки и ничего не рисует заново.
-  const under = (child: ReactNode) =>
-    wrap(
-      <>
-        {page ? (
-          <PackPage
-            key={page.id}
-            pack={page}
-            server={packServer}
-            onBack={() => setPageId(null)}
-            onPlay={(build) => launch(page.origin === 'millida' ? premiumMode(page) : { kind: 'build', name: build })}
-            onPlayBuild={(build) => launch({ kind: 'build', name: build })}
-            onServer={(s) => launch(serverMode(s))}
-          />
-        ) : null}
-        <Under key="under" off={inPlace}>
-          {child}
-        </Under>
-      </>,
+  if (page)
+    return wrap(
+      <PackPage
+        key={page.id}
+        pack={page}
+        server={packServer}
+        onBack={() => setPageId(null)}
+        onPlay={(build) => launch(page.origin === 'millida' ? premiumMode(page) : { kind: 'build', name: build })}
+        onPlayBuild={(build) => launch({ kind: 'build', name: build })}
+        onServer={(s) => launch(serverMode(s))}
+      />,
     )
 
 
@@ -665,14 +605,8 @@ export function PlayHub({ on }: { on?: boolean }) {
   const arcaniaPack = premiumPacks.find((p) => (p.slug || p.id) === (arc2 ? ARCANIA2_SLUG : ARCANIA_SLUG)) || premiumPacks.find(isArcania) || premiumPacks[0] || null
   const lastBuild = (current && current.kind === 'build' ? mine.find((p) => p.name === current.name) : null) || mine[0] || null
   const myOrder = lastBuild ? [lastBuild, ...mine.filter((p) => p !== lastBuild)] : mine
-  // Сборок нет: на сцене то же, что в лобби, а без выбора — свежая версия.
-  const firstMode: LobbyMode = current && current.kind !== 'build' ? current : { kind: 'version', version: NEWEST }
-  const firstStage: StageItem = {
-    title: firstMode.kind === 'version' ? 'Minecraft ' + firstMode.version : firstMode.kind === 'premium' ? firstMode.title : firstMode.name,
-    scene: stageScene(firstMode),
-    play: { label: t('Играть'), run: () => launch(firstMode), track: 'play' },
-  }
   // Два ряда по шесть; больше — «Ещё N».
+  const MY_FOLD = mine.length > 12 ? 11 : 12
   const premiumWait = !lobbyLoaded || packs === null
   const freeOurs = catalogPacks
     .filter((p) => p.origin === 'millida')
@@ -748,14 +682,17 @@ export function PlayHub({ on }: { on?: boolean }) {
     </div>
   )
 
-  // Ряд — компонент кита v8: заголовок и «Показать все» справа.
-  type More = { track: string; onAll: () => void }
-  const head = (id: HubSection, title: string | null, body: ReactNode, more?: (More & { expanded?: boolean; label?: string }) | null) => (
-    <Section key={id} id={'hub-sec-' + id} className="hub-sec" title={title ?? undefined} onAll={more?.onAll} track={more?.track} expanded={more?.expanded} allLabel={more?.label}>
+  const head = (id: HubSection, title: string | null, body: ReactNode, more?: ReactNode) => (
+    <section key={id} className="hub-sec" id={'hub-sec-' + id}>
+      {title ? (
+        <div className="ph-shelf-head">
+          <h2>{title}</h2>
+          {more}
+        </div>
+      ) : null}
       {body}
-    </Section>
+    </section>
   )
-  const showAll = (track: string, onAll: () => void): More => ({ track, onAll })
 
   // Страница «Все сборки»: полный каталог — поиск, фильтры, моды, карты.
   // Своя сборка каталога (MCSborki, Arcania) — её страница хаба с «Играть».
@@ -774,7 +711,7 @@ export function PlayHub({ on }: { on?: boolean }) {
   // Переключатель «Во что играем | Каталог Millida» (владелец 24.09.2026,
   // 16:20): во второй вкладке — весь каталог как на millida.net.
   if (all)
-    return under(
+    return wrap(
       <>
         <CatalogPane
           onOpenPack={openPackSlug}
@@ -794,8 +731,8 @@ export function PlayHub({ on }: { on?: boolean }) {
   ) : null
 
   if (edition === 'bedrock')
-    return under(
-      <div className="hub-pane" ref={paneRef}>
+    return wrap(
+      <div className="hub-pane">
         {editionSwitch}
         <Suspense fallback={<HeroSkel />}>
           <BedrockPanel on={!!on} />
@@ -803,49 +740,46 @@ export function PlayHub({ on }: { on?: boolean }) {
       </div>,
     )
 
-  return under(
-    <div className="hub-pane has-stage" ref={paneRef}>
+  return wrap(
+    <div className="hub-pane">
       {editionSwitch}
-      <HubStage on={!!on && !page} home={lastBuild ? 'build:' + lastBuild.name : null} empty={firstStage} />
       {/* Первый экран (владелец 30.09.2026), как на millida.net/katalog: поле,
           крупная «Найти». Текст поля — запрос каталога. */}
       {/* 1. Свои сборки обычными карточками с обложкой; нет сборок — полка
           версий Minecraft, как было. */}
-      {/* 1. «Мои сборки» — TileShelf кита v8: «+ Создать» первой, две строки, «Показать все» появляется, когда не влезло. */}
-      <TileShelf
-        title={t('Мои сборки')}
-        min={176}
-        data="my_builds"
-        attrs={{ 'data-src': 'hub_card', 'data-private': '' }}
-        track="builds_all"
-        onAll={() => setScreen('builds')}
-        leadN={3}
-        lead={
-          <>
-            <Tile
-              add
-              title={t('Создать')}
-              sub={t('Новая сборка')}
-              track="new_build"
-              onClick={() => openModal('nbModal')}
-            />
-            <TakeAllCard have={profiles.map((x) => x.name)} tile />
-            <MyServersTile />
-            <OwnServerTile />
-          </>
-        }
-        items={myOrder.map((p, i) => (
-          <MyBuildCard
-            key={p.name}
-            p={p}
-            pos={i}
-            on={!!current && current.kind === 'build' && current.name === p.name}
-            onPick={() => openBuildSettings(p.name, 'content')}
-            onPlay={() => launch({ kind: 'build', name: p.name })}
-          />
-        ))}
-      />
-      {mine.length ? null : <VersionsView />}
+      {mine.length
+        ? head(
+            'builds',
+            t('Мои сборки'),
+            <div className="hub-grid" data-section="my_builds" data-src="hub_card" data-private>
+              {/* Как ряд «Сборки» (08.10.2026): обложка с названием; клик — страница сборки
+                  (изменить), при наведении — «Играть» и «Изменить». Последняя — первой. */}
+              {myOrder.slice(0, allBuilds ? myOrder.length : MY_FOLD).map((p, i) => (
+                <MyBuildCard
+                  key={p.name}
+                  p={p}
+                  pos={i}
+                  on={!!current && current.kind === 'build' && current.name === p.name}
+                  onPick={() => openBuildSettings(p.name, 'content')}
+                  onPlay={() => launch({ kind: 'build', name: p.name })}
+                />
+              ))}
+              {myOrder.length > MY_FOLD ? (
+                <button className="ph-card fy-more" data-sound="nav" data-track={allBuilds ? 'builds_less' : 'builds_more'} aria-expanded={allBuilds} onClick={() => setAllBuilds((v) => !v)}>
+                  <span className="fy-more-ic">
+                    <Icon id={allBuilds ? 'i-chev-u' : 'i-chev-d'} />
+                  </span>
+                  <b>{allBuilds ? t('Свернуть') : t('Ещё {n}', { n: myOrder.length - MY_FOLD })}</b>
+                </button>
+              ) : null}
+            </div>,
+          )
+        : head(
+            'builds',
+            'Minecraft',
+            <VersionsView />,
+          )}
+      <HubFind onSearch={(q) => openSection('modpack', q)} />
       {/* 3. Рекомендуем: хостинг, эксклюзивы, OneBlock, дальше лента в четыре ряда. */}
       {head(
         'foryou',
@@ -862,51 +796,52 @@ export function PlayHub({ on }: { on?: boolean }) {
           featured={featured}
           partners={partners}
           oneblock={!!obPack}
-          expanded={recsAll}
           onPlay={launch}
           onPack={openPack}
           onMode={(cat) => pickMode(cat, 'foryou')}
           onMap={(name) => openSection('world', name)}
+          onMore={() => openSection('modpack')}
           onItem={(section, card) => {
             noteVisitSection(section)
             openSection(sectionBySlug(section).kind)
             requestAnimationFrame(() => openItem({ kind: 'card', section, card }))
           }}
         />,
-        { ...showAll('foryou_more', () => setRecsAll((v) => !v)), expanded: recsAll, label: recsAll ? t('Свернуть') : t('Показать все') },
       )}
-      {/* Каталог — своя вкладка «Каталог» (владелец 16.12.2026, 99.0.5): здесь только своё, серверы и карты. */}
-      {/* Между рекомендациями и серверами — свой сервер с ценой тарифа (владелец 16.12.2026: «залипаешь → поиграть с друзьями → хостинг»). */}
-      <HostPromo />
-      {/* «Серверы» — одной полосой под «Рекомендациями» (владелец 15.12 22:03): квадратные плитки рейтинга, «Играть» в один клик. */}
+      {/* Плитки режимов с экрана убраны (24.11.2026): наши серверы — в «Рекомендациях», остальные — строками в «Серверах». Код режимов и страницы входа живут: ModePage, pickMode. */}
+      {SHOW_MODES ? head('modes', t('Режимы'), modesPane) : null}
+      {/* «Серверы» — сразу под рекомендациями: строки рейтинга, как на millida.net/rating (24.11.2026). */}
       {head(
         'servers',
         t('Серверы'),
-        <Suspense fallback={<div className="hub-grid sv-grid" aria-hidden="true" />}>
-          <HubServerTiles on={!!on} cols={cols} />
-        </Suspense>,
-        showAll('hub_all_servers', () => setScreen('servers')),
+        <HubServers on={!!on} />,
+        <button className="btn sm secondary" data-sound="nav" data-track="hub_all_servers" onClick={() => setScreen('servers')}>
+          {t('Все серверы')} <Icon id="i-chev-r" />
+        </button>,
       )}
-      {/* Карты по темам: «с друзьями», PvP, мини-игры… — у карт на компанию «Играть с друзьями» сразу в мастер сервера. */}
-      <MapThemeRows onOpenPack={openPackSlug} />
-      {/* Плитки режимов с экрана убраны (24.11.2026): наши серверы — в «Рекомендациях», остальные — строками в «Серверах». Код режимов и страницы входа живут: ModePage, pickMode. */}
-      {SHOW_MODES ? head('modes', t('Режимы'), modesPane) : null}
       {/* Полка «Сборки» убрана: каталог — во вкладке «Ресурсы» (17:31). */}
-      {/* «Карты на прохождение» — бесконечная лента вниз (владелец 15.12.2026). «Играть вдвоём» живёт в лобби: плитка «Играть с друзьями». */}
+      {/* Играть вдвоём — сборки и карты «С другом» из разных тем, как на сайте. */}
       {head(
-        'maps',
-        t('Карты на прохождение'),
-        <Suspense fallback={null}>
-          <HubMapsFeed
-            on={!!on}
-            onItem={(section, card) => {
-              noteVisitSection(section)
-              openSection(sectionBySlug(section).kind)
-              requestAnimationFrame(() => openItem({ kind: 'card', section, card }))
-            }}
-          />
-        </Suspense>,
-        showAll('maps_all', () => openSection('world')),
+        'together',
+        t('Играть вдвоём'),
+        <PlayTogether
+          lead={<HostTile />}
+          onMore={() => {
+            openSection('modpack')
+            requestAnimationFrame(() => useSite.getState().patch({ use: 'friends' }))
+          }}
+          onPack={(slug, title) => {
+            if (!openPackSlug(slug)) openSection('modpack', title)
+          }}
+          onMap={(title) => openSection('world', title)}
+          // Клик — страница самой вещи, как в «Рекомендуем»; наша сборка — её страница хаба.
+          onItem={(section, card) => {
+            if (section === 'modpacks' && openPackSlug(card.slug)) return
+            noteVisitSection(section)
+            openSection(sectionBySlug(section).kind)
+            requestAnimationFrame(() => openItem({ kind: 'card', section, card }))
+          }}
+        />,
       )}
       {/* «Зайти на сервер» и «Недавние» убраны из библиотеки (17:50). */}
     </div>,

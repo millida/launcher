@@ -36,11 +36,9 @@ import { millidaPid } from '../components/catalog/millidaInstall'
 import type { ProjectLink, ProjectVersion } from '../state/project'
 import { closeModal, showToast, useUi } from '../state/ui'
 import { benchOp, useBench } from '../state/milliBench'
-import { Overlay } from '../components/v8/Overlay'
+import { backdropClose } from '../lib/dismiss'
 import { mirrorAsset, openExt } from '../lib/api'
 import { modpackVersionFor } from '../lib/modpackVersion'
-import { searchText } from '../lib/modLookup'
-import { openHubSearch } from '../components/playhub/hubTab'
 import { fmtNum, loaderIconSrc, loaderLabel } from '../components/catalog/site'
 import { sizeLabel, spanOf } from '../components/catalog/itemView'
 import { agoLabel, compatOf, compatText, isAbandoned, isForeign, kindLabel, licenseLabel, sideLabel, tidyBody } from './projectView'
@@ -551,12 +549,6 @@ export function ProjectModal() {
     else void openProject(pj.slug, pj.kind, pj.game, { ctx: pj.ctx })
   }
 
-  /** Страницы нет — каталог того же раздела с именем в поиске. */
-  const searchInstead = () => {
-    close()
-    openHubSearch(pj.kind, searchText(pj.slug))
-  }
-
   const toggleMilli = () => {
     if (!ctx) return
     if (ctx.bench && benchIn !== null) {
@@ -628,9 +620,16 @@ export function ProjectModal() {
   )
 
   return (
-    <Overlay center size={1280} id="pjModal" label={pj.title} backdrop onClose={close} holdEsc={() => !!useLightbox.getState().src}>
+    <div
+      className={'modal-bg pjx-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
+      id="pjModal"
+      {...backdropClose(close)}
+    >
       <div
-        className="pjx pjx-win"
+        className="modal pjx"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pjTitle"
         data-section="project"
         data-kind={pj.kind === 'world' ? 'map' : pj.kind}
         data-id={isCf ? String(pj.cfid) : pj.slug}
@@ -640,6 +639,9 @@ export function ProjectModal() {
           <div className="pjx-glow" aria-hidden="true">
             {hero ? <img src={hero} alt="" referrerPolicy="no-referrer" /> : tint ? <i style={{ background: tint }} /> : null}
           </div>
+          <button className="pjx-x" id="pjClose" aria-label={t('Закрыть')} data-sound="close" data-track="close" onClick={close}>
+            <PxIcon name="x" size={12} />
+          </button>
           <div className="pjx-id">
             <span className="pjx-icon">
               {pj.icon ? (
@@ -715,7 +717,7 @@ export function ProjectModal() {
                     {ctx.inPack ? t('Убрать из сборки') : t('Вернуть в сборку')}
                   </button>
                 )
-              ) : pj.gone ? null : (
+              ) : (
                 <div className="pjx-cta-row">
                   <button
                     className={'btn md ' + (done && !running ? 'secondary pjx-done' : 'primary')}
@@ -742,7 +744,7 @@ export function ProjectModal() {
                     <PxIcon name="arrow-l" size={10} />{ctx.packTitle ? t('К сборке «{name}»', { name: ctx.packTitle }) : t('К сборке Милли')}
                   </button>
                 ) : null
-              ) : ctaNote && !running && !pj.gone ? (
+              ) : ctaNote && !running ? (
                 <span className={'pjx-note' + (ctaNote.warn ? ' warn' : '')} title={ctaNote.text + (ctaNote.sub ? ' · ' + ctaNote.sub : '')}>
                   <span className="pjx-note-t">
                     {ctaNote.warn ? <PxIcon name="alert" size={10} /> : null}
@@ -805,19 +807,12 @@ export function ProjectModal() {
           {pj.failed ? (
             <div className="pjx-empty">
               <PxIcon name="alert" size={28} />
-              <b>{pj.gone ? t('Не найдено — возможно, это уже удалено') : t('Страница не загрузилась')}</b>
-              {pj.gone ? null : <span>{t('Проверь интернет и попробуй ещё раз.')}</span>}
-              {pj.gone ? (
-                <button className="btn md primary" data-track="project_search" onClick={searchInstead}>
-                  <PxIcon name="search" size={12} />
-                  {t('Найти')}
-                </button>
-              ) : (
-                <button className="btn md secondary" data-track="project_retry" onClick={retry}>
-                  <PxIcon name="restart" size={12} />
-                  {t('Повторить')}
-                </button>
-              )}
+              <b>{t('Страница не загрузилась')}</b>
+              <span>{t('Проверь интернет и попробуй ещё раз.')}</span>
+              <button className="btn md secondary" data-track="project_retry" onClick={retry}>
+                <PxIcon name="restart" size={12} />
+                {t('Повторить')}
+              </button>
             </div>
           ) : null}
 
@@ -1147,6 +1142,6 @@ export function ProjectModal() {
           </div>
         </div>
       </div>
-    </Overlay>
+    </div>
   )
 }

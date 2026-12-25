@@ -6,7 +6,7 @@
    пузыри сообщений скруглены (правило языка: «пузыри — как есть»).
    ============================================================ */
 
-#scr-app[data-screen='chat'][data-screen] > .content {
+.content:has(#s-chat.msgs.on) {
   overflow: hidden;
   scrollbar-gutter: auto;
 }
@@ -74,7 +74,6 @@
 
 /* Строка чата: голова, имя и время, строка состояния и непрочитанное. */
 .cl-row {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -100,8 +99,8 @@
 /* Открытый чат — плотная подложка и полоса акцента слева, как выбранный пункт. */
 .cl-row.on {
   background: color-mix(in srgb, var(--m-accent) 16%, var(--m-surface-2));
+  box-shadow: inset 3px 0 0 var(--m-accent);
 }
-.cl-row.on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--m-accent); }
 .cl-ava {
   position: relative;
   flex: none;

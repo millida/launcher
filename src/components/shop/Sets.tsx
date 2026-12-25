@@ -3,7 +3,7 @@ import { Icon } from '../Icon'
 import { cosmeticSlotIcon } from '../../lib/cosmeticSlots'
 import { useVariantPreview } from '../../lib/variantArt'
 import type { ItemRef, SetColorwayView, SetTheme, SetView } from '../../lib/rubies'
-import { RARITY_SOLID, rarityRank, swatch } from './rarity'
+import { rarityRank, swatch } from './rarity'
 import { plural } from '../../lib/format'
 import { t, useT } from '../../i18n'
 
@@ -35,7 +35,7 @@ export function PxThumb({ item, className = '' }: { item: ItemRef; className?: s
   const [broken, setBroken] = useState(false)
   const src = useVariantPreview(item.preview, item.tintFrom, item.tintFrom ? item.color : null)
   return (
-    <span className={'px-thumb ' + className} data-solid="" style={{ ['--sh-solid' as string]: RARITY_SOLID[item.rarity] }}>
+    <span className={'px-thumb ' + className}>
       {item.preview && !src && !broken ? null : src && !broken ? (
         <img src={src} alt="" draggable={false} loading="lazy" onError={() => setBroken(true)} />
       ) : (

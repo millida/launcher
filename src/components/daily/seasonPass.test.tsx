@@ -26,11 +26,12 @@ const render = (own: boolean, pass?: DailyPass | null) =>
     <SeasonPass
       cols={[]}
       own={own}
-      nextAt={0}
+      left={0}
       busy={false}
       focus={null}
       endsAt={null}
       streak={0}
+      price={0}
       pass={pass}
       onBuyPass={() => {}}
       onClaim={() => {}}

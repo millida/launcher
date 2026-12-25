@@ -11,7 +11,7 @@
    фон на всё окно, без полей и без колонки 1400 px на широком экране, UI поверх
    (владелец 23.09.2026: «убери айфон», «на весь экран»). :root:root — чтобы
    перебить 09-wide.css и плотности (они тоже на :root). */
-.app[data-screen='play'] > .content { padding: 0; overflow: hidden; scrollbar-gutter: auto; }
+.content:has(#s-play.on) { padding: 0; overflow: hidden; scrollbar-gutter: auto; }
 :root:root .screen.lobby { position: relative; max-width: none; margin: 0; height: 100%; }
 
 :root:root .lobby-wrap {
@@ -101,16 +101,121 @@
   gap: 10px;
 }
 
+.lobby-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  text-align: start;
+  background: none;
+  color: inherit;
+}
+.lobby-mode-cap {
+  /* Крупно и жирно, по-игровому (правка владельца 23.09.2026). */
+  font: 900 24px/1.05 var(--m-font);
+  letter-spacing: -0.01em;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+@media (max-width: 1180px) { .lobby-mode-cap { font-size: 19px; } }
+.lobby-mode-card {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: var(--m-surface);
+  --px-n: 10px; clip-path: var(--px-10);
+  box-shadow: var(--px-plate); --px-ol: transparent; --px-ft: var(--px-plate-t); --px-ft-w: 2px; --px-fb: var(--px-plate-b); --px-fb-w: 3px; --px-fl: transparent; --px-fr: transparent;
+}
+.lobby-mode:hover .lobby-mode-card { background: var(--m-surface-2); }
+.lobby-mode:hover .lobby-mode-swap { color: var(--m-accent); }
+
+.lobby-mode-art {
+  position: relative;
+  width: 84px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--m-fg-muted);
+  background: var(--m-inset);
+  --px-n: 5px; clip-path: var(--px-5);
+}
+.lobby-mode-art > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lobby-mode-art > svg { width: 28px; height: 28px; }
+.lobby-mode-art .mode-tile-tag { top: 4px; left: 4px; }
+.lobby-mode-cover { width: 100%; height: 100%; display: grid; place-items: center; }
+.lobby-mode-cover .cover-ph { width: 56px; height: 56px; }
+/* Обложка сборки не растягивается: блок (рендер бывает 96×62) вписывается
+   целиком и без pixelated, фото и фон — заполняют окно с обрезкой. */
+.lobby-mode-cover .cover-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: auto;
+}
 /* Всё, что не фото (блоки, составные иконки 96×62, свои png), — целиком. */
+.lobby-mode-cover .cover-img:not([src*="/bg/"]):not([src^="data:image/jpeg"]) { object-fit: contain; }
+.lobby-mode-cover .cover-img.block { padding: 6px; }
+
+.lobby-mode-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lobby-mode-body b {
+  font: 700 16px/1.15 var(--m-font);
+  color: var(--m-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lobby-mode-body .meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--m-fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.lobby-mode-swap {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--m-fg-subtle);
+  background: var(--m-surface-2);
+  --px-n: 5px; clip-path: var(--px-5);
+}
+.lobby-mode-swap svg { width: 18px; height: 18px; }
 
 .lobby-side-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; min-height: 32px; }
+.lobby-tools { display: flex; gap: 6px; }
+.lobby-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 8px;
+  font: 600 12px/1 var(--m-font);
+  color: var(--m-fg-muted);
+  background: var(--m-surface);
+  --px-n: 5px; clip-path: var(--px-5);
+}
+.lobby-tool:hover:not(:disabled) { color: var(--m-fg); background: var(--m-surface-2); }
+.lobby-tool.on { color: var(--m-accent); }
+.lobby-tool svg { width: 16px; height: 16px; }
 
 /* Плашка режима и «Играть» — один ряд, одна высота. Кнопка — самое громкое
    на экране: крупная, плотный акцент, подошва (как в Brawl Stars). */
 .lobby-row { display: flex; align-items: stretch; gap: 10px; }
-
+.lobby-row .lobby-mode { flex: 1 1 auto; min-width: 0; }
+.lobby-row .lobby-mode-card { height: 100%; }
 /* Ничего не выбрано: подпись целиком, в две строки, значок только слева. */
-
+.lobby-mode-card.empty { grid-template-columns: 84px minmax(0, 1fr); }
+.lobby-mode-card.empty .lobby-mode-body b { white-space: normal; }
+.lobby-mode-card.empty .lobby-mode-art { color: var(--m-accent); }
 .lobby-row #playBtn {
   flex: 0 0 150px;
   height: auto;
@@ -141,6 +246,21 @@
   .lobby-side { width: min(400px, 38%); }
   .lobby-row #playBtn { flex-basis: 130px; font-size: 21px; }
 }
+
+/* ---------- Наиграно и друзья онлайн ---------- */
+
+.lobby-hours {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 13px/1 var(--m-font);
+  color: rgba(242, 244, 243, 0.85);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.lobby-hours svg { width: 14px; height: 14px; color: var(--m-accent); }
+/* Путь до следующей ступени часов — полоска без подписи, цифра в подсказке. */
+.lobby-hours-bar { display: inline-block; width: 44px; height: 6px; margin-left: 4px; background: rgba(0, 0, 0, 0.45); }
+.lobby-hours-bar > span { display: block; height: 100%; background: var(--m-accent); }
 
 /* Пати — рядом с персонажем, как напарники в лобби Fortnite. */
 .lobby-party {
@@ -231,8 +351,7 @@
 
 /* Подготовка к запуску на самой кнопке: сплошная заливка акцентом,
    без градиента кита (пиксельный язык). */
-/* Нажата и держится: подошва ушла, внутри растёт ход подготовки. */
-:root .lobby-row #playBtn.loading { background: var(--m-surface-2); color: var(--m-fg); font-size: 24px; font-weight: 800; translate: 0 3px; }
+:root .lobby-row #playBtn.loading { background: var(--m-surface-2); color: var(--m-fg); font-size: 24px; font-weight: 800; }
 .lobby-row #playBtn.loading #playLbl { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .lobby-row #playBtn .play-stage { font-size: 12px; font-weight: 600; color: var(--m-fg-muted); white-space: nowrap; }
 .lobby-row #playBtn.loading .fill { background: var(--m-accent); opacity: 0.35; }
@@ -276,7 +395,7 @@
    поэтому заметный: плотная небесная подложка (не спорит с зелёной «Играть»
    и золотым сундуком), объём кнопки и сплошная ступенчатая рамка общим слоем,
    подскок на наведении. */
-:root .lobby-notes .btn.lobby-wardrobe {
+:root .lobby-who .btn.lobby-wardrobe {
   height: 60px;
   padding: 0 28px 4px 22px;
   gap: 12px;
@@ -292,11 +411,11 @@
   --px-fl: rgba(255, 255, 255, 0.14); --px-fr: rgba(0, 0, 0, 0.14);
   transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color var(--m-t-fast), filter var(--m-t-fast);
 }
-:root .lobby-notes .btn.lobby-wardrobe svg { width: 26px; height: 26px; color: #062033; }
+:root .lobby-who .btn.lobby-wardrobe svg { width: 26px; height: 26px; color: #062033; }
 @media (hover: hover) and (pointer: fine) {
-  :root .lobby-notes .btn.lobby-wardrobe:hover { transform: translateY(-4px); background-color: #63c4f8; }
+  :root .lobby-who .btn.lobby-wardrobe:hover { transform: translateY(-4px); background-color: #63c4f8; }
 }
-:root .lobby-notes .btn.lobby-wardrobe:active {
+:root .lobby-who .btn.lobby-wardrobe:active {
   transform: translateY(2px);
   --px-ft: rgba(0, 0, 0, 0.2); --px-fb: rgba(0, 0, 0, 0.2); --px-fb-w: 2px; --px-fl: transparent; --px-fr: transparent;
 }
@@ -323,6 +442,7 @@
   .lobby-who,
   .lobby .hero-tools { zoom: 1.3; }
   /* Ник стоит по координатам сцены — zoom сдвинул бы его, растим шрифт. */
+  .lobby .mc-nametag { font-size: 22px; }
 }
 @media (min-width: 2400px) {
   .lobby-left,
@@ -330,14 +450,62 @@
   .lobby-party,
   .lobby-who,
   .lobby .hero-tools { zoom: 1.6; }
+  .lobby .mc-nametag { font-size: 27px; }
 }
 /* Слой ника поверх сцены персонажа: двигается вслед за головой (transform
    ставит LobbyCharacter). Во всю сцену — чтобы координаты ника не менялись. */
+.lobby-tag-follow { position: absolute; inset: 0; pointer-events: none; }
 
+/* ---------- Плашка режима как в Brawl Stars (правка владельца 23.09.2026) ----------
+   Одна яркая плашка цвета режима: крупная картинка, маленькая подпись
+   «Во что играем», жирное название. Отдельного большого заголовка над
+   ней больше нет — плашка сама зовёт выбрать. */
+.lobby-mode-card {
+  grid-template-columns: 92px minmax(0, 1fr) 36px;
+  min-height: 92px;
+  padding: 8px 10px 11px 8px;
+  /* Не зелёная: на зелёной сцене рядом с зелёной «Играть» сливалась. */
+  --mode-bg: #1f4f99; --mode-hi: #2660b8; --mode-art: #143566;
+  background: var(--mode-bg);
+  --px-ol: rgba(0, 0, 0, 0.35); --px-ol-w: 3px;
+  --px-ft: rgba(255, 255, 255, 0.22); --px-ft-w: 3px; --px-fb: rgba(0, 0, 0, 0.3); --px-fb-w: 5px;
+}
+.lobby-mode:hover .lobby-mode-card { background: var(--mode-hi); }
+.lobby-mode-card.kind-premium { --mode-bg: #a8700c; --mode-hi: #c0820f; --mode-art: #6e4705; }
+.lobby-mode-card.kind-server { --mode-bg: #5b3aa8; --mode-hi: #6c47c4; --mode-art: #3a2270; }
+.lobby-mode-card.empty { grid-template-columns: 92px minmax(0, 1fr); --mode-art: #6b4304; --mode-hi: #d18a12; animation: lobby-mode-call 1.6s steps(1, end) infinite; }
 /* Мигает сам цвет фона, а не переменная --mode-bg: анимация зарегистрированной
    переменной пересчитывала стили плашки каждый кадр — 33 мс работы в секунду
    на M5 Pro, на слабом ноутбуке кратно больше (замер 25.09.2026). */
 @keyframes lobby-mode-call { 0%, 100% { background-color: #b8760d; } 50% { background-color: #cf8a15; } }
+.lobby-mode:hover .lobby-mode-card.empty { animation: none; }
+.lobby-mode-art { width: 92px; height: 72px; background: var(--mode-art); color: #fff; }
+.lobby-mode-art > svg { width: 34px; height: 34px; }
+.lobby-mode-lab {
+  font: 800 11px/1 var(--m-font); letter-spacing: 0.06em; text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+.lobby-mode-body { gap: 4px; }
+.lobby-mode-body b {
+  font: 900 20px/1.1 var(--m-font); letter-spacing: -0.01em; color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.lobby-mode-card.empty .lobby-mode-body b { font-size: 19px; }
+.lobby-mode-body .meta { color: rgba(255, 255, 255, 0.82); }
+.lobby-mode-change { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin-top: 2px; font: 800 12px/1 var(--m-font); color: #fff; }
+.lobby-mode-change svg { width: 12px; height: 12px; }
+.lobby-mode:hover .lobby-mode-change { text-decoration: underline; }
+.lobby-mode:has(.lobby-mode-pvp:hover) .lobby-mode-change { text-decoration: none; }
+/* «Под PvP» — вторая ссылка плашки: золотом, с пиксельными мечами (набор визуалов мода). */
+.lobby-mode-pvp { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font: 800 12px/1 var(--m-font); color: var(--m-gold); cursor: pointer; }
+.lobby-mode-pvp svg { width: 12px; height: 12px; flex: none; }
+.lobby-mode-pvp:hover { text-decoration: underline; }
+.lobby-mode-pvp:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 2px; }
+.lobby-mode:has(.lobby-mode-pvp:hover) .lobby-mode-card { background: var(--mode-bg, var(--m-surface)); }
+.lobby-mode-swap { width: 36px; height: 36px; color: #fff; background: rgba(0, 0, 0, 0.25); }
+.lobby-mode:hover .lobby-mode-swap { color: #fff; background: rgba(0, 0, 0, 0.4); }
+@media (prefers-reduced-motion: reduce) { .lobby-mode-card.empty { animation: none; } }
+.lobby-mode-card.empty .lobby-mode-art { color: #ffd36b; }
 
 /* Режим и «Играть» — одна широкая панель на общей подложке (правка
    владельца 23.09.2026, 21:07: «чтобы было как одна штука, а не две»). */
@@ -365,12 +533,16 @@
 @media (max-height: 700px) { .lobby-left { zoom: 0.76; } }
 
 /* Барабан обложек в пустой плашке режима: смена ступенькой с «подскоком». */
-
+.lobby-mode-reel { animation: lobby-reel 1400ms steps(1, end) both; }
 @keyframes lobby-reel {
   0% { transform: translateY(8px); opacity: 0.4; }
   8% { transform: translateY(-3px); opacity: 1; }
   14%, 100% { transform: translateY(0); opacity: 1; }
 }
+/* Текст плашки режима — крупнее и короче (правка 21:46). */
+.lobby-mode-card.empty .lobby-mode-body b { font-size: 23px; line-height: 1.1; white-space: normal; }
+.lobby-mode-card .lobby-mode-body b { font-size: 22px; }
+.lobby-mode-card.empty .lobby-mode-art { background: #000; }
 
 /* Слой искр поверх фона, под персонажем. */
 .lobby .hero-live canvas.pixel-fx { z-index: 2; pointer-events: none; image-rendering: pixelated; }
@@ -378,22 +550,74 @@
 /* ---------- Нижний ряд: две маленькие карточки и «Играть» (правка 22:52) ---------- */
 .lobby-side { left: auto; right: 20px; width: auto !important; bottom: 20px; }
 .lobby-row { align-items: stretch; }
-
+.lobby-row .lobby-mode { flex: 0 0 340px; }
+.lobby-mode-reelbox { position: absolute; inset: 0; }
+.lobby-mode-reelbox > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lobby-mode-reelbox.under { display: none; }
+.lobby-promo {
+  flex: 0 0 200px; display: grid; place-items: center; padding: 10px;
+  background: #3a3f3c;
+  --px-n: 10px; clip-path: var(--px-10);
+  --px-ol: rgba(0, 0, 0, 0.35); --px-ol-w: 3px;
+  --px-ft: rgba(255, 255, 255, 0.12); --px-ft-w: 3px; --px-fb: rgba(0, 0, 0, 0.3); --px-fb-w: 5px;
+}
+.lobby-promo-art { width: 100%; height: 100%; min-height: 72px; background: #4a504c; clip-path: var(--px-5); }
+@media (max-width: 1160px) { .lobby-row .lobby-mode { flex-basis: 290px; } .lobby-promo { flex-basis: 150px; } }
 /* Ряд по ширине содержимого: «Играть» не выдавливается (правка 22:54). */
 :root .lobby-side { width: max-content !important; max-width: calc(100% - 40px); }
 :root .lobby-row #playBtn { flex: 0 0 200px; min-width: 200px; }
 @media (max-width: 1160px) { :root .lobby-row #playBtn { flex-basis: 160px; min-width: 160px; } }
 /* WebKit (окно приложения) считает max-content ряда по содержимому, а не по
    flex-basis: задаём ширину явно, иначе «Играть» обрезалась краем подложки. */
-
+:root .lobby-row .lobby-promo { width: 200px; }
+:root .lobby-row .lobby-mode { width: 340px; }
 :root .lobby-row #playBtn { width: 200px; }
 @media (max-width: 1160px) {
-
+  :root .lobby-row .lobby-promo { width: 150px; }
+  :root .lobby-row .lobby-mode { width: 290px; }
   :root .lobby-row #playBtn { width: 160px; }
+}
+
+/* Живой OneBlock: холст на всю карточку, блок справа, подпись слева
+   (правки владельца 22:58–23:00). Выбран — жёлтая рамка и подъём;
+   плашка режима рядом гаснет, чтобы было видно, во что играем. */
+:root .lobby-row .lobby-promo {
+  position: relative; display: block; padding: 0; overflow: hidden;
+  text-align: start; color: #fff; cursor: pointer; background: #4fa8e8;
+  --px-ol: rgba(0, 0, 0, 0.45); --px-ol-w: 3px;
+  transition: transform 120ms var(--m-ease-smooth);
+}
+:root .lobby-row .lobby-promo:hover { transform: translateY(-2px); }
+:root .lobby-row .lobby-promo.on { --px-ol: #ffd23f; --px-ol-w: 4px; transform: translateY(-3px); }
+.lobby-promo-live {
+  /* Отступ под общую ступенчатую рамку: она — фон карточки, холст её закрыл бы. */
+  position: absolute; inset: 4px 4px 6px; width: calc(100% - 8px); height: calc(100% - 10px);
+  clip-path: var(--px-5);
+  image-rendering: pixelated; object-fit: cover; object-position: right center;
+}
+.lobby-promo-body {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; pointer-events: none;
+}
+.lobby-promo-body b {
+  font: 900 19px/1 var(--m-font); letter-spacing: -0.01em;
+  text-shadow: 0 2px 0 #1d4f7a, 2px 0 0 #1d4f7a, -2px 0 0 #1d4f7a, 0 -2px 0 #1d4f7a, 0 4px 0 rgba(0, 0, 0, 0.3);
+}
+.lobby-promo-body i {
+  align-self: flex-start; padding: 3px 6px;
+  font: 800 11px/1 var(--m-font); font-style: normal; letter-spacing: 0.02em; text-transform: uppercase;
+  color: #1a2d45; background: rgba(255, 255, 255, 0.9); clip-path: var(--px-4);
+}
+.lobby-promo.on .lobby-promo-body i { background: #ffd23f; color: #1a0d05; }
+:root .lobby-row .lobby-mode.off { opacity: 0.55; filter: saturate(0.4); }
+:root .lobby-row .lobby-mode.off:hover { opacity: 0.85; filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root .lobby-row .lobby-promo, :root .lobby-row .lobby-promo.on { transform: none; transition: none; }
 }
 
 /* Ник над персонажем убран (владелец 24.09.2026, 13:23: с украшениями
    смотрится плохо). Узел остаётся невидимым — по нему встаёт облачко эмоции. */
+.lobby .mc-nametag { visibility: hidden; }
 
 /* «Рекомендуем»: справа по центру, между верхними кнопками и «Играть». */
 .lobby-rec {
@@ -447,14 +671,13 @@
 .lan-go {
   display: inline-flex; align-items: center; gap: 7px; padding: 10px 22px 12px;
   font: 900 15px/1 var(--m-font); text-transform: uppercase; color: var(--an-ink); background: var(--an-lava);
-  clip-path: var(--px-5);
-  background-image: linear-gradient(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.22)); background-size: 100% 4px; background-position: 0 100%; background-repeat: no-repeat;
+  clip-path: var(--px-5); box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.22);
   transition: transform 120ms var(--m-ease-move), background-color 120ms var(--m-ease-move);
 }
 .lan-go svg { width: 13px; height: 13px; }
 .lan-on { display: inline-flex; align-items: center; gap: 5px; font: 700 12px/1 var(--m-font); color: rgba(255, 255, 255, 0.6); }
 @media (hover: hover) and (pointer: fine) {
-  .lobby-an:hover .lan-go { background-color: var(--an-lava-hover); }
+  .lobby-an:hover .lan-go { background: var(--an-lava-hover); }
   .lobby-an:hover .lan-hero { translate: 0 -4px; }
 }
 .lobby-an:active .lan-go { transform: scale(0.97); }
@@ -479,26 +702,40 @@
 /* «Сегодня играем» + «Играть» — по центру под персонажем и в 1,5 раза
    крупнее (владелец 24.09.2026, 13:30). */
 :root .lobby-side { left: 50% !important; right: auto !important; transform: translateX(-50%); bottom: 18px; }
-
+:root .lobby-row .lobby-mode { flex: 0 0 500px; width: 500px; }
 :root .lobby-row #playBtn { flex: 0 0 290px; width: 290px; min-width: 290px; font-size: 34px; }
 :root .lobby-row #playBtn svg { width: 34px; height: 34px; }
 /* «Остановить» длиннее «Играть» — тот же размер кнопки, шрифт мельче. */
 :root .lobby-row #playBtn.stop { font-size: 24px; padding: 0 14px 3px; }
 :root .lobby-row #playBtn.stop svg { width: 26px; height: 26px; }
-
+:root .lobby-row .lobby-mode-card { grid-template-columns: 138px minmax(0, 1fr); min-height: 120px; gap: 16px; }
+:root .lobby-row .lobby-mode-card .lobby-mode-art { width: 138px; height: 104px; }
+:root .lobby-row .lobby-mode-card .lobby-mode-body b { font-size: 30px; }
+:root .lobby-row .lobby-mode-card.empty .lobby-mode-body b { font-size: 31px; }
+:root .lobby-row .lobby-mode-card .lobby-mode-lab { font-size: 14px; }
 /* Строка «загрузчик · версия · наиграно» — мельче: под крупным названием она
    была почти с него ростом (владелец 25.09.2026: «слишком огромная»). */
-
+:root .lobby-row .lobby-mode-card .meta { font-size: 12px; gap: 8px; }
+:root .lobby-row .lobby-mode-card .meta .hero-num { font-size: 12px; margin-left: 0; }
+:root .lobby-row .lobby-mode-card .meta .hero-num svg { width: 12px; height: 12px; }
+:root .lobby-row .lobby-mode-card .meta .hero-num b { font-size: inherit; font-weight: 700; }
 @media (max-width: 1160px) {
-
+  :root .lobby-row .lobby-mode { flex-basis: 400px; width: 400px; }
   :root .lobby-row #playBtn { flex-basis: 230px; width: 230px; min-width: 230px; font-size: 28px; }
   :root .lobby-row #playBtn.stop, :root .lobby-row #playBtn.loading { font-size: 20px; }
-
+  :root .lobby-row .lobby-mode-card { grid-template-columns: 110px minmax(0, 1fr); }
+  :root .lobby-row .lobby-mode-card .lobby-mode-art { width: 110px; height: 88px; }
+  :root .lobby-row .lobby-mode-card .lobby-mode-body b { font-size: 24px; }
 }
 
 /* Наиграно через лаунчер — тихой строкой под «Играть»: соц-статус, а не
    акцент (владелец 25.09.2026: «маленьким шрифтом, еле заметно»). Без иконки. */
 .lobby-row #playBtn:not(.loading):not(.running) #playLbl { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1; gap: 5px; }
+.lobby-row #playBtn .play-hours {
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 600 11px/1 var(--m-font); letter-spacing: 0; color: rgba(6, 32, 14, 0.5);
+}
+:root .lobby-row #playBtn .play-hours svg { width: 11px; height: 11px; }
 
 /* Ряд прижат к низу окна, как док (владелец 13:32): нижняя кромка подложки
    уходит за край, сверху — ступенчатые углы. Содержимое приподнято отступом. */
@@ -513,6 +750,8 @@
    размера — место над головой считает lobbyFrame. */
 :root .lobby-char { top: 0; bottom: 0; left: 0; width: 100%; }
 
+/* Звук и музыка в верхней полосе: выключено — значок приглушён. */
+.lb-btn.lb-toggle.off svg { opacity: 0.4; }
 /* Громкость под кнопкой звука и музыки: всплывает при наведении и фокусе.
    Верхний отступ карточки — мостик, чтобы курсор не терял наведение по пути вниз. */
 .lb-vol { position: relative; display: inline-flex; }
@@ -533,6 +772,9 @@
   --px-ft: var(--px-plate-t); --px-ft-w: 2px; --px-fb: var(--px-plate-b); --px-fb-w: 3px;
 }
 .lb-vol-card b { min-width: 40px; font: 800 13px/1 var(--m-font); color: var(--m-fg); text-align: right; font-variant-numeric: tabular-nums; }
+/* Иконка своей сборки в «Сегодня играем» — по центру, на всю плитку. */
+.lobby-mode-cover.lobby-mode-bi { display: grid; place-items: center; width: 100%; height: 100%; }
+.lobby-mode-cover.lobby-mode-bi .bi { width: 100%; height: 100%; }
 
 /* ---------- Карусель баннера справа (11.10.2026): чаты, Аркания ---------- */
 .lobby-rec.lobby-an.lobby-chat { --an-ink: #fff; }
@@ -548,11 +790,9 @@
 .lch-logo .px-icon { width: 100%; height: 100%; display: block; filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.3)); }
 /* Значок ниже первой строки заголовка: на широком окне «ПЕРВЫМИ» и «ПАТИ» упирались в него (замер 1920). */
 .lobby-chat.is-discord:not(.is-reward) .lch-logo, .lobby-chat.is-telegram:not(.is-reward) .lch-logo { top: 66px; width: 72px; height: 72px; }
-.lobby-chat.is-discord:not(.is-reward) .lan-title, .lobby-chat.is-telegram:not(.is-reward) .lan-title { right: 14px; white-space: nowrap; }
+.lobby-chat.is-discord:not(.is-reward) .lan-title, .lobby-chat.is-telegram:not(.is-reward) .lan-title { right: 14px; bottom: 70px; white-space: nowrap; }
 .lobby-chat.is-discord:not(.is-reward) .lan-title em, .lobby-chat.is-telegram:not(.is-reward) .lan-title em { display: inline-block; margin-right: 82px; white-space: normal; }
-/* Три строки заголовка (английский «News first on Telegram») встают над кнопкой, а не под неё. */
-.lobby-chat.is-discord:not(.is-reward) .lan-title, .lobby-chat.is-telegram:not(.is-reward) .lan-title { top: 20px; bottom: auto; }
-.lobby-chat.is-discord:not(.is-reward) .lan-foot, .lobby-chat.is-telegram:not(.is-reward) .lan-foot { right: 96px; bottom: 18px; }
+.lobby-chat.is-discord:not(.is-reward) .lan-foot, .lobby-chat.is-telegram:not(.is-reward) .lan-foot { right: 96px; }
 .lobby-chat.is-discord:not(.is-reward) .lan-go, .lobby-chat.is-telegram:not(.is-reward) .lan-go { min-width: 0; white-space: nowrap; }
 .lobby-chat.is-invite .lch-logo { top: auto; bottom: 30px; height: 40px; display: flex; align-items: center; justify-content: center; }
 .lch-logo .pmark { filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.3)); }
@@ -563,8 +803,6 @@
 
 /* ---------- Карусель v2 (11.10.2026): 7 с, стрелки, точки, свайп ---------- */
 .lrec-wrap { position: absolute; z-index: 5; right: 20px; top: 50%; transform: translateY(-58%); width: 300px; touch-action: pan-y; user-select: none; }
-/* Узкое окно: крыльям героя нужен воздух справа. */
-@media (max-width: 1239px) { .lrec-wrap { zoom: .8; } }
 .lrec-wrap .lobby-rec { position: relative; right: auto; top: auto; transform: none; animation: none; }
 .lrec-slide { animation: lrec-from-r 260ms var(--m-ease-smooth) both; }
 .lrec-slide.from-l { animation-name: lrec-from-l; }
@@ -590,28 +828,14 @@
 @media (hover: hover) and (pointer: fine) { .lrec-dots button:hover::before { background: rgba(255, 255, 255, 0.7); } }
 @media (max-height: 640px) { .lrec-wrap { display: none; } }
 @media (prefers-reduced-motion: reduce) { .lrec-slide { animation: none; } }
-/* Награда за Telegram / Discord: слева «Вещь», строка со значком и кнопка, справа сама вещь целиком. */
+/* Награда за Telegram / Discord: груда рубинов и крупное «+300». */
+.lobby-chat.is-reward .lch-logo { right: auto; left: 14px; top: 14px; width: 34px; height: 34px; }
 .lch-pile { right: -18px; top: 6px; z-index: 1; height: 150px; width: auto; pointer-events: none; image-rendering: auto; filter: drop-shadow(0 8px 0 rgba(0, 0, 0, 0.35)); }
-/* Рендер магазина — квадрат с полями вокруг вещи: он чуть выше карточки, сама вещь целиком внутри и по центру. */
-.lch-pile.lch-item { right: -6px; top: -10px; width: 184px; height: 184px; object-fit: contain; filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.3)); }
-.lch-pile.lch-item.is-flat { right: 14px; top: 26px; width: 112px; height: 112px; }
-.lch-pile.is-flat { image-rendering: pixelated; }
-.lobby-chat.is-reward .lan-title.lch-reward { top: 18px; display: flex; flex-direction: column; gap: 9px; text-transform: none; }
-.lobby-chat.is-reward .lan-foot { bottom: 18px; }
+.lobby-chat.is-reward .lan-title.lch-reward { top: 44px; display: flex; flex-direction: column; gap: 3px; text-transform: none; }
 .lobby-chat.is-reward .lch-reward em { font: 900 38px/0.9 var(--m-font); color: #ff6b84; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45); }
-.lobby-chat.is-reward .lch-reward small { display: flex; align-items: center; gap: 7px; max-width: 170px; font: 800 14px/1.1 var(--m-font); color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4); white-space: nowrap; }
-.lch-reward small .px-icon { flex: none; display: block; width: 20px; height: 20px; }
-.lobby-chat.is-reward .lan-go { background-color: #ff5a74; color: #1a0508; }
-@media (hover: hover) and (pointer: fine) { .lobby-chat.is-reward:hover .lan-go { background-color: #ff7a90; } }
-/* Подарок новичку: нимб на небе, золото — «Бесплатно» и кнопка. Плашка в магазине того же цвета (welcome-gift.css). */
-.lobby-rec.lobby-an.lobby-chat.is-gift { --an-night: #17549c; background: #17549c; }
-/* Строка выше букв: useFitText меряет и высоту, тесная строка ужимала бы и короткое «Нимб». */
-.lobby-chat.is-gift .lan-title.lch-reward { top: 12px; gap: 4px; }
-.lobby-chat.is-gift .lch-reward em { width: 128px; white-space: nowrap; line-height: 1.3; color: #fff; }
-.lobby-chat.is-gift .lch-reward small { color: #ffd23f; font-size: 16px; }
-.lobby-chat.is-gift .lan-go { background-color: #ffc531; color: #1c1405; }
-.lch-pile.lgi-art { right: 6px; top: 34px; width: 168px; height: auto; filter: none; }
-@media (hover: hover) and (pointer: fine) { .lobby-chat.is-gift:hover .lan-go { background-color: #ffd35c; } }
+.lobby-chat.is-reward .lch-reward small { max-width: 170px; font: 800 12px/1.1 var(--m-font); color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4); white-space: nowrap; }
+.lobby-chat.is-reward .lan-go { background: #ff5a74; color: #1a0508; }
+@media (hover: hover) and (pointer: fine) { .lobby-chat.is-reward:hover .lan-go { background: #ff7a90; } }
 
 .run-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .run-tab {
@@ -635,11 +859,7 @@
 .lobby-season { image-rendering: pixelated; }
 
 /* Плашка-уведомление на главной не должна лежать на «Играть» и сундуке: у лобби она сверху справа. */
-/* Под строкой друзей и профиля: на 72px уведомление закрывало профиль и настройки (22.12.2026). */
-#win[data-at='play'][data-at] #toast { bottom: auto; top: 128px; }
-/* Верхние кнопки в большом окне крупнее (rail.css) — уведомление ниже них. */
-@media (min-width: 1800px) { #win[data-at='play'][data-at] #toast { top: 150px; } }
-@media (min-width: 2400px) { #win[data-at='play'][data-at] #toast { top: 176px; } }
+body:has(#s-play.on) #toast { bottom: auto; top: 72px; }
 
 /* Заглушка персонажа (components/lobby/LobbyFigure): снимок прошлой сцены подогнан под окно
    (место и размер считает lib/lobbyStill) и лежит ровно там, где встанет 3D, — 3D проявляется
@@ -655,8 +875,7 @@
   .lobby-char, .lobby-char-still { transition: none; }
 }
 .lobby-rec.lobby-an.lobby-chat.is-coll { --an-night: #3a1838; --an-lava: var(--m-rarity-legendary); --an-lava-hover: var(--m-warning); --an-ink: var(--m-bg); background: #3a1838; }
-/* Ниже второй строки названия: крылья заходили на последние буквы. */
-.lobby-chat.is-coll .lco-art { right: 0; top: 38px; height: 122px; }
+.lobby-chat.is-coll .lco-art { right: 0; top: 8px; height: 140px; image-rendering: pixelated; }
 /* Карточка коллекции — сеткой, а не точками на холсте (03.12.2026): строка «Коллекция» с таймером,
    название (не больше двух строк), пустое место, кнопка. Абсолютные top/bottom давали наезды: таймер
    под названием попадал на вторую строку, длинное название упиралось в кнопку. Арт остаётся сзади справа. */
@@ -686,13 +905,7 @@
    (Максим Руденко, 07.12.2026): край тает, пока нет кадра с рукой целиком. */
 .lobby-an .lan-hero.inv-hero { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 34px); mask-image: linear-gradient(to right, transparent 0, #000 34px); }
 .lobby-chat.is-invite .lan-title { font-size: 20px; right: 96px; bottom: 70px; }
-.lobby-chat.is-invite .lan-foot { bottom: 18px; }
 /* Лестница рефералки вместо верхней строки: дни золотом, картинка чистая. */
 .lobby-an .lan-co.inv-steps { right: 12px; white-space: nowrap; color: rgba(255, 255, 255, 0.85); }
 .inv-steps b { color: var(--m-rarity-legendary); font-weight: 900; }
 .lobby-chat.is-host .lan-title { left: 14px; right: auto; bottom: 70px; max-width: 46%; white-space: normal; }
-
-/* Первые шаги (components/lobby/FirstSteps): в лобби остаются фон и герой. */
-html.fs-on #s-play .lobby-wrap > :not(.hero-live, .lobby-char, .fs, span) { display: none !important; }
-html.fs-on :is(.topbar.is-lobby, .milli-dock) { display: none !important; }
-html.fs-on .lobby-char { cursor: default; pointer-events: none; }

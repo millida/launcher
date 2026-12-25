@@ -48,7 +48,7 @@ function MillidaCape({ c }: { c: CapeCatalogItem }) {
       </button>
       <b className="cp-name">{c.name}</b>
       {open ? (
-        <button className="btn sm primary wear-on cp-act" data-track="cape_wear" data-id={c.id} disabled={busy} onClick={() => void wear()}>
+        <button className="btn sm primary cp-act" data-track="cape_wear" data-id={c.id} disabled={busy} onClick={() => void wear()}>
           {t('Надеть')}
         </button>
       ) : (

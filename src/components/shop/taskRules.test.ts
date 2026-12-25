@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import type { DiscordReward, TelegramReward } from '../../lib/rubies'
-import { claimFailure, discordInvite, noneOpened, OPENED_TTL_MS, parseOpened, serializeOpened, STEP_FILL, taskStep, telegramLink, openTasks, type TaskFailure, type TaskOpened, type TaskStep } from './taskRules'
+import { claimFailure, discordInvite, noneOpened, OPENED_TTL_MS, parseOpened, serializeOpened, STEP_FILL, taskStep, telegramLink, totalReward, type TaskFailure, type TaskOpened, type TaskStep } from './taskRules'
 
 const tg = (over: Partial<TelegramReward>): TelegramReward => ({
   available: true,
-  amount: 0,
+  amount: 300,
   claimed: false,
   linked: true,
   botUrl: 'https://t.me/MillidaServiceBot',
@@ -13,7 +13,7 @@ const tg = (over: Partial<TelegramReward>): TelegramReward => ({
 })
 const dc = (over: Partial<DiscordReward>): DiscordReward => ({
   available: true,
-  amount: 0,
+  amount: 300,
   claimed: false,
   linked: true,
   inviteUrl: 'https://discord.gg/ec8xAhDSH7',
@@ -25,7 +25,8 @@ describe('taskStep', () => {
   const cases: [TelegramReward | null, TaskOpened, TaskStep, string][] = [
     [null, none, 'hidden', 'old service without the route: no block at all'],
     [tg({ available: false }), none, 'hidden', 'bot is not a channel admin yet: a button that never pays is worse than none'],
-    [tg({ amount: 0 }), none, 'join', 'the reward is an item now: no rubies amount does not hide the task'],
+    [tg({ amount: 0 }), none, 'hidden', 'zero reward without an item is a misconfiguration, not an offer'],
+    [tg({ amount: 0, item: { code: 'PROPELLER_HAT', name: 'Кепка с пропеллером', slot: 'HEAD', rarity: 'UNCOMMON', preview: null } }), none, 'join', 'an item reward (amount 0) is still an offer'],
     [tg({ claimed: true }), none, 'hidden', 'a paid reward leaves the shop: the block only took space after the claim'],
     [tg({ claimed: true, available: false }), none, 'hidden', 'a paid reward stays hidden even with the check off'],
     [tg({ linked: false }), none, 'link', 'without a linked account the service has no one to check'],
@@ -69,11 +70,11 @@ describe('claimFailure', () => {
   }
 })
 
-describe('openTasks', () => {
-  test('counts only the tasks that can still give an item', () => {
-    expect(openTasks([tg({}), dc({})])).toBe(2)
-    expect(openTasks([tg({ claimed: true }), dc({})])).toBe(1)
-    expect(openTasks([null, dc({ available: false })])).toBe(0)
+describe('totalReward', () => {
+  test('sums only the tasks that can still pay', () => {
+    expect(totalReward([tg({}), dc({})])).toBe(600)
+    expect(totalReward([tg({ claimed: true }), dc({})])).toBe(300)
+    expect(totalReward([null, dc({ available: false })])).toBe(0)
   })
 })
 

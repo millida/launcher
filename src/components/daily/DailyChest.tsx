@@ -86,12 +86,14 @@ export function DailyChest({
   const ready = dailyReady(status)
   const left = useCountdown(nextResetAt(status), !!status && !ready, () => void useDaily.getState().load())
 
-  // Вход в пропуск доступен и при временном сбое статуса. Без данных значка награды нет.
-  if (!hero && signedIn && failed) return null
+  // Служба не ответила и показать нечего — блока нет, заглушку не рисуем.
+  if (signedIn && failed) return null
 
   const size = hero ? 104 : compact ? 44 : 68
   const cls = 'dc' + (hero ? ' hero' : compact ? ' compact' : '') + (ready ? ' ready' : '') + (className ? ' ' + className : '')
 
+  // Лобби: плитка «Ежедневный бонус» того же вида, что «Магазин» (правка
+  // владельца 23.09.2026 — без «Battle Pass», по-доброму, для Minecraft).
   if (hero) {
     const open = () => (signedIn ? openShopAt() : showLogin())
     const guest = !signedIn
@@ -102,7 +104,7 @@ export function DailyChest({
           kind="daily"
           className={className}
           daily={{
-            title: t('Пропуск'),
+            title: t('Ежедневный бонус'),
             art: '/lobby/daily@2x.png',
             sub: guest ? t('Войди и забирай') : wait ? '' : ready ? t('Забери награду') : t('Через {time}', { time: timerText(left) }),
             ribbon: null,

@@ -184,8 +184,6 @@ export interface InstallTarget {
   kind: string
   profile: string | null
   catalogPack: string | null
-  /** The page address of an item of the Millida catalogue. */
-  item?: string
 }
 
 // Keys come from engine/core/jobs.rs and src/lib/installKeys.ts.
@@ -195,7 +193,7 @@ export function installTarget(key: string): InstallTarget {
   const rest = parts.slice(1)
   if (kind === 'catalog-pack') return { kind, profile: null, catalogPack: rest.join(':') || null }
   // `millida-mod:<build>` is the cosmetics jar job; `millida-mod:<build>:<slug>` is a catalogue mod.
-  if (/^millida-[a-z]+$/.test(kind) && rest.length >= 2) return { kind, profile: rest[0] || null, catalogPack: null, item: rest.slice(1).join(':') }
+  if (kind === 'millida-mod' && rest.length >= 2) return { kind, profile: rest[0] || null, catalogPack: null }
   if (kind === 'migrate' || kind === 'millida-mod') return { kind, profile: rest.join(':') || null, catalogPack: null }
   if (kind === 'mr-modpack') return { kind, profile: rest.slice(1).join(':') || null, catalogPack: null }
   if (kind === 'cf-modpack') return { kind, profile: null, catalogPack: null }

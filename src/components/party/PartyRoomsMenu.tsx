@@ -19,9 +19,7 @@ import { fmtN } from '../../lib/format'
 import { joinRoom, loadRooms, openRoom, usePartyStore } from '../../state/party'
 import { PartyInviteList } from './PartyInviteMenu'
 import { showToast } from '../../state/ui'
-import { Overlay } from '../v8/Overlay'
-import { Tabs } from '../v8/Tabs'
-import '../../styles/18-v8-servers.css'
+import { backdropClose } from '../../lib/dismiss'
 import '../../styles/pixel/party-invite.css'
 import { t, useMarketOffers, useT } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
@@ -169,9 +167,12 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
       if (run) setSrv(run.id)
     })
     const stopPoll = liveInterval(() => void load(), 4000)
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    document.addEventListener('keydown', esc)
     return () => {
       alive.current = false
       stopPoll()
+      document.removeEventListener('keydown', esc)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -261,18 +262,29 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
   const shown = places.filter((p) => (needle ? p.title.toLowerCase().includes(needle) : p.cat === cat))
 
   return (
-    <Overlay center size={960} label={t('party|Компания')} onClose={close}>
-      <div className="prm-in" data-private data-section="party_rooms">
-        <Tabs<'join' | 'own' | 'friends'>
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { key: 'join', label: t('Найти компанию'), icon: 'i-search', count: rooms ? rooms.length : null },
-            { key: 'own', label: t('Своя компания'), icon: 'i-plus' },
-            { key: 'friends', label: t('Позвать друга'), icon: 'i-users' },
-          ]}
-        />
+    <div className="prm-back" {...backdropClose(close)}>
+      <div className="prm-win" role="dialog" aria-modal="true" aria-label={t('party|Компания')} data-private data-section="party_rooms" onPointerDown={(e) => e.stopPropagation()}>
+        <aside className="prm-side">
+          <b className="prm-title">{t('party|Компания')}</b>
+          <button className={'prm-nav' + (tab === 'join' ? ' on' : '')} aria-pressed={tab === 'join'} onClick={() => setTab('join')}>
+            <Icon id="i-search" />
+            {t('Найти компанию')}
+            {rooms ? <span className="prm-n">{rooms.length}</span> : null}
+          </button>
+          <button className={'prm-nav' + (tab === 'own' ? ' on' : '')} aria-pressed={tab === 'own'} onClick={() => setTab('own')}>
+            <Icon id="i-plus" />
+            {t('Своя компания')}
+          </button>
+          <button className={'prm-nav' + (tab === 'friends' ? ' on' : '')} aria-pressed={tab === 'friends'} onClick={() => setTab('friends')}>
+            <Icon id="i-users" />
+            {t('Позвать друга')}
+          </button>
+        </aside>
+
         <section className="prm-main">
+          <button className="pim-x prm-x" aria-label={t('Закрыть')} onClick={close}>
+            <Icon id="i-x" />
+          </button>
           {tab === 'friends' ? (
             <>
               <h2 className="prm-h">{t('Позвать друга')}</h2>
@@ -392,6 +404,6 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
           )}
         </section>
       </div>
-    </Overlay>
+    </div>
   )
 }

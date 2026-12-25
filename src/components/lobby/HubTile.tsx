@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
-import { useShopTab } from '../../state/shopTab'
+import { useShopGiftReady } from '../shop'
+import { dailyReady, useDaily } from '../../state/daily'
 import { hasMillidaAccount } from '../../lib/api'
 import { abArm } from '../../lib/abArm'
 import { friendsTileMode } from '../../lib/hostingEntry'
 import { myServerCount, noteHostingEntry, openHosting } from '../../state/hostingEntry'
 import { track } from '../../lib/telemetry'
 import { useUi } from '../../state/ui'
+import { useAccounts } from '../../state/accounts'
+import { isNewYear, nextResetAt, timerText } from '../daily/track'
+import { ladderOf } from '../daily/streak'
+import { useCountdown } from '../daily/useCountdown'
+import { useCalendarAutoOpen } from '../daily/calendarAuto'
+import { calendarTileText } from '../daily/calendarTile'
 import '../../styles/pixel/hubtile.css'
 import { useT } from '../../i18n'
 import { quickFreeServer } from '../../state/playInviteCreate'
 import { showLogin } from '../../lib/session'
-import { useGiftPhase } from '../../state/welcomeGift'
-import { dailyReady, useDaily } from '../../state/daily'
-import { usePlus } from '../../state/plus'
-import { useAccounts } from '../../state/accounts'
-import { openShopAt } from '../../lib/openShopAt'
 
 /**
  * Плитка раздела под сундуком лобби (23.09.2026, «сделайте всё остальное
@@ -29,15 +31,33 @@ import { openShopAt } from '../../lib/openShopAt'
  * - подпись — на плотной плашке поверх низа арта, одна строка;
  * - в покое ничего не движется, на наведении арт подпрыгивает ступенями.
  */
-export type HubTileKind = 'shop' | 'server' | 'daily'
+export type HubTileKind = 'shop' | 'server' | 'daily' | 'wardrobe'
 
 const ART: Record<HubTileKind, string> = {
   shop: '/lobby/skins@2x.png',
-  server: '/lobby/pair@2x.webp',
+  server: '/lobby/duo@2x.webp',
   daily: '/lobby/daily@2x.png',
+  wardrobe: '/lobby/capes@2x.png',
+}
+
+/** Свой скин уже открывали — «!» на «Моём скине» гаснет. */
+const SKIN_SEEN_KEY = 'm-skin-seen'
+const skinSeen = () => {
+  try {
+    return localStorage.getItem(SKIN_SEEN_KEY) === '1'
+  } catch {
+    return true
+  }
 }
 
 function go(kind: HubTileKind, src = 'lobby_tile') {
+  if (kind === 'wardrobe') {
+    try {
+      localStorage.setItem(SKIN_SEEN_KEY, '1')
+    } catch {}
+    useUi.getState().setScreen('skins')
+    return
+  }
   if (kind === 'server') {
     track('hosting_open', {})
     // Новичок без сервера попадает в выбор тарифа: платные первыми, бесплатный — мелкой ссылкой внизу (приказ 09.12.2026).
@@ -52,7 +72,6 @@ function go(kind: HubTileKind, src = 'lobby_tile') {
     openHosting(src)
     return
   }
-  useShopTab.getState().setTab('shop')
   useUi.getState().setScreen('rubies')
 }
 
@@ -70,16 +89,21 @@ export interface HubTileDaily {
 
 export function HubTile({ kind, className, daily }: { kind: HubTileKind; className?: string; daily?: HubTileDaily }) {
   const t = useT()
+  const shopGiftRaw = useShopGiftReady()
   const shop = kind === 'shop'
-  const welcome = useGiftPhase() === 'claim' && shop
-  // Награда пропуска: плитки «Пропуск» в лобби нет, о ней говорит «Гардероб» и ведёт прямо к ней (владелец 24.12.2026).
-  const reward = useDaily((s) => dailyReady(s.status)) && shop && hasMillidaAccount()
+  // Ежедневный бонус внутри магазина: не забран — «!» и «Бонус ждёт».
+  const bonus = useDaily((s) => dailyReady(s.status))
+  // Вход и список аккаунтов приходят позже первого кадра: без них бонус не загружался до открытия магазина.
+  const logged = useUi((s) => s.logged)
   const accounts = useAccounts((s) => s.list.map((a) => a.id).join(','))
   useEffect(() => {
-    if (!shop) return
-    void useDaily.getState().load()
-    if (hasMillidaAccount()) void usePlus.getState().load()
-  }, [shop, accounts])
+    if (kind === 'shop' && hasMillidaAccount()) void useDaily.getState().load()
+  }, [kind, logged, accounts])
+  const shopGift = shopGiftRaw || bonus
+  // Декабрь: пропуск в магазине — новогодний календарь, кнопка магазина зовёт в него (вход один).
+  const calStatus = useDaily((s) => (isNewYear(s.status) || ladderOf(s.status) ? s.status : null))
+  const calLeft = useCountdown(nextResetAt(calStatus), shop && !!calStatus && !bonus)
+  useCalendarAutoOpen()
   // «Создать сервер», а у кого сервер уже есть — «Мои серверы» (правка 21:24).
   const [servers, setServers] = useState(0)
   const [known, setKnown] = useState(false)
@@ -101,10 +125,35 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
     }
   }, [kind])
   const hostTile = kind === 'server' && !daily && friendsTileMode(abArm('host_friends_tile'), known ? servers : null) === 'host'
-  // «!» — только у того, что можно забрать сейчас: награда пропуска и нимб новичка. Новое в магазине — обычная подпись.
-  const hot = welcome || reward || (kind === 'daily' && !!daily?.hot)
-  const title = daily ? daily.title : shop ? t('Гардероб') : servers ? t('Мой сервер') : t('Свой сервер')
-  const sub = daily ? daily.sub : shop ? (welcome ? t('Подарок') : reward ? t('Забери награду') : null) : servers ? t('Открыть и играть') : t('Играй с друзьями')
+  const gift = shop && shopGift
+  const skin = kind === 'wardrobe'
+  const skinNew = skin && !skinSeen()
+  const hot = gift || !!daily?.hot || skinNew
+  // «Мой скин» вместо «Гардероба»: школьнику сразу ясно, где загрузить свой
+  // скин (правка владельца 23.09.2026, 21:31).
+  // Хостинг продаётся через друзей (владелец 24.09.2026, 13:33): плитка зовёт
+  // играть вместе, а не «Мои серверы». Друзья в сети — живым числом.
+  const title = daily ? daily.title : skin ? t('Мой скин') : shop ? t('Магазин') : t('Играть с друзьями')
+  const sub = daily
+    ? daily.sub
+    : skin
+      ? skinNew
+        ? t('Загрузи свой')
+        : null
+      : shop
+      ? calStatus
+        ? calendarTileText(calStatus, bonus ? undefined : timerText(calLeft))
+        : bonus
+        ? t('Бонус ждёт')
+        : gift
+          ? t('Есть новое')
+          : null
+      : kind === 'server'
+        ? // Плитка называет хостинг: слова «сервер» в лобби не было нигде (QA 24.10.2026).
+          servers
+          ? t('Мои серверы')
+          : t('Свой сервер')
+        : null
   const ribbon = daily?.ribbon ?? null
   return (
     <button
@@ -113,7 +162,7 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
       data-sound="nav"
       data-track={hostTile ? 'tile_friends_host' : 'tile_' + (daily ? 'daily' : kind)}
       data-section="lobby_tiles"
-      onClick={() => (daily ? daily.onClick() : reward && !welcome ? openShopAt() : go(kind, hostTile ? 'tile_friends_host' : 'lobby_tile'))}
+      onClick={() => (daily ? daily.onClick() : go(kind, hostTile ? 'tile_friends_host' : 'lobby_tile'))}
       aria-label={title + (sub ? ': ' + sub : '')}
     >
       <span className="ht-frame" aria-hidden="true">
@@ -122,13 +171,12 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
           <span className="ht-edge-t" />
         </span>
       </span>
+      {kind === 'server' && !daily ? <span className="px-run-ring ht-run" aria-hidden="true" /> : null}
       <span className="ht-artbox" aria-hidden="true">
         <img className="ht-art" src={daily?.art || ART[kind]} alt="" draggable={false} />
       </span>
       <span className="ht-band">
-        <b className="ht-title">
-          {title}
-        </b>
+        <b className="ht-title">{title}</b>
         {sub ? <span className="ht-sub">{sub}</span> : null}
         {ribbon ? <span className="ht-ribbon">{ribbon}</span> : null}
       </span>

@@ -27,11 +27,10 @@ import { usePlus } from './plus'
 import { setScreen, showToast } from './ui'
 import { passCols, readyCells, seasonal, type ClaimTarget, type DailyView } from '../components/daily/track'
 import { demoClaim, forgetDemoChest } from '../components/daily/demoTrack'
-import { isTier } from '../components/daily/chestTier'
+import { demoOpen, isTier, RARITY_ORDER } from '../components/daily/chestDrops'
 import { forgetUnseen } from '../components/daily/unseenChests'
 import type { Rarity } from '../lib/rubies'
 import { t } from '../i18n'
-import { useShopGift } from '../components/shop/giftState'
 
 /**
  * Ежедневный сундук в лобби (как Brawl Pass): одна копия состояния на весь
@@ -278,7 +277,7 @@ export const useDaily = create<DailyState>((set, get) => ({
       trackFailure('daily_restore', e)
       const text = apiErrorText(e, t('Не удалось вернуть огонёк'))
       const short = text === t('Не хватает рубинов')
-      showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => { useShopGift.getState().setTab('rubies'); setScreen('rubies') } } : undefined)
+      showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => setScreen('rubies') } : undefined)
       await get().load()
       return false
     } finally {
@@ -304,7 +303,7 @@ export const useDaily = create<DailyState>((set, get) => ({
       if (!showMoneyError(e)) {
         const text = apiErrorText(e, t('Не удалось открыть пропуск'))
         const short = apiErrorStatus(e) === 400 || text === t('Не хватает рубинов')
-        showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => { useShopGift.getState().setTab('rubies'); setScreen('rubies') } } : undefined)
+        showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => setScreen('rubies') } : undefined)
       }
       return false
     } finally {
@@ -371,7 +370,6 @@ export const useDaily = create<DailyState>((set, get) => ({
       if (demoChestId(id)) {
         const tier = chestList(get()).find((c) => c.id === id)?.tier
         await new Promise((r) => setTimeout(r, 250))
-        const { demoOpen, RARITY_ORDER } = await import('../components/daily/chestDrops')
         const force = new URLSearchParams(location.search).get('chest-top')
         res = demoOpen(
           id,

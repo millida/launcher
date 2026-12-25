@@ -1,5 +1,5 @@
 .lf { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; text-align: center; }
-.lf-page { gap: 10px; justify-content: center; min-height: clamp(280px, calc(100vh - 300px), 620px); padding: 24px 16px; }
+.lf-page { gap: 8px; padding: 40px 16px; }
 .lf-section { gap: 6px; padding: 24px 16px; }
 .lf-stage { display: flex; flex-direction: column; align-items: center; margin-bottom: 10px; }
 .lf-stage .lf-milli { margin-bottom: calc(var(--lf-milli) * -0.055); }
@@ -7,11 +7,9 @@
 .lf-ground { display: block; width: calc(var(--lf-milli) * 1.2); height: auto; }
 .lf-text { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .lf-title { margin: 0; font-size: 16px; font-weight: 750; line-height: 1.25; color: var(--m-fg); }
-.lf-page .lf-title { font: 900 32px/1.1 var(--m-font); letter-spacing: -0.02em; color: #fff; text-wrap: balance; }
-.lf-page .lf-when { font-size: 15px; font-weight: 700; color: rgb(255 255 255 / .78); }
+.lf-page .lf-title { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
 .lf-when { font-size: 13px; line-height: 1.4; color: var(--m-fg-subtle); font-variant-numeric: tabular-nums; }
 .lf-page .lf-retry, .lf-section .lf-retry { margin-top: 10px; }
-.lf-page .lf-retry { min-width: 190px; height: 52px; font-size: 18px; }
 
 .lf-inline { flex-direction: row; align-items: center; gap: 12px; padding: 8px 0; text-align: start; }
 .lf-inline .lf-stage { flex: none; margin: 0; }

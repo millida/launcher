@@ -1,5 +1,4 @@
 import { ModalX } from '../ModalX'
-import { InstalledMark } from './SiteTile'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -97,8 +96,7 @@ export function NativeBar({ card, sec, extra }: { card: SiteCard; sec: SiteSecti
   return (
     <div className="mr-actions">
       {extra}
-      {/* Уже стоит — тихий статус вместо серой кнопки (владелец 20.12.2026). */}
-      {done && !map && !running ? <InstalledMark label={label} /> : <button
+      <button
         className={'btn sm ' + (done && !map ? 'secondary done' : 'primary')}
         data-track={map ? 'map_play' : done ? 'installed' : 'install_millida'}
         disabled={running}
@@ -117,7 +115,7 @@ export function NativeBar({ card, sec, extra }: { card: SiteCard; sec: SiteSecti
       >
         {map && !running ? <Icon id="i-play" /> : content && !done && !running ? <Icon id="i-plus" /> : null}
         {label}
-      </button>}
+      </button>
     </div>
   )
 }

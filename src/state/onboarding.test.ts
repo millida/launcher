@@ -21,7 +21,6 @@ mock.module('./ui', () => ({ setScreen: (s: string) => void screens.push(s) }))
 const { closeOnboardingStep, finishOnboarding, markMillidaEver, maybeStartOnboarding, millidaEver, onboardingBack, onboardingNext, useOnboarding } = await import(
   './onboarding'
 )
-const { useFirstSteps } = await import('./firstSteps')
 const { TOUR_STEPS, startTour, stopTour, tourDone, tourNext, tourPrev, useTour } = await import('./tour')
 
 beforeEach(() => {
@@ -30,27 +29,26 @@ beforeEach(() => {
   diskDone = ''
   hydrated = 0
   useOnboarding.setState({ open: false, step: 0 })
-  useFirstSteps.setState({ phase: 'off', marks: {}, settled: false })
   useTour.setState({ active: false, index: 0 })
 })
 
-test('the first run opens the first steps in the lobby, not the old wizard; a finished one never does again', async () => {
+test('first run opens the wizard, a finished one never does again', async () => {
   await maybeStartOnboarding()
-  expect(useFirstSteps.getState().phase).toBe('on')
-  expect(useOnboarding.getState().open, 'two welcomes in a row').toBe(false)
-  useFirstSteps.setState({ phase: 'off' })
+  expect(useOnboarding.getState().open).toBe(true)
+  finishOnboarding(false)
+  expect(useOnboarding.getState().open).toBe(false)
   diskDone = '1'
   await maybeStartOnboarding()
-  expect(useFirstSteps.getState().phase).toBe('off')
+  expect(useOnboarding.getState().open).toBe(false)
 })
 
 /// Web storage is cleared by every "reset the launcher" advice on the internet;
 /// the durable file is what the decision must be based on.
-test('the first run decision waits for the durable prefs file', async () => {
+test('the wizard decision waits for the durable prefs file', async () => {
   diskDone = '1'
   await maybeStartOnboarding()
   expect(hydrated).toBe(1)
-  expect(useFirstSteps.getState().phase).toBe('off')
+  expect(useOnboarding.getState().open).toBe(false)
 })
 
 test('finishing with the guide starts the tour, without it does not', () => {

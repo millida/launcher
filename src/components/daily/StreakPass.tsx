@@ -6,6 +6,7 @@ import { Ruby } from '../Ruby'
 import { PlusMark } from '../premium/PlusMark'
 import type { DailyLadder, LadderStep, Reward } from '../../lib/rubies'
 import { intlTag, useT } from '../../i18n'
+import { plusPrice, useMoney } from '../../lib/useMoney'
 import { SeasonScene, useFlights } from './SeasonPass'
 import { useRail } from './useRail'
 import { RewardArt, rarityTone, rewardTitle } from './rewards'
@@ -32,8 +33,8 @@ const Flame = ({ off }: { off?: boolean }) => (
   </span>
 )
 
-/** Цена награды зачёркнута. «Бесплатно»/«С PLUS» убраны (ресёрч 20.12): ряд PLUS подписан слева, замок на картинке. */
-function Price({ list }: { list: readonly Reward[] }) {
+/** Цена награды зачёркнута, рядом — что она стоит игроку. */
+function Price({ list, row, own }: { list: readonly Reward[]; row: Row; own: boolean }) {
   const t = useT()
   const { value, estimated } = stepValue(list)
   if (!value) return null
@@ -44,6 +45,7 @@ function Price({ list }: { list: readonly Reward[] }) {
         <Ruby size={12} />
         {num(value)}
       </s>
+      <b>{row === 'plus' && !own ? t('С PLUS') : t('Бесплатно')}</b>
     </span>
   )
 }
@@ -63,6 +65,7 @@ function StepCard({
   step,
   row,
   ladder,
+  own,
   busy,
   onClaim,
   onPlus,
@@ -70,6 +73,7 @@ function StepCard({
   step: LadderStep
   row: Row
   ladder: DailyLadder
+  own: boolean
   busy: boolean
   onClaim: (el: HTMLElement) => void
   onPlus: () => void
@@ -85,22 +89,31 @@ function StepCard({
   const tag =
     state === 'ready' ? (
       <b className="sp-take">{t('Забрать')}</b>
+    ) : state === 'claimed' ? (
+      <span className="sp-tag got">
+        <Icon id="i-check" />
+        {t('Получено')}
+      </span>
     ) : state === 'missed' ? (
       <span className="sp-tag lost">
         <Flame off />
         {t('Потеряно')}
       </span>
     ) : shut ? (
-      // «Нужно 24 подряд» — числом у огонька (владелец 20.12): огонёк 24 и так говорит, сколько нужно.
-      <span className="sp-tag need" aria-label={t('Нужно {n} подряд', { n: step.at })}>
+      <span className="sp-tag need">
         <Flame />
-        {step.at}
+        {t('Нужно {n} подряд', { n: step.at })}
       </span>
-    ) : null
+    ) : (
+      <span className="sp-tag plus">
+        <Icon id="i-crown" />
+        {t('Открыть PLUS')}
+      </span>
+    )
   const inner = (
     <>
       <span className="sp-art-box">
-        <Art list={list} size={row === 'plus' ? 72 : 40} />
+        <Art list={list} size={row === 'plus' ? 62 : 56} />
         {shut ? (
           <span className="sp-lock" aria-hidden="true">
             <Icon id="i-lock" />
@@ -113,7 +126,7 @@ function StepCard({
         ) : null}
       </span>
       <span className="sp-name">{name}</span>
-      <Price list={list} />
+      <Price list={list} row={row} own={own} />
       {tag}
     </>
   )
@@ -245,6 +258,7 @@ export function StreakPass({
   busy,
   restoring,
   focus,
+  price,
   compact,
   onClaim,
   onClaimAll,
@@ -261,6 +275,8 @@ export function StreakPass({
   busy: boolean
   restoring: boolean
   focus: unknown
+  /** Цена PLUS в копейках (0 — не показывать). */
+  price: number
   compact?: boolean
   onClaim: (day: number, row: Row) => void
   onClaimAll: () => void
@@ -271,6 +287,7 @@ export function StreakPass({
   below?: ReactNode
 }) {
   const t = useT()
+  useMoney()
   const { ref, edge, page } = useRail(focus, 3 * 156, '.sp-col.focus')
   const { launch, layer } = useFlights()
   const [closed, setClosed] = useState<string | null>(null)
@@ -283,6 +300,7 @@ export function StreakPass({
   const next = nextStep(ladder)
   const focusAt = (ladder.steps.find((s) => s.freeState === 'ready' || s.plusState === 'ready') ?? next)?.at
   const showOut = !!ladder.burn && !outSeen && !ladder.diamond
+  const diamondPrice = plusPrice('DIAMOND')
   const closeOut = () => {
     if (!ladder.burn) return
     markBurnSeen(ladder.burn.from)
@@ -337,6 +355,24 @@ export function StreakPass({
               </span>
             </div>
             <div className="sp-sub">
+            <ul className="sp-legend">
+              <li className="got">
+                <Icon id="i-check" />
+                {t('Получено')}
+              </li>
+              <li className="wait">
+                <PxIcon name="gift" size={18} />
+                {t('Ждёт тебя')}
+              </li>
+              <li className="shut">
+                <Icon id="i-lock" />
+                {t('Закрыто')}
+              </li>
+              <li className="lost">
+                <Flame off />
+                {t('Потеряно')}
+              </li>
+            </ul>
             {ladder.restore && !ladder.burn && !ladder.diamond ? (
               <button className="sp-late" disabled={busy} data-track="nyfire_restore_late" onClick={onRestore}>
                 <Flame />
@@ -358,12 +394,11 @@ export function StreakPass({
                   {timerText(left)}
                 </b>
               ) : null}
-              {/* Одна кнопка вместо «Открыть PLUS» и «Открыть Diamond» (владелец 20.12): без подписки — выбор PLUS/DIAMOND, с PLUS — всё сразу. */}
-              {!ladder.diamond ? (
-                <button className="bp-plus sp-open" data-track={own ? 'nyfire_diamond' : 'plus_subscribe'} onClick={own ? onDiamond : onPlus}>
+              {!own ? (
+                <button className="bp-plus" data-track="plus_subscribe" onClick={onPlus}>
                   <Icon id="i-crown" />
-                  <span>{own ? t('Всё сразу') : t('Открыть всё')}</span>
-                  <i className="sp-open-glint" aria-hidden="true" />
+                  <span>{t('Открыть PLUS')}</span>
+                  {price && plusPrice('PLUS') ? <small>{t('{price}/мес', { price: plusPrice('PLUS') ?? '' })}</small> : null}
                 </button>
               ) : null}
             </div>
@@ -374,6 +409,23 @@ export function StreakPass({
             ) : null}
           </header>
 
+          {ladder.diamond ? (
+            <div className="sp-diamond on">
+              <PxIcon name="gem" size={24} />
+              <b>{t('Diamond: весь календарь твой')}</b>
+            </div>
+          ) : (
+            <div className="sp-diamond">
+              <PxIcon name="gem" size={24} />
+              <b>{t('Diamond — всё сразу')}</b>
+              <span className="sp-diamond-sub">{t('Все вехи обеих строк, без огонька')}</span>
+              <button className="sp-diamond-btn" data-track="nyfire_diamond" onClick={onDiamond}>
+                {t('Открыть Diamond')}
+                {diamondPrice ? <small>{t('{price}/мес', { price: diamondPrice })}</small> : null}
+              </button>
+            </div>
+          )}
+
           <div className="sp-rail">
             <div className="sp-rows" aria-hidden="true">
               <span className="free">
@@ -383,7 +435,7 @@ export function StreakPass({
                 <PlusMark height={18} />
               </span>
             </div>
-            <div className={'sp-view' + (edge.l ? ' can-l' : '') + (edge.r ? ' can-r' : '')}>
+            <div className="sp-view">
               <div className="sp-scroll" ref={ref}>
                 <div className="sp-track">
                   {ladder.steps.map((s) => {
@@ -408,7 +460,7 @@ export function StreakPass({
                             <b>{t('Финал')}</b>
                           </span>
                         ) : null}
-                        <StepCard step={s} row="free" ladder={ladder} busy={busy} onClaim={(el) => claimCell(s.at, 'free', el)} onPlus={onPlus} />
+                        <StepCard step={s} row="free" ladder={ladder} own={own} busy={busy} onClaim={(el) => claimCell(s.at, 'free', el)} onPlus={onPlus} />
                         <span className={'sp-node' + (reached ? ' on' : '') + (lost ? ' lost' : '') + (now ? ' now' : '')}>
                           <Icon id="i-flame" />
                           <b>{s.at}</b>
@@ -419,7 +471,7 @@ export function StreakPass({
                           ) : null}
                           {now ? <small>{t('Сегодня')}</small> : null}
                         </span>
-                        <StepCard step={s} row="plus" ladder={ladder} busy={busy} onClaim={(el) => claimCell(s.at, 'plus', el)} onPlus={onPlus} />
+                        <StepCard step={s} row="plus" ladder={ladder} own={own} busy={busy} onClaim={(el) => claimCell(s.at, 'plus', el)} onPlus={onPlus} />
                       </div>
                     )
                   })}

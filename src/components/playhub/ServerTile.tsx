@@ -8,7 +8,6 @@ import { openServerDetail } from '../../state/serverDetail'
 import type { SnapshotServer } from '../../lib/snapshot'
 import { joinAddr } from '../../lib/ownServer'
 import { useWakeOnJoin } from '../../lib/wakeInfo'
-import { cleanServerName, stripEmoji } from '../../lib/serverName'
 
 const verKey = (v: string) => v.split('.').map((x) => Number(x) || 0).reduce((acc, n) => acc * 1000 + n, 0)
 
@@ -27,32 +26,11 @@ function useLoaded(src?: string | null): [boolean, () => void] {
   return [!!src && !bad, () => setBad(true)]
 }
 
-/** Афиша шире кадра настолько, что обрезка съедает буквы с двух сторон. */
-const WIDE = 2.2
-
 function Media({ s }: { s: SnapshotServer }) {
   const [banner, bannerFailed] = useLoaded(s.banner)
-  const [wide, setWide] = useState(false)
   const [logo, logoFailed] = useLoaded(s.logo)
-  if (banner && wide)
-    return (
-      <span className="ph-st-fb" aria-hidden="true">
-        <img className="ph-st-fb-bg" src={s.banner} alt="" draggable={false} />
-        <img className="ph-st-fb-wide" src={s.banner} alt="" draggable={false} onError={bannerFailed} />
-      </span>
-    )
   if (banner)
-    return (
-      <img
-        className="ph-st-cover"
-        src={s.banner}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        onError={bannerFailed}
-        onLoad={(e) => setWide(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight * WIDE)}
-      />
-    )
+    return <img className="ph-st-cover" src={s.banner} alt="" loading="lazy" draggable={false} onError={bannerFailed} />
   if (logo)
     return (
       <span className="ph-st-fb" aria-hidden="true">
@@ -100,7 +78,7 @@ export function ServerTile({
   const t = useT()
   const span = versionSpan(s.versions)
   const lic = s.lic === 'CRACKED' ? t('Вход по нику') : s.lic === 'LICENSE' ? t('Лицензия') : ''
-  const line = [s.cat, lic, stripEmoji((s.desc || s.motd || '').replace(/§./g, ''))].filter(Boolean).join(' · ')
+  const line = [s.cat, lic, s.desc || s.motd].filter(Boolean).join(' · ')
   const wakes = useWakeOnJoin(s.ip ? joinAddr(s) : null, !s.isOnline)
   return (
     <article
@@ -146,7 +124,7 @@ export function ServerTile({
       <span className="ph-st-body">
         <Avatar s={s} />
         <span className="ph-st-text">
-          <b>{cleanServerName(s.name, s.ip)}</b>
+          <b>{s.name}</b>
           {line ? <span className="ph-st-line">{line}</span> : null}
         </span>
       </span>

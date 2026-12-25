@@ -42,7 +42,7 @@ describe('таблица сундуков', () => {
     ['COMMON', 1, 140, 'один фрагмент из 15 — почти полная цена'],
     ['COMMON', 14, 10, 'на пороге need − 1 последний шаг всё равно платный'],
     ['EPIC', 35, 700, 'половина эпической — половина цены'],
-    ['RELIC', 1, 17950, 'невозможная — вдвое дороже мифической'],
+    ['RELIC', 1, 11170, 'невозможная — вдвое дороже мифической'],
   ] as const)('докупка %s при %i фрагментах = %i — зеркало службы (%s)', (r, have, price, why) => {
     expect({ why, price: fragmentTopUp(r, have) }).toEqual({ why, price })
   })
@@ -75,8 +75,8 @@ describe('таблица сундуков', () => {
     ['UNCOMMON', 10, 210],
     ['RARE', 15, 440],
     ['EPIC', 1, 1380],
-    ['LEGENDARY', 30, 3150],
-    ['MYTHIC', 1, 8960],
+    ['LEGENDARY', 30, 2100],
+    ['MYTHIC', 1, 5580],
   ] as const)('цена дособрать %s при %i фрагментах = %i, на витрине без скидок то же число', (r, have, price) => {
     expect(fragmentTopUp(r, have)).toBe(price)
     expect(showcasePrice(fragmentTopUp(r, 0), 0, have, FRAGMENTS_NEED[r])).toBe(price)

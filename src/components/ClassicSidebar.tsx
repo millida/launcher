@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { Icon } from './Icon'
 import { openCatalogHome, useHubTab } from './playhub/hubTab'
+import { AccountMenu } from './AccountMenu'
 import { Head } from './Head'
 import { accKindLabel } from '../lib/format'
 import { getAccount, isMillidaKind, useAccounts } from '../state/accounts'
 import { useGameNick } from '../state/gameNick'
 import { unreadTotal, useFriends } from '../state/friends'
 import { roomsUnreadTotal, useRooms } from '../state/rooms'
-import { openModal, showToast, useUi } from '../state/ui'
+import { showToast, useUi } from '../state/ui'
 import { hideNavHint, noteHostingOpen, restoreNavHint, useNavHint } from '../state/navHint'
 import { useNewHint } from '../state/newHint'
 import type { ScreenId } from '../state/ui'
@@ -17,7 +18,6 @@ import { useHasMillida } from '../state/auth'
 import { usePlus } from '../state/plus'
 import { PL_STAGES, cancelPrelaunch } from '../lib/launch'
 import { preloadScreen } from '../screens/registry'
-import { useGiftPhase } from '../state/welcomeGift'
 import { t, tx, useT } from '../i18n'
 
 /** hub: раздел «Во что играем» — false «Мои сборки» (сборки и рекомендации), true «Каталог». */
@@ -27,7 +27,8 @@ const NAV: { id: ScreenId; icon: string; label: string; pill?: string; hub?: boo
   { id: 'playhub', icon: 'i-box2', get label() { return t('Мои сборки') }, hub: false },
   { id: 'playhub', icon: 'i-blocks', get label() { return t('Каталог') }, hub: true },
   { id: 'servers', icon: 'i-server', get label() { return t('Серверы') } },
-  { id: 'rubies', icon: 'i-shirt', get label() { return t('Гардероб') } },
+  { id: 'skins', icon: 'i-shirt', get label() { return t('Скины') } },
+  { id: 'rubies', icon: 'i-gem', get label() { return t('Магазин') } },
   { id: 'top', icon: 'i-trophy', get label() { return t('Топ') } },
   { id: 'friends', icon: 'i-users', get label() { return t('Друзья') } },
 ]
@@ -70,7 +71,6 @@ export function ClassicSidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
   const hostingHint = useNavHint((s) => s.hosting)
   const plusActive = usePlus((s) => s.active)
   const cosmeticsSeen = useNewHint((s) => s.cosmeticsSeen)
-  const gift = useGiftPhase() === 'claim'
   useAccounts()
   const acc = getAccount()
   const gameName = useGameNick((s) => s.name)
@@ -78,6 +78,7 @@ export function ClassicSidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
   const inGameNick = acc && isMillidaKind(acc.kind) && gameName ? gameName : acc ? acc.nick : ''
   const otherAccountNick = acc && inGameNick !== acc.nick ? acc.nick : ''
   const chipRef = useRef<HTMLDivElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('m-cl-side-collapsed') === '1'
@@ -93,6 +94,17 @@ export function ClassicSidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
       } catch {}
       return nv
     })
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (t.closest('#accMenu') || t.closest('.account')) return
+      setMenuOpen(false)
+    }
+    document.addEventListener('click', onDoc)
+    return () => document.removeEventListener('click', onDoc)
+  }, [menuOpen])
+
   useEffect(() => {
     void usePlus.getState().load()
   }, [millida])
@@ -145,7 +157,6 @@ export function ClassicSidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
             {pillOf(n.id, n.pill, hostingHint, cosmeticsSeen) ? (
               <span className={'nav-pill' + (hostingHint === 'quiet' ? ' quiet' : '')}>{n.pill}</span>
             ) : null}
-            {n.id === 'rubies' && gift ? <span className="nav-pill">{t('Подарок')}</span> : null}
             {n.id === 'friends' ? (
               <>
                 {frOnline ? (
@@ -220,7 +231,7 @@ export function ClassicSidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
         title={t('Аккаунты')}
         data-tip={inGameNick || t('Гость')}
         ref={chipRef}
-        onClick={() => openModal('amModal')}
+        onClick={() => setMenuOpen((v) => !v)}
       >
         <span className={'ava' + (plusActive ? ' is-plus' : '')}>
           <Head
@@ -237,7 +248,11 @@ export function ClassicSidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
             {acc ? (otherAccountNick ? t('Ник в игре · аккаунт {nick}', { nick: otherAccountNick }) : accKindLabel(acc.kind)) : t('Нажми, чтобы войти')}
           </span>
         </span>
+        <span className="acc-chevron">
+          <Icon id="i-chev-r" />
+        </span>
       </div>
+      <AccountMenu open={menuOpen} onClose={() => setMenuOpen(false)} chipRef={chipRef} />
     </aside>
   )
 }

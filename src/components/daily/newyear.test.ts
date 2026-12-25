@@ -3,7 +3,7 @@ import type { DailyStatus, Rules } from '../../lib/rubies'
 import { topUpOf, FRAGMENTS_NEED } from './chestDrops'
 import { demoRowTotals, newYearCells, newYearNext, NEWYEAR_DAYS } from './demoNewYear'
 import { demoClaim, demoStatus } from './demoTrack'
-import { chestCount, nextSeasonOf, paidTrackGrants, plusPassOf, publicTotals, seasonTotalsOf } from './plusPass'
+import { chestCount, nextSeasonOf, plusPassOf, seasonTotalsOf } from './plusPass'
 import { isNewYear, longTrack, milestonesOf, nextResetAt, passCols, SEASON_MAX_DAYS, seasonDays, TRACK_DAYS } from './track'
 
 const cells = newYearCells()
@@ -101,35 +101,6 @@ describe('PLUS screen numbers follow the running season', () => {
     const pub = { cells: 31, free: { rubies: 100, chests: { COMMON: 2, RARE: 2 } }, plus: { rubies: 500, chests: { RARE: 2, EPIC: 2 } } }
     expect([seasonTotalsOf(null, pub).days, chestCount(seasonTotalsOf(null, pub).free)]).toEqual([31, 4])
     expect([seasonTotalsOf(null).days, chestCount(seasonTotalsOf(null).free)]).toEqual([28, 6])
-  })
-  test('the offer counts shards from the season cells: the row totals carry none', () => {
-    const track = [{ free: [{ kind: 'SHARDS', amount: 15 }], plus: [{ kind: 'RUBIES', amount: 250 }] }, { free: [], plus: [{ kind: 'SHARDS', amount: 60 }] }, { plus: [{ kind: 'SHARDS', amount: 25 }, { kind: 'CHEST' }] }]
-    const pub = { cells: 31, free: { rubies: 0, chests: {} }, plus: { rubies: 1995, chests: { RARE: 5, EPIC: 6 } }, track }
-    const totals = publicTotals(pub)!
-    expect([totals.plus.shards, totals.free.shards, totals.plus.rubies, chestCount(totals.plus)]).toEqual([85, 15, 1995, 11])
-    expect(publicTotals(undefined)).toBeNull()
-    expect(publicTotals({ ...pub, cells: 0 })).toBeNull()
-  })
-  test('paid rubies, shards and fragments remain separate', () => {
-    const totals = seasonTotalsOf(null)
-    expect(totals.guess, 'без ответа службы это догадка: рядом с ценой её не показывают').toBe(true)
-    expect(totals.free.rubies).toBe(0)
-    expect(totals.plus.rubies).toBe(2100)
-    expect(totals.plus.shards).toBe(895)
-    expect(paidTrackGrants(totals, 'PLUS').fragments).toBe(48)
-    const publicTotals = { cells: 28, free: { rubies: 0, shards: 100, chests: {} }, plus: { rubies: 500, shards: 80, chests: {} } }
-    expect(seasonTotalsOf(null, publicTotals).plus).toMatchObject({ rubies: 500, shards: 80 })
-    expect(seasonTotalsOf(null, publicTotals).guess).toBeUndefined()
-  })
-  test('the offers list only their tier exclusives and no duplicate assemblies', () => {
-    const totals = seasonTotalsOf(status())
-    const plus = paidTrackGrants(totals, 'PLUS').items.map((i) => i.code)
-    const diamond = paidTrackGrants(totals, 'DIAMOND').items.map((i) => i.code)
-    expect(plus).toContain('MILLIDA_GLACIAL_WINGS')
-    expect(plus).not.toContain('AURORA_BOREALIS')
-    expect(diamond).toContain('AURORA_BOREALIS')
-    expect(diamond).not.toContain('MILLIDA_GLACIAL_WINGS')
-    expect(new Set(plus).size).toBe(plus.length)
   })
   test('broken public totals fall back to the ordinary season', () => {
     const broken = [

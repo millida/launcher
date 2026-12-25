@@ -2,7 +2,7 @@ import { ModalX } from '../ModalX'
 import { Icon } from '../Icon'
 import { useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { intlTag, useT } from '../../i18n'
+import { useT } from '../../i18n'
 import { formatMoney } from '../../lib/money'
 import { payByCard, payOnDesk } from '../../lib/nyPay'
 import { openPaymentUrl } from '../../lib/openPayment'
@@ -33,16 +33,15 @@ export function PayQrHost() {
   const closeWallet = usePayQr((s) => s.closeWallet)
   const spec = usePayQr((s) => s.spec)
   const close = usePayQr((s) => s.close)
-  const dismiss = usePayQr((s) => s.dismiss)
   const t = useT()
   const qr = useMemo(() => (spec ? qrPath(spec.url) : null), [spec])
 
   useEffect(() => {
     if (!spec) return
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && dismiss()
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [spec, dismiss])
+  }, [spec, close])
 
   if (wallet)
     return createPortal(
@@ -67,21 +66,12 @@ export function PayQrHost() {
       </svg>
     </div>
   )
-  const goods = spec.goods
-  const head = goods ? (
-    <div className="pq-goods">
-      <div className="pq-art">{goods.art}</div>
-      <b className="pq-name">{goods.name}</b>
-      <span className="pq-line">{goods.chest ? (goods.left === null ? t('Сундук откроется сразу после оплаты') : t('Сундук откроется сразу, останется {n} рубинов', { n: goods.left.toLocaleString(intlTag()) })) : goods.left === null ? t('Вещь твоя сразу после оплаты') : t('Вещь твоя сразу, останется {n} рубинов', { n: goods.left.toLocaleString(intlTag()) })}</span>
-    </div>
-  ) : null
   // За компьютером телефон с банком не всегда под рукой: карта стоит рядом с QR на равных.
   if (payOnDesk(navigator.userAgent))
     return createPortal(
-      <div className="modal-bg open vis bs-bg pq-bg" onClick={dismiss}>
-        <div className={'modal bs pq pq-desk' + (head ? ' has-goods' : '')} role="dialog" aria-modal="true" aria-label={t('Оплатить')} onClick={(e) => e.stopPropagation()}>
-          <ModalX onClick={dismiss} />
-          {head}
+      <div className="modal-bg open vis bs-bg pq-bg" onClick={close}>
+        <div className="modal bs pq pq-desk" role="dialog" aria-modal="true" aria-label={t('Оплатить')} onClick={(e) => e.stopPropagation()}>
+          <ModalX onClick={close} />
           <b className="pq-sum">{sum}</b>
           <div className="pq-ways">
             <div className="pq-way">
@@ -107,10 +97,9 @@ export function PayQrHost() {
       document.body,
     )
   return createPortal(
-    <div className="modal-bg open vis bs-bg pq-bg" onClick={dismiss}>
+    <div className="modal-bg open vis bs-bg pq-bg" onClick={close}>
       <div className="modal bs pq" role="dialog" aria-modal="true" aria-label={t('Оплата по СБП')} onClick={(e) => e.stopPropagation()}>
-        <ModalX onClick={dismiss} />
-        {head}
+        <ModalX onClick={close} />
         {code}
         <b className="pq-sum">{t('{sum} по СБП', { sum })}</b>
         <span className="pq-line">{t('Наведи камеру телефона — откроется банк')}</span>

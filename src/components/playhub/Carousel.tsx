@@ -27,7 +27,7 @@ export function Carousel({ shots }: { shots: string[] }) {
     >
       <div className="ph-car-track" style={{ transform: 'translateX(' + -i * 100 + '%)' }}>
         {shots.map((s, k) => (
-          <button key={s} className="ph-car-shot" tabIndex={-1} aria-hidden={k !== i} data-track="shot_open" onClick={() => openImage(s, undefined, shots)}>
+          <button key={s} className="ph-car-shot" tabIndex={-1} aria-hidden={k !== i} data-track="shot_open" onClick={() => openImage(s)}>
             <img src={s} alt="" loading={k < 2 ? 'eager' : 'lazy'} draggable={false} />
           </button>
         ))}

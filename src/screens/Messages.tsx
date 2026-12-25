@@ -1,7 +1,3 @@
-import { PageHeader } from '../components/v8/PageHeader'
-import { EmptyState } from '../components/v8/EmptyState'
-import { Skeleton } from '../components/v8/Skeleton'
-import '../styles/18-v8-servers.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MilliSays } from '../components/ogonek/MilliSays'
 import { Icon } from '../components/Icon'
@@ -19,12 +15,7 @@ import { useChatScreen } from '../state/chatScreen'
 import { useTopBar } from '../state/topbar'
 import { setScreen } from '../state/ui'
 import { Head } from '../components/Head'
-import { HubStage } from '../stage/HubStage'
-import { useListShade, useScene } from '../stage/scenes'
-import { friendScene } from '../components/friends/StageFriend'
-import { versionScene } from '../lib/sceneArt'
 import '../styles/pixel/messages.css'
-import './messages-stage.css'
 
 /// Telegram: список идёт по времени последнего сообщения. Без переписки —
 /// кто в сети, дальше по имени.
@@ -32,6 +23,22 @@ function byTime(a: OverlayChatItem, b: OverlayChatItem): number {
   if (a.ts !== b.ts) return b.ts - a.ts
   if (a.online !== b.online) return a.online ? -1 : 1
   return a.title.localeCompare(b.title, 'ru')
+}
+
+function ListSkeleton() {
+  return (
+    <>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <div className="cl-row cl-skel" key={i} aria-hidden="true">
+          <span className="skel cl-skel-ava" />
+          <span className="cl-body">
+            <span className="skel cl-skel-line" style={{ width: 90 + i * 14 }} />
+            <span className="skel cl-skel-line sm" style={{ width: 130 - i * 8 }} />
+          </span>
+        </div>
+      ))}
+    </>
+  )
 }
 
 /**
@@ -111,29 +118,23 @@ export function Messages({ on }: { on: boolean }) {
   const byFriend = useMemo(() => new Map(friends.map((f) => [f.userId, f])), [friends])
   const byRoom = useMemo(() => new Map(rooms.map((r) => [r.id, r])), [rooms])
   const loading = !ready && !friends.length && !rooms.length
-  // За перепиской — мир собеседника, в тени: читать важнее.
-  const peer = chatRoom ? undefined : byFriend.get(chatWith)
-  useScene('chat', millida ? (peer ? friendScene(peer) : versionScene('26.2')) : undefined)
-  useListShade('chat', millida)
 
   if (!millida) {
     return (
       <section className={'screen' + (on ? ' on' : '')} id="s-chat">
-        <PageHeader title={t('Сообщения')} />
-        <HubStage
-          screen="chat"
-          on={on}
-          home={null}
-          empty={{ title: t('Сообщения — после входа'), scene: versionScene('26.2'), play: { label: t('Войти'), run: () => showLogin(), track: 'login', icon: 'i-login' } }}
-        />
+        <div className="card gate-card">
+          <div className="gate-title">{t('Сообщения — после входа')}</div>
+          <button className="btn md primary gate-btn" data-track="login" onClick={() => showLogin()}>
+            <Icon id="i-login" />
+            {t('Войти')}
+          </button>
+        </div>
       </section>
     )
   }
 
   return (
-    <section className={'screen msgs v8-msgs' + (on ? ' on' : '')} id="s-chat">
-      <PageHeader title={t('Сообщения')} />
-      <div className="v8-msgs-body" data-scene-tint="">
+    <section className={'screen msgs' + (on ? ' on' : '')} id="s-chat">
       <aside className="msgs-side">
         <div className="msgs-side-top">
           <div className="input sm msgs-q">
@@ -156,12 +157,13 @@ export function Messages({ on }: { on: boolean }) {
               }}
             />
           </div>
-          <button className="btn md secondary msgs-new" aria-label={t('Новая группа')} title={t('Новая группа')} data-track="room_create" onClick={openRoomCreate}>
+          <button className="btn sm secondary msgs-new" aria-label={t('Новая группа')} data-track="room_create" onClick={openRoomCreate}>
             <Icon id="i-plus" />
+            {t('Группа')}
           </button>
         </div>
         <div className="msgs-list" role="list" data-private data-section="chat_list">
-          {loading ? <Skeleton kind="row" n={5} /> : null}
+          {loading ? <ListSkeleton /> : null}
           {items.map((i) => (
             <ChatRow
               key={i.key}
@@ -187,12 +189,13 @@ export function Messages({ on }: { on: boolean }) {
             needle ? (
               <p className="faint-note msgs-none-q">{t('Никого не нашли')}</p>
             ) : (
-              <EmptyState icon="i-msg" title={t('Переписок нет')}>
-                <button className="btn md primary" data-track="nav_friends" onClick={() => setScreen('friends')}>
+              <div className="msgs-blank">
+                <b>{t('Переписок нет')}</b>
+                <button className="btn sm primary" data-track="nav_friends" onClick={() => setScreen('friends')}>
                   <Icon id="i-users" />
                   {t('Друзья')}
                 </button>
-              </EmptyState>
+              </div>
             )
           ) : null}
         </div>
@@ -205,7 +208,6 @@ export function Messages({ on }: { on: boolean }) {
             <MilliSays state="sit" caption={t('Выбери чат')} />
           </div>
         )}
-      </div>
       </div>
     </section>
   )

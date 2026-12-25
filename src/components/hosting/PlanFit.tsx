@@ -18,7 +18,7 @@ export function FromPrice({ p, big = true }: { p: PlanView; big?: boolean }) {
   const { text, from } = fromPrice(p)
   return (
     <span className={'pf-price' + (big ? '' : ' is-small')}>
-      {from ? <i>{t('price|от')}</i> : null}
+      {from ? <i>{t('от')}</i> : null}
       <b>{text}</b>
       <small>{t('/мес')}</small>
     </span>
@@ -64,7 +64,6 @@ export function PlanFit({
   onCrossplay,
   afterPlayers,
   compact,
-  part,
 }: {
   plans: PlanView[] | null
   pickedCode: string
@@ -81,8 +80,6 @@ export function PlanFit({
   afterPlayers?: ReactNode
   /** Только «Сколько вас?» и карточки: без вопроса про телефоны. */
   compact?: boolean
-  /** Мастер «Новый сервер» показывает вопросы и ленту тарифов на разных шагах. */
-  part?: 'questions' | 'plans'
 }) {
   const t = useT()
   const strip = useRef<HTMLDivElement | null>(null)
@@ -137,7 +134,7 @@ export function PlanFit({
 
   return (
     <div className={"pf" + (compact ? " pf-three" : "")}>
-      {part !== 'plans' ? <ol className="pf-qs">
+      <ol className="pf-qs">
         <li className="pf-q">
           <span className="pf-num">1</span>
           <PlanIcon name="players" size={28} />
@@ -190,16 +187,15 @@ export function PlanFit({
             }}
           />
         </li>}
-      </ol> : null}
+      </ol>
 
-      {part !== 'questions' ? <>
       <div className="pf-strip">
         <button type="button" className="pf-arrow is-prev" aria-label={t('Назад')} disabled={page <= 0} onClick={() => slide(-1)}>
           <Icon id="i-chev-l" />
         </button>
         <div className="pf-grid" ref={strip} role="radiogroup" aria-label={t('Тариф')}>
           {plans === null
-            ? [0, 1, 2].map((i) => <div key={i} className="pf-cell"><div className="plf-card rooms-skel" aria-hidden="true" /></div>)
+            ? [0, 1, 2].map((i) => <div key={i} className="pf-cell"><div className="pf-card rooms-skel" aria-hidden="true" /></div>)
             : plans.map((p) => {
                 const on = p.code === pickedCode
                 const hint = advisedCode === p.code
@@ -216,7 +212,7 @@ export function PlanFit({
                       role="radio"
                       tabIndex={0}
                       aria-checked={on}
-                      className="plf-card"
+                      className="pf-card"
                       data-plan={p.code}
                       data-on={on ? 'y' : undefined}
                       data-hint={hint ? 'y' : undefined}
@@ -270,7 +266,6 @@ export function PlanFit({
           ))}
         </div>
       ) : null}
-      </> : null}
     </div>
   )
 }

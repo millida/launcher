@@ -743,17 +743,15 @@
 
 /* ---- Incoming message popup ---- */
 .chat-notify-stack{position:absolute;top:52px;right:16px;z-index:400;display:flex;flex-direction:column;gap:10px;width:392px;max-width:calc(100% - 32px)}
-.chat-notify{position:relative;display:flex;align-items:flex-start;gap:12px;padding:14px 15px;background:var(--m-surface-2);clip-path:var(--px-10);cursor:pointer}
-.chat-notify .mk-px-ring{--px-n:10px;--px-fw:2px;--px-f:rgba(255,255,255,.16);position:absolute;inset:0;pointer-events:none;background:var(--px-f);clip-path:var(--px-ring-10)}
-.chat-notify:hover .mk-px-ring,.chat-notify:focus-visible .mk-px-ring{--px-f:var(--m-accent)}
+.chat-notify{display:flex;align-items:flex-start;gap:12px;padding:14px 15px;border-radius:16px;background:var(--m-surface-2);border:1px solid var(--m-border);box-shadow:var(--m-shadow-lg);cursor:pointer;animation:frMenuIn .16s ease}
 .chat-notify:hover{background:var(--m-surface)}
-.chat-notify>img{width:48px;height:48px;border-radius:0;image-rendering:pixelated;flex:none}
-.chat-notify>.room-ava.sm{width:48px;height:48px;border-radius:0}
+.chat-notify>img{width:48px;height:48px;border-radius:12px;image-rendering:pixelated;flex:none}
+.chat-notify>.room-ava.sm{width:48px;height:48px;border-radius:12px}
 .chat-notify>.room-ava.sm svg{width:22px;height:22px}
 .chat-notify-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .chat-notify-body b{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-notify-body span{font-size:13.5px;line-height:1.35;color:var(--m-fg-muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.chat-notify-x{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:0;color:var(--m-fg-faint)}
+.chat-notify-x{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:7px;color:var(--m-fg-faint)}
 .chat-notify-x:hover{background:var(--m-inset);color:var(--m-fg)}
 .chat-notify-x svg{width:14px;height:14px}
 .chat-notify-act{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:12.5px;font-weight:700;color:var(--m-accent)}
@@ -938,6 +936,20 @@ html.overlay-root,html.overlay-root body,html.overlay-root #root{background:tran
 .aud-meter{flex:1;min-width:0;height:6px;border-radius:3px;background:var(--m-inset);overflow:hidden}
 .aud-meter i{display:block;height:100%;border-radius:3px;background:var(--m-accent);transition:width .06s linear}
 
+/* ---- Image lightbox ---- */
+.lightbox{position:fixed;inset:0;z-index:900;display:grid;place-items:center;background:rgba(0,0,0,.88);overscroll-behavior:contain}
+.lightbox-img{max-width:92%;max-height:92%;border-radius:10px;user-select:none;transform-origin:center;transition:transform .12s ease-out;cursor:zoom-in}
+.lightbox-img.zoomed{cursor:grab;transition:none}
+.lightbox-img.zoomed:active{cursor:grabbing}
+.lightbox-top{position:absolute;top:16px;right:16px;display:flex;align-items:center;gap:8px}
+.lightbox-bar{display:flex;align-items:center;gap:6px;padding:6px;border-radius:12px;background:var(--m-surface-2);border:1px solid var(--m-border);box-shadow:var(--m-shadow-lg)}
+.lightbox-close{display:flex;align-items:center;gap:7px;height:42px;padding:0 14px;border:1px solid var(--m-border);border-radius:12px;background:var(--m-surface-2);color:var(--m-fg);font-size:13px;font-weight:650;cursor:pointer;box-shadow:var(--m-shadow-lg);transition:background var(--m-t-fast),color var(--m-t-fast)}
+.lightbox-close:hover{background:var(--m-danger);border-color:var(--m-danger);color:#fff}
+.lightbox-close svg{width:15px;height:15px}
+.lightbox-btn{width:30px;height:30px;display:grid;place-items:center;border:0;padding:0;border-radius:8px;background:transparent;color:var(--m-fg-muted);cursor:pointer}
+.lightbox-btn:hover{background:var(--m-inset);color:var(--m-fg)}
+.lightbox-btn svg{width:15px;height:15px}
+.lightbox-zoom{min-width:44px;text-align:center;font-size:12px;font-weight:600;color:var(--m-fg-muted);font-variant-numeric:tabular-nums}
 
 /* Подпись внутри карточки встаёт по её левому краю. Класс родом из бокового
    рельса и несёт его отступ в 12px: рядом с заголовком карточки текст уезжал
@@ -2093,6 +2105,8 @@ html.overlay-root,html.overlay-root body,html.overlay-root #root{background:tran
 
 /* Кнопки просмотра картинки — ниже полосы заголовка окна: она лежит поверх всего (z 10100)
    и перетаскивает окно, поэтому верхняя половина кнопок раньше не нажималась (06.10.2026). */
+.lightbox-top{top:calc(44px + 12px)}
+:root[data-density="compact"] .lightbox-top{top:calc(38px + 12px)}
 
 /* Картинка, которая ещё качается из кэша медиа (src/lib/media.ts, MEDIA_WAIT): плоская плитка, без блеска и текста. */
 img[src^="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw"] {

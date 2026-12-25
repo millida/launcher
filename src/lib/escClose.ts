@@ -37,8 +37,3 @@ export function openLayers(doc: Document = document): Layer[] {
     z: Number.parseInt(getComputedStyle(el).zIndex, 10) || 0,
   }))
 }
-
-/** Любое окно поверх экрана: подложка, слой v8, просмотр картинки, диалог, раскрытое меню. Пока оно открыто, Esc принадлежит ему, а не экрану под ним. */
-export function overlayOpen(doc: Document = document): boolean {
-  return !!doc.querySelector('.modal-bg.vis, .v8-ov, .lightbox, [role="dialog"][aria-modal="true"], [role="menu"], [aria-haspopup][aria-expanded="true"]')
-}

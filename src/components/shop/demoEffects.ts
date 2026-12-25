@@ -8,7 +8,7 @@
 type Kind = 'kill_effect' | 'streak_banner' | 'swing_trail' | 'aura'
 type Rarity = 'COMMON' | 'UNCOMMON' | 'RARE' | 'EPIC' | 'LEGENDARY'
 
-const PRICE: Record<Rarity, number> = { COMMON: 150, UNCOMMON: 350, RARE: 700, EPIC: 1400, LEGENDARY: 4200 }
+const PRICE: Record<Rarity, number> = { COMMON: 150, UNCOMMON: 350, RARE: 700, EPIC: 1400, LEGENDARY: 2800 }
 const KINDS: Kind[] = ['kill_effect', 'streak_banner', 'swing_trail', 'aura']
 const TITLE: Record<Kind, string> = { kill_effect: 'Убийство', streak_banner: 'Серия', swing_trail: 'След меча', aura: 'Аура' }
 const IN_PLUS: Record<Kind, boolean> = { kill_effect: true, aura: true, streak_banner: false, swing_trail: false }

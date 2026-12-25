@@ -13,7 +13,7 @@
  *   &weekly=parcel|parcel-wait|parcel-done — посылка недели (форма службы сейчас;
  *                      по умолчанию — готова, три вещи на выбор);
  *   &weekly=path|wait|done — недельный путь (пока служба его не отдаёт);
- *   &gift=shards|item|claimed — старый подарок дня (по умолчанию его нет:
+ *   &gift=rubies|shards|item|claimed — старый подарок дня (по умолчанию его нет:
  *                      с 23.09.2026, 21:43 вместо него ежедневный бонус);
  *   &wish=0            — пустой «Хочу»;
  *   &plus=none|plus|diamond — уровень подписки (по умолчанию none): цены, шапка и баннер PLUS.
@@ -32,12 +32,39 @@ import type {
   Workshop,
   XrayOffer,
 } from '../../lib/rubies'
-import { plusOf, tierPct } from '../../lib/rubies'
-import { demoRef as ref, goodsOf, inDemoShop, type DemoCatalogItem } from './demoGoods'
+import { rarityOfPrice } from './rarity'
+import { plusOf, tierPct, type Rarity } from '../../lib/rubies'
+import { variantCode, variantTitles } from '../../lib/variantNames'
 import { FLAGSHIP_SLOTS, FRAGMENTS_NEED, SHARD_CAP, SHARD_DAILY_LIMIT, WORKSHOP_COST, fragmentCap, fragmentOff, fragmentTopUp } from '../daily/chestDrops'
 import { subPrice } from './showcasePrice'
 import type { WeeklyPath, WeeklyReward } from './weekly'
 import type { WishEntry, WishHow, WishList } from './wish'
+
+export interface DemoCatalogItem {
+  id: string
+  name: string
+  slot: string
+  preview?: string
+  priceRubies?: number
+  access?: string
+  staffOnly?: boolean
+  /** Расцветки каталога (v3: каждая — отдельная вещь). */
+  variants?: { name: string; color?: string; emissive?: string; preview?: string }[]
+}
+
+/** Ранги по порядку: ранг расцветки = ранг вещи + сдвиг стиля (зеркало variants.catalog.ts службы). */
+const RANKS: Rarity[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
+const PRISM = /rainbow|prism|galaxy|holo|cosmic|chroma|aurora|void/
+const ELEMENT = /gold|diamond|emerald|amethyst|netherite|obsidian|fire|flame|magma|lava|soul|aether|blood|acid|(^|_)ice($|_)|wither|(^|_)ender|portal|neon|glow|lightning|frost/
+export const variantRank = (base: Rarity, name: string, i: number): Rarity => {
+  if (i === 0) return base
+  const by = PRISM.test(name) ? 2 : ELEMENT.test(name) ? 1 : 0
+  return RANKS[Math.min(RANKS.indexOf('MYTHIC'), Math.max(RANKS.indexOf(base), RANKS.indexOf(base) + by))] || base
+}
+/** Цена ранга v3.1 в рубинах: 150 / 350 / 700 / 1 400 / 2 800 / 5 600; невозможная не продаётся. */
+export const RANK_PRICE: Record<Rarity, number> = { COMMON: 150, UNCOMMON: 350, RARE: 700, EPIC: 1400, LEGENDARY: 2800, MYTHIC: 5600, RELIC: 0 }
+/** Прод ещё на курсе 5 ₽/рубин: цена вещи в демо — × 7/5. */
+export const v3Price = (p: number) => Math.round((p * 7) / 5 / 10) * 10
 
 /** Уровень подписки демо-игрока: `&plus=plus|diamond`, иначе подписки нет. */
 export function demoTier(): ShopTier {
@@ -63,6 +90,16 @@ const hashStr = (t: string) => {
 const dayKey = Math.floor(Date.now() / 86_400_000)
 const dayDiscount = (key: number, code: string) => DAY_DISCOUNT_STEPS[hashStr('day-off:' + key + ':' + code) % DAY_DISCOUNT_STEPS.length]!
 const DAY = 24 * HOUR
+
+/** Демо: вещи, которые показываем мифическими (по цене мифическую не угадать). */
+const MYTHIC_DEMO = new Set<string>()
+const ref = (x: DemoCatalogItem): ItemRef => ({
+  code: x.id,
+  name: x.name,
+  slot: x.slot,
+  rarity: MYTHIC_DEMO.has(x.id) ? 'MYTHIC' : rarityOfPrice(x.priceRubies || 0),
+  preview: x.preview || null,
+})
 
 /** Смена дня — 00:00 МСК = 21:00 UTC. */
 function nextMskMidnight(from = Date.now()): number {
@@ -143,7 +180,7 @@ async function build(catalog: DemoCatalogItem[], wallet: { balance: number }, pa
   // каждая следующая смена — другой набор вещей.
   const resetIn = Number(p.get('reset')) || 0
   const refresh = resetIn > 0 ? now + resetIn * 1000 : nextMskMidnight(now)
-  const shop = catalog.filter((x) => inDemoShop(x) && (x.priceRubies || 0) > 0)
+  const shop = catalog.filter((x) => x.access === 'PURCHASE' && (x.priceRubies || 0) > 0)
   const used = new Set<string>()
   const random = rng(resetIn > 0 ? Math.floor(now / 1000) : Math.floor((refresh - 21 * HOUR) / DAY) * 7919)
   const take = (list: DemoCatalogItem[], test: (x: DemoCatalogItem) => boolean): DemoCatalogItem => {
@@ -152,7 +189,7 @@ async function build(catalog: DemoCatalogItem[], wallet: { balance: number }, pa
     used.add(pick.id)
     return pick
   }
-  const rarity = (x: DemoCatalogItem) => ref(x).rarity
+  const rarity = (x: DemoCatalogItem) => rarityOfPrice(x.priceRubies || 0)
   const top = (x: DemoCatalogItem) => rarity(x) === 'EPIC' || rarity(x) === 'LEGENDARY'
 
   // Вещи «Пути» и мастерской в магазин не попадают: сначала отбираем их.
@@ -173,10 +210,31 @@ async function build(catalog: DemoCatalogItem[], wallet: { balance: number }, pa
 
   // Начатые вещи: фрагменты из сундуков снижают цену (модель v2).
   const frags = new Map<string, number>()
-  /** Карточка витрины: одна расцветка вещи — по дню, со своими кодом, именем, редкостью и ценой каталога. */
+  /**
+   * Карточка витрины (v3.1): вещь-расцветка. У вещи с расцветками демо берёт
+   * одну — по дню, — со своим кодом «КОД~имя», именем, рангом и ценой ранга.
+   */
   const card = (x: DemoCatalogItem, leavesAt: number, discountPct = 0): ShopCard => {
-    const goods = goodsOf(x).filter((g) => g.price > 0)
-    const { item: it, price: base } = goods[goods.length > 1 ? Math.floor(random() * goods.length) : 0] ?? { item: ref(x), price: x.priceRubies || 0 }
+    let it = ref(x)
+    let base = MYTHIC_DEMO.has(x.id) ? RANK_PRICE.MYTHIC : RANK_PRICE[it.rarity] || v3Price(x.priceRubies || 0)
+    const list = (x.variants || []).filter((v) => v && v.name)
+    if (list.length > 1) {
+      const i = Math.floor(random() * list.length)
+      const v = list[i]!
+      const rarity = variantRank(it.rarity, v.name.toLowerCase(), i)
+      const title = variantTitles(x.name, list.map((y) => y.name))[i] || x.name
+      it = {
+        ...it,
+        code: variantCode(x.id, v.name),
+        name: title,
+        rarity,
+        variant: v.name,
+        color: (v.color || '').replace('#', ''),
+        // Своё превью расцветки точнее любой перекраски (как ruby-items.service службы).
+        ...(v.preview ? { preview: v.preview } : i > 0 && list[0]!.color ? { tintFrom: list[0]!.color.replace('#', '') } : {}),
+      }
+      base = RANK_PRICE[rarity] || base
+    }
     const shown = Math.round((base * (100 - discountPct)) / 100 / 10) * 10
     const have = owned.has(it.code) ? 0 : frags.get(x.id) || 0
     const need = FRAGMENTS_NEED[it.rarity]
@@ -195,15 +253,16 @@ async function build(catalog: DemoCatalogItem[], wallet: { balance: number }, pa
   const featured = take(shop, (x) => ['WINGS', 'PET', 'BACK', 'EFFECT'].includes(x.slot) && rarity(x) === 'LEGENDARY')
   const deal = take(shop, (x) => rarity(x) === 'EPIC' && ['HAT', 'FULL_BODY', 'WINGS', 'PET'].includes(x.slot))
   // Восемь вещей: ровная сетка 4 или 8 в ряд (правка владельца 23.09.2026).
-  // Первая — мифическая: на витрине видны все редкости.
   const items = [
-    take(shop, (x) => rarity(x) === 'MYTHIC'),
+    take(shop, top),
     ...Array.from({ length: 7 }, (_, i) => take(shop, (x) => (i < 2 ? rarity(x) === 'RARE' : !top(x)))),
   ]
   const forYou = Array.from({ length: 4 }, () => take(shop, (x) => !owned.has(x.id)))
+  // Шесть редкостей на одной витрине: первая вещь дня — мифическая (демо события).
+  MYTHIC_DEMO.add(items[0]!.id)
   // Фрагменты: начатые вещи витрины — только не флагманы (из сундука их фрагментов не бывает).
   if (p.get('frags') !== '0') {
-    const shares = [0.93, 0.7, 0.87, 0.2]
+    const shares = [0.35, 0.7, 0.5, 0.2]
     ;[...items, deal, ...forYou]
       .filter((x) => !FLAGSHIP_SLOTS.includes(x.slot) && FRAGMENTS_NEED[ref(x).rarity] > 0)
       .slice(0, shares.length)
@@ -276,14 +335,15 @@ async function build(catalog: DemoCatalogItem[], wallet: { balance: number }, pa
   }))
   const points = achievements.filter((a) => a.done).reduce((n, a) => n + a.points, 0)
 
-  // #509: подарок дня только осколками или вещью (economy-plan.ts / GIFT_RUBIES_MAX = 0).
+  // Подарок дня меняется каждый день: рубины, осколки, вещь — по кругу.
   const dayIndex = Math.floor((refresh - 21 * HOUR) / DAY)
   const giftParam = p.get('gift')
-  const giftKind = giftParam === 'item' || (giftParam === 'claimed' && dayIndex % 7 === 0) ? 'ITEM' : 'SHARDS'
+  const giftKind: ShopGift['kind'] =
+    giftParam === 'rubies' ? 'RUBIES' : giftParam === 'shards' ? 'SHARDS' : giftParam === 'item' ? 'ITEM' : (['RUBIES', 'SHARDS', 'ITEM'] as const)[dayIndex % 3]!
   const giftItem = take(shop, (x) => rarity(x) === 'COMMON' && !owned.has(x.id))
   const gift: ShopGift | null = !giftParam ? null : {
     kind: giftKind,
-    amount: giftKind === 'SHARDS' ? 15 : undefined,
+    amount: giftKind === 'RUBIES' ? 12 : giftKind === 'SHARDS' ? 15 : undefined,
     item: giftKind === 'ITEM' ? ref(giftItem) : undefined,
     claimed: giftParam === 'claimed',
     refreshAt: new Date(refresh).toISOString(),
@@ -353,9 +413,7 @@ async function build(catalog: DemoCatalogItem[], wallet: { balance: number }, pa
       today: { earned: 60, limit: SHARD_DAILY_LIMIT, resetsAt: new Date(refresh).toISOString() },
       fragments: [...frags.entries()]
         .map(([id, have]) => ({ item: refs.get(id)!, have, need: FRAGMENTS_NEED[refs.get(id)!.rarity], topUp: fragmentTopUp(refs.get(id)!.rarity, have) }))
-        .filter((f) => f.item && f.need)
-        .filter((f) => p.get('rise') !== '1' || !RISE.some(([code]) => code === f.item.code))
-        .concat(p.get('rise') === '1' ? demoRise(catalog) : []),
+        .filter((f) => f.item && f.need),
       workshop: {
         items: workshopItems.map((x) => ({
           item: ref(x),
@@ -384,19 +442,6 @@ async function build(catalog: DemoCatalogItem[], wallet: { balance: number }, pa
  * Недельный путь: задания → звёзды → вещь недели. По умолчанию — 8 из 10:
  * видна кнопка «Докупить 2», ступень 3 забрана, ступень 6 ждёт «Забрать».
  */
-/** ?rise=1 — докупка подорожает через три дня: числа для показа (крайний случай — плащ медного голема). */
-const RISE: [code: string, have: number, need: number, now: number, next: number][] = [
-  ['COPPER_AGE_CAPE', 175, 200, 1130, 2250],
-  ['SKUNK_TAIL', 60, 70, 200, 400],
-  ['MILLIDA_LUNAR_DRAGON_CLOAK', 100, 120, 700, 1050],
-  ['EARMUFFS', 14, 15, 10, 40],
-]
-const demoRise = (catalog: DemoCatalogItem[]) =>
-  RISE.flatMap(([code, have, need, topUp, topUpNext]) => {
-    const it = catalog.find((x) => x.id === code)
-    return it ? [{ item: ref(it), have, need, topUp, topUpNext, topUpNextAt: new Date(nextMskMidnight() + 2 * DAY).toISOString() }] : []
-  })
-
 const WEEKLY_NEED = 10
 const WEEKLY_STAR_PRICE = 100
 function weeklyPath(mode: string | null, prize: ItemRef, prizePrice: number, resetsAt: string): WeeklyPath {
@@ -710,6 +755,16 @@ export function demoEconomy(deps: {
     return { rubies: n, kopecks: n * 20, balance: deps.wallet.balance }
   }
 
+  /** Подарок новичку: половина фрагментов нимба из живого каталога, остаток докупается. */
+  const welcomeClaim = async () => {
+    const s = await get()
+    const found = s.refs.get('ANGEL_HALO') || null
+    if (!found) return { item: null, claimed: false, granted: false, equipped: false, fragments: null }
+    const item = { ...found, rarity: 'UNCOMMON' as const }
+    const fragments = addDemoFragments(s, item)
+    return { item, claimed: true, granted: fragments.amount > 0, equipped: false, fragments }
+  }
+
   return {
     shop,
     buy,
@@ -723,6 +778,7 @@ export function demoEconomy(deps: {
     completeFragments,
     weeklyClaim,
     weeklyBoost,
+    welcomeClaim,
     workshop: async () => clone((await get()).workshop),
     weekly: async () => {
       const s = await get()

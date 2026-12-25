@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ChestTier } from '../../lib/rubies'
 import { ChestArt } from './ChestArt'
-import type { Theme } from './chestThemes'
 import { Chest3D } from './Chest3D'
 import { gpuLite } from '../../lib/gpuLite'
 import { useScreenSettled } from '../../lib/screenSettle'
@@ -12,7 +11,7 @@ import { onShelfHold, shelfYields } from './chestShelf'
  * How many 3D chests are live at once; the rest are a flat drawing. Every live chest copies its
  * frame out of the shared WebGL canvas on every frame, which holds the main thread on a slow core.
  */
-const MAX_LIVE = 8
+const MAX_LIVE = 4
 const live = new Set<symbol>()
 const waiting = new Set<() => void>()
 
@@ -33,7 +32,6 @@ export function ChestLive({
   tier = 'COMMON',
   look = 'model',
   tint,
-  theme,
   inScene = false,
 }: {
   ready: boolean
@@ -43,8 +41,6 @@ export function ChestLive({
   look?: ChestLook
   /** Свой цвет модели сундука (ящики магазина). */
   tint?: string
-  /** Свой сундук ящика (chestSkins); tint тогда красит только свет. */
-  theme?: Theme
   /** Part of the reveal scene itself, not of the shelf behind it: stays 3D during a reveal. */
   inScene?: boolean
 }) {
@@ -90,9 +86,9 @@ export function ChestLive({
   return (
     <span ref={box} className="cl" style={{ '--cl-size': size + 'px', '--cl-k': k + 'px' } as CSSProperties} aria-hidden="true">
       {on ? (
-        <Chest3D className="cl-3d" tier={tier} mode={ready || opening ? 'ready' : 'closed'} flatSize={size} look={look} tint={tint} theme={theme} />
+        <Chest3D className="cl-3d" tier={tier} mode={ready || opening ? 'ready' : 'closed'} flatSize={size} look={look} tint={tint} />
       ) : (
-        <ChestArt ready={ready} opening={opening} tier={tier} tint={tint} theme={theme} size={size} />
+        <ChestArt ready={ready} opening={opening} tier={tier} tint={tint} size={size} />
       )}
     </span>
   )

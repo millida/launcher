@@ -1,6 +1,6 @@
-import { RARITY_PALETTE } from './rarityPalette'
 import { api } from './api'
 import type { Quote } from './money'
+import { t } from '../i18n'
 
 /**
  * Семь рангов (модель предметов v3, 24.09.2026). Ранг — у расцветки: базовая
@@ -220,8 +220,6 @@ export interface PendingChest {
   day?: number
   /** `newyear` — «Новогодний сундучок»: пул хранится в самом сундуке, открытый в январе даёт зимние фрагменты. */
   theme?: string
-  /** Купленный и ещё не открытый ящик магазина (id ящика). Нет поля — это сундук пропуска, награды или за игру. Служба пока не шлёт. */
-  caseId?: string
 }
 
 export interface OpenedChest {
@@ -324,7 +322,6 @@ export interface RubyPack {
 /** Что даёт строка сезона целиком. */
 export interface SeasonRow {
   rubies: number
-  shards?: number
   chests: Partial<Record<ChestTier, number>>
 }
 
@@ -350,8 +347,6 @@ export interface Rules {
       hits?: number
       items?: number
       shards?: { min: number; max: number }
-      /** Горсть рубинов с шансом `pct`, %; null — в этом сундуке её нет. */
-      rubies?: { pct?: number; min: number; max: number } | null
       /** Шанс целой вещи, %: без оплаты и у платящего (26.09.2026). Старая служба не шлёт. */
       wholePct?: number
       wholePayerPct?: number
@@ -366,9 +361,7 @@ export interface Rules {
     fragments?: { need: Partial<Record<Rarity, number>>; drop: Partial<Record<Rarity, [number, number]>> }
   }
   /** Итоги текущего сезона и следующий до его начала: видно и тем, кто не вошёл. Старая служба не шлёт. */
-  /** `diamond` — итоги сезона для DIAMOND (владелец 24.12.2026: рубинов больше, чем в PLUS). Старая служба не шлёт. */
-  /** `track` — клетки сезона: из них берутся осколки, в итогах строки их служба не шлёт. */
-  season?: { cells: number; free: SeasonRow; plus: SeasonRow; diamond?: SeasonRow; next?: NextSeason | null; track?: { free?: { kind: string; amount?: number }[]; plus?: { kind: string; amount?: number }[] }[] }
+  season?: { cells: number; free: SeasonRow; plus: SeasonRow; next?: NextSeason | null }
   packs: {
     /** Модель v3: 7 рубинов за 1 ₽. Старая служба не шлёт. */
     rubiesPerRuble?: number
@@ -381,8 +374,6 @@ export interface Rules {
       rubiesMin: number
       rubiesMax: number
       sameAs: RubyPack
-      /** Сроки и цены подписки. Старая служба не шлёт. */
-      terms?: { tier: 'PLUS' | 'DIAMOND'; months: number; priceKopecks: number; discountPct?: number; available?: boolean }[]
     }
   }
 }
@@ -422,13 +413,13 @@ export interface ProgressItem {
 }
 
 export const RARITY_NAMES: Record<Rarity, string> = {
-  get COMMON() { return RARITY_PALETTE.COMMON.name() },
-  get UNCOMMON() { return RARITY_PALETTE.UNCOMMON.name() },
-  get RARE() { return RARITY_PALETTE.RARE.name() },
-  get EPIC() { return RARITY_PALETTE.EPIC.name() },
-  get LEGENDARY() { return RARITY_PALETTE.LEGENDARY.name() },
-  get MYTHIC() { return RARITY_PALETTE.MYTHIC.name() },
-  get RELIC() { return RARITY_PALETTE.RELIC.name() },
+  get COMMON() { return t('Обычная') },
+  get UNCOMMON() { return t('Необычная') },
+  get RARE() { return t('Редкая') },
+  get EPIC() { return t('Эпическая') },
+  get LEGENDARY() { return t('Легендарная') },
+  get MYTHIC() { return t('Мифическая') },
+  get RELIC() { return t('Невозможная') },
 }
 
 export const loadRules = () => api<Rules>('/rubies/rules')
@@ -579,8 +570,6 @@ export interface ShopCard {
   fragments?: { have: number; need: number; off: number }
   /** Цена с PLUS: служба шлёт её только тем, у кого подписки нет. */
   plusPrice?: number
-  /** Вещь вышла за последние 14 дней (по releasedAt каталога): бейдж «Новое». */
-  fresh?: boolean
 }
 
 export type ShopSource = 'day' | 'deal' | 'featured' | 'forYou' | 'night' | 'bundle' | 'wardrobe'
@@ -685,8 +674,6 @@ export interface ShopDay {
   /** Уровень подписки (магазин v2, 06.10.2026) и её скидка на всё за рубины. */
   plusTier?: ShopTier
   plusPct?: number
-  /** Группы опытов по ключу; опыт не идёт — ключа нет. */
-  experiments?: Record<string, string>
 }
 
 /** Уровень подписки: нет / PLUS / Diamond. */
@@ -704,9 +691,6 @@ export interface FragmentProgress {
   have: number
   need: number
   topUp?: number
-  /** Докупка подорожает: цена потом и когда (ISO, полночь МСК). Служба шлёт за три дня и только у вещей, чья цена изменится. */
-  topUpNext?: number
-  topUpNextAt?: string
   /** false — докупить нельзя (финальные вещи сезона). Старая служба поля не шлёт: можно. */
   buyable?: boolean
 }
@@ -788,9 +772,7 @@ export interface PlusOffer {
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
 
 /** Магазин дня. Тот же адрес, что у старой витрины, но новая форма ответа. */
-/** Опыты магазина, которые этот лаунчер умеет показать: группу назначает служба. */
-const SHOP_EXPERIMENTS = 'gap_buy,shelves_v2'
-export const loadShopDay = () => api<ShopDay>('/rubies/shop?exp=' + SHOP_EXPERIMENTS)
+export const loadShopDay = () => api<ShopDay>('/rubies/shop')
 /**
  * `expect` — цена, которую видел игрок (как у `buySet`): служба, что его знает,
  * откажет при расхождении вместо того, чтобы молча списать другую сумму
@@ -882,9 +864,8 @@ export interface PackQuest {
 }
 export interface TelegramReward {
   available: boolean
-  /** Рубинов за подписку больше нет (с 18.12.2026): всегда 0, награда - вещь `item`. */
   amount: number
-  /** Вещь-награда; нет в ответе службы, пока она не отдаёт картинку. */
+  /** Награда-вещь вместо рубинов (с PR #509 amount = 0). Старая служба не шлёт. */
   item?: ItemRef | null
   claimed: boolean
   linked: boolean
@@ -900,8 +881,8 @@ export const claimTelegramReward = () =>
 /** Задание «Вступи в Discord Millida» (11.10.2026): пара к подписке на Telegram. */
 export interface DiscordReward {
   available: boolean
-  /** Всегда 0: награда за вступление - вещь `item`. */
   amount: number
+  /** Награда-вещь вместо рубинов (с PR #509 amount = 0). Старая служба не шлёт. */
   item?: ItemRef | null
   claimed: boolean
   linked: boolean
@@ -923,16 +904,16 @@ export const claimPackQuest = (code: string) =>
   )
 
 /**
- * Подарок новичку: вещь целиком («Ангельский нимб»), игрок забирает её сам в магазине
- * (state/welcomeGift). Служба надевает её, если место свободно; повтор ничего не выдаёт.
+ * Подарок новичку (26.09.2026): половина фрагментов нимба, остаток докупается
+ * за рубины. Повтор ничего не выдаёт. Старая служба ручки не знает — экран без подарка.
  */
 export interface WelcomeGift {
   item: ItemRef | null
   claimed: boolean
   granted?: boolean
   equipped?: boolean
+  fragments?: FragmentProgress | null
 }
-export const loadWelcome = () => api<WelcomeGift>('/rubies/welcome')
 export const claimWelcome = () => api<WelcomeGift>('/rubies/welcome/claim', { method: 'POST' })
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -998,11 +979,8 @@ export interface CaseView {
   /** Открытий до гарантии (1 — следующее). */
   /** Сезонный ящик (новогодний — до 10.01): до какого времени продаётся. */
   endsAt?: string
-  /** 0 — полосы гарантии нет (ящики за рубины с 18.12.2026); лаунчер её не рисует. */
   pityLeft: number
   pity: number
-  /** Первый платный ящик игрока: `odds` уже показаны для гарантированного открытия (эпическая и выше). */
-  firstPaid?: boolean
   /** С какой редкости гарантия: эпическая у обычных, легендарная у мифического. */
   pityFrom: Rarity
   /** Сколько вещей темы ещё нет / всего. */
@@ -1010,8 +988,6 @@ export interface CaseView {
   total: number
   /** Три самые дорогие вещи ящика. */
   cover: ItemRef[]
-  /** Тема ящика: по слоту (крылья, питомцы…) или коллекция (вещи одного стиля из разных слотов). Старая служба не шлёт. */
-  type?: 'slot' | 'collection'
   /** Шанс «вместо вещи — утешительный приз» сейчас, %: 0 на гарантии, 100 когда вещей не осталось. Старая служба не шлёт. */
   missPct?: number
   /** Промах всё равно приносит дешёвую вещь. */
@@ -1065,8 +1041,8 @@ export interface CaseReward {
   kind: 'item' | 'cheap' | 'rubies' | 'shards' | 'fragments'
   item?: ItemRef
   amount?: number
-  /** Фрагменты: сколько собрано из скольких; done — этим открытием вещь собрана целиком. */
-  frag?: { have: number; need: number; done?: boolean }
+  /** Фрагменты: сколько собрано из скольких. */
+  frag?: { have: number; need: number }
   /** Вещь уже была — пришла осколками/рубинами. */
   dup?: boolean
   rarityName?: string
@@ -1109,11 +1085,6 @@ export interface CaseOpenView {
   top: boolean
 }
 
-/** Сундук, купленный в игре (`later` у cases/open): итог тот же, что вернуло само открытие. Ничего не списывает, повторять можно. */
-export const loadBoughtCase = (requestId: string) => api<CaseOpened>('/rubies/bought-cases/' + encodeURIComponent(requestId))
-/** Показали: сундук уходит из списка ждущих, а вещи в игре перестают быть спрятанными. */
-export const seenBoughtCase = (requestId: string) => api<unknown>('/rubies/bought-cases/' + encodeURIComponent(requestId) + '/seen', post({}))
-
 export const loadSets = () => api<{ sets: SetView[]; refreshAt: string; plusTier?: ShopTier }>('/rubies/sets')
 /** `expect` — цена, которую видел игрок: изменилась — служба откажет, и магазин обновится. */
 export const buySet = (setId: string, colorway: string, expect: number) =>
@@ -1123,30 +1094,12 @@ export const loadCaseContents = (id: string) => api<CaseContents>('/rubies/cases
 /**
  * `requestId` — новый на каждое открытие: повтор запроса не спишет рубины дважды.
  * `count: 10` — десять ящиков одним списанием; `free` — бесплатный первый ящик.
- * `expectedPrice` — цена, которую видел игрок: изменилась — служба ответит 409 PRICE_CHANGED с новой ценой и ничего не спишет.
  */
-export const openCase = (caseId: string, requestId: string, opt: { count?: 1 | 10; free?: boolean; expectedPrice?: number } = {}) =>
+export const openCase = (caseId: string, requestId: string, opt: { count?: 1 | 10; free?: boolean } = {}) =>
   api<CaseOpened>(
     '/rubies/cases/open',
-    post({
-      caseId,
-      requestId,
-      ...(opt.count === 10 ? { count: 10 } : {}),
-      ...(opt.free ? { free: true } : {}),
-      ...(typeof opt.expectedPrice === 'number' ? { expectedPrice: opt.expectedPrice } : {}),
-    }),
+    post({ caseId, requestId, ...(opt.count === 10 ? { count: 10 } : {}), ...(opt.free ? { free: true } : {}) }),
   )
-/**
- * Служба отказала в открытии ящика, потому что цена изменилась (409 PRICE_CHANGED), и ничего не списала.
- * Через ядро лаунчера код не доезжает (приходит строка «http 409: Цена изменилась: N»), в браузере он есть у ошибки.
- * null - это другой отказ; price null - новой цены не прочитать.
- */
-export function movedCasePrice(e: unknown): { price: number | null } | null {
-  const x = e as { code?: string; price?: number; message?: string } | null
-  if (x && x.code === 'PRICE_CHANGED') return { price: typeof x.price === 'number' ? x.price : null }
-  const m = /^(?:Error: )?http 409: Цена изменилась: (\d{1,9})/.exec(String(x && x.message ? x.message : e ?? ''))
-  return m ? { price: Number(m[1]) } : null
-}
 /** Ящики ответа по одному: из `opens`, иначе один ящик из старых плоских полей. */
 export function opensOf(res: CaseOpened): CaseOpenView[] {
   if (res.opens && res.opens.length) return res.opens

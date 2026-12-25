@@ -77,13 +77,6 @@ export function remoteApiAllowed(path: string, method: string): boolean {
   return API_ALLOW.some((re) => re.test(path))
 }
 
-const CATALOG_PACK = /^(?:\/[a-z]{2}(?:-[A-Za-z]{2})?)?\/modpacks\/([\w.-]+)\/?$/
-
-/** The slug of a catalog build in a site path, or null when the path is something else. */
-export function packSlugOf(path: string): string | null {
-  return CATALOG_PACK.exec(path.split(/[?#]/)[0]!)?.[1] ?? null
-}
-
 export function sitePath(path: string): string | null {
   if (!path.startsWith('/') || path.startsWith('//')) return null
   return REMOTE_UI_SITE + path

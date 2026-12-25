@@ -1,5 +1,6 @@
-import { Overlay } from './v8/Overlay'
+import { ModalX } from './ModalX'
 import { Icon } from './Icon'
+import { backdropClose } from '../lib/dismiss'
 import { useT } from '../i18n'
 import {
   VISUALS_PRESETS,
@@ -44,8 +45,9 @@ export function VisualsPicker() {
   const to = offer ? switchVersionFor(offer, target.mc) : null
 
   return (
-    <Overlay center size={offer ? 600 : 840} backdrop label={t('Визуалы под')} onClose={closeVisualsPicker}>
-      <div className={'vp' + (offer ? ' is-offer' : '')} data-section="visuals">
+    <div className="modal-bg open vis" {...backdropClose(closeVisualsPicker)}>
+      <div className={'modal vp' + (offer ? ' is-offer' : '')} role="dialog" aria-label={t('Визуалы под')} data-section="visuals">
+        <ModalX onClick={closeVisualsPicker} esc track="visuals_close" />
         {offer ? (
           <div className="vp-offer">
             <span className={'vp-tile vp-mini vp-' + offer} aria-hidden="true">
@@ -127,6 +129,6 @@ export function VisualsPicker() {
           </>
         )}
       </div>
-    </Overlay>
+    </div>
   )
 }

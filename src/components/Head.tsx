@@ -1,5 +1,5 @@
-import { useState, type CSSProperties } from 'react'
-import { headNick, steveFace, useHead } from '../lib/heads'
+import type { CSSProperties } from 'react'
+import { headNick, useHead } from '../lib/heads'
 
 export function Head({
   nick,
@@ -23,13 +23,10 @@ export function Head({
   id?: string
 }) {
   const url = useHead(headNick(nick, kind), size, src || null)
-  // Картинка есть по адресу, но не открылась (своя аватарка, сбой службы голов): лицо Стива, а не пустой квадрат.
-  const [bad, setBad] = useState('')
   return (
     <img
       id={id}
-      src={bad === url ? steveFace() : url}
-      onError={() => setBad(url)}
+      src={url}
       alt={alt}
       title={title}
       className={className}

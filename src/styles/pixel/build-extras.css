@@ -97,4 +97,3 @@
 .bx-snap-t b { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 13px; }
 .bx-snap-t small { font-size: 11.5px; color: var(--m-fg-subtle); font-variant-numeric: tabular-nums; }
 .bx-upd-snap { margin: 12px 0 0; }
-.icon-nudge-acts .btn.icon-only{width:32px;padding:0;justify-content:center}

@@ -1,28 +1,35 @@
+import { ModalX } from '../components/ModalX'
+import { useEffect } from 'react'
 import { Icon } from '../components/Icon'
-import { SkinBody } from '../components/SkinBody'
-import { skinUrl } from '../components/friends/StageFriend'
-import { versionScene } from '../lib/sceneArt'
-import { StagePage } from '../stage/StagePage'
+import { Head } from '../components/Head'
 import { accKindLabel } from '../lib/format'
-import { getMillidaAccount, hasLicenseSession, isMillidaKind, msTokenExpired, needsMillidaExit, useAccounts } from '../state/accounts'
+import { getMillidaAccount, hasLicenseSession, isMillidaKind, msTokenExpired, useAccounts } from '../state/accounts'
 import type { Account } from '../state/accounts'
-import { hasMillidaSession } from '../lib/secure'
 import { refreshMsAccounts, startMsLogin } from '../state/msLogin'
 import { closeModal, openModal, showToast, useUi } from '../state/ui'
 import { uiConfirm } from '../state/confirm'
-import { openOwnProfile } from '../state/profileView'
 import { signOut } from '../lib/session'
+import { backdropClose } from '../lib/dismiss'
 import { useT } from '../i18n'
-import './account-stage.css'
+import '../styles/pixel/versions.css'
 
 /**
- * «Кто играет?»: игроки во весь рост в ряд, нажал — играешь за него. Добавить — последней плиткой, выйти — под плиткой.
- * Открывается из меню аккаунта в шапке.
+ * Менеджер аккаунтов (как в Lunar): список Microsoft и офлайн-ников, переключить,
+ * добавить, убрать. Открывается из меню аккаунта в шапке.
  */
 export function AccountManagerModal() {
   const t = useT()
   const modal = useUi((s) => s.modals.amModal)
   const { list, active, setActive, remove } = useAccounts()
+
+  useEffect(() => {
+    if (!modal.open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal('amModal')
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [modal.open])
 
   if (!modal.open) return null
   const close = () => closeModal('amModal')
@@ -32,7 +39,6 @@ export function AccountManagerModal() {
     setActive(a.id)
     if (!lost(a)) {
       showToast(t('Активный аккаунт: {nick}', { nick: a.nick }))
-      close()
       return
     }
     showToast(t('Проверяем лицензию Microsoft…'))
@@ -57,81 +63,50 @@ export function AccountManagerModal() {
     }
   }
 
-  // Сессия Millida жива, а строки аккаунта в списке нет: без этой кнопки из неё было не выйти.
-  const stray = needsMillidaExit(list, hasMillidaSession())
-  const leave = async () => {
-    if (!(await uiConfirm(t('Выйти из аккаунта «{nick}»?', { nick: 'Millida' }), { confirmLabel: t('Выйти') }))) return
-    if (!needsMillidaExit(useAccounts.getState().list, hasMillidaSession())) return
-    close()
-    signOut()
-  }
-
   return (
-    <StagePage
-      scene={versionScene('26.1.2')}
-      title={t('Кто играет?')}
-      label={t('Аккаунты')}
-      onClose={close}
-      section="accounts"
-      acts={
-        <>
-          {stray ? (
-            <button type="button" className="btn lg secondary" onClick={() => void leave()}>
-              <Icon id="i-logout" flat /> {t('Выйти из аккаунта {name}', { name: 'Millida' })}
-            </button>
-          ) : null}
-          {getMillidaAccount() ? (
-            <button
-              type="button"
-              className="btn lg secondary"
-              data-track="account_profile"
-              onClick={() => {
-                close()
-                openOwnProfile()
-              }}
-            >
-              <Icon id="i-user" flat /> {t('Профиль')}
-            </button>
-          ) : null}
-        </>
-      }
-    >
-      <div className="am-row">
-        {list.map((a) => (
-          <div key={a.id} className={'am-cell' + (a.id === active ? ' on' : '')}>
-            <button type="button" className="am-acc" data-tile data-sound="nav" data-track="account_pick" data-autofocus={a.id === active ? '' : undefined} aria-pressed={a.id === active} onClick={() => choose(a)}>
-              <span className="am-fig">
-                <SkinBody url={skinUrl(a.nick)} height={230} yaw={-0.35} />
-              </span>
-              <b>{a.nick}</b>
-              <small className={lost(a) ? 'bad' : undefined}>{lost(a) ? t('Войти заново') : accKindLabel(a.kind)}</small>
-              {a.id === active ? (
-                <span className="am-on" aria-hidden="true">
-                  <Icon id="i-check" />
-                </span>
-              ) : null}
-            </button>
-            <button type="button" className="btn sm ghost" aria-label={t('Выйти из аккаунта') + ' ' + a.nick} onClick={() => void drop(a)}>
-              <Icon id="i-logout" /> {t('Выйти')}
-            </button>
-          </div>
-        ))}
-        <div className="am-cell">
+    <div className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')} id="amModal" {...backdropClose(close)}>
+      <div className="modal mw-sm vz-am">
+        <ModalX onClick={close} />
+        <h3>{t('Аккаунты')}</h3>
+        <div className="vz-am-list">
+          {list.length ? (
+            list.map((a) => (
+              <div key={a.id} className={'vz-am-row' + (a.id === active ? ' on' : '')}>
+                <button type="button" className="vz-am-pick" onClick={() => choose(a)} aria-pressed={a.id === active}>
+                  <Head nick={a.nick} kind={a.kind} src={a.avatar} size={40} style={{ flex: 'none', objectFit: 'cover' }} />
+                  <span className="vz-am-name">
+                    <b>{a.nick}</b>
+                    <span>{lost(a) ? t('Войти заново') : accKindLabel(a.kind)}</span>
+                  </span>
+                  {a.id === active ? <Icon id="i-check" style={{ color: 'var(--m-accent)', flex: 'none' }} /> : null}
+                </button>
+                <button type="button" className="btn sm ghost vz-am-del" aria-label={t('Выйти из аккаунта')} onClick={() => void drop(a)}>
+                  <Icon id="i-trash" />
+                </button>
+              </div>
+            ))
+          ) : (
+            <div className="vz-am-empty">{t('Пока нет аккаунтов')}</div>
+          )}
+        </div>
+        <div className="vz-am-acts">
+          <button type="button" className="btn md ghost" onClick={close}>
+            {t('Закрыть')}
+          </button>
           <button
             type="button"
-            className="am-acc am-add"
-            data-tile
+            className="btn md primary"
             data-sound="open"
-            data-track="account_add_open"
-            onClick={() => openModal('accModal')}
+            onClick={() => {
+              close()
+              openModal('accModal')
+            }}
           >
-            <span className="am-fig">
-              <Icon id="i-plus" />
-            </span>
-            <b>{t('Добавить')}</b>
+            <Icon id="i-plus" />
+            {t('Добавить')}
           </button>
         </div>
       </div>
-    </StagePage>
+    </div>
   )
 }

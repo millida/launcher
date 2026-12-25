@@ -22,7 +22,6 @@ import { readCosmeticMesh, readLocators } from './cosmeticGeometry'
 import { anchorShift, buildRig, type CosmeticAnchor } from './cosmeticPlacement'
 import { poseJoint } from './cosmeticModel'
 import { PARTICLE_WARM_SECONDS } from './cosmeticParticleData'
-import { Fade, setLeaver } from './cosmeticFade'
 import { LightMap, haloTexture, lightMaterial, type Rgb } from './cosmeticGlow'
 
 export interface ParticlePack {
@@ -58,34 +57,16 @@ const HALO_POWER = 0.34
 const HALO_FULL = 0.16
 const HALO_NONE = 0.9
 /** Effects drawn with plain transparency that are fire all the same. */
-const HOT = /magma|blaze|ember|demonic|storm_|star_|nova/
+const HOT = /magma|blaze|ember|demonic/
 const COLD = /smoke|dust|ash/
 /** The light an effect throws on the figure and on the floor in a showcase. */
-const LAMP_POWER = 18
+const LAMP_POWER = 2.6
 const LAMP_REACH = 64
 const LAMP_EASE = 5
-/** Where the lamp stands, in blocks from the feet. */
-const LAMP_CHEST = 0.9
-const LAMP_LOW = 0.15
-const LAMP_TOP = 2.2
-const LAMP_SIDE = 0.8
-const LAMP_FRONT = 1.15
 const FLOOR_RADIUS = 1.35
 const FLOOR_POWER = 0.5
 
-let dice: () => number = Math.random
-const roll = () => dice()
-
-/** Repeatable dice: the same still frame of an effect every time it is taken. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+const roll = () => Math.random()
 const DEG = Math.PI / 180
 
 function num(value: unknown, fallback = 0): Num {
@@ -731,8 +712,6 @@ class Batch {
   /** Light of this batch in the last drawn frame: the sum of colours and its weight. */
   readonly shed: Rgb = [0, 0, 0]
   weight = 0
-  /** Where that light stands: the sum of places by weight. */
-  readonly center = new Vector3()
   private capacity = 0
   private geometry = new BufferGeometry()
 
@@ -771,7 +750,7 @@ class Batch {
     this.mesh.geometry = geometry
   }
 
-  fill(emitters: Emitter[], right: Vector3, up: Vector3, back: Vector3, level = 1): void {
+  fill(emitters: Emitter[], right: Vector3, up: Vector3, back: Vector3): void {
     let total = 0
     for (const emitter of emitters) if (emitter.def === this.def) total += emitter.particles.length
     this.grow(total)
@@ -792,7 +771,6 @@ class Batch {
     const light: Rgb = [1, 1, 1]
     this.shed.fill(0)
     this.weight = 0
-    this.center.set(0, 0, 0)
     halo?.begin(total)
     for (const emitter of emitters) {
       if (emitter.def !== def) continue
@@ -835,7 +813,6 @@ class Batch {
         t[q + 6] = u0
         t[q + 7] = 1 - v0
         tintAt(def.tint, ctx, rgba)
-        rgba[3] *= level
         const k = n * 16
         for (let corner = 0; corner < 4; corner += 1) c.set(rgba, k + corner * 4)
         n += 1
@@ -850,7 +827,6 @@ class Batch {
           this.shed[i] = (this.shed[i] as number) + (light[i] as number) * share
         }
         this.weight += share
-        this.center.addScaledVector(center, share)
         if (near > 0) halo.put(center, size * HALO_REACH + HALO_PAD, light, Math.min(1, Math.sqrt(bright)) * def.glow * near * HALO_POWER, right, up)
       }
     }
@@ -875,15 +851,13 @@ class Lamp {
   private readonly color: Rgb = [1, 1, 1]
   private power = 0
   private readonly at = new Vector3(0, 0.02, 0)
-  private readonly spot = new Vector3(0, LAMP_CHEST, LAMP_FRONT)
-  private readonly mid = new Vector3()
   private readonly right = new Vector3(1, 0, 0)
   private readonly ahead = new Vector3(0, 0, -1)
 
   constructor(home: Group) {
     const spot = haloTexture()
     this.floor = spot ? new Halo(spot) : null
-    this.light.position.copy(this.spot)
+    this.light.position.set(0, 0.9, 1.15)
     home.add(this.light)
     if (this.floor) home.add(this.floor.mesh)
   }
@@ -891,11 +865,9 @@ class Lamp {
   /** Eases to the light of the frame, so single particles do not make it flicker; a negative step jumps to it. */
   follow(batches: readonly Batch[], dt: number): void {
     let weight = 0
-    this.mid.set(0, 0, 0)
     const sum: Rgb = [0, 0, 0]
     for (const batch of batches) {
       weight += batch.weight
-      this.mid.add(batch.center)
       for (let i = 0; i < 3; i += 1) sum[i] = (sum[i] as number) + (batch.shed[i] as number)
     }
     const k = dt < 0 ? 1 : 1 - Math.exp(-dt * LAMP_EASE)
@@ -904,13 +876,6 @@ class Lamp {
     this.power += (Math.min(1, Math.sqrt(weight)) - this.power) * k
     this.light.color.setRGB(this.color[0], this.color[1], this.color[2])
     this.light.intensity = this.power * LAMP_POWER
-    // The lamp stands where the effect burns: a fire at the feet lights the legs from below, a cloud lights the head from above.
-    if (weight > 1e-4) {
-      const y = Math.min(LAMP_TOP, Math.max(LAMP_LOW, this.mid.y / weight))
-      const x = Math.min(LAMP_SIDE, Math.max(-LAMP_SIDE, this.mid.x / weight))
-      this.spot.set(x, y, LAMP_FRONT)
-      this.light.position.lerp(this.spot, k)
-    }
     if (!this.floor) return
     this.floor.begin(1)
     this.floor.put(this.at, FLOOR_RADIUS, this.color, this.power * FLOOR_POWER, this.right, this.ahead)
@@ -1014,8 +979,6 @@ export interface ParticleOptions {
   lit?: boolean
   /** Seconds the effect has already run when it is first seen. */
   warm?: number
-  /** A still frame rolls the same dice every time; without it each shot is a new one. */
-  seed?: number
 }
 
 export class ParticleShow {
@@ -1040,9 +1003,6 @@ export class ParticleShow {
   private last = 0
   private warm: number
   private readonly frozen: boolean
-  private readonly fade: Fade | null
-  private seen = 1
-  private readonly dice: (() => number) | null
   private readonly lights = new LightMap()
   private readonly lamp: Lamp | null = null
   private lampAt = -1
@@ -1058,8 +1018,6 @@ export class ParticleShow {
     options: ParticleOptions = {},
   ) {
     this.frozen = options.still === true
-    this.fade = this.frozen ? null : new Fade()
-    this.dice = options.seed === undefined ? null : seeded(options.seed)
     this.warm = this.frozen ? 0 : (options.warm ?? 1)
     for (const [id, raw] of Object.entries(pack.effects)) {
       const def = readDef(id, raw)
@@ -1095,14 +1053,6 @@ export class ParticleShow {
     }
     if (options.lit && this.batches.some((batch) => batch.halo)) this.lamp = new Lamp(this.entity)
     this.pieces.push({ anchor: 'root', object: this.entity })
-    const fade = this.fade
-    if (fade)
-      setLeaver(this.entity, (gone) =>
-        fade.leave(() => {
-          gone()
-          this.free()
-        }),
-      )
   }
 
   private buildRig(geometry: unknown): void {
@@ -1148,17 +1098,11 @@ export class ParticleShow {
   }
 
   advance(seconds: number): void {
-    const before = dice
-    if (this.dice) dice = this.dice
-    try {
-      let left = seconds
-      while (left > 1e-6) {
-        const dt = Math.min(WARM_STEP, left)
-        this.step(dt)
-        left -= dt
-      }
-    } finally {
-      dice = before
+    let left = seconds
+    while (left > 1e-6) {
+      const dt = Math.min(WARM_STEP, left)
+      this.step(dt)
+      left -= dt
     }
   }
 
@@ -1194,7 +1138,7 @@ export class ParticleShow {
     this.right.set(1, 0, 0).applyQuaternion(turn)
     this.up.set(0, 1, 0).applyQuaternion(turn)
     this.back.set(0, 0, 1).applyQuaternion(turn)
-    batch.fill(this.emitters, this.right, this.up, this.back, batch === this.batches[0] ? (this.seen = this.fade?.level() ?? 1) : this.seen)
+    batch.fill(this.emitters, this.right, this.up, this.back)
   }
 
   private shine(): void {
@@ -1418,7 +1362,7 @@ export class ParticleShow {
     emitter.ctx.animTime = emitter.ctx.lifeTime = emitter.age
     def.perUpdate?.(emitter.ctx)
     emitter.where(emitter.at)
-    const active = !emitter.done && !this.fade?.leaving && this.active(emitter)
+    const active = !emitter.done && this.active(emitter)
     if (active && def.rate) {
       if (def.rate.kind === 'instant') {
         if (!emitter.burst || (def.lifetime?.kind === 'expression' && !emitter.wasActive)) {
@@ -1488,12 +1432,7 @@ export class ParticleShow {
     return true
   }
 
-  /** Taken off: an effect that is fading out keeps its buffers until the last frame of the fade. */
   dispose(): void {
-    if (!this.fade?.leaving) this.free()
-  }
-
-  private free(): void {
     for (const batch of this.batches) batch.dispose()
     this.lamp?.dispose()
     this.texture.dispose()

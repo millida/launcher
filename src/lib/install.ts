@@ -1,8 +1,9 @@
 import { hasTauri } from '../ipc/tauri'
 import { noteInstallKind } from './recsSignals'
-import { cfInstall, deleteContent, depPlan, installContent, installDepItems } from '../ipc/commands'
-import type { ContentInstall, DepNode, DepPlan, DepReport, PlanItem } from '../ipc/commands'
+import { cfInstall, depPlan, installContent, installDepItems } from '../ipc/commands'
+import type { ContentInstall, DepReport, PlanItem } from '../ipc/commands'
 import { askDepPlan } from '../state/depPlan'
+import { planNeedsPrompt } from './deps'
 import { useProfiles } from '../state/profiles'
 import { useMods } from '../state/mods'
 import { pickBuild } from '../state/buildPicker'
@@ -11,7 +12,7 @@ import { showToast } from '../state/ui'
 import { track, trackTimed } from './telemetry'
 import { runInstall } from '../state/installs'
 import { keyContent } from './installKeys'
-import { LOADER_NAME, plural } from './format'
+import { LOADER_NAME } from './format'
 import { actionSource } from './uiTrack'
 import { errorCode } from './telemetryPrivacy'
 import { t } from '../i18n'
@@ -135,41 +136,9 @@ export async function askPlanForVersion(
 ): Promise<PlanItem[] | null> {
   if (kind !== 'mod') return []
   const plan = await depPlan(prof, kind, source, project, versionId).catch(() => null)
-  if (!depsNeedDecision(plan)) return []
+  if (!planNeedsPrompt(plan)) return []
   const decision = await askDepPlan(plan!)
   return decision.go ? decision.extras : null
-}
-
-/// Зависимости ставятся сами (владелец 15.12.2026): окно плана открывается, только когда есть что решать —
-/// чего-то не нашлось или моды конфликтуют. Обязательные тянет ядро при установке, после неё — тост
-/// «+N зависимости · Отменить»: отмена убирает именно то, что пришло вместе с модом.
-export function depsNeedDecision(p: DepPlan | null): boolean {
-  if (!p || p.mismatch) return false
-  return !!(p.missing.length || p.conflicts.length)
-}
-
-export function depsToast(prof: string, kind: string, deps: DepNode[], main: string): void {
-  if (!deps.length) {
-    showToast(main, 'ok', 'install')
-    return
-  }
-  const n = deps.length
-  showToast(
-    main + ' · +' + n + ' ' + plural(n, t('зависимость'), t('зависимости'), t('зависимостей')),
-    'ok',
-    'install',
-    {
-      label: t('Отменить'),
-      run: () => {
-        void Promise.allSettled(deps.filter((d) => d.file_name).map((d) => deleteContent(prof, kind, d.file_name))).then((rs) => {
-          void useMods.getState().refreshInstalled()
-          const failed = rs.filter((r) => r.status === 'rejected').length
-          showToast(failed ? t('Не удалось убрать: {n}', { n: failed }) : t('Зависимости убраны'), failed ? 'error' : 'ok')
-        })
-      },
-    },
-    8000,
-  )
 }
 
 export async function installContentFlow(src: Source, kind: string, title?: string, profile?: string): Promise<boolean> {
@@ -184,7 +153,6 @@ export async function installContentFlow(src: Source, kind: string, title?: stri
   // A build that only needs the mod itself must stay one click, so the window
   // opens only when the plan actually has something to decide or to warn about.
   let extras: PlanItem[] = []
-  let deps: DepNode[] = []
   if (kind === 'mod') {
     const plan = await depPlan(
       prof,
@@ -192,12 +160,11 @@ export async function installContentFlow(src: Source, kind: string, title?: stri
       src.source,
       src.source === 'curseforge' ? String(src.cfid) : src.slug!,
     ).catch(() => null)
-    if (depsNeedDecision(plan)) {
+    if (planNeedsPrompt(plan)) {
       const decision = await askDepPlan(plan!)
       if (!decision.go) return false
       extras = decision.extras
     }
-    deps = plan ? plan.required : []
   }
   const pr = buildOf(prof)
   const gv = (pr && pr.version) || ''
@@ -230,7 +197,11 @@ export async function installContentFlow(src: Source, kind: string, title?: stri
         done()
         void useMods.getState().refreshInstalled()
         installExtras(prof, kind, extras)
-        depsToast(prof, kind, deps, t('{kind} → «{pack}»: {file}', { kind: ruKind()[kind] || t('Контент'), pack: prof, file: r.file }) + (r.warning ? ' · ' + r.warning : ''))
+        showToast(
+          t('{kind} → «{pack}»: {file}', { kind: ruKind()[kind] || t('Контент'), pack: prof, file: r.file }) + (r.warning ? ' · ' + r.warning : ''),
+          'ok',
+          'install',
+        )
       },
       onError: (err) => {
         trackTimed(

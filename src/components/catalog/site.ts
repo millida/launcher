@@ -13,7 +13,6 @@ import { formatRelative, getLocale, intlTag, t, type Locale } from '../../i18n'
 import { withCatalogLang } from './catalogLang'
 import { marketPacks } from '../../lib/paidPacks'
 import { plural } from '../../lib/format'
-import { stripEmoji } from '../../lib/serverName'
 
 export { plural }
 
@@ -523,9 +522,7 @@ export function relativeTime(iso?: string | null): string {
 
 /** Имя без хвостов «— скачать мод на Fabric» и «для Minecraft» (`displayName` сайта). */
 export function displayName(title: string): string {
-  // Эмодзи в чужих названиях («👻 Hysteria Shaders») в интерфейс не пускаем.
-  const plain = stripEmoji(title) || title
-  const base = plain.replace(/\s*[—–-]\s*скач(?:ать|ай)(?:\s.*)?$/i, '').trim() || plain
+  const base = title.replace(/\s*[—–-]\s*скач(?:ать|ай)(?:\s.*)?$/i, '').trim() || title
   // Хвост типа «— плагин», «- мод», «— карта» — тип и так виден по разделу.
   const noKind = base.replace(/\s*[—–-]\s*(?:плагин|мод|карта|сборка|шейдер|ресурс-?пак|дата-?пак)\s*$/i, '').trim() || base
   const cut = noKind.replace(/\s+(?:для|под)\s+(?:minecraft|майнкрафт)(?:\s+java)?(?:\s+[0-9][0-9a-z.+-]*)?\s*$/i, '').trim()
@@ -591,31 +588,6 @@ export interface ItemView {
   contentLang?: 'en' | 'ru'
   dependencies?: { requires?: { kind: string; slug: string | null; section: string | null; title: string }[] }
   similar?: { slug: string; section: string | null; title: string; summary: string; cover: string | null; icon: string | null; downloads: number | null }[]
-}
-
-/** The feed's card for an item known only by its address. */
-export function itemCard(slug: string, section: string, it: ItemView): SiteCard {
-  return {
-    slug,
-    section,
-    title: it.title || slug,
-    summary: it.summary || '',
-    cover: it.cover ?? null,
-    icon: it.icon ?? null,
-    side: it.side ?? null,
-    launcherOnly: it.launcherOnly,
-    author: it.author ?? null,
-    downloads: it.downloads ?? null,
-    versions: [],
-    loaders: [],
-    categories: [],
-    publishedAt: null,
-    updatedAt: it.updatedAt ?? null,
-    pricing: it.pricing,
-    priceKopecks: it.priceKopecks,
-    sourceUrl: it.sourceUrl,
-    curseforgeId: it.curseforgeId,
-  }
 }
 
 const MR_URL = /modrinth\.com\/(?:mod|modpack|resourcepack|shader|datapack|plugin)\/([^/?#]+)/i

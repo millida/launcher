@@ -31,12 +31,6 @@ pub fn raise_running(profile: String) -> Option<String> {
     engine::bring_running_forward(&profile, false)
 }
 
-/// The build of the game a millida://chest link came from: the way back into it goes through `raise_running`.
-#[tauri::command(async)]
-pub fn running_profile(pid: Option<u32>) -> Option<String> {
-    engine::running_profile(pid)
-}
-
 #[tauri::command(async)]
 pub fn list_logs(profile: String) -> Vec<String> { engine::list_logs(&profile) }
 
@@ -138,7 +132,7 @@ pub fn pin_server_dat(
     ip: String,
     auto_add: Option<bool>,
     replaces: Option<Vec<engine::ServerEntry>>,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     engine::pin_server_dat(&profile, &name, &ip, auto_add.unwrap_or(false), &replaces.unwrap_or_default())
 }
 
@@ -150,15 +144,6 @@ pub fn unpin_server_dat(profile: String, expired: Vec<engine::ServerEntry>) -> R
 #[tauri::command(async)]
 pub fn unpin_paid_server_dat(profile: String, paid: Vec<engine::ServerEntry>) -> Result<(), String> {
     engine::unpin_paid_server_dat(&profile, &paid)
-}
-
-/// «Добавлять серверы в список игры» is off: the servers the launcher added leave every build.
-#[tauri::command(async)]
-pub fn forget_auto_servers(
-    written: Vec<engine::ServerEntry>,
-    listed: Vec<engine::ServerEntry>,
-) -> Result<Vec<engine::ForgottenServer>, String> {
-    engine::forget_auto_servers(&written, &listed)
 }
 
 /// The visuals set the player picked for this build: the Millida mod applies it on the next start.
@@ -262,12 +247,6 @@ pub fn game_notice(profile: String, title: String, detail: String) -> bool {
 #[tauri::command]
 pub fn game_log_snapshot() -> engine::LiveLogSnapshot {
     engine::live_log_snapshot()
-}
-
-/// Project numbers of the build's mods and their fingerprint, for the statistics.
-#[tauri::command]
-pub async fn mods_set(profile: String) -> Result<engine::ModsSet, String> {
-    super::blocking(move || engine::mods_set(&profile)).await
 }
 
 /// Memory facts checked before a launch: is the heap enough for the build.

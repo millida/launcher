@@ -219,7 +219,6 @@ permissions = [
   "allow-pin-server-dat",
   "allow-unpin-server-dat",
   "allow-unpin-paid-server-dat",
-  "allow-forget-auto-servers",
   "allow-write-visuals-preset",
   "allow-quick-play",
   "allow-set-profile-icon",

@@ -1,5 +1,4 @@
 // Фасад движка: Three.js + PlayerObject из skin3d, продуктовый рендер под референс
-import { leaverOf } from "../../../lib/cosmeticFade";
 import { PlayerObject } from "skin3d";
 
 /**
@@ -62,11 +61,10 @@ import {
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { MOUSE } from "three";
-import { configureSkinCanvasTexture, erasedParts, sanitizeSkinCanvas } from "./skin-texture";
+import { configureSkinCanvasTexture, sanitizeSkinCanvas } from "./skin-texture";
 import {
   fitObjectToFrame,
   measureObjectFrame,
-  measureParts,
   type FrameFitOptions,
   type FrameFitResult,
   type FrameMeasure,
@@ -87,6 +85,7 @@ import {
   capeSwing,
   capturePose,
   CoolPoseAnimation,
+  easeOutCubic,
   HeroIdleAnimation,
   resetLimbPose,
   type PoseSnapshot,
@@ -108,8 +107,6 @@ import {
 import { StudioAtmosphere, STUDIO_CLEAR_COLOR } from "./studio-atmosphere";
 import { StudioPostFx } from "./studio-postfx";
 import { currentDeviceTier, currentSceneFpsCap, maxCanvasPixelRatio, noteWebviewGpu } from "../../../lib/deviceTier";
-import { requestSceneryFrame, windowPace } from "../../../lib/renderGate";
-import { trackSharedParts } from "./shared-parts";
 import {
   DEFAULT_SKIN_DEBUG_OPTIONS,
   SkinModelType,
@@ -152,20 +149,9 @@ const LOOK_WEIGHT_RATE = 5;
 const QUALITY_TARGET_FPS = 45;
 const QUALITY_WINDOW_SEC = 2.5;
 /** Запас на погрешность времени кадра: кадр «чуть раньше срока» рисуется. */
-/** Дольше этого сборку шейдеров не ждём: кадр дорисует видеокарта сама. */
-const SHADERS_WAIT_MS = 4000;
 const FRAME_SLACK_MS = 1.5;
-/** Перерыв между кадрами дольше этого — остановка, а не медленная машина. */
-const PAUSE_SEC = 0.19;
-const FRAME_SEC = 1 / 60;
-
-/** Кто выдаёт сцене кадры: см. setPace. */
-export interface FramePace {
-  request(cb: (t: number) => void): number;
-  cancel(id: number): void;
-}
 const QUALITY_LOW_PIXEL_RATIO = 1.5;
-const QUALITY_LOW_SHADOW_MAP = 512;
+const QUALITY_LOW_SHADOW_MAP = 1024;
 
 /** Ближняя/дальняя плоскости камеры; модель ~32 units, орбита ≥ 18 units */
 const CAMERA_NEAR = 1;
@@ -233,7 +219,6 @@ interface ExtraState {
 
 export interface PoseHookContext {
   head: Object3D;
-  body: Object3D;
   camera: PerspectiveCamera;
   canvas: HTMLCanvasElement;
   /** Секунды с прошлого кадра */
@@ -268,8 +253,6 @@ export class SkinViewEngine {
    * читалось как доска, приклеенная к спине.
    */
   private _swaying: Object3D[] = [];
-  private _aside = 0;
-  private _asideTo = 0;
   /** Where each cape cosmetic is fastened: carried along with the torso every frame. */
   private _fastened: Object3D[] = [];
   private readonly playerWrapper: Group;
@@ -344,17 +327,12 @@ export class SkinViewEngine {
   /** Наименьший шаг между кадрами, мс; 0 — рисовать с частотой экрана. */
   private _minFrameMs = 0;
   private _nextFrameAt = 0;
-  private _pace: FramePace | null = null;
   private _shadersStale = true;
-  private _sized = false;
-  private readonly _sizeNow = new Vector2();
   private _compiling = false;
   private _frameOwed = false;
   private _resizeObserver: ResizeObserver | null = null;
   private _zoom: number;
   private _fov: number;
-  /** Общие части three больше не держат контекст этой сцены. */
-  private _releaseShared: () => void = () => {};
   private _disposed = false;
   private readonly _uvInsetTexels: number;
   private readonly _outerUvInsetTexels: number;
@@ -376,6 +354,7 @@ export class SkinViewEngine {
   private _nudgePointerY = 0;
   private _nudgeUnbind: (() => void) | null = null;
   private _dressElapsed = -1;
+  private _dressBaseYaw = 0;
   private static readonly DRESS_DURATION = 1.15;
   private _shotPreset: ShotPresetId | null = null;
   /** Частицы / «переоделся» — выкл. на мини-превью */
@@ -434,7 +413,6 @@ export class SkinViewEngine {
       premultipliedAlpha: options.premultipliedAlpha === true,
       powerPreference: "high-performance",
     });
-    this._releaseShared = trackSharedParts(this.renderer);
     // Имя видеокарты нужно до выбора плотности и частоты кадров: по нему
     // встроенная графика получает облегчённую сцену с первого же кадра.
     this._readGpuInfo();
@@ -476,7 +454,6 @@ export class SkinViewEngine {
     this.playerWrapper.add(this._mainSpot);
     this.scene.add(this.playerWrapper);
     this.scene.add(this._particles.group);
-    if (this._enableEffects) this._particles.keepReady();
 
     // ===== Орбита камеры =====
     this.controls = new OrbitControls(this.camera, this.canvas);
@@ -581,11 +558,14 @@ export class SkinViewEngine {
   private _runPoseHook(dt: number): void {
     const fn = this._poseHook;
     if (!fn) return;
-    const d = this.viewYaw - this.playerObject.rotation.y;
+    const viewYaw = Math.atan2(
+      this.camera.position.x - this.playerWrapper.position.x,
+      this.camera.position.z - this.playerWrapper.position.z,
+    );
+    const d = viewYaw - (this.playerWrapper.rotation.y + this.playerObject.rotation.y);
     const idleAnim = this._animation instanceof HeroIdleAnimation ? this._animation : null;
     fn({
       head: this.playerObject.skin.head,
-      body: this.playerObject.skin.body,
       camera: this.camera,
       canvas: this.canvas,
       dt,
@@ -744,11 +724,6 @@ export class SkinViewEngine {
     // Идемпотентно: renderOrder и depth-bias не должны зависеть от порядка загрузок
     this._configureSkinMeshRendering();
     enableShadows(this.playerObject.skin);
-    // Не visible: по видимым частям ставится кадр, и без ног фигура выросла бы.
-    const erased = erasedParts(this.skinCanvas);
-    if (erased.has("body")) erased.clear();
-    for (const name of ["head", "body", "leftArm", "rightArm", "leftLeg", "rightLeg"] as const)
-      (this.playerObject.skin[name].innerLayer as Mesh).geometry.setDrawRange(0, erased.has(name) ? 0 : Infinity);
 
     this.playerObject.skin.visible = true;
     this._shadersStale = true;
@@ -971,11 +946,6 @@ export class SkinViewEngine {
    * вещи и кончик плаща уходят назад с одинаковой скоростью на радиан угла.
    */
   private _swayCosmetics(): void {
-    if (this._aside || this._asideTo) {
-      this._aside += (this._asideTo - this._aside) * 0.2;
-      if (Math.abs(this._asideTo - this._aside) < 0.002) this._aside = this._asideTo;
-      this.playerObject.cape.rotation.z = -this._aside;
-    }
     if (this._swaying.length === 0) return;
     const body = this.playerObject.skin.body;
     for (const mount of this._fastened) {
@@ -987,18 +957,7 @@ export class SkinViewEngine {
     const swing = capeSwing(this.playerObject.cape) - torsoLean(body.quaternion);
     for (const pivot of this._swaying) {
       pivot.rotation.x = swing;
-      pivot.rotation.z = this._aside;
     }
-  }
-
-  /** Сама фигура: на неё вешают временное (кубики удара), смена вещей его не снимает. */
-  get figure(): Object3D {
-    return this.playerObject;
-  }
-
-  /** Отвести ткань плаща вбок, радианы: край виден и тогда, когда фигура стоит лицом. */
-  setClothAside(angle: number): void {
-    this._asideTo = angle;
   }
 
   /** Снимает всё, что вешали: смена набора не должна копить старые вещи. */
@@ -1012,17 +971,11 @@ export class SkinViewEngine {
     for (const worn of this._cosmetics) {
       let top: Object3D = worn.object;
       while (top.parent && top.parent !== worn.part) top = top.parent;
-      const drop = (): void => {
-        worn.part.remove(top);
-        worn.object.traverse((node) => {
-          const mesh = node as Mesh;
-          if (mesh.geometry) mesh.geometry.dispose();
-        });
-      };
-      // An effect fades out where it stood; everything else is taken off at once.
-      const leave = this._running ? leaverOf(worn.object) : null;
-      if (leave) leave(drop);
-      else drop();
+      worn.part.remove(top);
+      worn.object.traverse((node) => {
+        const mesh = node as Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+      });
     }
     this._cosmetics = [];
   }
@@ -1151,17 +1104,6 @@ export class SkinViewEngine {
     this._mainSpot.rotation.set(0, at.yaw, 0);
   }
 
-  /** Размер главной фигуры на её месте: уходя вглубь сцены, она меньше. */
-  setMainScale(k: number): void {
-    this._mainSpot.visible = k > 0;
-    if (k > 0) this._mainSpot.scale.setScalar(k);
-  }
-
-  /** Рука игрока: предмет в кулаке едет вместе с ней. */
-  handOf(side: "right" | "left"): Object3D {
-    return side === "right" ? this.playerObject.skin.rightArm : this.playerObject.skin.leftArm;
-  }
-
   /** Поворот всей сцены (игрок, фигуры, реквизит) — лёгкий параллакс за мышью. */
   setStageYaw(yaw: number): void {
     this.playerWrapper.rotation.y = yaw;
@@ -1182,13 +1124,6 @@ export class SkinViewEngine {
     this.playerWrapper.add(object);
   }
 
-  /** Реквизит ушёл раньше сцены: иначе список держит его, пока живёт холст, а герой лобби живёт до закрытия окна. */
-  removeStageProp(object: Object3D): void {
-    const at = this._props.indexOf(object);
-    if (at !== -1) this._props.splice(at, 1);
-    this.playerWrapper.remove(object);
-  }
-
   /** Дополнительные фигуры: пайплайн материалов тот же, что у игрока. */
   async setExtras(figures: ExtraFigure[]): Promise<void> {
     const ticket = ++this._extrasTicket;
@@ -1199,65 +1134,38 @@ export class SkinViewEngine {
         : await loadSkinImage(figure.skin as string).catch(() => null);
       if (ticket !== this._extrasTicket || this._disposed) return;
       if (!resolved) continue;
-      this._extras.push(this._makeExtra(figure, resolved));
+      const object = new PlayerObject();
+      object.cape.visible = false;
+      object.elytra.visible = false;
+      object.ears.visible = false;
+      const canvas = document.createElement("canvas");
+      loadSkinCanvas(canvas, resolved);
+      sanitizeSkinCanvas(canvas);
+      object.skin.modelType = figure.slim || canvasClassicArmsMissing(canvas) ? "slim" : "default";
+      const texture = new CanvasTexture(canvas);
+      configureSkinCanvasTexture(texture);
+      object.skin.map = texture;
+      applySkinUVInsets(object.skin, {
+        insetTexels: this._uvInsetTexels,
+        outerInsetTexels: this._outerUvInsetTexels,
+      });
+      tuneSkinMaterials(object.skin, this._envMap, texture);
+      normalizeSkinDepthBias(object.skin);
+      enableShadows(object.skin);
+      const spot = new Group();
+      spot.add(object);
+      spot.position.set(figure.at.x, figure.at.y, figure.at.z);
+      spot.rotation.set(0, figure.at.yaw, 0);
+      this.playerWrapper.add(spot);
+      this._extras.push({ object, spot, texture, animation: figure.animation });
       this._poseExtra(this._extras[this._extras.length - 1]!, 0);
     }
-  }
-
-  /** Сменить фигуру на её месте, не трогая остальных: прежний герой встаёт в ряд (первые шаги). */
-  swapExtra(index: number, figure: ExtraFigure & { skin: HTMLImageElement }): void {
-    const old = this._extras[index];
-    if (!old || this._disposed) return;
-    const next = this._makeExtra(figure, figure.skin);
-    this._extras[index] = next;
-    this._poseExtra(next, 0);
-    this._freeExtra(old);
-  }
-
-  private _makeExtra(figure: ExtraFigure, resolved: Parameters<typeof loadSkinCanvas>[1]): ExtraState {
-    const object = new PlayerObject();
-    object.cape.visible = false;
-    object.elytra.visible = false;
-    object.ears.visible = false;
-    const canvas = document.createElement("canvas");
-    loadSkinCanvas(canvas, resolved);
-    sanitizeSkinCanvas(canvas);
-    object.skin.modelType = figure.slim || canvasClassicArmsMissing(canvas) ? "slim" : "default";
-    const texture = new CanvasTexture(canvas);
-    configureSkinCanvasTexture(texture);
-    object.skin.map = texture;
-    applySkinUVInsets(object.skin, {
-      insetTexels: this._uvInsetTexels,
-      outerInsetTexels: this._outerUvInsetTexels,
-    });
-    tuneSkinMaterials(object.skin, this._envMap, texture);
-    normalizeSkinDepthBias(object.skin);
-    enableShadows(object.skin);
-    const spot = new Group();
-    spot.add(object);
-    spot.position.set(figure.at.x, figure.at.y, figure.at.z);
-    spot.rotation.set(0, figure.at.yaw, 0);
-    this.playerWrapper.add(spot);
-    return { object, spot, texture, animation: figure.animation };
   }
 
   /** Сменить движение фигуры (эмоция ↔ покой). */
   setExtraAnimation(index: number, animation: SkinAnimation): void {
     const extra = this._extras[index];
     if (extra) extra.animation = animation;
-  }
-
-  /** Переставить дополнительную фигуру: выход к игроку и обратно (первые шаги). */
-  setExtraSpot(index: number, at: { x: number; y: number; z: number; yaw: number }): void {
-    const spot = this._extras[index]?.spot;
-    if (!spot) return;
-    spot.position.set(at.x, at.y, at.z);
-    spot.rotation.set(0, at.yaw, 0);
-  }
-
-  setExtraVisible(index: number, visible: boolean): void {
-    const spot = this._extras[index]?.spot;
-    if (spot) spot.visible = visible;
   }
 
   /** Кость головы фигуры: для таблички над ней и взгляда. 0 — игрок. */
@@ -1277,20 +1185,18 @@ export class SkinViewEngine {
   }
 
   private _dropExtras(): void {
-    for (const extra of this._extras) this._freeExtra(extra);
+    for (const extra of this._extras) {
+      this.playerWrapper.remove(extra.spot);
+      extra.object.traverse((node) => {
+        const mesh = node as Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const material = mesh.material as Material | Material[] | undefined;
+        if (Array.isArray(material)) material.forEach((m) => m.dispose());
+        else material?.dispose();
+      });
+      extra.texture.dispose();
+    }
     this._extras = [];
-  }
-
-  private _freeExtra(extra: ExtraState): void {
-    this.playerWrapper.remove(extra.spot);
-    extra.object.traverse((node) => {
-      const mesh = node as Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      const material = mesh.material as Material | Material[] | undefined;
-      if (Array.isArray(material)) material.forEach((m) => m.dispose());
-      else material?.dispose();
-    });
-    extra.texture.dispose();
   }
 
   private _dropProps(): void {
@@ -1317,16 +1223,6 @@ export class SkinViewEngine {
 
   get playerYaw(): number {
     return this.playerObject.rotation.y;
-  }
-
-  /** Угол, при котором фигура смотрит прямо в камеру. */
-  get viewYaw(): number {
-    return (
-      Math.atan2(
-        this.camera.position.x - this.playerWrapper.position.x,
-        this.camera.position.z - this.playerWrapper.position.z,
-      ) - this.playerWrapper.rotation.y
-    );
   }
 
   get running(): boolean {
@@ -1493,17 +1389,6 @@ export class SkinViewEngine {
     }
   }
 
-  /** Части героя с вещами и всех, кто стоит рядом; площадки пати — не фигуры. */
-  private _figureParts(): NdcBox[] {
-    const shown = this._props.filter((prop) => prop.visible);
-    for (const prop of shown) prop.visible = false;
-    try {
-      return measureParts(this.playerWrapper, this.camera);
-    } finally {
-      for (const prop of shown) prop.visible = true;
-    }
-  }
-
   /**
    * Кадрирование модели под текущий размер канваса: персонаж целиком, по центру
    * и на заданную долю кадра. Направление обзора (орбита) сохраняется —
@@ -1512,7 +1397,7 @@ export class SkinViewEngine {
    * Перед замером кратко ставится нейтральная стойка (без смещений анимации),
    * иначе бег/плащ уводят центр кадра. После замера поза восстанавливается.
    */
-  fitPlayerToFrame(options: FrameFitOptions = {}): (FrameFitResult & { outfit: NdcBox; parts: NdcBox[] }) | null {
+  fitPlayerToFrame(options: FrameFitOptions = {}): (FrameFitResult & { outfit: NdcBox }) | null {
     const savedPose = capturePose(this.playerObject);
     const savedProgress = this._animation?.progress ?? 0;
     const savedBlend = this._blendFrom;
@@ -1541,7 +1426,6 @@ export class SkinViewEngine {
     // Габарит вместе с вещами — в той же нейтральной стойке: по нему ставят
     // ник над самой высокой вещью, но кадр от него не зависит.
     const outfit = result ? measureObjectFrame(this.playerWrapper, this.camera) : null;
-    const parts = result && options.parts ? this._figureParts() : [];
 
     applyPose(this.playerObject, savedPose);
     if (this._animation) this._animation.progress = savedProgress;
@@ -1557,7 +1441,7 @@ export class SkinViewEngine {
     if (result.distance < this.controls.minDistance) this.controls.minDistance = result.distance;
     this.controls.target.copy(this.lookTarget);
     this.controls.update();
-    return { ...result, outfit: outfit ? outfit.ndc : result.ndc, parts };
+    return { ...result, outfit: outfit ? outfit.ndc : result.ndc };
   }
 
   // ===== Освещение =====
@@ -1598,24 +1482,6 @@ export class SkinViewEngine {
     this._nextFrameAt = 0;
   }
 
-  /** Чужой счётчик кадров вместо requestAnimationFrame и своего потолка: сцена рисует в общем такте с экраном. */
-  setPace(pace: FramePace | null): void {
-    if (pace === this._pace) return;
-    this._cancelFrame();
-    this._pace = pace;
-    this._nextFrameAt = 0;
-    if (this._running && !this._disposed) this._askFrame();
-  }
-
-  private _askFrame(): void {
-    this._rafId = this._pace ? this._pace.request(this._tick) : requestSceneryFrame(this._tick);
-  }
-
-  private _cancelFrame(): void {
-    if (this._pace) this._pace.cancel(this._rafId);
-    else cancelAnimationFrame(this._rafId);
-  }
-
   get maxFps(): number {
     return this._minFrameMs > 0 ? Math.round(1000 / this._minFrameMs) : 0;
   }
@@ -1623,7 +1489,7 @@ export class SkinViewEngine {
   /** Остановка render loop */
   stop(): void {
     this._running = false;
-    this._cancelFrame();
+    cancelAnimationFrame(this._rafId);
     this.clock.stop();
   }
 
@@ -1633,12 +1499,6 @@ export class SkinViewEngine {
 
   private _adaptQuality(deltaTime: number): void {
     if (this._qualityLevel >= 2) return;
-    // Общий такт 30 кадров/с (окно без рук или герой в покое) — не слабый ПК, качество не трогаем.
-    if (this._pace || windowPace() !== "full") {
-      this._qualityElapsed = 0;
-      this._fpsSamples.length = 0;
-      return;
-    }
     this._qualityElapsed += deltaTime;
     if (this._qualityElapsed < QUALITY_WINDOW_SEC) return;
     this._qualityElapsed = 0;
@@ -1671,42 +1531,14 @@ export class SkinViewEngine {
   /** Compiles the scene's shaders without blocking the main thread (KHR_parallel_shader_compile where available). */
   async compileAsync(): Promise<void> {
     if (this._disposed) return;
-    await this._shadersReady();
-  }
-
-  /**
-   * renderer.compileAsync из three падает, если за время сборки вещь сняли и её материал освободили: обещание не
-   * закрывалось никогда, и фигура замирала до перезахода на экран. Снятые материалы здесь просто не ждём.
-   */
-  private async _shadersReady(): Promise<void> {
-    const waiting = this._unready();
-    const until = performance.now() + SHADERS_WAIT_MS;
-    await new Promise<void>((done) => {
-      const check = () => {
-        for (const material of waiting) if (this._programReady(material)) waiting.delete(material);
-        if (!waiting.size || this._disposed || performance.now() > until) return done();
-        setTimeout(check, 10);
-      };
-      check();
-    });
-  }
-
-  private _programReady(material: Material): boolean {
-    const made = this.renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } };
-    return !made.currentProgram || made.currentProgram.isReady();
-  }
-
-  /** Материалы сцены, чьи шейдеры ещё собираются. */
-  private _unready(): Set<Material> {
-    const waiting = new Set<Material>();
-    for (const material of this.renderer.compile(this.scene, this.camera)) if (!this._programReady(material)) waiting.add(material);
-    return waiting;
+    await this.renderer.compileAsync(this.scene, this.camera);
   }
 
   private _compileInBackground(): void {
     this._shadersStale = false;
     this._compiling = true;
-    this._shadersReady()
+    this.renderer
+      .compileAsync(this.scene, this.camera)
       .catch(() => undefined)
       .finally(() => {
         this._compiling = false;
@@ -1717,33 +1549,12 @@ export class SkinViewEngine {
       });
   }
 
-  /**
-   * Кадр вне очереди: вещь сменилась под рукой игрока, ждать своего кадра в цикле ей незачем. Шейдеры новой
-   * вещи ещё собираются — кадр остаётся за циклом, главный поток на сборке не стоит.
-   */
-  drawNow(): void {
-    if (this._disposed || !this._running || this._compiling) return;
-    if (this._unready().size) return;
-    this._shadersStale = false;
-    this._swayCosmetics();
-    this._renderFrame();
-  }
-
-  /** Искры «переоделся», когда сменилась только вещь: белая вспышка скина на каждой примерке закрывала бы её на треть секунды. */
-  redress(): void {
-    if (!this._skinLoaded || !this._enableEffects || (this._debugEnabled && !this._debugOpts.particles)) return;
-    bodyWorldPosition(this.playerObject, this._feetWorld);
-    this._particles.spawnSparkles(this._feetWorld, 24);
-  }
-
   /** Один кадр без запуска loop — для статичных мини-превью */
   renderFrame(): void {
     if (this._disposed) return;
     // В статичном кадре кроссфейд не нужен — сразу конечная поза
     this._blendFrom = null;
     this._sampleAnimationPose(0);
-    // Без подвеса плащ-вещь в снимке карточки стояла на шесть пикселей выше плеч, под затылком.
-    this._swayCosmetics();
     this._posePartner(0);
     this.controls.update();
     this._renderFrame();
@@ -1775,6 +1586,7 @@ export class SkinViewEngine {
     if (this._disposed) return;
     this._disposed = true;
     this.stop();
+    this._releaseSharedLut();
     this._nudgeUnbind?.();
     this._nudgeUnbind = null;
     this._disposeDebugOverlays();
@@ -1795,7 +1607,33 @@ export class SkinViewEngine {
     this.capeTexture?.dispose();
     this._envMap?.dispose();
     this.renderer.dispose();
-    this._releaseShared();
+  }
+
+  /**
+   * three r182 держит одну DFG-таблицу (DataTexture 'DFG_LUT') на весь модуль
+   * для всех PBR-материалов. Каждый WebGLRenderer вешает на неё слушатель
+   * 'dispose' со своим контекстом WebGL, а renderer.dispose() его не снимает:
+   * таблица в памяти модуля навсегда держит контекст, холст и оторванный экран
+   * вокруг (аудит 24.09.2026, UI-6). dispose() таблицы вызывает все эти
+   * слушатели и снимает их; живые сцены при следующем кадре просто загрузят её
+   * заново (16×16 пикселей). Искать нужно до того, как материалы освобождены.
+   */
+  private _releaseSharedLut(): void {
+    const luts = new Set<Texture>();
+    try {
+      this.scene.traverse((node) => {
+        const material = (node as Mesh).material as Material | Material[] | undefined;
+        if (!material) return;
+        for (const m of Array.isArray(material) ? material : [material]) {
+          const props = this.renderer.properties.get(m) as { uniforms?: Record<string, { value?: unknown }> };
+          const lut = props?.uniforms?.dfgLUT?.value as Texture | undefined;
+          if (lut && typeof lut.dispose === "function") luts.add(lut);
+        }
+      });
+    } catch {
+      // Не нашли — утечка останется, но сцену всё равно освобождаем.
+    }
+    for (const lut of luts) lut.dispose();
   }
 
   /**
@@ -1955,12 +1793,12 @@ export class SkinViewEngine {
     if (this._shadersStale && !this._compiling) this._compileInBackground();
     if (this._compiling) {
       this._frameOwed = true;
-      this._askFrame();
+      this._rafId = requestAnimationFrame(this._tick);
       return;
     }
     this._frameOwed = false;
 
-    if (!this._pace && this._minFrameMs > 0) {
+    if (this._minFrameMs > 0) {
       // Время кадра от браузера привязано к развёртке и не дрожит, как
       // performance.now() в занятом потоке: на экране 60 Гц потолок 60 не
       // пропускает ни одного кадра.
@@ -1968,16 +1806,14 @@ export class SkinViewEngine {
       const due = this._nextFrameAt;
       if (now < due - FRAME_SLACK_MS) {
         // Часы не трогаем: пропущенное пробуждение не должно мельчить шаг анимации.
-        this._askFrame();
+        this._rafId = requestAnimationFrame(this._tick);
         return;
       }
       // Опоздали меньше чем на шаг — держим фазу; больше — начинаем отсчёт заново.
       this._nextFrameAt = (due > 0 && now - due < this._minFrameMs ? due : now) + this._minFrameMs;
     }
 
-    // Кадров не давали (ехала лента, встал поток): фигура продолжает с того же движения, а не прыгает вперёд.
-    const since = this.clock.getDelta();
-    const deltaTime = since > PAUSE_SEC ? FRAME_SEC : since;
+    const deltaTime = this.clock.getDelta();
     this._frameMs = deltaTime * 1000;
     this._fpsFrames += 1;
     this._fpsElapsed += deltaTime;
@@ -2017,7 +1853,7 @@ export class SkinViewEngine {
     if (this._lookTargetHelper) this._lookTargetHelper.position.copy(this.lookTarget);
     this._renderFrame();
 
-    this._askFrame();
+    this._rafId = requestAnimationFrame(this._tick);
   };
 
   private _readGpuInfo(): void {
@@ -2340,6 +2176,9 @@ export class SkinViewEngine {
     if (!this._enableEffects) return;
     if (this._debugEnabled && !this._debugOpts.particles) return;
     this._dressElapsed = 0;
+    // Крутится только сам игрок (_mainSpot), не весь playerWrapper: иначе на
+    // возврате в лобби со скином разворот уносил и фигуры пати, и реквизит.
+    this._dressBaseYaw = this._mainSpot.rotation.y;
     bodyWorldPosition(this.playerObject, this._feetWorld);
     // Одна вспышка при смене скина (без второго mid-burst)
     this._particles.spawnSparkles(this._feetWorld, 24);
@@ -2351,12 +2190,14 @@ export class SkinViewEngine {
     const u = this._dressElapsed / SkinViewEngine.DRESS_DURATION;
     if (u >= 1) {
       this._dressElapsed = -1;
+      this._mainSpot.rotation.y = this._dressBaseYaw;
       this._setSkinEmissive(0);
       this._postFx?.setBloomBoost(0);
       return;
     }
 
-    // Только вспышка: полный оборот здесь накладывался на поворот фигуры, а второй подряд сбивал её угол насовсем.
+    // Плавный оборот + одна emissive-вспышка в начале
+    this._mainSpot.rotation.y = this._dressBaseYaw + easeOutCubic(Math.min(1, u / 0.85)) * Math.PI * 2;
     const flash = u < 0.35 ? Math.sin((u / 0.35) * Math.PI) : 0;
     this._setSkinEmissive(flash * 2.8);
     this._postFx?.setBloomBoost(flash);
@@ -2432,11 +2273,6 @@ export class SkinViewEngine {
     const safeHeight = Math.max(1, Math.floor(height));
 
     const ratio = this._resolvePixelRatio(safeWidth, safeHeight);
-    // Кадр подгоняют при каждой смене вещи, а размер холста тот же: присвоенный заново, он стирал картинку,
-    // и до следующего кадра фигура мигала пустотой.
-    const size = this.renderer.getSize(this._sizeNow);
-    if (this._sized && size.x === safeWidth && size.y === safeHeight && Math.abs(this.renderer.getPixelRatio() - ratio) < 0.001) return;
-    this._sized = true;
     if (Math.abs(this.renderer.getPixelRatio() - ratio) >= 0.001) {
       this.renderer.setPixelRatio(ratio);
       this._postFx?.setPixelRatio(ratio);

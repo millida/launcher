@@ -1,4 +1,4 @@
-import { Overlay } from '../components/v8/Overlay'
+import { ModalX } from '../components/ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { hasTauri } from '../ipc/tauri'
@@ -7,6 +7,7 @@ import type { MoveBlocker, MoveCandidate } from '../ipc/commands'
 import { useProfiles } from '../state/profiles'
 import { closeModal, showToast, useUi } from '../state/ui'
 import { uiConfirm } from '../state/confirm'
+import { backdropClose } from '../lib/dismiss'
 import { track } from '../lib/telemetry'
 import { liveInterval } from '../lib/liveInterval'
 import { batchSummary, candidateMeta, confirmText, contentText, errorText, launchersText, moveGate, rowVerdict } from '../lib/moves'
@@ -236,11 +237,18 @@ export function MoveBuildsModal() {
   if (!modal.open) return null
   const close = () => closeModal('mvModal')
   return (
-    <Overlay center size={600} id="mvModal" title={t('Перенести всё в Millida')} onClose={close}>
-      <div>
+    <div className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')} id="mvModal" {...backdropClose(close)}>
+      <div className="modal mw-md">
+        <ModalX onClick={close} />
+        <h3>{t('Перенести всё в Millida')}</h3>
         <div className="sub">{t('Миры, моды, настройки, скриншоты и серверы переедут вместе со сборкой')}</div>
         <MovePanel />
+        <div style={{ display: 'flex', marginTop: '14px', justifyContent: 'flex-end' }}>
+          <button className="btn md secondary" data-sound="close" onClick={close}>
+            {t('Закрыть')}
+          </button>
+        </div>
       </div>
-    </Overlay>
+    </div>
   )
 }

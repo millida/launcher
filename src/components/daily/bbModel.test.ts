@@ -86,12 +86,4 @@ describe('tintPixels — свой цвет сундука ящика', () => {
     expect(r).toBeGreaterThan(g)
     expect(Array.from(px.slice(4))).toEqual([10, 20, 30, 0])
   })
-  test('почти белый — иней: светлее и голубее исходного, а не синий сундук', () => {
-    const { tintPixels } = require('./bbModel') as typeof import('./bbModel')
-    const px = new Uint8ClampedArray([200, 110, 60, 255, 40, 20, 10, 255])
-    tintPixels(px, '#e9eeff')
-    expect(Math.min(px[0]!, px[1]!, px[2]!)).toBeGreaterThan(200)
-    expect(px[6]!).toBeGreaterThan(px[4]!)
-    expect(px[4]!).toBeGreaterThan(40)
-  })
 })

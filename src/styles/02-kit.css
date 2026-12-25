@@ -16,9 +16,9 @@
   --m-ruby-hi:hsl(347 84% 69%); --m-ruby:hsl(347 76% 50%); --m-ruby-lo:hsl(347 80% 33%);
   --m-gold:#FFC933; --m-gold-ink:#3A2400; --m-diamond:#4FB8FF; --m-diamond-rgb:79,184,255;
   --m-snow:#F4F9FF; --m-snow-2:#CFE2FF; --m-night:#0A1230; --m-locked:#3A3348; --m-shade:rgba(0,0,0,.4);
-  --m-rarity-common:#9DA3AA; --m-rarity-uncommon:#5BCB3F;
-  --m-rarity-rare:#2F8CFF; --m-rarity-epic:#A447FF;
-  --m-rarity-legendary:#FFB020;
+  --m-rarity-common:hsl(200 6% 62%); --m-rarity-uncommon:hsl(110 52% 52%);
+  --m-rarity-rare:hsl(212 78% 60%); --m-rarity-epic:hsl(280 62% 63%);
+  --m-rarity-legendary:hsl(42 88% 58%);
   --m-r-mini:8px; --m-r-ctl:12px; --m-r-md:16px; --m-r-card:14px; --m-r-pill:999px;
   --m-shadow-md:0 8px 24px -8px rgba(0,0,0,.28); --m-shadow-lg:0 20px 48px -16px rgba(0,0,0,.45);
   --m-t-fast:120ms; --m-t-base:200ms; --m-t-slow:300ms;
@@ -330,7 +330,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .msg-act:hover{color:var(--m-accent)}
 .msg-act svg{width:14px;height:14px}
 .msg-reactions{display:flex;flex-wrap:wrap;gap:4px;max-width:82%}
-.msg-reaction{min-height:24px;display:flex;align-items:center;gap:3px;padding:2px 7px;border-radius:0;border:1px solid var(--m-border);background:var(--m-surface-2);color:var(--m-fg-subtle);font-size:11.5px;line-height:1.5;cursor:pointer;font-variant-numeric:tabular-nums}
+.msg-reaction{min-height:24px;display:flex;align-items:center;gap:3px;padding:2px 7px;border-radius:var(--m-r-pill);border:1px solid var(--m-border);background:var(--m-surface-2);color:var(--m-fg-subtle);font-size:11.5px;line-height:1.5;cursor:pointer;font-variant-numeric:tabular-nums}
 .msg-reaction:hover{border-color:var(--m-border-strong)}
 .msg-reaction.on{border-color:var(--m-accent);background:var(--m-accent-soft);color:var(--m-fg)}
 /* Контекстное меню карточки сборки — та же панель, что у меню сообщения:
@@ -344,18 +344,17 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .lang-pick[aria-expanded='true'] .lang-pick-chev{transform:rotate(180deg);color:var(--m-accent)}
 .lang-pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:650;color:var(--m-fg)}
 .lang-pick-field .lang-pick-name{flex:1;text-align:start}
-.mk-menu.lang-pop{position:fixed;top:auto;left:auto;z-index:980;width:300px;max-width:calc(100vw - 16px);max-height:min(560px,70vh);overflow:hidden;display:flex;flex-direction:column;padding:8px}
+.mk-menu.lang-pop{position:fixed;top:auto;left:auto;z-index:980;width:492px;max-width:calc(100vw - 16px);max-height:none;overflow:visible;display:flex;flex-direction:column;padding:8px}
 .lang-pop-cap{padding:2px 4px 8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--m-fg-subtle)}
-.lang-pop-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px;overflow-y:auto;min-height:0;scrollbar-width:thin}
-.lang-pop-tile{display:flex;align-items:center;gap:12px;min-width:0;height:40px;padding-inline:10px;border-radius:0;clip-path:var(--px-5);cursor:pointer;outline:none;background:color-mix(in srgb,var(--m-fg) 4%,transparent);transition:background-color var(--m-t-fast) ease,transform var(--m-t-fast) ease}
+.lang-pop-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.lang-pop-tile{display:flex;align-items:center;gap:9px;min-width:0;height:40px;padding-inline:10px;border-radius:8px;cursor:pointer;outline:none;background:color-mix(in srgb,var(--m-fg) 4%,transparent);transition:background-color var(--m-t-fast) ease,transform var(--m-t-fast) ease}
 @media (hover:hover) and (pointer:fine){.lang-pop-tile:hover{background:color-mix(in srgb,var(--m-fg) 9%,transparent)}}
-.lang-pop-tile:focus-visible{background:color-mix(in srgb,var(--m-fg) 12%,transparent)}
-.lang-pop-ok{flex:none;width:18px;height:18px;color:var(--m-accent)}
+.lang-pop-tile:focus-visible{box-shadow:inset 0 0 0 2px var(--m-accent)}
 .lang-pop-tile:active{transform:scale(.985)}
 .lang-pop-tile[aria-selected='true']{background:var(--m-accent-soft)}
-.lang-pop-flag{flex:none;width:28px;height:21px;display:block}
+.lang-pop-flag{flex:none;width:36px;height:28px;display:block}
 :root{--pxf-frame:#121316;--pxf-white:#ffffff;--pxf-white-d:#c9ccd3;--pxf-red:#e30a17;--pxf-red-d:#b50812;--pxf-crimson:#c60b1e;--pxf-crimson-d:#9e0818;--pxf-blue:#0039a6;--pxf-blue-d:#002d84;--pxf-azure:#0057b7;--pxf-azure-d:#004592;--pxf-cobalt:#0055a4;--pxf-cobalt-d:#004483;--pxf-navy:#002776;--pxf-navy-d:#001f5e;--pxf-yellow:#fedd00;--pxf-yellow-d:#cbb100;--pxf-gold:#ffc400;--pxf-gold-d:#cc9d00;--pxf-green:#009739;--pxf-green-d:#00782d;--pxf-forest:#01411c;--pxf-forest-d:#013316;--pxf-black:#000000;--pxf-black-d:#000000;--pxf-saffron:#ff9933;--pxf-saffron-d:#cc7a29;}
-.lang-pop-native{flex:1;min-width:0;font-size:14px;font-weight:650;line-height:1.25;color:var(--m-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lang-pop-native{flex:1;min-width:0;font-size:13px;font-weight:650;line-height:1.25;color:var(--m-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lang-pop-tile[aria-selected='true'] .lang-pop-native{color:var(--m-accent)}
 :root:not([data-theme-pack]) .lang-pop-tile{border-radius:0;clip-path:var(--px-5)}
 .msg-menu{position:fixed;z-index:400;width:210px;display:flex;flex-direction:column;gap:1px;padding:6px;border-radius:13px;background:var(--m-surface-2);border:1px solid var(--m-border);box-shadow:var(--m-shadow-lg)}
@@ -483,6 +482,15 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .acc-meta{min-width:0;flex:1;max-width:170px;overflow:hidden;display:flex;flex-direction:column;gap:1px;transition:opacity .18s var(--m-ease-move) 60ms,max-width var(--m-side-t) var(--m-ease-move)}
 .acc-nick{display:block;font-size:13.5px;font-weight:650;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acc-kind{display:block;font-size:11.5px;color:var(--m-fg-subtle);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Account menu. Kept in the bundle because WKWebView ignores <style> tags
+   injected from JSX. */
+.acc-item:hover{background:var(--m-surface)}
+.acc-item-del{width:30px;height:30px;flex:none;display:grid;place-items:center;background:none;border:0;border-radius:8px;color:var(--m-fg-faint);cursor:pointer;transition:color var(--m-t-fast),background var(--m-t-fast)}
+.acc-item-del:hover{color:var(--m-danger);background:var(--m-danger-soft)}
+.acc-item-del svg{width:15px;height:15px}
+.acc-add-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:42px;padding:0 12px;background:var(--m-surface);border:1px solid var(--m-border);color:var(--m-fg);border-radius:11px;cursor:pointer;font-size:13px;font-weight:600;line-height:1;transition:background var(--m-t-fast),border-color var(--m-t-fast)}
+.acc-add-btn:hover{background:var(--m-surface-2);border-color:var(--m-accent)}
+.acc-add-btn svg{width:16px;height:16px;flex:none;color:var(--m-accent)}
 
 .acc-chevron{width:24px;height:24px;max-width:24px;flex-shrink:0;display:grid;place-items:center;color:var(--m-fg-faint);transition:transform var(--m-t-fast),color var(--m-t-fast),opacity .14s var(--m-ease-move),max-width var(--m-side-t) var(--m-ease-move)}
 .acc-chevron svg{width:16px;height:16px;display:block}
@@ -490,7 +498,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 
 /* ============ Content area ============ */
 .content{flex:1;min-width:0;overflow-y:auto;padding:14px 8px 8px 4px;scrollbar-gutter:stable}
-.screen{display:none}
+.screen{display:none;animation:screenIn var(--m-tab-ms,160ms) var(--m-ease-smooth)}
 .screen.on{display:block}
 @keyframes screenIn{from{opacity:0;transform:translateY(10px) scale(.995)}to{opacity:1;transform:none}}
 @keyframes screenFade{from{opacity:0}to{opacity:1}}
@@ -538,14 +546,14 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .mod-mini svg{width:14px;height:14px}
 .mod-line b{flex:1;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mod-line.off b{opacity:.5;text-decoration:line-through}
-.icon-btn{width:30px;height:30px;border-radius:0;display:grid;place-items:center;color:var(--m-fg-subtle);transition:all var(--m-t-fast)}
+.icon-btn{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--m-fg-subtle);transition:all var(--m-t-fast)}
 .icon-btn:hover{background:var(--m-surface-2);color:var(--m-fg)}
 .icon-btn.del:hover{background:var(--m-danger-soft);color:var(--m-danger)}
 .btn.disabled,.btn[disabled]{opacity:.45;pointer-events:none}
 .btn svg{width:16px;height:16px}
 .btn.lg svg{width:18px;height:18px}
 /* Progress fill inside the play button */
-.btn .fill{position:absolute;inset:0;background:var(--m-grad);transform:scaleX(0);transform-origin:0 50%;transition:transform .3s var(--m-ease-move);z-index:0}
+.btn .fill{position:absolute;inset:0;background:var(--m-grad);width:0%;transition:width .3s var(--m-ease-move);z-index:0}
 .btn .lbl{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px}
 .btn.installing{background:var(--m-surface-2);color:var(--m-fg)}
 .btn.installing .lbl{color:#fff;mix-blend-mode:difference}
@@ -718,7 +726,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .wp-row .lab{font-size:13px;font-weight:600}
 /* Toggle */
 .tgl{width:38px;height:24px;border-radius:var(--m-r-pill);background:var(--m-inset);position:relative;cursor:pointer;transition:background var(--m-t-base);flex-shrink:0}
-.tgl::after{content:"";position:absolute;top:4px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--m-fg-subtle)}
+.tgl::after{content:"";position:absolute;top:4px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--m-fg-subtle);transition:all var(--m-t-base) var(--m-ease-move)}
 .tgl.on{background:var(--m-accent)}
 .tgl.on::after{left:19px;background:var(--m-accent-fg)}
 /* Selection checkbox: a distinct shape from the on/off toggle in the same row.
@@ -987,7 +995,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 
 /* Icon editor: background + symbol are mixed into one PNG, so the panel only
    needs a live preview at the three sizes a build icon is actually shown at. */
-.ic-ed{padding:0}
+.ic-ed{width:720px;padding:20px}
 .ic-ed-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
 .ic-ed-body{display:grid;grid-template-columns:186px 1fr;gap:18px;align-items:start}
 .ic-ed-side{display:flex;flex-direction:column;gap:12px}
@@ -1030,9 +1038,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .skin-card.on{border-color:var(--m-accent)}
 .skin-thumb{height:158px;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 22%,color-mix(in srgb,var(--m-accent) 14%,var(--m-surface-2)) 0%,var(--m-inset) 78%)}
 .skin-body3d{height:132px;width:auto;object-fit:contain;image-rendering:auto;filter:drop-shadow(0 6px 11px rgba(0,0,0,.4))}
-.skin-body3d-slot{position:relative;isolation:isolate;display:grid;place-items:center}
-/* Тень под подошвами: снимок обрезан по кадру, поэтому она своя, ступенчатая. Подошвы стоят на 8 % выше низа снимка. */
-.skin-body3d-slot:not(.is-loading)::before{content:"";position:absolute;z-index:-1;left:50%;bottom:5.4%;width:46%;height:5.5%;transform:translateX(-50%);background:rgb(0 0 0/.34);clip-path:polygon(16% 0,84% 0,84% 17%,94% 17%,94% 34%,100% 34%,100% 66%,94% 66%,94% 83%,84% 83%,84% 100%,16% 100%,16% 83%,6% 83%,6% 66%,0 66%,0 34%,6% 34%,6% 17%,16% 17%)}
+.skin-body3d-slot{display:grid;place-items:center}
 .skin-body3d-slot.is-loading{position:relative;overflow:hidden;border-radius:12px;background:color-mix(in srgb,var(--m-fg) 4%,transparent)}
 .skin-body3d-slot.is-loading::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--m-fg) 7%,transparent),transparent);animation:skin-sweep 1.6s infinite}
 @keyframes skin-sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
@@ -1066,7 +1072,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .ip-pill svg{width:14px;height:14px;color:var(--m-fg-subtle)}
 
 /* Toast */
-.toast{position:absolute;right:20px;bottom:20px;max-width:min(420px,calc(100% - 40px));background:var(--m-raised);border-radius:var(--m-r-card);box-shadow:var(--m-shadow-lg);padding:14px 18px;display:flex;align-items:center;gap:11px;font-size:13.5px;font-weight:600;opacity:0;transform:translateY(8px);pointer-events:none;transition:all var(--m-t-slow) var(--m-ease-out);z-index:1100}
+.toast{position:absolute;right:20px;bottom:20px;max-width:min(420px,calc(100% - 40px));background:var(--m-raised);border-radius:var(--m-r-card);box-shadow:var(--m-shadow-lg);padding:14px 18px;display:flex;align-items:center;gap:11px;font-size:13.5px;font-weight:600;opacity:0;transform:translateY(8px);pointer-events:none;transition:all var(--m-t-slow) var(--m-ease-out);z-index:500}
 .toast.show{opacity:1;transform:none}
 /* A build name goes into the toast as the user typed it: the notice wraps and
    stops at four lines instead of growing across the window. */

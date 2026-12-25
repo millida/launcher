@@ -1,20 +1,16 @@
 import { ShotImg } from './LoopShot'
 import { LOOK_EVENT } from '../../lib/gameProfile'
 import { useLookTick } from '../../lib/useLookTick'
-import { whenNear } from '../../lib/near'
-import { NO_GL, SHOP_FEET } from '../../lib/shopFrame'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Suspense, lazy, type ReactNode } from 'react'
 import { lobby3dAllowed, useIdle3d } from '../../lib/lazy3d'
 import { loadWardrobe } from '../../lib/gameProfile'
 import { nickLookSkin, wornSlim } from '../../lib/lobbySkin'
 import { outfitShot, shotAspect, type OutfitShot } from '../../lib/outfitShotLazy'
-import type { ShotFocus } from '../../lib/outfitShotMeta'
 import { getAccount } from '../../state/accounts'
 import { useHasMillida } from '../../state/auth'
 import type { ItemRef } from '../../lib/rubies'
-import { FlatFigure } from '../character/FlatFigure'
-import { ItemCardArt } from './ItemCardArt'
+import { PxThumb } from './Sets'
 import { toneStyle } from './parts'
 import { rarityRank } from './rarity'
 import { useT } from '../../i18n'
@@ -91,19 +87,16 @@ export function ItemsFallback({ items }: { items: ItemRef[] }) {
     <span className={'sv-fb n' + shown.length} aria-hidden="true">
       {shown.map((it) => (
         <span key={it.code} className="sv-fb-i" style={toneStyle(it)}>
-          <ItemCardArt item={it} />
+          <PxThumb item={it} />
         </span>
       ))}
     </span>
   )
 }
 
-/** Где у фигуры ноги (доля высоты кадра): живая сцена — lib/shopFrame, снимок — outfitSnapshot. */
-export const STAGE_FEET = SHOP_FEET
+/** Где у фигуры ноги (доля высоты кадра): кадр живой сцены и снимка — в lobbyShopFrame / outfitSnapshot. */
+export const STAGE_FEET = 0.86
 const LOADER_GIVE_UP_MS = 8000
-
-/** Силуэт на месте фигуры, пока она не пришла. */
-export const StageGhost = () => <span className="skel sv-ghost" aria-hidden="true" />
 export const SHOT_FEET = 0.82
 
 const SPARKS: [number, number, number][] = [
@@ -135,9 +128,6 @@ export function ShopStage({
   placeholder,
   loader,
   still,
-  skin,
-  lead = items.length === 1 ? items[0]!.code : '',
-  tone,
 }: {
   on: boolean
   items: ItemRef[]
@@ -147,12 +137,6 @@ export function ShopStage({
   loader?: boolean
   /** Картинка вещи под значком загрузки (её превью из каталога, не снимок фигуры). */
   still?: ReactNode
-  /** Примерка скина: этот скин вместо надетого. */
-  skin?: { url: string; slim: boolean } | null
-  /** Код вещи, на которую смотрят: от неё зависит поза фигуры (lib/facing). */
-  lead?: string
-  /** Цвет задника: редкость вещи. */
-  tone?: string
 }) {
   const t = useT()
   const ref = useRef<HTMLDivElement>(null)
@@ -165,17 +149,11 @@ export function ShopStage({
     io.observe(el)
     return () => io.disconnect()
   }, [])
-  const own = usePlayerSkin()
   const key = items.map((it) => it.code).join(',')
   const dress = useMemo(() => items.map((it) => ({ code: it.code })), [key])
   const allowed = lobby3dAllowed()
   const want3d = useIdle3d(on && vis)
-  // Видеокарта 3D не дала: на пьедестале стоит плоская фигура в своём скине, вещь — картинкой рядом.
-  const noGl = dressed?.n === NO_GL
-  const worn = skin ?? own
   const failed = !!items.length && dressed?.key === key && dressed.n === 0
-  // Окно примерки (loader): вещь без модели не прячет игрока за плоской картинкой, а встаёт рядом превью.
-  const bare = failed && !!loader && lobby3dAllowed()
   // Плоские превью стоят, пока фигура не одета: до загрузки three.js, при сбое 3D и на слабом ПК насовсем.
   const ready = dressed?.key === key && dressed.n > 0
   const [settled, setSettled] = useState(false)
@@ -185,11 +163,7 @@ export function ShopStage({
     const timer = window.setTimeout(() => setSettled(true), 280)
     return () => window.clearTimeout(timer)
   }, [ready, key])
-  // Окно примерки: раз фигура уже показана, смена образа идёт за кадром без плоских значков вместо неё.
-  const shownOnce = useRef(false)
-  if (ready) shownOnce.current = true
-  const hold = !!loader && shownOnce.current && allowed && !failed
-  const flat = !!items.length && !hold && !bare && (failed || !allowed || !settled)
+  const flat = !!items.length && (failed || !allowed || !settled)
   // Without a WebGL context the figure never dresses: after a while the flat preview comes back instead of an endless spinner.
   const [slow, setSlow] = useState(false)
   useEffect(() => {
@@ -198,50 +172,29 @@ export function ShopStage({
     const timer = window.setTimeout(() => setSlow(true), LOADER_GIVE_UP_MS)
     return () => window.clearTimeout(timer)
   }, [loader, key])
-  // Вещь бывает готова раньше скина: до первого показа фигуры на пьедестале стоит `still`, а не пустота.
-  const [seen, setSeen] = useState(false)
-  const loading = !!loader && allowed && !noGl && !slow && (!seen || (flat && !failed))
+  const loading = !!loader && flat && allowed && !failed && !slow
   return (
-    <div ref={ref} className={'sv-stage ' + className + ((failed && !bare) || !allowed ? ' is-flat' : '') + (loading ? ' is-loading' : '')} style={tone ? { ['--sh-tone' as string]: tone } : undefined}>
+    <div ref={ref} className={'sv-stage ' + className + (failed || !allowed ? ' is-flat' : '') + (loading ? ' is-loading' : '')}>
       <SceneBack feet={STAGE_FEET} />
       {want3d ? (
         <Suspense fallback={null}>
-          <LobbyCharacter on={on && vis} shop dress={dress} skinOverride={skin} lead={lead} onShown={() => setSeen(true)} onDressed={(n) => setDressed((was) => (was?.key === key && was.n === n ? was : { key, n }))} />
+          <LobbyCharacter on={on && vis} shop dress={dress} onDressed={(n) => setDressed({ key, n })} />
         </Suspense>
       ) : null}
-      {noGl ? (
-        <>
-          {worn ? (
-            <span className="sv-flat" style={{ bottom: (1 - STAGE_FEET) * 100 + '%' }}>
-              <FlatFigure url={worn.url} slim={worn.slim} />
-            </span>
-          ) : null}
-          {items.length ? (
-            <span className="sv-fb-note">
-              <ItemsFallback items={items} />
-            </span>
-          ) : null}
-        </>
-      ) : loading ? (
+      {loading ? (
         <>
           {still}
           <span className="spin sv-stage-load" role="status" aria-label={t('Загрузка')} />
         </>
       ) : flat ? (
         (placeholder ?? <ItemsFallback items={items} />)
-      ) : bare ? (
-        <span className="sv-fb-note">
-          <ItemsFallback items={items} />
-        </span>
-      ) : allowed && !seen ? (
-        <StageGhost />
       ) : null}
     </div>
   )
 }
 
 /** Снимок «ты в наборе» для карточки: скелетон, пока движок до неё не дошёл. */
-export function SetShot({ items, focus = 'full' }: { items: ItemRef[]; focus?: ShotFocus }) {
+export function SetShot({ items }: { items: ItemRef[] }) {
   const skin = usePlayerSkin()
   const ref = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(false)
@@ -251,7 +204,9 @@ export function SetShot({ items, focus = 'full' }: { items: ItemRef[]; focus?: S
   useEffect(() => {
     const el = ref.current
     if (!el || typeof IntersectionObserver === 'undefined') return setNear(true)
-    return whenNear(el, '500px 0px', () => setNear(true))
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { rootMargin: '60px' })
+    io.observe(el)
+    return () => io.disconnect()
   }, [])
   useEffect(() => {
     if (!skin || !near) return
@@ -260,24 +215,17 @@ export function SetShot({ items, focus = 'full' }: { items: ItemRef[]; focus?: S
     const box = ref.current?.getBoundingClientRect()
     // A moving item first arrives as one frame, its loop follows.
     const show = (r: OutfitShot | null) => alive && setShot(r)
-    void outfitShot(skin.url, skin.slim, codes, focus, shotAspect(box?.width ?? 0, box?.height ?? 0), ref.current, show).then(show)
+    void outfitShot(skin.url, skin.slim, codes, 'full', shotAspect(box?.width ?? 0, box?.height ?? 0), ref.current, show).then(show)
     return () => {
       alive = false
     }
-  }, [skin?.url, skin?.slim, near, key, focus])
-  // Игрок остаётся на карточке, даже если часть вещей не встала (нет модели): набор — это человек, а не россыпь значков.
-  const flat = shot === null
-  const partial = !!shot && shot.dressed === 0
+  }, [skin?.url, skin?.slim, near, key])
+  const flat = shot === null || (shot && shot.dressed === 0)
   return (
     <span ref={ref} className="sv-shot" aria-hidden="true">
       <SceneBack feet={SHOT_FEET} />
       {/* Пока 3D-снимок рендерится — плоские превью вещей, а не пустая плитка. */}
-      {shot === undefined ? <span className="skel sv-shot-skel" /> : flat ? <ItemsFallback items={items} /> : <ShotImg shot={shot!} />}
-      {partial && !flat ? (
-        <span className="sv-fb-note">
-          <ItemsFallback items={items} />
-        </span>
-      ) : null}
+      {shot === undefined || flat ? <ItemsFallback items={items} /> : <ShotImg shot={shot!} />}
     </span>
   )
 }

@@ -12,7 +12,7 @@ import { FragmentCells } from './WeekItem'
 import { dayChestTier, rarityTone, rewardLabel, rewardRarity, rewardTitle, RewardArt } from './rewards'
 import { RarityChip } from '../shop/rarityUi'
 import { useT } from '../../i18n'
-import { ItemPic } from '../ItemPic'
+import { plusPrice, useMoney } from '../../lib/useMoney'
 
 /** Минимум тряски, даже если служба ответила мгновенно: иначе нет «момента». */
 const SHAKE_MS = 1500
@@ -116,6 +116,7 @@ export function Reveal({
   busy,
   own,
   missed,
+  priceKopecks,
   onPlus,
   onDone,
   tier: dayTier,
@@ -133,10 +134,12 @@ export function Reveal({
   own: boolean
   /** Что строка PLUS дала бы сегодня (только тем, у кого подписки нет). */
   missed: Reward[]
+  priceKopecks: number
   onPlus: () => void
   onDone: () => void
 }) {
   const t = useT()
+  useMoney()
   const reduced = useMemo(reducedMotion, [])
   // Вещь недели до «Забрать»: служба пришлёт новое значение, а загореться
   // должны только пришедшие клетки.
@@ -307,6 +310,7 @@ export function Reveal({
               ))}
             </span>
             <span className="rv-missed-act">
+              {priceKopecks > 0 && plusPrice('PLUS') ? <b className="rv-price">{t('{price} в месяц', { price: plusPrice('PLUS') ?? '' })}</b> : null}
               <button
                 className="btn md secondary dp-plus"
                 onClick={(e) => {
@@ -323,7 +327,7 @@ export function Reveal({
 
         {has('week') && week ? (
           <div className="rv-week" style={{ '--wi-tone': rarityTone({ kind: 'ITEM', item: week }) } as CSSProperties}>
-            {week.preview ? <ItemPic src={week.preview} /> : null}
+            {week.preview ? <img src={week.preview} alt="" draggable={false} /> : null}
             <span className="rv-week-body">
               <b>{week.name}</b>
               <FragmentCells have={Math.min(week.have, week.need)} need={week.need} gain={Math.min(fragGain, week.have)} />
@@ -345,7 +349,7 @@ export function Reveal({
         >
           <span className="rv-unlock-rays" aria-hidden="true" />
           <span className="rv-unlock-art">
-            {unlockedItem.preview ? <ItemPic src={unlockedItem.preview} /> : null}
+            {unlockedItem.preview ? <img src={unlockedItem.preview} alt="" draggable={false} /> : null}
           </span>
           <span className="rv-unlock-kicker">{t('Вещь собрана')}</span>
           <b className="rv-unlock-name">{unlockedItem.name}</b>

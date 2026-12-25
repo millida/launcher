@@ -4,7 +4,6 @@ import { RARITY_TONE } from '../shop/rarity'
 import { Icon } from '../Icon'
 import { daysWord } from './track'
 import { useT } from '../../i18n'
-import { ItemPic } from '../ItemPic'
 
 /** Сколько целых дней до конца периода вещи (минимум 1, пока он идёт). */
 export function weekDaysLeft(endsAt: string, now = Date.now()): number {
@@ -56,7 +55,7 @@ export function WeekItem({ item, compact = false }: { item: WeekItemData; compac
   return (
     <div className={'wi' + (item.owned ? ' owned' : '')} style={tone}>
       <span className="wi-art">
-        {item.preview ? <ItemPic src={item.preview} /> : null}
+        {item.preview ? <img src={item.preview} alt="" draggable={false} /> : null}
         {item.owned ? (
           <span className="wi-got">
             <Icon id="i-check" />

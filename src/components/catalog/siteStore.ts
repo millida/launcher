@@ -149,8 +149,7 @@ function createSiteStore(linked: boolean): SiteStore {
     loader: null,
     category: null,
     q: '',
-    // На сервер первыми — популярные, без наших закреплённых сборок сверху (владелец 16.12.2026).
-    sort: linked ? 'recommended' : 'popular',
+    sort: 'recommended',
     access: 'all',
     use: null,
     price: null,

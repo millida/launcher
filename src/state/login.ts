@@ -11,6 +11,7 @@ import { refreshSessionState } from '../lib/secure'
 import { copyText } from '../lib/clipboard'
 import { copyLink } from '../lib/links'
 import { api } from '../lib/api'
+import { claimWelcome } from '../lib/rubies'
 import { flushTelemetry, track, trackFailure } from '../lib/telemetry'
 import { markMillidaEver, millidaEver } from './onboarding'
 import { firstRunState, gameStepDue, hasGameAccount, startGameStep } from './firstRun'
@@ -255,6 +256,7 @@ export async function startWebLogin(reopen = false) {
       else enterApp()
       track('account_link', { kind: 'millida' })
       void flushTelemetry()
+      void claimWelcome().catch((e) => trackFailure('welcome_claim', e, { provider: 'millida' }))
       showToast(t('Вход выполнен: {nick}', { nick }))
       return
     }

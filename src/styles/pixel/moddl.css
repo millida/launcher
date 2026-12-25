@@ -1,13 +1,15 @@
 /* «Скачать моды» в духе Prism Launcher (components/build/ModDownloader.tsx, 07.10.2026). */
 
+.mdl-back { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; background: rgba(6, 8, 7, .72); }
 .mdl {
-  position: relative; width: 100%; height: min(820px, calc(100vh - 48px));
+  position: relative; width: min(1240px, calc(100vw - 48px)); height: min(820px, calc(100vh - 48px));
   display: flex; flex-direction: column; padding: 0; background-color: var(--m-surface); overflow: hidden;
 }
 .mdl-top { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; border-bottom: 2px solid var(--m-inset); }
 .mdl-title { font: 900 18px/1.1 var(--m-font); }
 .mdl-title span { color: var(--m-fg-subtle); font-weight: 700; }
 .mdl-for { font: 700 12px/1 var(--m-font); color: var(--m-accent); padding: 6px 8px; background: var(--m-accent-soft); --px-n: 4px; clip-path: var(--px-4); }
+.mdl-x { margin-inline-start: auto; width: 34px; padding: 0; justify-content: center; }
 
 .mdl-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 132px minmax(0, 1fr) minmax(300px, 400px); }
 
@@ -95,8 +97,3 @@
 .mdl-chk-gap { width: 18px; flex: none; }
 .mdl-count { flex: none; align-self: center; font: 700 12px/1 var(--m-font); color: var(--m-fg-subtle); white-space: nowrap; }
 .mdl-bar .mdl-all { flex: none; white-space: nowrap; }
-
-/* Окно «Скачать моды» внутри слоя кита: без полей слоя, крестик — слоя. */
-.v8-dlg-in:has(> .mdl) { padding: 0; gap: 0; overflow: hidden; }
-.v8-dlg .mdl { background: none; clip-path: none; }
-.v8-dlg .mdl-top { padding-inline-end: 56px; }

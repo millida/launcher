@@ -77,7 +77,7 @@ const HEAD_TRIES = 3
 const STEVE_ROWS = ['HHHHHHHH', 'HHHHHHHH', 'HSSSSSSH', 'SSSSSSSS', 'SWESSEWS', 'SSSNNSSS', 'SSMMMMSS', 'SSSSSSSS']
 const STEVE_COLORS: Record<string, string> = { H: '#2f200d', S: '#b8866a', W: '#ffffff', E: '#4a3a86', N: '#8a5845', M: '#6a3a2a' }
 let steveCache = ''
-export function steveFace(): string {
+function steveFace(): string {
   if (steveCache) return steveCache
   let rects = ''
   STEVE_ROWS.forEach((row, y) =>

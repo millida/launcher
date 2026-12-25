@@ -12,15 +12,10 @@ input, textarea, [contenteditable], [contenteditable] *,
 }
 img, svg, canvas { -webkit-user-drag: none; }
 
-/* Игра поверх или окно убрано — бесконечные CSS-циклы не гоняют кадры: их паузит lib/renderGate.ts (pauseLoops),
-   короткие появления доигрывают сами. Встроенная видеокарта нужна игре. */
+/* Игра поверх или окно убрано — ни одна CSS-анимация не гоняет кадры
+   (lib/renderGate.ts): встроенная видеокарта нужна игре. */
+html.m-quiet *, html.m-quiet *::before, html.m-quiet *::after { animation-play-state: paused !important; }
 
 /* Картинка не загрузилась: без значка «битого файла», плитка остаётся спокойной заглушкой. */
 img.img-broken { opacity: 0; }
-:where([data-img-broken]):has(> img.img-broken) { background-color: var(--m-surface-2, var(--m-inset)); }
-
-/* Бесконечные циклы в общем такте окна (lib/renderGate.ts): их двигает один счётчик, а слой на видеокарте остаётся
-   за элементом. Без него каждый такт перерисовывал бы страницу под ними. e — элемент, b и a — его ::before и ::after. */
-[data-held~="e"], [data-held~="b"]::before, [data-held~="a"]::after { will-change: transform, opacity; }
-/* Окно без рук или позади других: те же циклы стоят на паузе, чтобы браузер не считал их идущими. */
-[data-still~="e"], [data-still~="b"]::before, [data-still~="a"]::after { animation-play-state: paused !important; }
+:where(*):has(> img.img-broken) { background-color: var(--m-surface-2, var(--m-inset)); }

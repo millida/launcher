@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import { PlusCelebration } from '../PlusCelebration'
-import { Overlay } from '../v8/Overlay'
+import { backdropClose } from '../../lib/dismiss'
 import { openExt, PLUS_MANAGE_URL } from '../../lib/api'
-import { FRAGMENTS_CHANGED, type GrantedReward, type PendingChest, type Reward, type RewardItem } from '../../lib/rubies'
+import { FRAGMENTS_CHANGED, type GrantedReward, type Reward, type RewardItem } from '../../lib/rubies'
 import { useDaily } from '../../state/daily'
 import { showToast } from '../../state/ui'
 import { usePlus } from '../../state/plus'
@@ -27,7 +28,9 @@ import { Chest3D } from './Chest3D'
 import { grantedOf, Reveal } from './Reveal'
 import { WeekItem } from './WeekItem'
 import { LegacyTrack } from './LegacyTrack'
-import { ChestOpenHost, openChestFlow } from './ChestOpen'
+import { ChestLive } from './ChestLive'
+import { MyChests } from './MyChests'
+import { ChestOpenHost } from './ChestOpen'
 import { PlusCard } from './PlusCard'
 import { SeasonPass } from './SeasonPass'
 import { StreakPass } from './StreakPass'
@@ -36,7 +39,7 @@ import { CHEST_NAME, dayChestTier, itemArt } from './rewards'
 import '../../styles/pixel/daily.css'
 import { wearNow } from '../../state/wearIntent'
 import { intlTag, t, useT } from '../../i18n'
-import { showPlus } from '../../state/plusFlow'
+import { plusPrice, useMoney } from '../../lib/useMoney'
 
 /** Следующий сезон: свой чанк, виден только до его начала. */
 const NextSeason = lazy(() => import('./NextSeason').catch(() => ({ default: () => null })))
@@ -67,8 +70,10 @@ function fragmentSums(granted: GrantedReward[], built: RewardItem[]): { item: Re
 }
 
 /**
- * Забранные клетки — общий миг награды (reward/RewardStage). Сундук прилетает в той же 3D-комнате и
- * открывается сразу или ждёт в сундуках; рубины, осколки, фрагменты и вещи падают без сундука.
+ * Забранные клетки — общий миг награды. Сундуки — большой миг: сундуки
+ * крупно, цветом уровня; дальше они ждут в «Моих сундуках» под лентой и
+ * открываются оттуда, когда захочется (решение владельца 24.09.2026: копить
+ * можно). Осколки — средний сверху. Вещь приходит только от старой службы.
  */
 function announce(granted: GrantedReward[]) {
   const sum = (k: 'RUBIES' | 'SHARDS' | 'FRAGMENTS') => granted.reduce((n, g) => n + (g.kind === k ? g.amount : 0), 0)
@@ -80,44 +85,42 @@ function announce(granted: GrantedReward[]) {
   const built = granted.flatMap((g) => (g.kind === 'FRAGMENTS' && g.unlocked && g.item ? [g.item] : []))
   const cur: RewardEntry[] = []
   if (rub) cur.push({ name: '+' + rub.toLocaleString(intlTag()) + ' ' + rubyWord(rub), rubies: rub })
-  if (sh) cur.push({ name: '+' + sh + ' ' + shardWord(sh), shards: sh })
+  if (sh) cur.push({ name: '+' + sh + ' ' + shardWord(sh), icon: 'shard' })
   for (const f of fragmentSums(granted, built)) cur.push({ name: t('{n} фрагм. «{name}»', { n: f.amount, name: f.item.name }), preview: f.item.preview, rarity: f.item.rarity })
   if (granted.some((g) => g.kind === 'FRAGMENTS')) window.dispatchEvent(new Event(FRAGMENTS_CHANGED))
-  const kicker = granted.every((g) => g.source === 'plus') ? 'PLUS' : t('Бонус за вход')
-  const extra = cur.length ? cur.map((c) => c.name).join(', ') : undefined
-  // Сундук прилетает и открывается здесь же; «Позже» оставляет его в сундуках (владелец 23.12).
-  const gift = chests.length
-    ? () => {
-        const { pending } = useDaily.getState()
-        const list = chests.flatMap((c): PendingChest[] => {
-          const own = pending.find((p) => p.id === c.chestId)
-          return own ? [own] : c.chestId ? [{ id: c.chestId, tier: c.tier, source: 'DAILY', title: '', createdAt: new Date().toISOString(), day: c.day }] : []
-        })
-        // Старая служба не шлёт id: открыть нечего, сундук ждёт в «Моих сундуках».
-        if (!list.length) return void showReward({ items: chests.map((c) => ({ name: t('{tier} сундук', { tier: CHEST_NAME[c.tier] }), icon: 'chest' })), kicker, sub: extra })
-        openChestFlow(list, { from: list.length > 1 ? kicker + ' · ' + t('Сундуки: {n}', { n: list.length }) : kicker, more: extra })
-      }
-    : undefined
   if (built.length)
     showReward({
       level: 'big',
       items: built.map(itemEntry),
       kicker: t('Собрано!'),
-      sub: gift ? undefined : extra,
+      sub: !chests.length && cur.length ? cur.map((c) => c.name).join(', ') : undefined,
       onWear: () => {
         useDaily.getState().setModal(false)
         wearNow(built.map((it) => ({ code: it.code, variant: it.variant })))
       },
-      onDone: gift,
     })
-  else gift?.()
-  if (gift) return
+  const kicker = granted.every((g) => g.source === 'plus') ? 'PLUS' : t('Бонус за вход')
+  if (chests.length) {
+    const size = chests.length > 1 ? 88 : 150
+    showReward({
+      items: chests.map((c) => ({
+        name: t('{tier} сундук', { tier: CHEST_NAME[c.tier] }),
+        rarity: c.tier,
+        art: <ChestLive ready tier={c.tier} size={size} />,
+      })),
+      kicker,
+      title: chests.length > 1 ? t('Сундуки: {n}', { n: chests.length }) : undefined,
+      sub: cur.length ? cur.map((c) => c.name).join(', ') : undefined,
+      doneLabel: t('В сундуки'),
+    })
+    return
+  }
   const wearable = granted.flatMap((g) => (g.kind === 'ITEM' && g.item?.preview ? [{ code: g.item.code, variant: g.item.variant }] : []))
   if (items.length) {
     showReward({
       items,
       kicker,
-      sub: extra,
+      sub: cur.length ? cur.map((c) => c.name).join(', ') : undefined,
       // Вещь без модели (заглушка календаря, превью нет) в гардероб ещё не попала: надеть можно только вещи с моделью.
       onWear: wearable.length
         ? () => {
@@ -129,7 +132,7 @@ function announce(granted: GrantedReward[]) {
     return
   }
   if (!cur.length || built.length) return
-  showReward({ items: cur, kicker })
+  showReward({ level: 'mid', items: cur, kicker, title: cur.map((c) => c.name).join(' ' + t('и') + ' ') })
 }
 
 /**
@@ -168,6 +171,7 @@ export function PassBody({
   extra?: { busy: boolean; onClaim: () => void } | null
 }) {
   const t = useT()
+  useMoney()
   const status = useDaily((s) => s.status)
   const busy = useDaily((s) => s.busy)
   const reveal = useDaily((s) => s.reveal)
@@ -176,6 +180,8 @@ export function PassBody({
   const plusActive = usePlus((s) => s.active)
   const plusTier = usePlus((s) => s.tier)
   const plusInfo = useDaily((s) => s.plus)
+  /** Сундуки службы (часы игры, промокод): их показывают «Мои сундуки» и у старой службы. */
+  const pending = useDaily((s) => s.pending.length > 0)
   /** Старый трек: идёт 3D-раскрытие сундука. */
   const [revealing, setRevealing] = useState(false)
   /** Сезон: клетка забирается, ждём ответ службы. */
@@ -190,9 +196,8 @@ export function PassBody({
   const hasFuture = cols.some((c) => c.freeState === 'future')
   // Огонёк — везде, где служба прислала `ladder`: окно, блок магазина, мини-вид (streak.ts, ladderOf).
   const ladder = ladderOf(status)
-  // Пропуск сезона считает секунды сам (Ticker в SeasonPass): родитель тикает только для огонька и плитки подарка.
+  const left = useCountdown(nextResetAt(status), active && !!status && (hasFuture || !!ladder), () => void useDaily.getState().load())
   const track = status?.track?.length ? status.track : null
-  const left = useCountdown(nextResetAt(status), active && !!status && (hasFuture || !!ladder) && (!!ladder || !track), () => void useDaily.getState().load())
 
   useEffect(() => {
     if (!active) {
@@ -228,15 +233,12 @@ export function PassBody({
   const season = status ? seasonOf(status) : null
   const tier = dayChestTier(real(targetRewards(cols, ready[0] ?? null, legacy).got))
   const got = real(shot.got)
-  const openPlan = (tier?: 'PLUS' | 'DIAMOND') => {
-    onClose?.()
-    if (!tier && onPlus) return onPlus()
-    showPlus(tier ?? 'PLUS', tier ? 'term' : 'compare')
-  }
+  const price = !own && plusInfo && plusInfo.priceKopecks > 0 ? plusInfo.priceKopecks : 0
+  // Закрытая клетка PLUS и «Оформить PLUS» — карточка с ценой, не сразу оплата.
   // With PLUS on, a closed cell is the service's word: selling PLUS here would be wrong. The launcher may already
   // see the subscription while the pass answer does not, so the status is read again.
   const plus = () => {
-    if (!own) return openPlan()
+    if (!own) return onPlus ? onPlus() : useDaily.getState().setPlusCard(true)
     showToast(t('Эта клетка пока закрыта'))
     void useDaily.getState().load()
   }
@@ -255,12 +257,13 @@ export function PassBody({
         busy={!!busy}
         restoring={busy === 'restore'}
         focus={claiming}
+        price={price}
         compact={compact}
         onClaim={claim}
         onClaimAll={() => void useDaily.getState().claim('all')}
         onRestore={() => void useDaily.getState().restore()}
         onPlus={plus}
-        onDiamond={() => openPlan('DIAMOND')}
+        onDiamond={() => void useDaily.getState().startPlus('DIAMOND')}
         onClose={onClose}
         below={below}
       />
@@ -285,17 +288,18 @@ export function PassBody({
             compact
             cols={cols}
             own={own}
-            nextAt={nextResetAt(status)}
+            left={left}
             busy={!!busy}
             focus={claiming}
             endsAt={season && !legacy ? season.endsAt : null}
             streak={status.streak}
             newyear={isNewYear(status)}
+            price={price}
             extra={extra}
             pass={status.pass}
             tier={plusTier === 'PLUS' || plusTier === 'DIAMOND' ? plusTier : null}
             paidUntil={plusInfo?.paidUntil ?? null}
-            onRenew={() => openPlan(plusTier === 'DIAMOND' ? 'DIAMOND' : 'PLUS')}
+            onRenew={() => void useDaily.getState().startPlus(plusTier === 'DIAMOND' ? 'DIAMOND' : 'PLUS')}
             onBuyPass={() => void useDaily.getState().buyPass()}
             onClaim={claim}
             onClaimAll={() => void useDaily.getState().claim(legacy ? ready[0] : 'all')}
@@ -322,12 +326,14 @@ export function PassBody({
           </div>
         )}
         {nextSeason}
+        {status && (status.chests || pending) ? <MyChests /> : null}
         {revealing && !track ? (
           <Reveal
             res={reveal}
             busy={busy === 'claim'}
             own={own}
             missed={own ? [] : real(shot.missed)}
+            priceKopecks={price}
             onPlus={plus}
             onDone={endReveal}
             tier={got.length ? dayChestTier(got) : undefined}
@@ -346,6 +352,7 @@ export function PassBody({
         {streak(
           !!inline,
           <div className="bp-below">
+            {status.chests || pending ? <MyChests /> : null}
           </div>,
         )}
         {plusJoy != null && mine ? <PlusCelebration items={plusJoy} onDone={() => useDaily.getState().endPlusJoy()} /> : null}
@@ -362,16 +369,17 @@ export function PassBody({
           compact={inline}
           cols={cols}
           own={own}
-          nextAt={nextResetAt(status)}
+          left={left}
           busy={!!busy}
           focus={claiming}
           endsAt={season && !legacy ? season.endsAt : null}
           streak={status.streak}
           newyear={isNewYear(status)}
+          price={price}
           pass={status.pass}
           tier={plusTier === 'PLUS' || plusTier === 'DIAMOND' ? plusTier : null}
           paidUntil={plusInfo?.paidUntil ?? null}
-          onRenew={() => openPlan(plusTier === 'DIAMOND' ? 'DIAMOND' : 'PLUS')}
+          onRenew={() => void useDaily.getState().startPlus(plusTier === 'DIAMOND' ? 'DIAMOND' : 'PLUS')}
           onBuyPass={() => void useDaily.getState().buyPass()}
           onClaim={claim}
           onClaimAll={() => void useDaily.getState().claim(legacy ? undefined : 'all')}
@@ -381,7 +389,8 @@ export function PassBody({
             <div className="bp-below">
               {nextSeason}
               {status.weekItem ? <WeekItem item={status.weekItem} /> : null}
-              </div>
+              {status.chests || pending ? <MyChests /> : null}
+            </div>
           }
         />
         {plusJoy != null && mine ? <PlusCelebration items={plusJoy} onDone={() => useDaily.getState().endPlusJoy()} /> : null}
@@ -456,10 +465,17 @@ export function PassBody({
 
           {!track ? <LegacyTrack status={status} own={own} onPlus={plus} /> : null}
           {/* Старая служба: трека нет, но сундуки за часы игры ждут открытия. */}
+          {!track && pending ? <MyChests /> : null}
 
           {!inline && (own || !track) ? (
             <div className="dp-foot">
               <span className="dp-foot-body" />
+              {!own && price ? (
+                <span className="dp-price">
+                  <b>{plusPrice('PLUS')}</b>
+                  <small>{t('в месяц')}</small>
+                </span>
+              ) : null}
               {!own ? (
                 <button className="btn md secondary dp-plus" disabled={busy === 'plus'} data-track="plus_subscribe" onClick={plus}>
                   <Icon id="i-crown" />
@@ -480,6 +496,7 @@ export function PassBody({
           busy={busy === 'claim'}
           own={own}
           missed={own ? [] : real(shot.missed)}
+          priceKopecks={price}
           onPlus={plus}
           onDone={endReveal}
           tier={got.length ? dayChestTier(got) : undefined}
@@ -497,15 +514,39 @@ export function PassBody({
 /** Окно пасса (открывается из других мест, например «Весь трек»). */
 export function DailyPassModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT()
+  const [vis, setVis] = useState(false)
   const track = useDaily((s) => !!s.status?.track?.length)
+
+  useEffect(() => {
+    if (!open) {
+      setVis(false)
+      return
+    }
+    const raf = requestAnimationFrame(() => setVis(true))
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    // Пока окно открыто, экран под ним не прокручивается.
+    const content = document.querySelector<HTMLElement>('.content')
+    const prev = content?.style.overflow ?? ''
+    if (content) content.style.overflow = 'hidden'
+    return () => {
+      cancelAnimationFrame(raf)
+      document.removeEventListener('keydown', onKey)
+      if (content) content.style.overflow = prev
+    }
+  }, [open])
+
   if (!open) return null
-  // Слой кита v8: крестик и Esc — его, экран под ним не прокручивается.
-  return (
-    <Overlay onClose={onClose} wide={!!track} label={t('Бонус за вход')}>
-      <div className={'dp dp-ov' + (track ? ' dp2' : '')}>
+
+  return createPortal(
+    <div className={'modal-bg open dp-bg' + (vis ? ' vis' : '')} {...backdropClose(onClose)}>
+      <div className={'modal dp' + (track ? ' dp2' : ' mw-lg')} role="dialog" aria-modal="true" aria-label={t('Бонус за вход')}>
         <PassBody active={open} onClose={onClose} />
       </div>
-    </Overlay>
+    </div>,
+    document.body,
   )
 }
 

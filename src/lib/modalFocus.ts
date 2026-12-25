@@ -1,5 +1,3 @@
-import { installLayers } from './layers'
-
 /**
  * Фокус окон — одно правило на лаунчер: при открытии окна фокус уходит внутрь,
  * Tab ходит по кругу внутри верхнего окна, после закрытия фокус возвращается
@@ -84,9 +82,7 @@ export function installModalFocus(): () => void {
   }
   document.addEventListener('keydown', onKey)
   schedule()
-  const offLayers = installLayers()
   return () => {
-    offLayers()
     mo.disconnect()
     document.removeEventListener('keydown', onKey)
   }

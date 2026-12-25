@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { cues } from './caseSound'
 
-const last = <T,>(list: readonly T[]): T => list[list.length - 1]!
-
 const evs = (c: ReturnType<typeof cues>) => c.map((x) => x.ev)
 
 describe('открытие сундука: событие → звук Minecraft', () => {
@@ -50,22 +48,5 @@ describe('открытие сундука: событие → звук Minecraft
   test('×10: карта щёлкает, лучшая — фанфары', () => {
     expect(evs(cues({ t: 'flip', rarity: 'COMMON' }))).toEqual(['chest_card'])
     expect(evs(cues({ t: 'best', rarity: 'LEGENDARY' }))).toContain('achievement')
-  })
-  test('перед ударом стук учащается и растёт; куски и камни звенят лесенкой вверх', () => {
-    const c = cues({ t: 'charge', ms: 340 })
-    const gaps = c.slice(1).map((x, i) => x.at - c[i]!.at)
-    expect(gaps.every((g, i) => !i || g <= gaps[i - 1]!)).toBe(true)
-    expect(last(c).at).toBeLessThan(340)
-    expect(last(c).rate).toBeGreaterThan(c[0]!.rate)
-    for (const t of ['piece', 'coin'] as const) {
-      const rates = [0, 1, 2, 3].map((i) => cues({ t, i })[0]!.rate)
-      expect(rates.every((r, i) => !i || r > rates[i - 1]!)).toBe(true)
-    }
-    expect(evs(cues({ t: 'crumble' }))[0]).toBe('chest_crack')
-  })
-  test('подарок падает тяжело: чем выше уровень, тем больше голосов', () => {
-    const n = [0, 1, 2, 3].map((rank) => cues({ t: 'slam', rank }).length)
-    expect(n.every((x, i) => !i || x >= n[i - 1]!)).toBe(true)
-    expect(cues({ t: 'slam', rank: 0 })[0]!.rate).toBeLessThan(0.5)
   })
 })

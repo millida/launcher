@@ -3,7 +3,6 @@ import { Icon } from '../Icon'
 import { api, hasMillidaAccount } from '../../lib/api'
 import { usePolling } from '../../lib/usePolling'
 import { setScreen, showToast } from '../../state/ui'
-import { AddToServerButton } from '../hosting/AddToServerButton'
 import { noteMyServers } from '../../state/playInvite'
 import { HostPlanPicker } from '../HostPlanPicker'
 import type { HostServer } from '../../screens/Hosting'
@@ -37,7 +36,7 @@ const ownMode = (s: HostServer): LobbyMode => ({
 })
 
 const STATUS: Record<string, [string, string]> = {
-  get RUNNING(): [string, string] { return [t('host|Работает'), 'on'] },
+  get RUNNING(): [string, string] { return [t('Работает'), 'on'] },
   get STARTING(): [string, string] { return [t('Запускается'), 'wait'] },
   get INSTALLING(): [string, string] { return [t('Запускается'), 'wait'] },
   get STOPPING(): [string, string] { return [t('Выключается'), 'wait'] },
@@ -82,7 +81,6 @@ function OwnCard({ s, onJoin, onStart }: { s: HostServer; onJoin: () => void; on
         <button className="btn md secondary" data-sound="open" data-track="invite_friends" onClick={() => setScreen('friends')}>
           <Icon id="i-users" /> {t('Позвать друзей')}
         </button>
-        <AddToServerButton servers={[{ id: s.id, name: s.name || t('Мой сервер') }]} />
         <button className="btn md secondary" data-sound="open" data-track="server_manage" onClick={() => openHosting('server_manage')}>
           <Icon id="i-server-cog" /> {t('Управлять')}
         </button>

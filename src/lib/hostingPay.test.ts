@@ -128,20 +128,3 @@ describe('как лаунчер узнаёт, что покупка состоя
     expect(topupPhase(undefined)).toBe('pending')
   })
 })
-
-describe('намерение комнаты: доступ и голос', () => {
-  const base = { planCode: 'std-4', months: 1, playKind: 'vanilla' }
-  test('без значений шага в намерении только название и язык', () => {
-    const meta = hostingNewIntent({ ...base, room: { name: 'Дом', lang: 'ru' } }).meta!
-    expect(meta.roomAccess).toBeUndefined()
-    expect(meta.roomVoice).toBeUndefined()
-  })
-  test('друзья и голос выкл едут в намерение, значения по умолчанию нет', () => {
-    const meta = hostingNewIntent({ ...base, room: { name: 'Дом', lang: 'ru', access: 'friends', voice: false } }).meta!
-    expect(meta.roomAccess).toBe('friends')
-    expect(meta.roomVoice).toBe('n')
-    const dflt = hostingNewIntent({ ...base, room: { name: 'Дом', lang: 'ru', access: 'all', voice: true } }).meta!
-    expect(dflt.roomAccess).toBeUndefined()
-    expect(dflt.roomVoice).toBeUndefined()
-  })
-})

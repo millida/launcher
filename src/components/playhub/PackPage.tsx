@@ -22,6 +22,8 @@ import { actionSource } from '../../lib/uiTrack'
 import { keyCatalogPack, keyMrModpack } from '../../lib/installKeys'
 import type { SnapshotServer } from '../../lib/snapshot'
 import { PackKeyField } from '../PackKeyModal'
+import { ONEBLOCK_ART } from './modeIcon'
+import { ONEBLOCK_PACK } from '../../lib/ownServer'
 import { Hours } from './Hours'
 import { PackHealthLine } from './PackHealthLine'
 import { blockIcon, usePackArt } from './packArt'
@@ -35,8 +37,6 @@ import type { HubPack } from './data'
 import { LOADER, gb, modsFromText } from '../premium/packView'
 import type { DescBlock, PackView } from '../premium/packView'
 import { PackInstallButton } from '../premium/PackInstall'
-import { StagePage } from '../../stage/StagePage'
-import { softCover, useCoverScene } from '../../stage/scenes'
 import { MediaStrip } from '../catalog/MediaStrip'
 import { Back, Compat, Gallery, Hero, Tabs } from '../catalog/ItemPage'
 import type { Tab } from '../catalog/ItemPage'
@@ -124,32 +124,6 @@ export function prefetchPackPage(slug: string, premiumId?: string | null): void 
 }
 
 /** Каркас страницы сборки той же формы, что сама страница: ничего не прыгает, когда она приходит. */
-/** Страницы со своим оформлением: рисуются на месте ленты, а не на общей сцене. */
-export const isPromoPage = (slug: string, arc2Live: boolean): boolean => isArcania2(slug, arc2Live) || slug === ABONENT_SLUG
-
-function PackBodySkeleton() {
-  return (
-    <div className="ci" aria-busy="true">
-      <div className="ci-grid">
-        <main className="ci-main">
-          <div className="card pp-skel-media skel" />
-          <div className="card ci-box ci-skel">
-            {[92, 100, 84, 96, 70].map((w, i) => (
-              <span key={i} className="skel skel-line" style={{ width: w + '%' }} />
-            ))}
-          </div>
-        </main>
-        <aside className="ci-aside">
-          <div className="card pp-skel-side">
-            <span className="skel skel-line" style={{ width: '40%' }} />
-            <span className="skel pp-skel-plan" />
-          </div>
-        </aside>
-      </div>
-    </div>
-  )
-}
-
 function PackPageSkeleton({ pack, onBack }: { pack: HubPack; onBack: () => void }) {
   const t = useT()
   const icon = pack.coverUrl || null
@@ -268,6 +242,44 @@ function Desc({ blocks, markdown, shots }: { blocks?: DescBlock[] | null; markdo
 }
 
 const descKind = (b: DescBlock): WeaveKind => (b.type === 'image' ? 'media' : b.type === 'heading' ? 'head' : 'text')
+
+/** Шапка: превью ролика до клика, по клику — плеер. Без ролика — обложка. */
+function Media({ video, cover, ob }: { video: string | null; cover: string | null; ob?: boolean }) {
+  const t = useT()
+  const [playing, setPlaying] = useState(false)
+  useEffect(() => setPlaying(false), [video])
+  // Встраивание YouTube в webview без клика ненадёжно (плеер отвечает ошибкой
+  // конфигурации), а чёрный прямоугольник хуже обложки: до клика — картинка.
+  if (video && playing)
+    return (
+      <iframe
+        className="pp-video"
+        src={'https://www.youtube-nocookie.com/embed/' + video + '?autoplay=1&playsinline=1&rel=0&loop=1&playlist=' + video}
+        title={t('Трейлер')}
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+      />
+    )
+  // Наш OneBlock: осенний арт баннера «Режимов» вместо старой обложки.
+  if (ob)
+    return (
+      <>
+        <img className="pp-cover pp-ob-bg" src={ONEBLOCK_ART.bg} alt="" draggable={false} />
+        <img className="pp-ob-logo" src={ONEBLOCK_ART.logo} alt="" draggable={false} />
+      </>
+    )
+  const poster = cover || (video ? 'https://i.ytimg.com/vi/' + video + '/hqdefault.jpg' : null)
+  return (
+    <>
+      {poster ? <img className="pp-cover" src={poster} alt="" draggable={false} /> : null}
+      {video ? (
+        <button className="pp-play" aria-label={t('Трейлер')} data-sound="open" data-track="trailer" onClick={() => setPlaying(true)}>
+          <Icon id="i-play" />
+        </button>
+      ) : null}
+    </>
+  )
+}
 
 /** Установка сборки Modrinth — тем же путём, что строка каталога (ModRow). */
 function MrInstallButton({ pack }: { pack: HubPack }) {
@@ -451,8 +463,6 @@ export function PackPage({
   const borrowed = usePackArt(view && !ownIcon && !mr ? slug : null, full.title, null)
 
   const mcVersion = full.mcVersion || view?.game || null
-  // Фон — кадр из игры; кадров нет — цвет обложки: логотип на ней спорил с названием.
-  const scene = softCover(useCoverScene(shots.find((u) => u !== cover) || cover, mcVersion), cover)
   const loader = full.loader || (view?.loader ? LOADER[view.loader] || view.loader : null)
   const loaderIds = view?.loader ? [view.loader] : project?.loaders?.length ? project.loaders : full.loader ? [full.loader.toLowerCase()] : []
   const gameVersions = mcVersion ? [mcVersion] : project?.game_versions || []
@@ -513,9 +523,7 @@ export function PackPage({
     if (signedIn && isArcania2(slug, arc2Live)) reloadDetail()
   }, [signedIn])
   const ready = mr ? !!project : !!view && (!pack.premium || pack.source !== 'premium' || !!detail)
-  // Обычная страница стоит сразу: название, арт и заглушки внутри, — а не снимается ради второй такой же.
-  const loading = !ready && !waited
-  if (loading && isPromoPage(slug, arc2Live)) return <PackPageSkeleton pack={pack} onBack={onBack} />
+  if (!ready && !waited) return <PackPageSkeleton pack={pack} onBack={onBack} />
   const keyEntry = !installed && !!slug && !!detail && hasPlanChoice(detail) && !!full.acceptsKeys && !hasAccess(full, sub)
 
   let cta: ReactNode
@@ -604,6 +612,7 @@ export function PackPage({
       ) : null}
     </div>
   )
+  const heroCta = heroOf(cta)
 
   if (isArcania2(slug, arc2Live)) {
     const offer = arcaniaOffer({
@@ -726,47 +735,25 @@ export function PackPage({
       </div>
     )
 
-  const kin = hostTarget || server ? (
-    <div className="pp-kin">
-      {hostTarget ? (
-        <button className="btn md secondary" data-sound="open" data-track="host_install" onClick={() => setHostOpen(true)}>
-          <Icon id="i-server-cog" /> {t('На хостинг')}
-        </button>
-      ) : null}
-      {hostTarget && (hostTarget.kind === 'partner' || hostTarget.kind === 'modrinth') ? (
-        <button className="btn md secondary" data-track="host_with_pack" data-src="pack_page" onClick={() => openHostWithPack(hostTarget)}>
-          <Icon id="i-plus" /> {t('Сервер с этой сборкой')}
-        </button>
-      ) : null}
-      {server ? (
-        <button className="btn md secondary" data-track="pack_server" data-src="pack_page" onClick={() => onServer(server)}>
-          <Icon id="i-server" /> {t('Сервер сборки')}
-          {server.isOnline ? (
-            <span className="ph-hero-srv-n">
-              <span className="ph-dot" aria-hidden="true"></span>
-              {fmtN(server.online)}
-            </span>
-          ) : null}
-        </button>
-      ) : null}
-    </div>
-  ) : null
+  return (
+    <div className="ci" data-section="pack_page" data-kind={pack.premium ? 'premium' : 'pack'} data-id={slug || pack.id}>
+      <StickyCta watch={heroEnd} icon={icon} title={full.title}>
+        {cta}
+      </StickyCta>
+      <Back label={t('Сборки')} onBack={onBack} />
+      <Hero
+        cover={<Media video={video} cover={cover} ob={slug === ONEBLOCK_PACK} />}
+        badge={<span className="ph-card-tag">{pack.premium ? (view?.protectedContent ? t('Эксклюзив') : t('Премиум')) : mr ? 'Modrinth' : t('Бесплатно')}</span>}
+        icon={icon ? <img src={icon} alt="" draggable={false} /> : null}
+        glow={icon}
+        title={full.title}
+        line={full.tagline}
+        by={author ? t('Собрал {author}', { author }) : null}
+        facts={inline}
+        cta={heroCta}
+      />
+      <div ref={heroEnd} className="pp-hero-end" aria-hidden="true" />
 
-  return createPortal(
-    <StagePage
-      scene={scene}
-      icon={icon ? <img src={icon} alt="" draggable={false} /> : null}
-      title={full.title}
-      line={inline.length ? inline.map((x, i) => <span key={i}>{x}</span>) : full.tagline}
-      acts={<span className="pp-acts">{loading ? <span className="skel pp-skel-cta" aria-busy="true" /> : cta}</span>}
-      onClose={onBack}
-      section="pack_page"
-    >
-    {loading ? (
-      <PackBodySkeleton />
-    ) : (
-    <div className="ci" data-kind={pack.premium ? 'premium' : 'pack'} data-id={slug || pack.id}>
-      {kin}
       <div className="ci-grid">
         <main className="ci-main">
           <Tabs tab={tab} onTab={setTab} gallery={shots.length} versions={updates.length} contents={!!slug} />
@@ -848,11 +835,8 @@ export function PackPage({
 
       {mr ? null : <MorePacks slug={slug} partner={view?.partner ?? detail?.partner ?? null} author={author} />}
 
+      {hostOpen && hostTarget ? <HostInstall target={hostTarget} onClose={() => setHostOpen(false)} /> : null}
     </div>
-    )}
-    {hostOpen && hostTarget ? <HostInstall target={hostTarget} onClose={() => setHostOpen(false)} /> : null}
-    </StagePage>,
-    document.getElementById('win') ?? document.body,
   )
 }
 

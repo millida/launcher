@@ -4,7 +4,6 @@ import { quickJoin } from '../lib/joinServer'
 import type { Room } from '../lib/rooms'
 import { showToast } from './ui'
 import { t } from '../i18n'
-import { awakeInterval } from '../lib/renderGate'
 
 /**
  * «Ждать место» в полной комнате: `POST /rooms/:id/queue`, дальше раз в 5 с `GET` → `{position, freeSlots, ready}`.
@@ -42,7 +41,7 @@ export const useRoomQueue = create<QueueState>((set, get) => ({
     try {
       if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission()
     } catch {}
-    timer = awakeInterval(() => {
+    timer = setInterval(() => {
       if (get().room?.id !== room.id) return stop()
       api<{ position?: number; ready?: boolean }>(base)
         .then((q) => {

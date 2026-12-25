@@ -1,13 +1,15 @@
 import type { DailyClaim, DailyStatus, DailyTrackDay, GrantedReward, PendingChest, Reward } from '../../lib/rubies'
 import { CYCLE_DAYS, seasonCell, todayKey, TRACK_DAYS, type ClaimTarget } from './track'
-import { CHEST_NAME } from './chestName'
+import { CHEST_NAME } from './rewards'
 
 /**
  * ТОЛЬКО DEV: трек наград по схеме 24.09.2026 для демо-входа (?preview=user,
  * src/lib/demo.ts), витрины preview.html и плитки лобби. Числа — таблица
  * сезона из track.ts (seasonCell), та же, что SEASON_TRACK службы
- * (millida-services #509/#511). В обычном сезоне нет целых вещей;
- * рубины в таблице относятся только к платному доступу к PLUS-строке.
+ * (millida-services, ветка feat/daily-no-items).
+ *
+ * Вещей в бонусе нет (решение владельца 24.09.2026, 13:43): только осколки и
+ * сундуки. Поэтому каталог косметики демо больше не нужен.
  */
 
 /** Раньше подменял имена вещей трека живыми из каталога; вещей в треке нет. */
@@ -39,9 +41,6 @@ export function demoStatus(opts: {
   /** Сколько клеток сезона открыто (дней входа). По умолчанию 4: первая забрана, три ждут. */
   day?: number
   plus?: boolean
-  /** Купленный сезонный пропуск или бонусные дни PLUS. */
-  passOwned?: boolean
-  bonusPlus?: boolean
   /** Всё открытое уже забрано: ждём следующую клетку. */
   claimed?: boolean
   /** Не используется: вещи двух недель больше нет. */
@@ -79,18 +78,12 @@ export function demoStatus(opts: {
     }
   }
   if (opts.claimed) for (let n = 1; n <= open; n++) demo.claimed.add(key(n, 'free')).add(key(n, 'plus'))
-  const plus = !!opts.plus || !!opts.diamond || !!opts.passOwned || !!opts.bonusPlus
+  const plus = !!opts.plus || !!opts.diamond
   const state = (n: number, row: 'free' | 'plus') =>
     row === 'plus' && !plus ? 'locked' : demo.claimed.has(key(n, row)) ? 'claimed' : n <= open || opts.diamond ? 'ready' : 'future'
   const cells = opts.newyear?.map((c, i): DailyTrackDay => ({ day: i + 1, ...c })) ?? demoTrack(opts.days ?? TRACK_DAYS)
   const track = cells.map(
-    (d): DailyTrackDay => ({
-      ...d,
-      free: d.free.map((r) => demoTrackReward(r, 'free', opts)),
-      plus: d.plus.map((r) => demoTrackReward(r, 'plus', opts)),
-      freeState: state(d.day, 'free'),
-      plusState: state(d.day, 'plus'),
-    }),
+    (d) => ({ ...d, freeState: state(d.day, 'free'), plusState: state(d.day, 'plus') }) as DailyTrackDay,
   )
   const today = todayKey(null)
   const now = track[Math.min(open, track.length) - 1] ?? track[0]!
@@ -125,22 +118,10 @@ export function demoStatus(opts: {
   }
 }
 
-/** Mirror #509/#511 `resolveCell`: use the same rewards for the demo track and claim. */
-export function demoTrackReward(reward: Reward, row: 'free' | 'plus', access: { plus?: boolean; diamond?: boolean; passOwned?: boolean; bonusPlus?: boolean }): Reward {
-  const subscribed = access.plus || access.diamond
-  if (reward.kind === 'RUBIES' && (row === 'free' || (access.bonusPlus && !subscribed && !access.passOwned))) {
-    return { kind: 'SHARDS', amount: Math.ceil(reward.amount / 0.75) }
-  }
-  if (reward.kind === 'SHARDS' && row === 'free' && (subscribed || access.bonusPlus)) {
-    return { kind: 'SHARDS', amount: Math.round(reward.amount * 1.5) }
-  }
-  return reward
-}
-
 /**
  * Ответ «Забрать» по сезонной схеме: клетка `{ day, row }`, `'all'` — всё
  * открытое, без цели — старая ручка «забрать сегодня» (обе строки дня).
- * Строка PLUS без доступа (подписка, купленный пропуск или бонусные дни) — 403. Сундук ложится в
+ * Строка PLUS без подписки — отказ, как 403 у службы. Сундук ложится в
  * «Мои сундуки», а не открывается.
  */
 export function demoClaim(status: DailyStatus, balance: number, target?: ClaimTarget | null): DailyClaim {

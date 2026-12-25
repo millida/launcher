@@ -96,10 +96,7 @@ function initialLocale(): Locale {
   const asked = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('lang') || '' : ''
   if (isAvailableLocale(asked)) return asked
   const stored = readPref(STORE_KEY, '')
-  if (isAvailableLocale(stored)) return stored
-  // Dev only: сборка показа без сохранённого выбора открывается по-русски по любой ссылке, а не по языку браузера.
-  if (import.meta.env.DEV) return 'ru'
-  return availableLocale(localeFromSystem(systemTags()))
+  return isAvailableLocale(stored) ? stored : availableLocale(localeFromSystem(systemTags()))
 }
 
 export const useI18n = create<I18nState>(() => ({ locale: initialLocale(), revision: 0 }))
@@ -138,8 +135,7 @@ function applyDocument(code: Locale) {
 
 function activate(code: Locale): Promise<void> {
   applyDocument(code)
-  // Русский текст и есть ключ: запасная таблица (650 КБ английского) русскому лаунчеру не нужна (core.ts, lookup).
-  return Promise.all(code === 'ru' ? [ensureTable(code)] : [ensureTable(code), ensureTable(FALLBACK_LOCALE)]).then(() => undefined)
+  return Promise.all([ensureTable(code), ensureTable(FALLBACK_LOCALE)]).then(() => undefined)
 }
 
 export function setLocale(code: Locale): Promise<void> {

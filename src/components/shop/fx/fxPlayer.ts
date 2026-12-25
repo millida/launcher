@@ -1,11 +1,11 @@
 import { onLiteChange } from '../../../lib/liteMode'
-import { FEED_REST_MS, onRenderGate, renderLive, requestSceneryFrame } from '../../../lib/renderGate'
+import { onRenderGate, renderLive } from '../../../lib/renderGate'
 
 /**
  * Один цикл requestAnimationFrame на все превью эффектов. Играют не больше CAP холстов:
  * окно эффекта и наведённая карточка — всегда, остальные видимые — по очереди
  * (сыгравшая петлю уступает ждущей и замирает на самом эффектном кадре).
- * Невидимые (IntersectionObserver) не рисуются, а пока едет лента — никакие: её кадр карточкам не отдаёт. Лёгкий режим и «меньше движения» —
+ * Невидимые (IntersectionObserver) не рисуются. Лёгкий режим и «меньше движения» —
  * только статичный кадр. Карточки рисуются 20 кадров в секунду (тик Minecraft), окно — с частотой экрана.
  */
 
@@ -49,7 +49,6 @@ const slots = new Map<Element, Slot>()
 let nextId = 1
 let raf = 0
 let lastCards = 0
-let lastTick = 0
 let io: IntersectionObserver | null = null
 let wired = false
 
@@ -68,20 +67,9 @@ function invalidate() {
 function wire() {
   if (wired) return
   wired = true
-  onRenderGate(() => (renderLive() ? wake() : rest()))
+  onRenderGate(() => renderLive() && wake())
   onLiteChange(invalidate)
   window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', invalidate)
-}
-
-/** Кадры встали (окно спит): каждый холст замирает на самом эффектном кадре, а не на пустом месте петли. */
-function rest() {
-  const now = performance.now()
-  for (const s of slots.values()) {
-    if (!s.playing && s.still) continue
-    s.playing = false
-    s.render(s.peak, now)
-    s.still = true
-  }
 }
 
 function observer(): IntersectionObserver | null {
@@ -102,15 +90,11 @@ function observer(): IntersectionObserver | null {
 }
 
 export function wake() {
-  if (!raf && typeof requestAnimationFrame !== 'undefined') raf = requestSceneryFrame(tick)
+  if (!raf && typeof requestAnimationFrame !== 'undefined') raf = requestAnimationFrame(tick)
 }
 
 function tick(now: number) {
   raf = 0
-  // Лента остановилась: петля идёт с кадра, на котором замерла.
-  const stood = now - lastTick
-  lastTick = now
-  if (stood >= FEED_REST_MS) for (const s of slots.values()) if (s.playing) s.start += stood
   if (!renderLive()) return
   const visible = [...slots.values()].filter((s) => s.visible)
   if (motionOff()) {
@@ -158,16 +142,13 @@ function tick(now: number) {
       s.still = false
     }
   }
-  if (any) raf = requestSceneryFrame(tick)
+  if (any) raf = requestAnimationFrame(tick)
 }
 
 export function addSlot(el: Element, big: boolean, loop: number, peak: number, render: Slot['render']): Slot {
   wire()
   const s: Slot = { id: nextId++, big, loop, peak, visible: !observer(), hover: false, playing: false, still: false, start: 0, last: 0, waitSince: 0, render }
   slots.set(el, s)
-  // Первый кадр — сразу: новый холст прозрачен, и без кадров от окна карточка стояла пустой (23.12.2026, «Молния», «Ангел»).
-  s.render(peak, performance.now())
-  s.still = true
   observer()?.observe(el)
   wake()
   return s
@@ -188,10 +169,6 @@ export function hoverSlot(s: Slot, on: boolean) {
 /** Картинка изменилась (пришёл скин): перерисовать. */
 export function refreshSlot(s: Slot) {
   s.still = false
-  if (!s.playing) {
-    s.render(s.peak, performance.now())
-    s.still = true
-  }
   wake()
 }
 

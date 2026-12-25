@@ -14,9 +14,7 @@ import { useHasMillida } from '../../state/auth'
 import { stopMateSearch, useMateSearch } from '../../state/mateSearch'
 import { uiConfirm } from '../../state/confirm'
 import { usePartyFlow } from '../../state/partyFlow'
-import { cancelBeat, requestBeat } from '../../lib/beat'
 import { useT } from '../../i18n'
-import { useHeroStage } from './lobbyKeep'
 
 const SHADOW_SIZE = 22
 const CHEST = 18
@@ -168,7 +166,7 @@ export function usePartyStage(engine: SkinViewEngine | null, m3d: Mine3dModule |
     pads.current = list
     return () => {
       pads.current = []
-      engine.removeStageProp(group)
+      group.parent?.remove(group)
       dispose(group)
     }
   }, [engine, m3d, ready, padsKey])
@@ -183,8 +181,7 @@ export function usePartyStage(engine: SkinViewEngine | null, m3d: Mine3dModule |
         return { skin, slim, animation: m3d.createSkinAnimation('idle'), at: { x: s.spot.x, y: 0, z: s.spot.z, yaw: s.spot.yaw } }
       }),
     ).then((figures) => {
-      // Первые шаги ставят на сцену своих: пустая пати их не снимает.
-      if (!alive || useHeroStage.getState().held) return
+      if (!alive) return
       void engine
         .setExtras(figures)
         .then(() => {
@@ -360,16 +357,12 @@ export function PartyOverlay({
     let raf = 0
     const v = new Vector3()
     const written = new WeakMap<HTMLElement, string>()
-    let measured: { w: number; h: number } | null = null
-    let watched: HTMLElement | null = null
-    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => void (measured = null))
     const place = () => {
       const host = stage.current
       if (!host) return false
-      // Measured again only after the stage has changed size: asking on every frame made the browser lay the window out each time.
-      const size = (measured ??= { w: host.clientWidth, h: host.clientHeight })
-      if (!sizes) measured = null
-      else if (watched !== host) sizes.observe((watched = host))
+      // The stage is measured once per frame, before any label moves: reading it after a
+      // write forced a fresh layout for every seat on every frame.
+      const size = { w: host.clientWidth, h: host.clientHeight }
       let all = true
       seats.forEach((seat, i) => {
         const el = refs.current[seat.key]
@@ -409,13 +402,12 @@ export function PartyOverlay({
     let placed = false
     const loop = () => {
       if (awake || !placed) placed = place()
-      if (awake) raf = requestBeat(loop)
+      if (awake) raf = requestAnimationFrame(loop)
       else if (!placed) t = window.setTimeout(loop, 500)
     }
-    raf = requestBeat(loop)
+    raf = requestAnimationFrame(loop)
     return () => {
-      sizes?.disconnect()
-      cancelBeat(raf)
+      cancelAnimationFrame(raf)
       window.clearTimeout(t)
     }
   }, [engine, seats, pads, stage, awake])

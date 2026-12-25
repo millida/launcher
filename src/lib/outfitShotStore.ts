@@ -31,14 +31,9 @@ export type StoredShot = { blob: Blob; dressed: number; frames?: number; seconds
  */
 // v5: frame loops, no contact shadow under the feet. v9: props no longer a frame behind the player.
 // v10: effects are shot with their particles. v12: paired emotes are shot with the partner.
-// v13: dark items are lifted out of black. v14: a skin that was not drawable yet left a dark figure on disk.
-// v15: capes sit on the shoulders, not under the back of the head. v17: shop frames. v18: both together.
-// v19: loops are as tall as the tile that plays them.
-const SHOT_VER = 'v19'
-/** Version the disk holds: another one means every shot there is dead weight. */
-const DISK_VER = 'm-shots-ver'
+const SHOT_VER = 'v12'
 const DB = 'm-outfit-shots'
-/** The frame of a moving item has its own key, one for loops of every height; saving the loop removes it. */
+/** The frame of a moving item has its own key; saving the loop removes it. */
 const STILL = '|still'
 
 let dbAsk: Promise<IDBDatabase | null> | null = null
@@ -48,25 +43,13 @@ function db(): Promise<IDBDatabase | null> {
     try {
       const r = indexedDB.open(DB, 1)
       r.onupgradeneeded = () => r.result.createObjectStore('shots')
-      r.onsuccess = () => {
-        sweep(r.result)
-        ok(r.result)
-      }
+      r.onsuccess = () => ok(r.result)
       r.onerror = () => ok(null)
     } catch {
       ok(null)
     }
   })
   return dbAsk
-}
-
-/** Shots of earlier versions were never read again and never left: every new version added its own on top. */
-function sweep(d: IDBDatabase) {
-  try {
-    if (localStorage.getItem(DISK_VER) === SHOT_VER) return
-    d.transaction('shots', 'readwrite').objectStore('shots').clear()
-    localStorage.setItem(DISK_VER, SHOT_VER)
-  } catch {}
 }
 
 function idbGet(key: string): Promise<string | StoredShot | null> {
@@ -104,10 +87,9 @@ function idbSet(key: string, value: StoredShot, replaces?: string): Promise<void
 export const shotKey = (skin: string, slim: boolean, codes: readonly string[]) =>
   skin + '|' + (slim ? 's' : 'c') + '|' + [...codes].sort().join(',')
 
-/** Key of a whole shot: the set, the frame for the item, the proportions of the tile and the height of its loop. */
-export const fullShotKey = (skin: string, slim: boolean, codes: readonly string[], focus: ShotFocus, aspect: number, loopH: number) =>
-  shotKey(skin, slim, codes) + '|' + focus + '|' + aspect + '|h' + loopH
-const stillKey = (key: string) => key.replace(/\|h\d+$/, '') + STILL
+/** Key of a whole shot: the set, the frame for the item and the proportions of the tile. */
+export const fullShotKey = (skin: string, slim: boolean, codes: readonly string[], focus: ShotFocus, aspect: number) =>
+  shotKey(skin, slim, codes) + '|' + focus + '|' + aspect
 
 export function fromStored(s: StoredShot): OutfitShot {
   const shot: OutfitShot = { url: URL.createObjectURL(s.blob), dressed: s.dressed }
@@ -143,7 +125,7 @@ export function storedShot(key: string): Promise<OutfitShot | null> {
   const read = idbGet(key)
     .then((saved) => {
       if (saved) return typeof saved === 'string' ? fromDisk(saved) : fromStored(saved)
-      return idbGet(stillKey(key)).then((still) => (still && typeof still !== 'string' ? fromStored(still) : null))
+      return idbGet(key + STILL).then((still) => (still && typeof still !== 'string' ? fromStored(still) : null))
     })
     .catch(() => null)
   return read.then((hit) => {
@@ -155,5 +137,5 @@ export function storedShot(key: string): Promise<OutfitShot | null> {
 
 /** Saves a finished shot: a frame under its own key, or the loop, which replaces that frame. */
 export function saveShot(key: string, value: StoredShot): void {
-  void (value.pending ? idbSet(stillKey(key), value) : idbSet(key, value, stillKey(key)))
+  void (value.pending ? idbSet(key + STILL, value) : idbSet(key, value, key + STILL))
 }

@@ -7,10 +7,7 @@ export function installBrokenImageGuard(): void {
     'error',
     (e) => {
       const el = e.target
-      if (!(el instanceof HTMLImageElement)) return
-      el.classList.add('img-broken')
-      // The stylesheet looks inside the marked parent only: asked of every element, it was weighed again on each change of a page.
-      el.parentElement?.setAttribute('data-img-broken', '')
+      if (el instanceof HTMLImageElement) el.classList.add('img-broken')
     },
     true,
   )

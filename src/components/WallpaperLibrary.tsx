@@ -1,11 +1,7 @@
-import { StagePage } from '../stage/StagePage'
-import { useStageItem } from '../stage/store'
-import { NEWEST, coverScene, versionScene } from '../lib/sceneArt'
-import { EmptyState } from './v8/EmptyState'
-import { LoadFail } from './loadfail/LoadFail'
-import { Tabs } from './v8/Tabs'
+import { ModalX } from './ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { convertFileSrc } from '../ipc/commands'
+import { backdropClose } from '../lib/dismiss'
 import { apiErrorText } from '../lib/apiError'
 import { showLogin } from '../lib/session'
 import { useHasMillida } from '../state/auth'
@@ -13,10 +9,9 @@ import { fetchLibrary, fetchMine, installFromLibrary, publishOwn, removeOwn, tog
 import { NAME_MAX, countText, draftName, statusText, type OwnWallpaper, type WallpaperCard } from '../lib/wallpaperLibFormat'
 import { useLocale, useT } from '../i18n'
 import { Icon } from './Icon'
+import { Segs } from './SetKit'
 import { closeWallpaperLibrary, useWallpaperLibrary, type LibrarySort, type LibraryTab } from './wallpaperLibStore'
-import '../styles/pixel/mcnews.css'
 import '../styles/pixel/wplib.css'
-import './rooms/rooms-stage.css'
 
 type Load<T> = { state: 'loading' } | { state: 'error'; text: string } | ({ state: 'ready' } & T)
 
@@ -41,8 +36,6 @@ export function WallpaperLibrary() {
   const listSeq = useRef(0)
   const mineSeq = useRef(0)
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  /** Фон, в который провалились: он сам во всё окно, под ним имя и «Поставить». */
-  const [seen, setSeen] = useState<string | null>(null)
 
   const loadList = (sort: LibrarySort, text: string) => {
     const seq = ++listSeq.current
@@ -100,12 +93,19 @@ export function WallpaperLibrary() {
   }, [open, tab, query, signedIn])
 
   useEffect(() => {
-    if (!open) setSeen(null)
     if (open) setName(draftName(draft?.name))
   }, [open, draft])
 
   useEffect(() => () => clearTimeout(searchTimer.current), [])
 
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeWallpaperLibrary()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open])
 
   if (!open) return null
 
@@ -161,30 +161,59 @@ export function WallpaperLibrary() {
 
   const libraryView =
     list.state === 'loading' ? (
-      <div className="nws-grid" aria-busy="true">
+      <div className="wplib-grid" aria-busy="true">
         {SKELETONS.map((i) => (
-          <span key={i} className="nws-tile skel" />
+          <div key={i} className="wplib-card skel" />
         ))}
       </div>
     ) : list.state === 'error' ? (
-      <div data-err={list.text}>
-        <LoadFail shape="page" retryKey="wallpapers" onRetry={() => tab !== 'mine' && loadList(tab, query)} />
+      <div className="wplib-state">
+        <span>{list.text}</span>
+        <button className="btn sm secondary" onClick={() => tab !== 'mine' && loadList(tab, query)}>
+          {t('Повторить')}
+        </button>
       </div>
     ) : list.items.length ? (
       <>
-        <div className="nws-grid">
+        <div className="wplib-grid">
           {list.items.map((c) => (
-            <WallTile key={c.id} c={c} likes={countText(c.likes, locale)} onOpen={() => setSeen(c.id)} />
+            <article key={c.id} className="wplib-card">
+              <div className="wplib-thumb">
+                <img src={c.thumbUrl} alt="" loading="lazy" decoding="async" />
+              </div>
+              <div className="wplib-info">
+                <b className="wplib-name">{c.name}</b>
+                <span className="wplib-author">{c.author}</span>
+              </div>
+              <div className="wplib-acts">
+                <button
+                  className={'wplib-like' + (c.liked ? ' on' : '')}
+                  aria-pressed={c.liked}
+                  aria-label={t('Нравится')}
+                  onClick={() => like(c)}
+                >
+                  <Icon id={c.liked ? 'i-heart' : 'i-heart-off'} />
+                  <span>{countText(c.likes, locale)}</span>
+                </button>
+                <span className="wplib-dl" aria-label={t('Скачиваний: {n}', { n: c.downloads })}>
+                  <Icon id="i-download" />
+                  <span>{countText(c.downloads, locale)}</span>
+                </span>
+                <button className="btn sm primary wplib-set" disabled={installing !== null} onClick={() => install(c)}>
+                  {installing === c.id ? t('Ставим…') : t('Поставить')}
+                </button>
+              </div>
+            </article>
           ))}
         </div>
         {list.items.length < list.total && tab !== 'mine' ? (
-          <button className="btn md secondary wplib-more" disabled={more} onClick={() => loadMore(tab)}>
+          <button className="btn sm secondary wplib-more" disabled={more} onClick={() => loadMore(tab)}>
             {t('Показать ещё')}
           </button>
         ) : null}
       </>
     ) : (
-      <EmptyState icon="i-image" title={query ? t('Ничего не нашли') : t('Фонов пока нет')} />
+      <div className="wplib-state">{query ? t('Ничего не нашли') : t('Фонов пока нет')}</div>
     )
 
   const draftView = draft ? (
@@ -272,73 +301,32 @@ export function WallpaperLibrary() {
     </>
   )
 
-  const card = seen && list.state === 'ready' ? list.items.find((c) => c.id === seen) : undefined
-  if (card)
-    return (
-      <StagePage
-        key={card.id}
-        scene={coverScene(card.imageUrl || card.thumbUrl)}
-        title={card.name}
-        line={
-          <>
-            <span>{card.author}</span>
-            <span>{t('Скачиваний: {n}', { n: countText(card.downloads, locale) })}</span>
-          </>
-        }
-        onClose={() => setSeen(null)}
-        section="wallpaper"
-        acts={
-          <>
-            <button className="btn lg secondary" aria-pressed={card.liked} aria-label={t('Нравится')} onClick={() => like(card)}>
-              <Icon id={card.liked ? 'i-heart' : 'i-heart-off'} /> {countText(card.likes, locale)}
-            </button>
-            <button className="btn lg primary sp-play" data-autofocus disabled={installing !== null} onClick={() => install(card)}>
-              <Icon id="i-check" flat /> {installing === card.id ? t('Ставим…') : t('Поставить')}
-            </button>
-          </>
-        }
-      >
-        <img className="wplib-full" src={card.imageUrl || card.thumbUrl} alt="" />
-      </StagePage>
-    )
-
   return (
-    <StagePage
-      key="library"
-      follow
-      scene={list.state === 'ready' && list.items[0] ? coverScene(list.items[0].thumbUrl) : versionScene(NEWEST)}
-      title={t('Библиотека фонов')}
-      onClose={closeWallpaperLibrary}
-      section="wallpapers"
-      tabs={
-        <div className="rst-bar">
-          <Tabs<LibraryTab> label={t('Библиотека фонов')} value={tab} onChange={(v) => useWallpaperLibrary.setState({ tab: v })} tabs={tabs.map(([key, label]) => ({ key, label }))} />
+    <div className="modal-bg open vis" style={{ zIndex: 960 }} {...backdropClose(closeWallpaperLibrary)}>
+      <div className="modal mw-lg wplib" role="dialog" aria-modal="true" aria-label={t('Библиотека фонов')}>
+        <ModalX onClick={closeWallpaperLibrary} />
+        <div className="wplib-head">
+          <h3>{t('Библиотека фонов')}</h3>
+        </div>
+        <div className="wplib-bar">
+          <Segs<LibraryTab> value={tab} options={tabs} onPick={(v) => useWallpaperLibrary.setState({ tab: v })} />
           {tab !== 'mine' ? (
-            <label className="input mr-search">
+            <div className="input sm wplib-search">
               <Icon id="i-search" />
-              <input type="search" value={q} placeholder={t('Поиск')} aria-label={t('Поиск')} autoComplete="off" spellCheck={false} onChange={(e) => onSearch(e.target.value)} />
-            </label>
+              <input
+                type="search"
+                value={q}
+                placeholder={t('Поиск')}
+                aria-label={t('Поиск')}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => onSearch(e.target.value)}
+              />
+            </div>
           ) : null}
         </div>
-      }
-    >
-      <div className="wplib">{tab === 'mine' ? mineView : libraryView}</div>
-    </StagePage>
-  )
-}
-
-function WallTile({ c, likes, onOpen }: { c: WallpaperCard; likes: string; onOpen: () => void }) {
-  const stage = useStageItem('wall:' + c.id, { title: c.name, scene: coverScene(c.thumbUrl), enter: onOpen }, [c.id])
-  return (
-    <button {...stage} type="button" className="nws-tile" data-tile data-sound="open" data-track="wallpaper_open" onClick={onOpen}>
-      <img src={c.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} />
-      <b>{c.name}</b>
-      <small className="wplib-meta">
-        {c.author}
-        <span>
-          <Icon id={c.liked ? 'i-heart' : 'i-heart-off'} /> {likes}
-        </span>
-      </small>
-    </button>
+        <div className="wplib-body">{tab === 'mine' ? mineView : libraryView}</div>
+      </div>
+    </div>
   )
 }

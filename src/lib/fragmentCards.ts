@@ -27,4 +27,4 @@ function subscribe(fn: () => void) {
   return () => subs.delete(fn)
 }
 
-export const useFragmentCards = (): Cards => useSyncExternalStore(subscribe, () => cards, () => cards)
+export const useFragmentCards = (): Cards => useSyncExternalStore(subscribe, () => cards)

@@ -75,15 +75,3 @@
 .sh-head h2:not(:has(*)) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-head > :is(.sh-tag, .sv-clock, .sh-timer, .sh-note) { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sh-head :is(.sv-clock, .sh-timer) b { font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-/* Скорость (18.12.2026): секции ленты ниже экрана не считаются и не рисуются, пока не подкрутишь (прежнее правило висело на .sh-feed, которого нет в разметке).
-   Высота после первого показа запоминается (auto), клип по краю с запасом, чтобы не резать тени и свечение карточек. */
-#shop-pass, #shop-tasks, #shop-playchests, #shop-cases, #shop-sets, #shop-effects, #shop-social, #shop-trend, #shop-day, #shop-wish {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 700px;
-  overflow-clip-margin: 40px;
-}
-
-/* Одна скидка на весь раздел — плашкой сразу за заголовком (ресёрч 20.12: не повторять «−20%» на каждой карточке). */
-.sh-head:has(> .sv-off) h2 { flex: 0 1 auto; }
-.sh-head > .sv-off { flex: none; height: 26px; font-size: 15px; padding: 0 8px; }

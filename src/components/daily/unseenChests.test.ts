@@ -106,8 +106,8 @@ describe('chests opened but never shown', () => {
       /markUnseen\(chest\)\s*\n\s*return openOnce\(/,
     )
     expect(host, 'closing the window before the rewards were shown must keep the mark').toContain('onDone={(shown) => shown && forgetUnseen(chest.id)}')
-    const reveal = source('../chest/CaseStage.tsx')
-    expect(reveal, 'closing early must report «not shown»').toContain('if (!finished) onDone(false)')
+    const reveal = source('../chest/CaseReveal.tsx')
+    expect(reveal, 'closing early must report «not shown»').toContain('if (asked.current && !finished.current) onDone(false)')
     expect(reveal, 'reaching the summary must report «shown»').toContain('onDone(true)')
   })
 

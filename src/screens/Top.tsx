@@ -1,6 +1,4 @@
-import { Overlay } from '../components/v8/Overlay'
-import { PageHeader } from '../components/v8/PageHeader'
-import { Tabs } from '../components/v8/Tabs'
+import { useEscClose } from '../components/ModalX'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
@@ -125,9 +123,14 @@ function Podium({ board, items, onOpen }: { board: Board; items: BoardEntry[]; o
 }
 
 function Card({ board, e, mine, onClose }: { board: Board; e: BoardEntry; mine: boolean; onClose: () => void }) {
+  const t = useT()
+  useEscClose(onClose)
   return (
-    <Overlay center size={420} label={e.nick} onClose={onClose}>
-      <div className="tb-card-in">
+    <div className="modal-bg open vis" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="modal tb-card" role="dialog" aria-label={e.nick}>
+        <button className="tb-card-x" aria-label={t('Закрыть')} onClick={onClose}>
+          <Icon id="i-x" />
+        </button>
         <img className="tb-card-rig" src={bodyUrl(e.nick, 192)} alt="" draggable={false} />
         <b className="tb-card-nick">{e.nick}</b>
         <span className="tb-card-stat">
@@ -136,7 +139,7 @@ function Card({ board, e, mine, onClose }: { board: Board; e: BoardEntry; mine: 
         </span>
         <Actions e={e} mine={mine} />
       </div>
-    </Overlay>
+    </div>
   )
 }
 
@@ -217,49 +220,53 @@ export function Top({ on }: { on: boolean }) {
 
   return (
     <section className={'screen' + (on ? ' on' : '') + (board === 'streak' ? ' theme-fire' : ' theme-time')} id="s-top">
-      <PageHeader title={t('Топ')} />
-      {/* Какой топ, за какой срок и своё место — одним рядом (приёмка 24.12.2026). */}
-      <div className="tb-bar">
-        {/* Два разных топа (07.10.2026): часы в игре — с периодом, огоньки — серия дней, без периода. */}
-        <Tabs<'hours' | 'streak'>
-          label={t('Топ')}
-          value={board === 'streak' ? 'streak' : 'hours'}
-          onChange={(k) => useBoards.getState().setBoard(k === 'streak' ? 'streak' : lastHours.current)}
-          tabs={[
-            { key: 'hours', label: t('Часы'), icon: 'i-clock', track: 'top_kind_hours' },
-            { key: 'streak', label: t('Огоньки'), icon: 'i-flame', track: 'top_kind_streak' },
-          ]}
-        />
-        {board !== 'streak' ? (
-          <div className="segs tb-boards" role="tablist" aria-label={t('Период')}>
-            {BOARDS.filter((b) => b.key !== 'streak').map((b) => (
-              <button
-                key={b.key}
-                role="tab"
-                aria-selected={board === b.key}
-                className={'seg' + (board === b.key ? ' on' : '')}
-                data-track={'top_board_' + b.key}
-                onClick={() => useBoards.getState().setBoard(b.key)}
-              >
-                {t(b.name)}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {/* Своё место — компактной плашкой справа от переключателей, не строкой поверх списка (07.10.2026). */}
-        {me ? (
-          <button className="tb-mine" data-track="top_me" onClick={() => setOpen(me)}>
-            <span className="tb-mine-cap">{t('Ты')}</span>
-            <b className="tb-mine-rank">{'#' + me.rank}</b>
-            <Value board={board} v={me.value} />
-          </button>
-        ) : null}
+      <div className="page-head tb-head-line">
+        <span className="tb-theme-ic" aria-hidden="true">
+          <Icon id={board === 'streak' ? 'i-flame' : 'i-clock'} />
+        </span>
+        <h1>{t('Топ')}</h1>
       </div>
+      {/* Два разных топа (07.10.2026): часы в игре — с периодом, огоньки — серия дней, без периода. */}
+      <div className="segs tb-kinds" role="tablist" aria-label={t('Топ')}>
+        <button role="tab" aria-selected={board !== 'streak'} className={'seg minor' + (board !== 'streak' ? ' on' : '')} data-track="top_kind_hours" onClick={() => useBoards.getState().setBoard(board === 'streak' ? lastHours.current : board)}>
+          <Icon id="i-clock" />
+          {t('Часы')}
+        </button>
+        <button role="tab" aria-selected={board === 'streak'} className={'seg minor' + (board === 'streak' ? ' on' : '')} data-track="top_kind_streak" onClick={() => useBoards.getState().setBoard('streak')}>
+          <Icon id="i-flame" />
+          {t('Огоньки')}
+        </button>
+      </div>
+      {/* Своё место — компактной плашкой справа от переключателей, не строкой поверх списка (07.10.2026). */}
+      {me ? (
+        <button className="tb-mine" data-track="top_me" onClick={() => setOpen(me)}>
+          <span className="tb-mine-cap">{t('Ты')}</span>
+          <b className="tb-mine-rank">{'#' + me.rank}</b>
+          <Value board={board} v={me.value} />
+        </button>
+      ) : null}
       {board === 'streak' && me ? (
         <div className="tb-shield-line">
           <ShieldLine />
         </div>
       ) : null}
+      {board !== 'streak' ? (
+        <div className="segs tb-boards" role="tablist" aria-label={t('Период')}>
+          {BOARDS.filter((b) => b.key !== 'streak').map((b) => (
+            <button
+              key={b.key}
+              role="tab"
+              aria-selected={board === b.key}
+              className={'seg' + (board === b.key ? ' on' : '')}
+              data-track={'top_board_' + b.key}
+              onClick={() => useBoards.getState().setBoard(b.key)}
+            >
+              {t(b.name)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {<div className="stack tb-list">
         {!view ? (
           failed ? (

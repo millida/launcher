@@ -8,28 +8,7 @@
 export const SHOT_W = 240
 export const SHOT_H = 320
 
-/**
- * Высота кадра ленты — по плитке, на которой она играет, а не одна на всех. Лента из 24 кадров по 480 px —
- * 22 МБ раскрытой картинки, а стоит в ряду высотой 48–190 px (24.12.2026: пять таких лент держали 100 МБ на
- * экране PLUS). Ступени общие, чтобы соседние плитки делили одну ленту.
- */
-export const LOOP_HEIGHTS = [96, 128, 192, 256, 384, 480] as const
-export function loopHeight(el: Element | null | undefined, ratio = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1): number {
-  const need = (el?.clientHeight ?? 0) * ratio
-  const top = LOOP_HEIGHTS[LOOP_HEIGHTS.length - 1]!
-  // Две-три сотых растяжения глаз не видит, а ступень экономит вдвое.
-  return need > 0 ? (LOOP_HEIGHTS.find((h) => h >= need * 0.97) ?? top) : top
-}
-
-export type ShotFocus = 'full' | 'body' | 'head' | 'upper' | 'legs' | 'back' | 'wide' | 'winged' | 'brim' | 'hero'
-
-/** Герой страницы игрока: снимается с запасом по краям, чтобы крылья и меч не резались; лишнее поле убирает карточка (useSnug). */
-export const HERO_H = 720
-export const HERO_ASPECT = 1.3
-export const HERO_FILL = 0.52
-export const HERO_FEET = 0.95
-/** Лицом к зрителю: видно и крылья, и меч за спиной. */
-export const HERO_YAW = -0.2
+export type ShotFocus = 'full' | 'body' | 'head' | 'upper' | 'legs' | 'back' | 'wide'
 
 const SLOT_FOCUS: Record<string, ShotFocus> = {
   HAT: 'head', HEAD: 'head', FACE: 'head', EARS: 'head',

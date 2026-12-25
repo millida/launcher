@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useEscClose } from './ModalX'
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
-import { StagePage } from '../stage/StagePage'
-import { versionScene } from '../lib/sceneArt'
 import { api, hasMillidaAccount } from '../lib/api'
 import { apiErrorText } from '../lib/apiError'
 import { showToast } from '../state/ui'
@@ -9,11 +9,12 @@ import { showReward } from './reward/rewardBus'
 import { track } from '../lib/telemetry'
 import { hasTauri } from '../ipc/tauri'
 import { openUrl } from '../ipc/commands'
-import { Tabs } from './v8/Tabs'
-import './feedback-page.css'
+import { PxIcon } from './PxIcon'
+import '../styles/pixel/feedback.css'
 import { t, useT } from '../i18n'
 import { replyText, type BugAck } from '../lib/bugReplies'
 import { checkForUpdate } from '../lib/updater'
+import { BugPx } from './BugPx'
 import { FEEDBACK_SHARDS, SHARDS_CHANGED, applyStatus, useRewardReady } from './feedbackStatus'
 
 type FeedbackAnswer = { granted: boolean; shards: number; nextAt?: string }
@@ -21,27 +22,27 @@ export { FEEDBACK_SHARDS }
 
 /**
  * Отзыв о лаунчере (владелец 24.09.2026, 16:41): зелёный «жучок» в верхней
- * полосе лобби. Страница на сцене: звёзды и текст сразу, поломки — плитками,
- * с плитки проваливаются в описание.
+ * полосе лобби — оценить лаунчер звёздами или сообщить о баге.
  * Отзыв идёт в POST /launcher/feedback: сервер кладёт его в оценки сервисов,
  * а не в баг-репорты, и сам решает, давать ли осколки (раз в неделю).
  * Показываем ровно то, что ответил сервер. Отзыв привязан к аккаунту Millida:
  * без входа его некуда положить. Баг-репорт — всегда POST /bug-reports.
  */
 
+type Mode = 'pick' | 'rate' | 'bug'
+
 const GITHUB_REPO_URL = 'https://github.com/millida/launcher'
 
 const openGithub = () => (hasTauri() ? openUrl(GITHUB_REPO_URL) : window.open(GITHUB_REPO_URL, '_blank'))
 
-const BUG_KINDS: { id: string; label: string; icon: string; tone: string; art: string }[] = [
-  { id: 'crash', label: 'Вылет', icon: 'i-alert', tone: '#6b2f1c', art: '1.21.1' },
-  { id: 'game_launch', label: 'Игра не запускается', icon: 'i-play', tone: '#1f5a34', art: '1.21.5' },
-  { id: 'download', label: 'Не качается', icon: 'i-download', tone: '#12455e', art: '1.13' },
-  { id: 'auth', label: 'Не пускает в аккаунт', icon: 'i-lock', tone: '#5a4a17', art: '1.21.11' },
-  { id: 'visual', label: 'Что-то съехало', icon: 'i-ws-looks', tone: '#3b2f6b', art: '1.17' },
-  { id: 'other', label: 'Другое', icon: 'i-msg', tone: '#5b2f63', art: '1.20.1' },
+const BUG_KINDS: [string, string][] = [
+  ['crash', 'Вылет'],
+  ['game_launch', 'Игра не запускается'],
+  ['download', 'Не качается'],
+  ['auth', 'Не пускает в аккаунт'],
+  ['visual', 'Что-то съехало'],
+  ['other', 'Другое'],
 ]
-const kindOf = (id: string) => BUG_KINDS.find((k) => k.id === id) ?? BUG_KINDS[BUG_KINDS.length - 1]!
 
 const starWords = () => ['', t('Плохо'), t('Так себе'), t('Нормально'), t('Хорошо'), t('Отлично')]
 
@@ -64,27 +65,55 @@ async function sendFeedback(text: string, stars: number): Promise<FeedbackAnswer
  * поддержка видела, о какой сборке речь, без вопросов игроку.
  */
 export function FeedbackModal({ onClose, about, kind: startKind }: { onClose: () => void; about?: string; kind?: string }) {
-  const [kind, setKind] = useState(about ? kindOf(startKind || 'crash').id : '')
-  // Текст живёт здесь: шаг назад к плиткам и другая плитка его не стирают.
-  const [bug, setBug] = useState('')
-  return (
-    <>
-      {about ? null : <RatePage onClose={onClose} onBug={setKind} />}
-      {kind ? <BugPage kind={kind} about={about} text={bug} onText={setBug} onKind={about ? setKind : undefined} onBack={about ? onClose : () => setKind('')} onDone={onClose} /> : null}
-    </>
-  )
-}
-
-/** Отправка с аналитикой: оценка, длина и тип — сам текст отзыва не уходит никогда. */
-function useSend(sent: Record<string, string | number | boolean>, run: () => Promise<void>, onDone: () => void) {
+  const t = useT()
+  useEscClose(onClose)
+  const [mode, setMode] = useState<Mode>(about ? 'bug' : 'pick')
+  const [stars, setStars] = useState(0)
+  const [hover, setHover] = useState(0)
+  const [text, setText] = useState('')
+  const [kind, setKind] = useState(startKind || 'crash')
   const [busy, setBusy] = useState(false)
+
   const submit = async () => {
     if (busy) return
     setBusy(true)
+    // Аналитика: оценка, длина и тип — сам текст отзыва не уходит никогда.
+    const sent: Record<string, string | number | boolean> = { kind: mode === 'rate' ? 'review' : kind, len: text.trim().length }
+    if (mode === 'rate' && stars) sent.rating = stars
     try {
-      await run()
+      if (mode === 'rate') {
+        const trimmed = text.trim()
+        const answer = await sendFeedback(trimmed, stars)
+        applyStatus(false, answer.nextAt)
+        if (answer.granted) window.dispatchEvent(new Event(SHARDS_CHANGED))
+        showReward({
+          level: 'mid',
+          kicker: t('Спасибо за отзыв'),
+          title: answer.granted ? t('+{n} осколков', { n: answer.shards }) : t('Отзыв принят'),
+          sub: answer.granted ? t('Мы читаем каждый') : t('Награда раз в неделю'),
+        })
+      } else {
+        const trimmed = text.trim()
+        const ack = await send({
+          category: kind,
+          severity: kind === 'crash' || kind === 'game_launch' || kind === 'auth' ? 'high' : 'medium',
+          title: (BUG_KINDS.find((k) => k[0] === kind)?.[1] || 'Баг') + ': ' + (about ? about + ' — ' : '') + trimmed.slice(0, 60),
+          description: about ? about + '\n\n' + trimmed : trimmed,
+        })
+        // Known problem: answer at once instead of "we will look" — with the advice, or "update" when it is already fixed.
+        if (ack) {
+          showToast(
+            replyText(ack, t),
+            'ok',
+            undefined,
+            ack.kind === 'fixed' ? { label: t('Обновиться'), run: () => void checkForUpdate(true) } : undefined,
+          )
+        } else {
+          showToast(t('Баг отправлен — спасибо, разберёмся'), 'ok')
+        }
+      }
       track('feedback_send', { ...sent, ok: true })
-      onDone()
+      onClose()
     } catch (e) {
       track('feedback_send', { ...sent, ok: false }, { ok: false })
       showToast(apiErrorText(e, t('Не отправилось, попробуй ещё раз')), 'error')
@@ -92,129 +121,96 @@ function useSend(sent: Record<string, string | number | boolean>, run: () => Pro
       setBusy(false)
     }
   }
-  return { busy, submit }
-}
 
-function SendButton({ ready, busy, onClick }: { ready: boolean; busy: boolean; onClick: () => void }) {
-  const t = useT()
-  return (
-    <button className="btn lg primary sp-play" disabled={!ready || busy} data-track="feedback_send" onClick={onClick}>
-      {busy ? t('Отправляем…') : t('Отправить')}
-    </button>
-  )
-}
-
-function Say({ hint, max, value, onChange, focus, track: name }: { hint: string; max: number; value: string; onChange: (v: string) => void; focus?: boolean; track?: string }) {
-  return (
-    <textarea className="fbp-text" data-scene-tint="" data-autofocus={focus ? '' : undefined} data-track={name} aria-label={hint} placeholder={hint} maxLength={max} value={value} onChange={(e) => onChange(e.target.value)} />
-  )
-}
-
-function RatePage({ onClose, onBug }: { onClose: () => void; onBug: (kind: string) => void }) {
-  const t = useT()
-  const [stars, setStars] = useState(0)
-  const [hover, setHover] = useState(0)
-  const [text, setText] = useState('')
+  const canSend = text.trim().length >= 10
   const reward = useRewardReady()
-  const words = text.trim()
-  const { busy, submit } = useSend(stars ? { kind: 'review', len: words.length, rating: stars } : { kind: 'review', len: words.length }, async () => {
-    const answer = await sendFeedback(words, stars)
-    applyStatus(false, answer.nextAt)
-    if (answer.granted) window.dispatchEvent(new Event(SHARDS_CHANGED))
-    showReward({
-      level: 'mid',
-      kicker: t('Спасибо за отзыв'),
-      title: answer.granted ? t('+{n} осколков', { n: answer.shards }) : t('Отзыв принят'),
-      sub: answer.granted ? t('Мы читаем каждый') : t('Награда раз в неделю'),
-    })
-  }, onClose)
 
-  return (
-    <StagePage
-      portal
-      scene={versionScene('1.21.5')}
-      icon={<Icon id="i-star" />}
-      title={t('Что думаешь о лаунчере?')}
-      label={t('Отзыв о лаунчере')}
-      line={reward ? <span className="fbp-gift">{t('+{n} осколков за отзыв', { n: FEEDBACK_SHARDS })}</span> : null}
-      section="feedback"
-      onClose={onClose}
-      corner={
-        <button className="btn sm secondary" data-track="feedback_github" onClick={openGithub}>
-          <Icon id="i-ext" />
-          {t('Звезда на GitHub')}
+  return createPortal(
+    <div className="fb-bg" onClick={onClose} role="presentation">
+      <div className="fb-box" role="dialog" aria-label={t('Отзыв о лаунчере')} data-section="feedback" onClick={(e) => e.stopPropagation()}>
+        <button className="fb-x" aria-label={t('Закрыть')} data-track="close" onClick={onClose}>
+          <Icon id="i-x" />
         </button>
-      }
-      acts={<SendButton ready={words.length >= 10} busy={busy} onClick={() => void submit()} />}
-    >
-      <div className="fbp">
-        <div className="fbp-rate">
-          <div className="fbp-stars" onMouseLeave={() => setHover(0)}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                type="button"
-                className={'fbp-star' + ((hover || stars) >= n ? ' on' : '')}
-                aria-label={t('{n} из 5', { n })}
-                aria-pressed={stars === n}
-                data-track="feedback_star"
-                data-pos={n}
-                onMouseEnter={() => setHover(n)}
-                onClick={() => setStars(n)}
-              >
-                <Icon id="i-star" />
+        {mode === 'pick' ? (
+          <>
+            <b className="fb-title">{t('Что думаешь о лаунчере?')}</b>
+            {reward ? <span className="fb-gift">{t('+{n} осколков за отзыв', { n: FEEDBACK_SHARDS })}</span> : null}
+            <div className="fb-pick">
+              <button className="fb-opt rate" data-sound="open" data-track="feedback_review" onClick={() => setMode('rate')}>
+                <span className="fb-stars-ic">★★★★★</span>
+                <b>{t('Написать отзыв')}</b>
               </button>
-            ))}
-          </div>
-          <b className="fbp-word">{starWords()[hover || stars] || t('Оценка — по желанию')}</b>
-        </div>
-        <Say hint={t('Что нравится, что бесит, чего не хватает')} max={2000} value={text} onChange={setText} track="feedback_review" />
-        <h2>{t('Что сломалось?')}</h2>
-        <div className="fbp-kinds">
-          {BUG_KINDS.map((k) => (
-            <button key={k.id} type="button" className="fbp-kind" data-tile data-sound="open" data-track="feedback_bug_kind" data-id={k.id} style={{ backgroundColor: k.tone }} onClick={() => onBug(k.id)}>
-              <Icon id={k.icon} />
-              <b>{t(k.label)}</b>
+              <button className="fb-opt bug" data-sound="open" data-track="feedback_bug" onClick={() => setMode('bug')}>
+                <BugPx size={40} />
+                <b>{t('Нашёл баг')}</b>
+              </button>
+              <button className="fb-opt gh" data-track="feedback_github" onClick={openGithub}>
+                <PxIcon name="star" size={40} />
+                <b>{t('Звезда на GitHub')}</b>
+              </button>
+            </div>
+          </>
+        ) : mode === 'rate' ? (
+          <>
+            <b className="fb-title">{t('Что думаешь о лаунчере?')}</b>
+            {reward ? <span className="fb-gift">{t('+{n} осколков', { n: FEEDBACK_SHARDS })}</span> : null}
+            <textarea
+              className="fb-text"
+              autoFocus
+              placeholder={t('Что нравится, что бесит, чего не хватает')}
+              maxLength={2000}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="fb-stars" onMouseLeave={() => setHover(0)}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  className={'fb-star' + ((hover || stars) >= n ? ' on' : '')}
+                  aria-label={t('{n} из 5', { n })}
+                  data-track="feedback_star"
+                  data-pos={n}
+                  onMouseEnter={() => setHover(n)}
+                  onClick={() => setStars(n)}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+            <span className="fb-word">{starWords()[hover || stars] || t('Оценка — по желанию')}</span>
+          </>
+        ) : (
+          <>
+            <b className="fb-title">{t('Что сломалось?')}</b>
+            <div className="fb-kinds">
+              {BUG_KINDS.map(([k, label]) => (
+                <button key={k} className={'fb-kind' + (kind === k ? ' on' : '')} data-track="feedback_bug_kind" data-id={k} onClick={() => setKind(k)}>
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+            <textarea
+              className="fb-text"
+              autoFocus
+              placeholder={t('Что делал и что случилось')}
+              maxLength={4000}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </>
+        )}
+        {mode !== 'pick' ? (
+          <div className="fb-foot">
+            <button className="btn md secondary" data-track="back" onClick={() => setMode('pick')}>
+              {t('Назад')}
             </button>
-          ))}
-        </div>
+            <button className="btn md primary" disabled={!canSend || busy} data-track="feedback_send" onClick={() => void submit()}>
+              {busy ? t('Отправляем…') : t('Отправить')}
+            </button>
+          </div>
+        ) : null}
       </div>
-    </StagePage>
-  )
-}
-
-function BugPage({ kind, about, text, onText, onKind, onBack, onDone }: { kind: string; about?: string; text: string; onText: (v: string) => void; onKind?: (kind: string) => void; onBack: () => void; onDone: () => void }) {
-  const t = useT()
-  const k = kindOf(kind)
-  const words = text.trim()
-  const { busy, submit } = useSend({ kind, len: words.length }, async () => {
-    const ack = await send({
-      category: kind,
-      severity: kind === 'crash' || kind === 'game_launch' || kind === 'auth' ? 'high' : 'medium',
-      title: k.label + ': ' + (about ? about + ' — ' : '') + words.slice(0, 60),
-      description: about ? about + '\n\n' + words : words,
-    })
-    // Known problem: answer at once instead of "we will look" — with the advice, or "update" when it is already fixed.
-    if (ack) showToast(replyText(ack, t), 'ok', undefined, ack.kind === 'fixed' ? { label: t('Обновиться'), run: () => void checkForUpdate(true) } : undefined)
-    else showToast(t('Баг отправлен — спасибо, разберёмся'), 'ok')
-  }, onDone)
-  const line: ReactNode = about || t('Что сломалось?')
-
-  return (
-    <StagePage
-      portal
-      scene={versionScene(k.art)}
-      icon={<Icon id={k.icon} />}
-      title={t(k.label)}
-      line={line}
-      section="feedback"
-      onClose={onBack}
-      acts={<SendButton ready={words.length >= 10} busy={busy} onClick={() => void submit()} />}
-      tabs={onKind ? <Tabs label={t('Что сломалось?')} value={kind} onChange={onKind} tabs={BUG_KINDS.map((x) => ({ key: x.id, label: t(x.label) }))} /> : undefined}
-    >
-      <div className="fbp">
-        <Say hint={t('Что делал и что случилось')} max={4000} value={text} onChange={onText} focus />
-      </div>
-    </StagePage>
+    </div>,
+    document.body,
   )
 }

@@ -1,8 +1,6 @@
 import { getAccount, lookOwner } from '../state/accounts'
 import { idbDel, idbGet, idbSet } from './idbCache'
-import { stepsAhead, useFirstSteps } from '../state/firstSteps'
-import { dockFeetAt, HOTBAR_PX } from './heroRoom'
-import { lobbyFigureBox, stepsFeetAt } from './lobbyFrame'
+import { lobbyFigureBox } from './lobbyFrame'
 
 /**
  * Снимок персонажа лобби с прошлого раза. Лобби открывается раньше, чем грузится three.js
@@ -28,10 +26,6 @@ export interface StageGeom {
   h: number
   top: number
   scene: number
-  /** Линия ног — доля высоты сцены: над полкой «Играть», в первых шагах — выше их кнопок. */
-  feetAt?: number
-  /** Герой виден целиком, во столько раз меньше обычного роста (lib/heroRoom). Нет — первые шаги или старый снимок. */
-  k?: number
 }
 
 export interface LobbyStill extends StageGeom {
@@ -43,12 +37,7 @@ export interface LobbyStill extends StageGeom {
 /** Место сцены на странице; у сцены его считает кадр фигуры (lobbyFrame). */
 export function stageGeom(el: HTMLElement): StageGeom {
   const h = el.clientHeight
-  const scene = (el.offsetParent as HTMLElement | null)?.clientHeight || h
-  const at = { w: el.clientWidth, h, top: el.offsetTop, scene }
-  const steps = stepsAhead()
-  if (steps && useFirstSteps.getState().phase === 'on') return { ...at, feetAt: stepsFeetAt(scene) }
-  const zoom = Number.parseFloat(document.documentElement.style.getPropertyValue('--lobby-z'))
-  return { ...at, feetAt: dockFeetAt(scene, window.innerWidth, zoom || 0, steps ? HOTBAR_PX : 0), k: 1 }
+  return { w: el.clientWidth, h, top: el.offsetTop, scene: (el.offsetParent as HTMLElement | null)?.clientHeight || h }
 }
 
 export interface StillPlace {
@@ -65,9 +54,8 @@ export interface StillPlace {
  * так, что пиксели поплывут: лучше плоская фигурка.
  */
 export function stillPlacement(was: StageGeom, now: StageGeom): StillPlace | null {
-  const a = lobbyFigureBox(was.h, was.top, was.scene, was.feetAt, was.k)
-  // Вещи на герое те же, что на снимке: и рост ему достанется тот же.
-  const b = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k === undefined ? undefined : (was.k ?? now.k))
+  const a = lobbyFigureBox(was.h, was.top, was.scene)
+  const b = lobbyFigureBox(now.h, now.top, now.scene)
   if (a.tall <= 0 || b.tall <= 0) return null
   const scale = b.tall / a.tall
   if (scale < MIN_SCALE || scale > MAX_SCALE) return null

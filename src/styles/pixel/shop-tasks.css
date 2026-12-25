@@ -100,8 +100,7 @@
 @keyframes sq-run { 0% { opacity: 1; } 16.67%, 100% { opacity: 0.3; } }
 
 .sq-prize { grid-area: prize; display: inline-flex; align-items: center; gap: 7px; }
-.sq-prize > img { width: 48px; height: 48px; image-rendering: pixelated; flex: none; }
-.sq-prize > b { font-size: 20px; font-weight: 900; line-height: 1.1; letter-spacing: -0.01em; max-width: 140px; }
+.sq-prize > b { font-size: 32px; font-weight: 900; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .sq-task.is-done .sq-prize { animation: sq-pop 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) 1; }
 .sq-task.is-done .sq-prize > b { color: var(--m-accent); }
 @keyframes sq-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.14); } 100% { transform: scale(1); } }
@@ -151,8 +150,3 @@
   clip-path: var(--px-ring-5);
 }
 .sq-task.is-done .sq-item .mk-px-ring { --px-f: var(--m-accent); }
-
-/* Задание окном из лобби (ChatTaskSheet): тот же блок, ширина окна — его контейнер. */
-.chat-task { container: shop / inline-size; width: 100%; }
-.chat-task .sq-sec { margin: 0; padding: 0; }
-.chat-task .sq-fold-in > .sh-head { padding-inline-end: 52px; }

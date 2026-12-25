@@ -31,7 +31,7 @@ export const TOUR_STEPS: TourStep[] = [
     screen: 'play',
   },
   {
-    sel: '.dk-build',
+    sel: '.lobby-mode',
     get title() {
 
       return t('Что играем сегодня')
@@ -59,15 +59,31 @@ export const TOUR_STEPS: TourStep[] = [
     screen: 'play',
   },
   {
-    sel: '[data-track="tile_shop"]',
-    get title() { return t('Гардероб') },
-    get text() { return t('Загрузить свой скин, надеть плащ и косметику. Работает на серверах с аккаунтом Millida.') },
+    sel: '[data-track="tile_wardrobe"]',
+    get title() {
+
+      return t('Мой скин')
+
+    },
+    get text() {
+
+      return t('Загрузить свой скин, надеть плащ и косметику. Работает на серверах с аккаунтом Millida.')
+
+    },
     screen: 'play',
   },
   {
-    sel: '[data-track="tile_daily"]',
-    get title() { return t('Пропуск') },
-    get text() { return t('Награды каждый день') },
+    sel: '[data-track="tile_shop"]',
+    get title() {
+
+      return t('Магазин')
+
+    },
+    get text() {
+
+      return t('Рубины и осколки, ежедневный бонус, вещи и PLUS. Значок «!» — тебя ждёт бесплатный бонус.')
+
+    },
     screen: 'play',
   },
   {

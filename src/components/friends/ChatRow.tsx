@@ -48,7 +48,6 @@ export function ChatRow({
   return (
     <button
       className={'cl-row' + (active ? ' on' : '') + (item.unread ? ' unread' : '')}
-      data-tile
       data-key={item.key}
       data-private
       data-track={room ? 'chat_open_room' : 'chat_open_dm'}
@@ -63,7 +62,7 @@ export function ChatRow({
             <Icon id="i-users" />
           </span>
         ) : (
-          <Head nick={item.title} src={friend?.avatarUrl} size={48} />
+          <Head nick={item.title} src={friend?.avatarUrl} size={40} />
         )}
         {on ? <span className="cl-dot" /> : null}
       </span>

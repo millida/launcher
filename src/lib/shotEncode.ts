@@ -70,17 +70,7 @@ export async function encodeBitmap(bitmap: ImageBitmap): Promise<Blob | null> {
   }
 }
 
-/** Takes the strip whole: its canvas is emptied at once, not when the collector gets to it (a long one is 20 MB). */
 export async function encodeStrip(canvas: HTMLCanvasElement): Promise<Blob | null> {
-  try {
-    return await encodeCanvas(canvas)
-  } finally {
-    canvas.width = 0
-    canvas.height = 0
-  }
-}
-
-async function encodeCanvas(canvas: HTMLCanvasElement): Promise<Blob | null> {
   const w = encodeWorker()
   if (w) {
     try {

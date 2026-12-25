@@ -1,10 +1,8 @@
-import type { EffectGoods } from './effectsData'
 import { ShotImg } from './LoopShot'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
 import { PxIcon } from '../PxIcon'
-import { useWorn, WearBtn } from './WearBtn'
 import { chestOf } from './chestOnly'
 import type { ItemRef, Rarity, ShopCard, ShopDay, ShopSource } from '../../lib/rubies'
 import { payablePrice } from '../../lib/rubies'
@@ -13,7 +11,6 @@ import { focusOf, outfitShot, shotAspect, type OutfitShot } from '../../lib/outf
 import { shopCards } from './wish'
 import { openPackNeed } from './packNeed'
 import { ItemArt, toneStyle } from './parts'
-import { RARITY_TONE } from './rarity'
 import { FragBar, RarityChip } from './rarityUi'
 import { DayClock, OffBadge, pageShopRail, useRailEdges } from './SetsV2'
 import { PriceRiseTag } from './priceRise'
@@ -22,7 +19,6 @@ import '../../styles/pixel/shop-motion.css'
 import '../../styles/pixel/fair.css'
 import { intlTag, useT } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
-import { whenNear } from '../../lib/near'
 
 /**
  * «Сегодня» (ТЗ v3 + решение 06.10.2026: витрина дня — крючок ежедневного
@@ -54,7 +50,9 @@ export function ItemShot({ item, big, chip = true, still }: { item: ItemRef; big
   useEffect(() => {
     const el = ref.current
     if (flatSlot || !el || typeof IntersectionObserver === 'undefined') return setNear(true)
-    return whenNear(el, '300px', () => setNear(true))
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { rootMargin: '300px' })
+    io.observe(el)
+    return () => io.disconnect()
   }, [flatSlot])
   useEffect(() => {
     if (flatSlot || !skin || !near) return
@@ -89,8 +87,7 @@ export function ItemStage({ item }: { item: ItemRef }) {
   if (FLAT.has(item.slot)) return <ItemShot item={item} big />
   return (
     <>
-      <ShopStage on loader still={<ItemShot item={item} big chip={false} still />} items={[item]} tone={RARITY_TONE[item.rarity]} placeholder={<ItemShot item={item} big chip={false} />} />
-      <span className="mk-px-ring sv-rar-ring" style={toneStyle(item)} aria-hidden="true" />
+      <ShopStage on loader still={<ItemShot item={item} big chip={false} still />} items={[item]} placeholder={<ItemShot item={item} big chip={false} />} />
       <RarityChip rarity={item.rarity} />
     </>
   )
@@ -102,25 +99,17 @@ export interface TodayActs {
   sub: boolean
   onBuy: (card: ShopCard, source: ShopSource) => void
   onWear: (item: ItemRef) => void
-  /** Эффект убийства или серии: своя покупка, витрина вещей его не продаёт. */
-  onBuyFx: (fx: EffectGoods) => void
-  /** «Пополнить» на карточке, когда рубинов не хватает: открывает вкладку «Рубины». */
-  onTopUp?: () => void
 }
 
 /**
  * Карточка витрины — та же, что у наборов: картинка 3:4, −N%, слово редкости,
  * имя, кнопка цены. Вещь дня — первая, в золотой рамке.
  */
-import { hoverTryProps, requestTry, tryCode } from '../../lib/shopTry'
+import { requestTry } from '../../lib/shopTry'
 
 function Tile({ card, source, acts, timer, i = 0, fair }: { card: ShopCard; source: ShopSource; acts: TodayActs; timer?: boolean; i?: number; fair?: boolean }) {
   const t = useT()
-  const worn = useWorn()
   const buy = () => acts.onBuy(card, source)
-  // Бейджи — только из полей вещи: «Скоро уйдёт» (меньше 3 часов до ухода с витрины) и «Новое» (вышла за последние 14 дней).
-  const badge = card.owned ? null : card.leavesAt && Date.parse(card.leavesAt) - Date.now() < 10_800_000 && Date.parse(card.leavesAt) > Date.now() ? 'soon' : card.fresh ? 'new' : null
-  const lack = card.price - acts.balance
   // Только из сундуков: цены нет, кнопка ведёт в окно ящика (shop/chestOnly).
   const chest = card.owned ? null : chestOf(card.item)
   return (
@@ -138,7 +127,7 @@ function Tile({ card, source, acts, timer, i = 0, fair }: { card: ShopCard; sour
       data-src={source}
     >
       {fair ? <i className="td-bow" aria-hidden="true" /> : null}
-      <button className="sv-card-pick" aria-label={card.item.name} disabled={acts.busy === card.item.code} data-track={'shop_pick_' + source} {...hoverTryProps(tryCode(card.item))} onClick={() => (requestTry(card.item.code) ? undefined : buy())}>
+      <button className="sv-card-pick" aria-label={card.item.name} disabled={acts.busy === card.item.code} data-track={'shop_pick_' + source} onClick={() => (requestTry(card.item.code) ? undefined : buy())}>
         <ItemShot item={card.item} />
         <span className="sv-corner">{card.discountPct > 0 && !card.owned ? <OffBadge pct={card.discountPct} /> : null}</span>
         {timer && card.leavesAt && source !== 'forYou' ? (
@@ -146,7 +135,6 @@ function Tile({ card, source, acts, timer, i = 0, fair }: { card: ShopCard; sour
             <DayClock to={card.leavesAt} />
           </span>
         ) : null}
-        {badge ? <span className={'td-badge is-' + badge}>{badge === 'soon' ? t('Скоро уйдёт') : t('Новое')}</span> : null}
         {source === 'forYou' ? <span className="td-you">{t('для тебя')}</span> : null}
       </button>
       <b className="sv-card-name">{card.item.name}</b>
@@ -158,75 +146,28 @@ function Tile({ card, source, acts, timer, i = 0, fair }: { card: ShopCard; sour
       ) : null}
       {card.owned ? null : <PriceRiseTag rise={card.item.priceRise} />}
       {card.owned ? (
-        <WearBtn worn={worn.has(card.item.code)} className="sv-pbtn" track="shop_wear" onClick={() => acts.onWear(card.item)} />
-      ) : chest !== null ? (
-        <button className="btn md secondary sv-pbtn" data-track={'shop_chest_' + source} onClick={buy}>
-          <PxIcon name="chest" size={18} />
-          {t('Открыть сундук')}
+        <button className="btn md secondary sv-pbtn" data-track="shop_wear" onClick={() => acts.onWear(card.item)}>
+          {t('Надеть')}
         </button>
-      ) : payablePrice(card.price) ? (
-        <>
-          <span className="td-price">
-            <Ruby size={22} />
-            <b>{card.price.toLocaleString(intlTag())}</b>
-            {card.basePrice > card.price ? <s className="sv-was">{card.basePrice.toLocaleString(intlTag())}</s> : null}
-          </span>
-          {lack > 0 ? (
-            // Нехватка рубинов — прежний путь (штаб 16.12 02:49): окно покупки с докупкой пакета, оплата одним шагом.
-            // С 06.12 он сократил брошенные покупки; вкладка «Рубины» вместо него теряла деньги.
-            <button className="btn md primary sv-pbtn td-lack" disabled={acts.busy === card.item.code} data-track={'shop_buy_' + source} onClick={buy}>
-              {t('Не хватает {n} · Купить', { n: lack.toLocaleString(intlTag()) })}
-            </button>
-          ) : (
-            <button className={'btn md ' + (lack > 0 ? 'secondary' : 'primary') + ' sv-pbtn'} disabled={acts.busy === card.item.code} data-track={'shop_buy_' + source} onClick={buy}>
-              {t('Купить')}
-            </button>
-          )}
-        </>
       ) : (
-        // Служба прислала цену 0 у платной вещи: «◆0» на кнопке обманывает, списано было бы по-настоящему.
-        <button className="btn md secondary sv-pbtn" disabled data-track={'shop_noprice_' + source}>
-          {t('Цена уточняется')}
-        </button>
+        chest !== null ? (
+          <button className="btn md secondary sv-pbtn" data-track={'shop_chest_' + source} onClick={buy}>
+            <PxIcon name="chest" size={18} />
+            {t('Открыть сундук')}
+          </button>
+        ) : payablePrice(card.price) ? (
+          <button className={'btn md ' + (card.price > acts.balance ? 'secondary' : 'primary') + ' sv-pbtn'} disabled={acts.busy === card.item.code} data-track={'shop_buy_' + source} onClick={buy}>
+            <Ruby size={16} />
+            {card.price.toLocaleString(intlTag())}
+            {card.basePrice > card.price ? <s className="sv-was">{card.basePrice.toLocaleString(intlTag())}</s> : null}
+          </button>
+        ) : (
+          // Служба прислала цену 0 у платной вещи: «◆0» на кнопке обманывает, списано было бы по-настоящему.
+          <button className="btn md secondary sv-pbtn" disabled data-track={'shop_noprice_' + source}>
+            {t('Цена уточняется')}
+          </button>
+        )
       )}
-    </div>
-  )
-}
-
-/** Экран магазина v8: карточки ложатся сеткой в две строки по ширине окна, «Показать все» открывает остальное. */
-export const ShopGridCtx = createContext(false)
-/** Магазин по разделам (16.12.2026): «shelf» — один ряд на главной, «full» — раздел целиком, без «Показать все». */
-export const ShopShelfCtx = createContext<'shelf' | 'full' | null>(null)
-
-function GridRail({ cards, acts, label, auto, fair }: { cards: [ShopCard, ShopSource][]; acts: TodayActs; label: string; auto?: boolean; fair?: boolean }) {
-  const t = useT()
-  const box = useRef<HTMLDivElement>(null)
-  const [all, setAll] = useState(false)
-  const [cols, setCols] = useState(99)
-  useEffect(() => {
-    const el = box.current
-    if (!el) return
-    const read = () => setCols(Math.max(1, getComputedStyle(el).gridTemplateColumns.split(' ').length))
-    read()
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const shelf = useContext(ShopShelfCtx)
-  const cap = shelf === 'shelf' ? 12 : shelf === 'full' ? cards.length : cols * 2
-  const shown = all ? cards : cards.slice(0, cap)
-  return (
-    <div className="sv-gridrail">
-      <div className="sv-rail" ref={box} role="list" aria-label={label}>
-        {shown.map(([c, src], i) => (
-          <Tile key={src + c.item.code} card={c} source={src} acts={acts} timer={auto} i={i} fair={fair} />
-        ))}
-      </div>
-      {!shelf && (cards.length > cap || all) ? (
-        <button className="btn md secondary sv-gridrail-all" data-track="shop_show_all" onClick={() => setAll((x) => !x)}>
-          {all ? t('Свернуть') : t('Показать все · {n}', { n: cards.length })}
-        </button>
-      ) : null}
     </div>
   )
 }
@@ -236,7 +177,6 @@ const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: redu
 /** Лента карточек как у наборов: один ряд, прокрутка вбок, стрелки по краям. */
 export function CardRail({ cards, acts, label, auto, fair }: { cards: [ShopCard, ShopSource][]; acts: TodayActs; label: string; /** Сама листает по карточке раз в 4 с (пауза под мышью). */ auto?: boolean; /** Карточки новогодней ярмарки — подарки. */ fair?: boolean }) {
   const t = useT()
-  const grid = useContext(ShopGridCtx)
   const rail = useRef<HTMLDivElement>(null)
   const hold = useRef(false)
   const [live, setLive] = useState(false)
@@ -263,7 +203,6 @@ export function CardRail({ cards, acts, label, auto, fair }: { cards: [ShopCard,
   }, [auto, cards.length])
   const scroll = (dir: 1 | -1) => pageShopRail(rail, dir)
   const edge = useRailEdges(rail, cards.length)
-  if (grid) return <GridRail cards={cards} acts={acts} label={label} auto={auto} fair={fair} />
   return (
     <div
       className={'sv-rail-wrap td-rail' + (live ? ' is-live' : '')}
@@ -371,9 +310,6 @@ export function tagCards(items: CosmeticItem[], tag: string, owned: ReadonlySet<
   return catalogCards(items.filter((c) => c.tags?.includes(tag)), owned)
 }
 
-const FRESH_MS = 14 * 86_400_000
-const isFresh = (at?: string) => !!at && Date.now() - Date.parse(at) < FRESH_MS && Date.parse(at) <= Date.now()
-
 export function catalogCards(items: CosmeticItem[], owned: ReadonlySet<string>): [ShopCard, ShopSource][] {
   return items
     .filter((c) => (c.priceRubies ?? 0) > 0 || c.caseOnly)
@@ -385,7 +321,6 @@ export function catalogCards(items: CosmeticItem[], owned: ReadonlySet<string>):
         discountPct: 0,
         owned: owned.has(c.id),
         leavesAt: '',
-        ...(isFresh(c.releasedAt) ? { fresh: true } : {}),
       },
       'wardrobe',
     ])

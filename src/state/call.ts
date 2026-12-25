@@ -46,7 +46,6 @@ import { partyWithOthers, usePartyStore } from './party'
 import { apiErrorText } from '../lib/apiError'
 import { trackFailure } from '../lib/telemetry'
 import { t, tx } from '../i18n'
-import { awakeInterval } from '../lib/renderGate'
 
 export type CallStatus = 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'active'
 
@@ -306,7 +305,7 @@ function openSession(): CallSession {
 
 function startStats() {
   if (statsTimer) return
-  statsTimer = awakeInterval(() => {
+  statsTimer = setInterval(() => {
     if (session) void session.pollQuality()
   }, 3000)
 }
@@ -788,7 +787,7 @@ async function joinRelayVoice(partyId: string, startMuted = false): Promise<stri
   st().set({ status: 'active', answeredAt: Date.now(), relayed: true })
   relayFlags({ muted: st().muted, deafened: st().deafened })
   pushRelayVolume()
-  beatTimer = awakeInterval(() => void beatVoice(), VOICE_BEAT_MS)
+  beatTimer = setInterval(() => void beatVoice(), VOICE_BEAT_MS)
   await applyRoster(partyId, reply.members || [])
   return null
 }
@@ -900,7 +899,7 @@ async function joinVoice(roomId: string, title: string, voicePath: string) {
   await session?.setMic(chain.track)
   st().set({ status: 'active', answeredAt: Date.now() })
   startStats()
-  beatTimer = awakeInterval(() => void beatVoice(), VOICE_BEAT_MS)
+  beatTimer = setInterval(() => void beatVoice(), VOICE_BEAT_MS)
   await applyRoster(roomId, reply.members || [])
 }
 

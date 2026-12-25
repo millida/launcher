@@ -1,16 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { PageHeader } from '../components/v8/PageHeader'
-import '../styles/17-v8-kit.css'
 import { Icon } from '../components/Icon'
-import { tx, useT } from '../i18n'
+import { formatFixed, intlTag, tx, useT } from '../i18n'
 import { LoadFail } from '../components/loadfail/LoadFail'
+import { TopbarPortal } from '../components/TopbarPortal'
 import { HostingManage } from './HostingManage'
 import { api, hasMillidaAccount, openExt } from '../lib/api'
 import { HostPlanPicker } from '../components/HostPlanPicker'
-import { CreateServer } from '../components/hosting/CreateServer'
-import { Tile } from '../components/v8/Tile'
-import { TileGrid } from '../components/v8/TileGrid'
-import { Section } from '../components/v8/Section'
 import { loadMillidaProfile, showLogin } from '../lib/session'
 import { hasTauri } from '../ipc/tauri'
 import { addServer, pinServerDat } from '../ipc/commands'
@@ -25,27 +20,25 @@ import { serverVersions } from '../lib/mcVersion'
 import { anyGameRunning, isGameRunning } from '../state/game'
 import { uiConfirm } from '../state/confirm'
 import { setScreen, showToast } from '../state/ui'
+import { Head } from '../components/Head'
+import { openChat, useFriends } from '../state/friends'
+import { encodeInvite } from '../lib/invite'
 import { usePolling } from '../lib/usePolling'
 import { noteMyServers } from '../state/playInvite'
 import { InviteChip } from '../components/friends/InviteChip'
+import { hostPlanFacts } from '../components/hosting/HostRoads'
+import type { HostPlanLite } from '../components/hosting/HostRoads'
+import { HostScene, HostStat } from '../components/hosting/HostScene'
 import { BalancePill } from '../components/hosting/HostKit'
-import { AddToServerButton } from '../components/hosting/AddToServerButton'
-import { HostTile, hostKey } from '../components/hosting/hostLook'
-import { StageFriend } from '../components/friends/StageFriend'
-import { friendServer } from '../lib/friendStatus'
-import { versionScene } from '../lib/sceneArt'
-import { HubStage } from '../stage/HubStage'
-import type { StageItem } from '../stage/store'
-import { useFriends } from '../state/friends'
 // Стиль экрана подключается здесь: App импортируется в main.tsx после кита и
 // 12-pixel.css, поэтому порядок правил сохраняется.
 import '../styles/pixel/hosting2.css'
 import '../styles/pixel/hosting-scene.css'
 import '../styles/pixel/hosting-panel.css'
-import './servers-stage.css'
-import './friends-stage.css'
-import './hosting-stage.css'
-import { useMoney } from '../lib/useMoney'
+import { hostingPlanPrice, useMoney } from '../lib/useMoney'
+import { RemoteScreen } from '../components/RemoteScreen'
+import { remoteUiEnabled } from '../lib/remoteUi'
+import { makeRemoteBridge } from '../lib/remoteUiBridge'
 
 export interface HostServer {
   id: string
@@ -75,7 +68,39 @@ export interface HostServer {
   diskUsedMb?: number
 }
 
+const fmtDate = (iso?: string | null) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? '' : d.toLocaleDateString(intlTag(), { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
 type View = 'initial' | 'gate' | 'loading' | 'error' | 'empty' | 'list'
+
+function HostSkeleton() {
+  return (
+    <div className="hsx-scene is-skel" aria-busy="true">
+      <div className="hsx-green">
+        <div className="hsx-id">
+          <span className="skel" style={{ width: 56, height: 56 }}></span>
+          <div className="hsx-id-txt">
+            <span className="skel skel-line" style={{ width: 90 }}></span>
+            <span className="skel skel-line" style={{ width: 200, height: 26, marginTop: 8 }}></span>
+          </div>
+        </div>
+        <span className="skel skel-line" style={{ width: 260, height: 40 }}></span>
+        <div className="hsx-acts">
+          <span className="skel" style={{ width: 180, height: 52 }}></span>
+          <span className="skel" style={{ width: 150, height: 52 }}></span>
+        </div>
+      </div>
+      <div className="hsx-navy">
+        {[0, 1].map((i) => (
+          <span key={i} className="skel" style={{ height: 76 }}></span>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 export function Hosting({ on }: { on: boolean }) {
   const t = useT()
@@ -84,28 +109,58 @@ export function Hosting({ on }: { on: boolean }) {
   const [err, setErr] = useState('')
   const [list, setList] = useState<HostServer[]>([])
   const [manageId, setManageId] = useState<string | null>(null)
-  const [sAll, setSAll] = useState(false)
-  const [sOver, setSOver] = useState(false)
+  const [remoteFailed, setRemoteFailed] = useState(false)
+  const [inviteFor, setInviteFor] = useState<string | null>(null)
   const [picker, setPicker] = useState<{
     mode: 'create' | 'upgrade'
     serverId?: string
     currentCode?: string | null
     focus?: 'free' | 'paid'
   } | null>(null)
-  const millida = useHasMillida()
+  const [plans, setPlans] = useState<HostPlanLite[]>([])
   const friends = useFriends((s) => s.friends)
+  const millida = useHasMillida()
+  // Экран с сайта сам ходит за списком; родной список в это время не опрашивает и тарифы не тянет.
+  const remoteActive = millida && remoteUiEnabled() && !remoteFailed
   const loadedRef = useRef(false)
-  // После создания сервера ждём его в списке и открываем его экран (список ids до мастера).
-  const awaitNew = useRef(false)
-  const knownIds = useRef<Set<string>>(new Set())
-  const afterCreate = () => {
-    awaitNew.current = true
-    let n = 0
-    const tick = () => {
-      void load(true)
-      if (awaitNew.current && ++n < 18) setTimeout(tick, 5000)
+  // The lineup opens by itself once per visit to an empty hosting screen; closing it is final until the next visit.
+  const autoPick = useRef(false)
+
+  // Числа платных тарифов нужны и полосе продажи под карточкой сервера.
+  useEffect(() => {
+    if (!on || remoteActive) return
+    let alive = true
+    api('/hosting/plans?brand=millida')
+      .then((r) => alive && setPlans(Array.isArray(r) ? r : []))
+      .catch(() => {})
+    return () => {
+      alive = false
     }
-    setTimeout(tick, 1500)
+  }, [on, remoteActive])
+
+  useEffect(() => {
+    if (!inviteFor) return
+    const close = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('.host-invite-wrap')) return
+      setInviteFor(null)
+    }
+    document.addEventListener('click', close)
+    return () => document.removeEventListener('click', close)
+  }, [inviteFor])
+
+  const invite = async (uid: string, nick: string, s: HostServer) => {
+    setInviteFor(null)
+    const addr = s.address || ''
+    if (!addr) {
+      showToast(t('Сервер ещё запускается — адрес появится позже'), 'error')
+      return
+    }
+    const text = encodeInvite(addr, s.name || t('Мой сервер'))
+    try {
+      await api('/friends/chat/' + encodeURIComponent(uid), { method: 'POST', body: JSON.stringify({ text }) })
+    } catch {}
+    await openChat(uid, nick)
+    showToast(t('Приглашение отправлено: {nick}', { nick }))
   }
 
   const load = async (silent?: boolean) => {
@@ -129,16 +184,11 @@ export function Hosting({ on }: { on: boolean }) {
     loadedRef.current = arr.length > 0
     noteHostingServers(arr.length)
     setList(arr)
-    if (!awaitNew.current) knownIds.current = new Set(arr.map((x) => x.id))
     setView(arr.length ? 'list' : 'empty')
     takePlanPick()
-    // Только что оплаченный сервер: как появился в списке — сразу его экран.
-    if (awaitNew.current) {
-      const born = arr.find((x) => !knownIds.current.has(x.id))
-      if (born) {
-        awaitNew.current = false
-        setManageId(born.id)
-      }
+    if (!arr.length && !autoPick.current) {
+      autoPick.current = true
+      setPicker({ mode: 'create', focus: 'paid' })
     }
     // «Позвать играть» из друзей ждёт сервер: как только у него есть адрес,
     // приглашение уходит само (state/playInvite).
@@ -154,7 +204,23 @@ export function Hosting({ on }: { on: boolean }) {
     if (hasMillidaAccount()) void loadMillidaProfile()
   }, [on])
 
-  usePolling(() => void load(true), 20000, { enabled: on, hiddenMs: 0, immediate: false, realtime: 'hosting' })
+  usePolling(() => void load(true), 20000, { enabled: on && !remoteActive, hiddenMs: 0, immediate: false, realtime: 'hosting' })
+
+  const act = async (sid: string, path: string, label: string, ok: string) => {
+    showToast(label)
+    try {
+      await api('/hosting/servers/' + sid + path, { method: 'POST' })
+      showToast(ok)
+      setTimeout(() => void load(), 1200)
+    } catch (e) {
+      console.error('[hosting] ' + path, e)
+      showToast(t('Не получилось — попробуй ещё раз'), 'error')
+      void load()
+    }
+  }
+
+  const facts = hostPlanFacts(plans)
+  const planGb = (mb: number) => formatFixed(mb / 1024, mb % 1024 === 0 ? 0 : 1)
 
   const joinServer = async (s: HostServer) => {
     const addr = s.address || ''
@@ -205,103 +271,244 @@ export function Hosting({ on }: { on: boolean }) {
       .catch((e) => showLaunchError(e))
   }
 
-  const manageServer = on && manageId ? list.find((s) => s.id === manageId) : null
-
-  const create = () => {
-    knownIds.current = new Set(list.map((x) => x.id))
-    setPicker({ mode: 'create', focus: 'paid' })
-  }
-  const names = list.map((s) => ({ id: s.id, name: s.name || s.slug || t('Мой сервер') }))
-  // Сервер живёт в аккаунте Millida: без входа «Создать» ведёт на вход, после него человек вернётся сюда и выберет тариф.
-  const start = view === 'gate' ? () => showLogin('hosting') : create
-  const stage: StageItem = {
-    title: t('Свой сервер для друзей'),
-    scene: versionScene('1.14'),
-    object: <img className="hos-duo" src="/lobby/duo@2x.webp" alt="" />,
-    play: { label: t('Создать сервер'), run: start, track: 'host_pick_plan', icon: 'i-plus' },
-  }
-  const online = friends.filter((f) => f.online).sort((a, b) => Number(!!(b.playing && friendServer(b))) - Number(!!(a.playing && friendServer(a))))
-
-  return (
-    <section className={'screen' + (on ? ' on' : '')} id="s-hosting">
-      <PageHeader title={t('Играть с друзьями')} />
-      <div className="hos-bar" data-scene-tint="">
-        <InviteChip />
-        {millida ? <BalancePill /> : null}
-        {list.length && millida ? <AddToServerButton servers={names} /> : null}
-        <button className="btn md secondary" id="hostPanel" onClick={() => openExt('https://millida.net/hosting')}>
-          {t('Веб-панель')}
-          <Icon id="i-ext" />
-        </button>
-      </div>
-      {view === 'error' ? (
-        <div data-err={err}>
-          <LoadFail shape="page" retryKey="hosting" onRetry={() => load()} />
-        </div>
-      ) : (
-        <>
-          <HubStage screen="hosting" on={on} home={list[0] ? hostKey(list[0]) : null} empty={view === 'gate' || view === 'empty' ? stage : undefined} />
-          <div className="hos-body" id="hostBody" data-scene-tint="">
-            {view === 'initial' || view === 'loading' ? (
-              <Section title={t('Мои серверы')}>
-                <TileGrid items={[]} loading rows={1} min={196} />
-              </Section>
-            ) : null}
-            {view === 'list' ? (
-              <Section title={t('Мои серверы')} onAll={sOver && !sAll ? () => setSAll(true) : undefined} track="servers_all">
-                <TileGrid
-                  min={196}
-                  rows={1}
-                  all={sAll}
-                  onOverflow={setSOver}
-                  data="own_servers"
-                  items={[
-                    ...list.map((s) => <HostTile key={s.id} server={s} onOpen={() => setManageId(s.id)} />),
-                    <Tile key="new" add title={t('Создать сервер')} track="host_pick_plan" onClick={create} stage={{ key: 'host:new', item: { ...stage, title: t('Создать сервер'), play: undefined, enter: create } }} />,
-                  ]}
+  const card = (s: HostServer) => {
+    const ramCap = s.planRamMb || 0
+    const ramMb = s.ramMb || 0
+    const maxP = s.maxPlayers || s.planMaxPlayers || 0
+    const onl = s.playersOnline || 0
+    const running = s.status === 'RUNNING'
+    const addr = s.address || ''
+    const coreTag = [s.core, s.version].filter(Boolean).join(' ')
+    const planFree = !s.planPriceKopecks
+    // Полоса продажи: живые числа платных тарифов и одна кнопка. Верхний тариф
+    // её не показывает — предлагать там нечего.
+    const canUpsell = facts.ramHigh > 0 && (planFree || (s.planRamMb || 0) < facts.ramHigh)
+    const note =
+      s.expiresAt && fmtDate(s.expiresAt)
+        ? t('Оплачен до {date}', { date: fmtDate(s.expiresAt) })
+        : planFree && s.worldDeleteAt && fmtDate(s.worldDeleteAt)
+          ? t('Мир хранится до {date}', { date: fmtDate(s.worldDeleteAt) })
+          : undefined
+    return (
+      <div className="host-card hsx-card" data-sid={s.id} data-addr={addr} key={s.id}>
+        <HostScene
+          name={s.name || s.slug || t('Мой сервер')}
+          status={s.status || ''}
+          address={addr}
+          icon={s.icon}
+          free={planFree}
+          tag={coreTag}
+          note={note}
+          actions={
+            <>
+              {/* Карточка в списке: одна главная кнопка, «Управлять» и «Позвать».
+                  Перезапуск и остановка без подписей отсюда ушли в «Управлять» —
+                  там они с подписью и с подтверждением (приказ 23.09.2026). */}
+              {running ? (
+                <button className="btn lg primary host-join hsx-main" onClick={() => void joinServer(s)}>
+                  <Icon id="i-play" /> {t('Играть')}
+                </button>
+              ) : (
+                <button
+                  className="btn lg primary host-start hsx-main"
+                  disabled={s.status === 'STARTING' || s.status === 'INSTALLING'}
+                  onClick={() => void act(s.id, '/start', t('Запускаем сервер…'), t('Сервер запускается'))}
+                >
+                  <Icon id="i-play" /> {t('Запустить')}
+                </button>
+              )}
+              <button className="btn lg secondary host-manage-btn" onClick={() => setManageId(s.id)}>
+                <Icon id="i-server-cog" /> {t('Управлять')}
+              </button>
+              <div className="host-invite-wrap">
+                <button
+                  className="btn lg secondary host-invite"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setInviteFor(inviteFor === s.id ? null : s.id)
+                  }}
+                >
+                  <Icon id="i-users" /> {t('Позвать')}
+                </button>
+                {inviteFor === s.id ? (
+                  <div className="host-invite-pop" onClick={(e) => e.stopPropagation()}>
+                    <div className="host-invite-cap">{t('Кого позвать')}</div>
+                    {friends.length ? (
+                      friends.map((f) => (
+                        <button
+                          key={f.userId}
+                          className="host-invite-friend"
+                          onClick={() => void invite(f.userId, f.nickname || '', s)}
+                        >
+                          <Head nick={f.nickname} size={40} />
+                          <span className="host-invite-nick">{f.nickname || ''}</span>
+                          <span className={'host-invite-dot' + (f.online ? ' on' : '')}></span>
+                        </button>
+                      ))
+                    ) : (
+                      <button className="btn sm secondary hs-invite-empty" onClick={() => setScreen('friends')}>
+                        <Icon id="i-plus" /> {t('Найти друзей')}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            </>
+          }
+          stats={
+            <>
+              <HostStat
+                block={32}
+                big={
+                  <>
+                    {onl}
+                    {maxP ? <small> / {maxP}</small> : null}
+                  </>
+                }
+                small={t('игроков в сети')}
+                pct={maxP ? (onl / maxP) * 100 : null}
+              />
+              {/* ramMb у сервера — выделенная память, а не занятая (тип HostingServer
+                  на сайте): живой расход — только в «Управлять», из /stats. */}
+              {ramCap || ramMb ? <HostStat block={20} big={t('{n} ГБ', { n: planGb(ramCap || ramMb) })} small={t('памяти')} /> : null}
+              {canUpsell ? (
+                <HostStat
+                  block={1}
+                  big={planFree ? t('Тарифы') : s.planName || t('Тариф')}
+                  small={
+                    planFree && facts.minPrice > 0
+                      ? t('от {price} · до {ram} ГБ', { price: (facts.cheapest ? hostingPlanPrice(facts.cheapest.code) : null) ?? '', ram: planGb(facts.ramHigh) })
+                      : t('до {ram} ГБ', { ram: planGb(facts.ramHigh) })
+                  }
+                  onClick={() => setPicker({ mode: 'upgrade', serverId: s.id, currentCode: s.planCode, focus: 'paid' })}
                 />
-              </Section>
-            ) : null}
-            {view === 'list' || view === 'empty' ? (
-              <Section title={t('Друзья в сети')}>
-                <div className="fps-grid">
-                  {online.map((f) => (
-                    <StageFriend key={f.userId} f={f} />
-                  ))}
-                  <button type="button" className="fps-tile fps-call" data-tile data-track="hosting_call_friend" onClick={() => setScreen('friends')}>
-                    <span className="fps-ava">
-                      <Icon id="i-users" />
-                    </span>
-                    <span className="fps-txt">
-                      <b>{t('Позвать друга')}</b>
-                    </span>
-                  </button>
-                </div>
-              </Section>
-            ) : null}
-          </div>
-        </>
-      )}
-      {manageServer ? (
+              ) : null}
+            </>
+          }
+        />
+      </div>
+    )
+  }
+
+  const manageServer = manageId ? list.find((s) => s.id === manageId) : null
+  if (manageServer) {
+    return (
+      <section className={'screen' + (on ? ' on' : '')} id="s-hosting">
         <HostingManage
-          key={manageServer.id}
           server={manageServer}
           onBack={() => setManageId(null)}
           onPlay={() => void joinServer(manageServer)}
           onRefreshList={() => void load(true)}
           onUpgrade={(sid, code) => setPicker({ mode: 'upgrade', serverId: sid, currentCode: code })}
         />
-      ) : null}
+        {picker ? (
+          <HostPlanPicker
+            mode={picker.mode}
+            serverId={picker.serverId}
+            currentCode={picker.currentCode}
+            focus={picker.focus}
+            freeServer={null}
+            onOpenServer={(id) => setManageId(id)}
+            onClose={() => setPicker(null)}
+            onDone={() => setTimeout(() => void load(true), 1500)}
+          />
+        ) : null}
+      </section>
+    )
+  }
 
-      {picker?.mode === 'create' ? (
-        <CreateServer freeServer={list.find((s) => !s.planPriceKopecks) ?? null} onOpenServer={(id) => setManageId(id)} onClose={() => setPicker(null)} onDone={afterCreate} />
-      ) : picker ? (
+  if (millida && remoteUiEnabled() && !remoteFailed) {
+    return (
+      <section className={'screen' + (on ? ' on' : '')} id="s-hosting">
+        <TopbarPortal>
+          <div className="tb-actions">
+            <InviteChip />
+            <BalancePill />
+            <button className="btn sm ghost" id="hostPanel" onClick={() => openExt('https://millida.net/hosting')}>
+              {t('Веб-панель')}
+              <Icon id="i-ext" />
+            </button>
+          </div>
+        </TopbarPortal>
+        <RemoteScreen
+          screen="hosting-servers"
+          onFail={() => setRemoteFailed(true)}
+          bridge={() =>
+            makeRemoteBridge({
+              navigate: (path) => {
+                const id = /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/hosting\/s\/([\w-]+)$/i.exec(path)?.[1]
+                if (!id) return false
+                setManageId(id)
+                return true
+              },
+              join: (srv) => {
+                const known = list.find((x) => x.address === srv.address)
+                return joinServer(known ?? { id: srv.address, name: srv.name, address: srv.address, version: srv.version })
+              },
+            })
+          }
+        />
+      </section>
+    )
+  }
+
+  return (
+    <section className={'screen' + (on ? ' on' : '')} id="s-hosting">
+      {/* Заголовок «Хостинг» убран, действия и баланс — в верхней полосе рядом с
+          «← Лобби» (владелец 25.09.2026). */}
+      <TopbarPortal>
+        <div className="tb-actions">
+          <InviteChip />
+          {millida ? <BalancePill /> : null}
+          {view === 'list' && millida ? (
+            <button className="btn sm secondary" onClick={() => setPicker({ mode: 'create', focus: 'paid' })}>
+              <Icon id="i-plus" /> {t('Новый сервер')}
+            </button>
+          ) : null}
+          <button className="btn sm ghost" id="hostPanel" onClick={() => openExt('https://millida.net/hosting')}>
+            {t('Веб-панель')}
+            <Icon id="i-ext" />
+          </button>
+        </div>
+      </TopbarPortal>
+      <div id="hostBody">
+        {view === 'initial' || view === 'loading' ? <HostSkeleton /> : null}
+        {view === 'gate' ? (
+          // Сервер живёт в аккаунте Millida: обе дороги ведут на вход, после него
+          // человек вернётся сюда и выберет тариф по-настоящему.
+          <div className="host-empty">
+            <button className="btn lg primary" id="hostLoginCta" data-track="host_pick_plan" onClick={() => showLogin('hosting')}>
+              {t('Выбрать тариф')}
+            </button>
+          </div>
+        ) : null}
+        {view === 'error' ? (
+          <div data-err={err}>
+            <LoadFail shape="page" retryKey="hosting" onRetry={() => load()} />
+          </div>
+        ) : null}
+        {view === 'empty' ? (
+          // One lineup of plans, not a choice between «paid» and «free» (owner 09.12.2026): the picker opens at once.
+          <div className="host-empty">
+            <button className="btn lg primary" data-track="host_pick_plan" onClick={() => setPicker({ mode: 'create', focus: 'paid' })}>
+              {t('Выбрать тариф')}
+            </button>
+          </div>
+        ) : null}
+        {view === 'list' ? list.map(card) : null}
+      </div>
+
+      {picker ? (
         <HostPlanPicker
           mode={picker.mode}
           serverId={picker.serverId}
           currentCode={picker.currentCode}
           focus={picker.focus}
-          freeServer={null}
+          freeServer={
+            picker.mode === 'create'
+              ? (list.find((s) => !s.planPriceKopecks) ?? null)
+              : null
+          }
           onOpenServer={(id) => setManageId(id)}
           onClose={() => setPicker(null)}
           onDone={() => setTimeout(() => void load(true), 1500)}
