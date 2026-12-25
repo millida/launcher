@@ -13,6 +13,8 @@ div.sic-pick { cursor: default; }
 .sic-art .ica::before { display: none; }
 /* Набор: лучи и крапинки за героем — цвета редкости, как у большой сцены справа. */
 .sic .sv-shot { --sh-tone: var(--sic-tone); }
+/* Раздел входит в окно целиком, сорок карточек за раз: сцена внутри картинки собирается, когда до неё доехали. Рамка картинки и так режет по своему краю. */
+.sic-art > .sv-shot { content-visibility: auto; }
 .sic .sv-shot .sv-scene { background: color-mix(in srgb, var(--sic-tone) 46%, #15181d); }
 .sic[data-rar='RELIC'] .sv-shot .sv-scene { background: #9c6a04; }
 .sic-art .px-icon { color: rgba(255, 255, 255, 0.92); }

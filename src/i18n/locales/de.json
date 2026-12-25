@@ -8120,5 +8120,7 @@
   "1 из {n}": "1 von {n}",
   "{p} игроков": "{p} der Spieler",
   "топ {p} игроков": "Top {p} der Spieler",
-  "Цена всех вещей в магазине": "Shop-Preis aller Items"
+  "Цена всех вещей в магазине": "Shop-Preis aller Items",
+  "Java не прочитает папку игры: в пути к ней есть буквы, которых нет в кодировке Windows. Открой «Настройки» → «Файлы» → «Папка игры» → «Сменить» и выбери папку с латинскими буквами в пути": "Java kann den Spielordner nicht lesen: Der Pfad enthält Zeichen, die in der Windows-Kodierung fehlen. Öffne „Einstellungen“ → „Dateien“ → „Spielordner“ → „Ändern“ und wähle einen Ordner mit lateinischen Buchstaben im Pfad",
+  "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.": "Ein Mod konnte keine Datei aus dem Internet laden: Die Verbindung kam nicht zustande oder brach ab. Der Mod selbst ist in Ordnung, du musst ihn weder aktualisieren noch deaktivieren. Prüfe das Internet, schalte das VPN ein oder aus und starte das Spiel noch einmal."
 }

@@ -36,10 +36,10 @@ function encodeWorker(): Worker | null {
   return worker
 }
 
-function encodeHere(canvas: HTMLCanvasElement): Promise<Blob | null> {
+function encodeHere(canvas: HTMLCanvasElement, type = 'image/webp'): Promise<Blob | null> {
   return new Promise((ok) => {
     try {
-      canvas.toBlob((b) => ok(b), 'image/webp', 0.9)
+      canvas.toBlob((b) => ok(b), type, 0.9)
     } catch {
       ok(null)
     }
@@ -47,13 +47,13 @@ function encodeHere(canvas: HTMLCanvasElement): Promise<Blob | null> {
 }
 
 /** Кадр, уже снятый с холста (createImageBitmap в такте отрисовки), — в картинку в worker'е. */
-export async function encodeBitmap(bitmap: ImageBitmap): Promise<Blob | null> {
+export async function encodeBitmap(bitmap: ImageBitmap, type?: string): Promise<Blob | null> {
   const w = encodeWorker()
   if (w) {
     const id = ++seq
     const blob = await new Promise<Blob | null>((ok) => {
       pending.set(id, ok)
-      w.postMessage({ id, bitmap }, [bitmap])
+      w.postMessage({ id, bitmap, type }, [bitmap])
     })
     if (blob) return blob
     // The worker failed after taking the bitmap: it is gone, nothing left to encode here.
@@ -64,10 +64,22 @@ export async function encodeBitmap(bitmap: ImageBitmap): Promise<Blob | null> {
     canvas.width = bitmap.width
     canvas.height = bitmap.height
     canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
-    return await encodeHere(canvas)
+    return await encodeHere(canvas, type)
   } finally {
     bitmap.close()
   }
+}
+
+/**
+ * One frame of a WebGL canvas as a PNG. toBlob and toDataURL read such a canvas on the spot: the main thread stands until the
+ * graphics card has done everything queued before it. A bitmap is taken on the card, the worker waits for the pixels.
+ */
+export async function encodeFrame(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  if (typeof createImageBitmap === 'function') {
+    const blob = await createImageBitmap(canvas).then((b) => encodeBitmap(b, 'image/png')).catch(() => null)
+    if (blob) return blob
+  }
+  return encodeHere(canvas, 'image/png')
 }
 
 /** Takes the strip whole: its canvas is emptied at once, not when the collector gets to it (a long one is 20 MB). */

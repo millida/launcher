@@ -36,6 +36,8 @@
 .fps-body { position: relative; z-index: 1; margin-top: 14px; }
 .fps-body .v8-sec + .v8-sec { margin-top: 22px; }
 .fps-count { font-style: normal; color: rgb(255 255 255 / .5); }
+/* Сетки плиток от заголовка держит свой отступ, у этой его не было: плашка прилипала к строке. */
+.v8-sec-head + .fps-grid { margin-top: 12px; }
 .fps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); gap: 12px; }
 .fps-tile { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; height: 72px; padding: 0 12px; color: #fff; text-align: start; cursor: pointer; background: hsl(var(--scene-h, 206) 18% 13%); border: 0; --px-n: 10px; clip-path: var(--px-10); }
 .fps-tile:focus-visible { outline: none; }

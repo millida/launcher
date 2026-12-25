@@ -182,7 +182,7 @@
 .ml-panel.is-happy .ml-bg::after { animation: ml-flash 1.4s var(--m-ease-smooth) both; }
 @keyframes ml-glow { 0% { opacity: 0.55; } 50% { opacity: 1; } }
 @keyframes ml-flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
-.ml-panel > .ml-scroll, .ml-panel > .ml-enh, .ml-panel > .mlc { position: relative; z-index: 1; }
+.ml-panel > .ml-scroll, .ml-panel > .ml-enh, .ml-panel > .ml-ask { position: relative; z-index: 1; }
 .ml-panel > .ml-head { position: relative; }
 
 /* Шапка */
@@ -435,7 +435,7 @@
 /* «Улучшенная сборка» (PLUS) над полем ввода: настоящий пиксельный
    переключатель; у бесплатного — серый с замком и PLUS рядом. */
 .ml-enh { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; border-top: 2px solid rgba(0, 0, 0, 0.28); }
-.ml-enh + .mlc { border-top: 0; padding-top: 8px; }
+.ml-enh + .ml-ask { border-top: 0; padding-top: 8px; }
 .ml-enh-btn {
   display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 8px;
   font: 700 13px/1 var(--m-font); color: var(--m-fg-muted); cursor: pointer;
@@ -456,23 +456,23 @@
 .btn.sm.ml-plus .px-icon { width: 12px; height: 12px; }
 
 /* Поле ввода — как было (тёмное поле кита, зелёная рамка в фокусе); кнопка «отправить» вдавливается */
-.mlc { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 14px; border-top: 2px solid rgba(0, 0, 0, 0.28); }
-.mlc-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; width: 100%; min-width: 0; }
-.mlc-row > .input.mlc-input { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; height: auto; min-height: 44px; padding: 0 12px; }
-.mlc-input textarea {
+.ml-ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 14px; border-top: 2px solid rgba(0, 0, 0, 0.28); }
+.ml-ask-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; width: 100%; min-width: 0; }
+.ml-ask-row > .input.ml-ask-input { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; height: auto; min-height: 44px; padding: 0 12px; }
+.ml-ask-input textarea {
   width: 100%; min-width: 0; min-height: 22px; max-height: 88px; margin: 11px 0; padding: 0; resize: none;
   border: 0; outline: 0; background: transparent; color: var(--m-fg);
   font: 600 14px/22px var(--m-font); field-sizing: content;
 }
-.mlc-input textarea::placeholder { color: var(--m-fg-subtle); }
-.btn.mlc-send { flex: none; width: 48px; height: auto; min-height: 44px; padding: 0 0 3px; }
-.btn.mlc-send .px-icon { width: 18px; height: 18px; transition: transform 90ms var(--m-ease-smooth); }
-.btn.mlc-send:not(:disabled):hover .px-icon { animation: ml-nudge 0.6s steps(1, end) infinite; }
-.btn.mlc-send:not(:disabled):active { transform: translateY(3px); }
-.btn.mlc-send:not(:disabled):active .px-icon { animation: none; transform: translate(4px, -4px) scale(0.85); }
-.btn.mlc-send:disabled { opacity: 0.55; }
+.ml-ask-input textarea::placeholder { color: var(--m-fg-subtle); }
+.btn.ml-ask-send { flex: none; width: 48px; height: auto; min-height: 44px; padding: 0 0 3px; }
+.btn.ml-ask-send .px-icon { width: 18px; height: 18px; transition: transform 90ms var(--m-ease-smooth); }
+.btn.ml-ask-send:not(:disabled):hover .px-icon { animation: ml-nudge 0.6s steps(1, end) infinite; }
+.btn.ml-ask-send:not(:disabled):active { transform: translateY(3px); }
+.btn.ml-ask-send:not(:disabled):active .px-icon { animation: none; transform: translate(4px, -4px) scale(0.85); }
+.btn.ml-ask-send:disabled { opacity: 0.55; }
 @keyframes ml-nudge { 0% { transform: translate(0, 0); } 50% { transform: translate(2px, -2px); } }
-.mlc-preset { display: flex; align-items: center; gap: 6px; }
+.ml-ask-preset { display: flex; align-items: center; gap: 6px; }
 
 /* Плашки версии и загрузчика и крестик — у выбранной версии над полем ввода */
 .mpk-plate {
@@ -569,7 +569,7 @@
 @keyframes ml-build-b { 0% { opacity: 0; } 34% { opacity: 1; } 67% { opacity: 0.5; } 100% { opacity: 0; } }
 .ml-panel.on > .ml-head { animation: ml-rise 240ms var(--m-ease-smooth) 60ms backwards; }
 .ml-panel.on > .ml-scroll { animation: ml-rise 260ms var(--m-ease-smooth) 120ms backwards; }
-.ml-panel.on > .ml-enh, .ml-panel.on > .mlc { animation: ml-rise 260ms var(--m-ease-smooth) 180ms backwards; }
+.ml-panel.on > .ml-enh, .ml-panel.on > .ml-ask { animation: ml-rise 260ms var(--m-ease-smooth) 180ms backwards; }
 
 @media (prefers-reduced-motion: reduce) {
   .ml-build { display: none; }

@@ -8123,5 +8123,7 @@
   "1 из {n}": "1 trên {n}",
   "{p} игроков": "{p} người chơi",
   "топ {p} игроков": "top {p} người chơi",
-  "Цена всех вещей в магазине": "Giá mọi vật phẩm trong cửa hàng"
+  "Цена всех вещей в магазине": "Giá mọi vật phẩm trong cửa hàng",
+  "Java не прочитает папку игры: в пути к ней есть буквы, которых нет в кодировке Windows. Открой «Настройки» → «Файлы» → «Папка игры» → «Сменить» и выбери папку с латинскими буквами в пути": "Java không đọc được thư mục game: đường dẫn có chữ cái không có trong bảng mã của Windows. Mở “Cài đặt” → “Tệp” → “Thư mục game” → “Đổi” và chọn thư mục có đường dẫn bằng chữ Latin",
+  "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.": "Một mod không tải được tệp từ internet: không kết nối được hoặc kết nối bị ngắt. Bản thân mod vẫn ổn, không cần cập nhật hay tắt nó. Kiểm tra internet, bật hoặc tắt VPN rồi chạy lại game."
 }

@@ -11,7 +11,7 @@
 use serde::Serialize;
 
 use crate::engine::*;
-use super::launch::{APP_CONTROL_REASON, OLD_MODLAUNCHER_JAVA8_REASON, VIDEO_MEMORY_REASON};
+use super::launch::{APP_CONTROL_REASON, MOD_OFFLINE_REASON, OLD_MODLAUNCHER_JAVA8_REASON, VIDEO_MEMORY_REASON};
 use super::crashcause::{crash_cause, frame_culprits, is_platform_id, is_platform_module, loader_findings, FrameCulprit, LoaderFinding, ModRef};
 
 /// One button under the crash message. `kind` is a closed set the core knows
@@ -951,10 +951,12 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         &|file: &str| metas.get(file).map(|m| m.version.clone()).filter(|v| !v.is_empty()),
     );
     let windows_blocked = reason == APP_CONTROL_REASON;
-    let mut found = if windows_blocked { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
+    let offline = reason == MOD_OFFLINE_REASON;
+    let mut found = if windows_blocked || offline { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
     let loader_named = !found.is_empty() && named_by_loader(&findings);
     let java_verdict = low.contains("java") && (low.contains("верси") || low.contains("нужна"));
-    let elsewhere = findings.contains(&LoaderFinding::MissingMinecraft)
+    let elsewhere = offline
+        || findings.contains(&LoaderFinding::MissingMinecraft)
         || low.contains("оператив")
         || low.contains("памяти")
         || low.contains("драйвер")

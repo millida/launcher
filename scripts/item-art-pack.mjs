@@ -12,6 +12,9 @@
 // Нужны playwright-core и Chrome: PLAYWRIGHT=<папка playwright-core>, CHROME=<файл chrome-headless-shell>; без CHROME — тот, что
 // поставил Playwright. KEEP=<папка> — оставить картинки до и после для просмотра. PREVIEWS=<папка> — превью с диска вместо CDN (имя файла — адрес без https://, знаки кроме [\w.~-] → _).
 //
+// REUSE=1 — переснять только то, что в каталоге сменилось или добавилось: остальное берётся из нынешней пачки байт в байт (минута
+// вместо пяти). Годится, пока не менялись сцена снимка (itemArt.ts) и доводка (pictureCheck.ts).
+//
 // Когда пересобирать: перед выпуском, если в каталог добавились вещи, у вещи сменилась картинка или вырос ART_VER. Чего в пачке нет
 // или что с тех пор перерисовали, лаунчер показывает прежним путём (CDN и живой снимок): устаревшая пачка ничего не ломает.
 import { spawnSync } from 'node:child_process'
@@ -22,7 +25,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { previewKey } from '../src/lib/itemPackFile.ts'
+import { packReader, previewKey } from '../src/lib/itemPackFile.ts'
 import { recommend } from '../src/lib/recommend.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -63,7 +66,9 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const base = 'http://127.0.0.1:' + server.address().port
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core')
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+/** На сервере видеокарты нет: рисует процессор, картинка та же (сверено по точкам 24.12.2026). */
+const GPU = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME, args: ['--mute-audio', ...GPU] })
 const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 900, height: 700 } })
 page.on('pageerror', (e) => console.log('page error: ' + String(e.stack ?? e).slice(0, 500)))
 // CDN отдаёт браузеру текстуру, пережатую в WebP с потерями (цвета соседних точек смазаны, на модели это грязь): просим PNG.
@@ -172,6 +177,19 @@ async function ownShot(job, kind) {
 }
 
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
+/** Картинки нынешней пачки: вид и ключ → превью снимка, байты и замер. */
+const kept = new Map()
+if (process.env.REUSE) {
+  const checks = JSON.parse(readFileSync(join(ROOT, 'scripts/item-art-check.json'), 'utf8'))
+  const reader = packReader(
+    (h) => {
+      if (h.art !== art) throw new Error('REUSE: в пачке другой ракурс снимков')
+    },
+    ([key, , kind, of], data) => checks[kind + key] && kept.set(kind + key, { of, data: Buffer.from(data), check: checks[kind + key] }),
+  )
+  reader.push(new Uint8Array(readFileSync(OUT)))
+  if (!reader.whole()) throw new Error('REUSE: пачка неполная')
+}
 const rows = []
 const skipped = []
 const bad = []
@@ -180,6 +198,12 @@ if (process.env.KEEP) for (const d of ['before', 'after']) mkdirSync(join(proces
 const keep = (dir, job, b64) => process.env.KEEP && writeFileSync(join(process.env.KEEP, dir, job.kind + '-' + job.code + '.png'), Buffer.from(b64, 'base64'))
 for (const [n, job] of jobs.entries()) {
   if (only && !only.test(job.code)) continue
+  const had = kept.get(job.kind + job.key)
+  if (had && (had.of ?? '') === (job.of ?? '')) {
+    writeFileSync(join(work, n + '.webp'), had.data)
+    rows.push({ file: n + '.webp', key: job.key, kind: job.kind, of: job.of, check: had.check })
+    continue
+  }
   const began = Date.now()
   // Без движения мыши лаунчер через минуту засыпает и кадров не рисует (src/lib/renderGate.ts).
   if (n % 20 === 0) await page.mouse.move(2, 2 + (n % 40) / 10)
@@ -222,6 +246,7 @@ for (const [n, job] of jobs.entries()) {
 }
 await browser.close()
 server.close()
+if (kept.size) console.log(`kept from the pack: ${rows.filter((r) => r.check).length} of ${rows.length}`)
 console.log(`own shots instead of catalog previews: ${reshot}`)
 if (bad.length) console.log('still bad ' + bad.length + ':\n  ' + bad.join('\n  '))
 if (skipped.length) console.log('skipped ' + skipped.length + ':\n  ' + skipped.join('\n  '))

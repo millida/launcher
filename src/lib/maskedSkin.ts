@@ -38,7 +38,8 @@ async function cut(skinSrc: string, masks: readonly string[], slim: boolean): Pr
   const canvas = document.createElement('canvas')
   canvas.width = skin.width
   canvas.height = skin.height
-  const g = canvas.getContext('2d')
+  // Read back at once: without the mark the canvas lives on the graphics card and the read waits for its queue.
+  const g = canvas.getContext('2d', { willReadFrequently: true })
   if (!g) return skinSrc
   const out = g.createImageData(skin.width, skin.height)
   out.data.set(skin.data)

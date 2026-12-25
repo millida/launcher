@@ -8120,5 +8120,7 @@
   "1 из {n}": "{n} oyuncuda 1",
   "{p} игроков": "oyuncuların {p} kadarı",
   "топ {p} игроков": "oyuncuların en iyi {p} dilimi",
-  "Цена всех вещей в магазине": "Tüm eşyaların mağaza fiyatı"
+  "Цена всех вещей в магазине": "Tüm eşyaların mağaza fiyatı",
+  "Java не прочитает папку игры: в пути к ней есть буквы, которых нет в кодировке Windows. Открой «Настройки» → «Файлы» → «Папка игры» → «Сменить» и выбери папку с латинскими буквами в пути": "Java oyun klasörünü okuyamayacak: yolunda Windows kodlamasında olmayan harfler var. “Ayarlar” → “Dosyalar” → “Oyun klasörü” → “Değiştir” adımlarını izle ve yolunda Latin harfleri olan bir klasör seç",
+  "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.": "Bir mod internetten dosya indiremedi: bağlantı kurulamadı veya koptu. Modun kendisinde sorun yok, güncellemene ya da kapatmana gerek yok. İnterneti kontrol et, VPN'i aç ya da kapat ve oyunu tekrar başlat."
 }

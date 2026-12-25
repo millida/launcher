@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { MilliRunner } from '../components/ogonek/MilliRunner'
 import { Icon } from '../components/Icon'
 import { PxIcon } from '../components/PxIcon'
@@ -42,7 +42,7 @@ import { cancelPrelaunch, launchInProgress } from '../lib/launch'
 import { scheduleLaunchWarm } from '../lib/launchWarm'
 import { playButtonState } from '../lib/launchView'
 import { isDayZero } from '../lib/retention'
-import { DockBuild, DockChest, Plate, PlayArrow } from '../components/lobby/Dock'
+import { DockBuild, DockChest, ModePicker, Plate, PlayArrow } from '../components/lobby/Dock'
 import { DockTop } from '../components/lobby/DockTop'
 import { DailyPassModal } from '../components/daily/DailyPassModal'
 import { useDailyModalHost } from '../components/daily/DailyChest'
@@ -209,12 +209,10 @@ export function Play({ on }: { on: boolean }) {
         {liveServer ? <strong>{t('{n} играют', { n: fmtN(liveServer.online) })}</strong> : null}
       </>
     ) : null
-  /** Нажали на плиту: своя сборка — её страница, премиум — её страница в «Сборках», сервер — серверы, остальное — «Сборки». */
-  const openMode = () => {
-    if (sel) return openBuildSettings(sel.name, 'content')
-    if (mode?.kind === 'premium' && mode.slug) useLobby.setState({ hubTarget: { pack: mode.slug } })
-    setScreen(mode?.kind === 'server' && !targetsAnarchy(mode) ? 'servers' : 'playhub')
-  }
+  /** Нажали на плиту — выбирают, во что играть. Своих сборок ещё нет — сразу «Сборки»: в списке было бы нечего выбирать. */
+  const [pickAt, setPickAt] = useState<DOMRect | null>(null)
+  const openPicker = (at: DOMRect) => (profiles.length ? setPickAt(at) : setScreen('playhub'))
+  const play = (m: LobbyMode) => (inParty ? void partyPlayPressed(m) : void playMode(m, profiles))
 
   return (
     <section className={'screen lobby' + (social ? ' lobby-social' : '') + (on ? ' on' : '')} id="s-play">
@@ -285,9 +283,25 @@ export function Play({ on }: { on: boolean }) {
               ) : undefined
             }
             strip={social ? null : <LobbyStrip mode={mode} profiles={profiles} />}
-            onOpen={openMode}
+            onOpen={openPicker}
+            onSettings={sel && !partyOther ? () => openBuildSettings(sel.name, 'content') : undefined}
             track={{ 'data-track': 'today', 'data-kind': mode?.kind, 'data-id': modeId, 'data-private': mode?.kind === 'build' ? '' : undefined }}
           />
+          {pickAt && on ? (
+            <Suspense fallback={null}>
+              <ModePicker
+                at={pickAt}
+                mode={mode}
+                profiles={profiles}
+                busy={btn.kind === 'installing'}
+                onPlay={(m) => {
+                  useLobby.getState().pick(m)
+                  play(m)
+                }}
+                onClose={() => setPickAt(null)}
+              />
+            </Suspense>
+          ) : null}
           {/* Кнопка запуска стоит на постоянном месте и видна на первом кадре:
               наведение её не вызывает и не прячет (антипаттерн Modrinth). */}
           <div className="play-col">
@@ -334,7 +348,7 @@ export function Play({ on }: { on: boolean }) {
                   return
                 }
                 if (!chosen) useLobby.getState().pick(mode)
-                void playMode(mode, profiles)
+                play(mode)
               }}
             >
               <Plate />

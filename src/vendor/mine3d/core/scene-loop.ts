@@ -434,6 +434,8 @@ export class SkinViewEngine {
       premultipliedAlpha: options.premultipliedAlpha === true,
       powerPreference: "high-performance",
     });
+    // The check asks every new program for its logs, and that waits for the driver on the main thread.
+    this.renderer.debug.checkShaderErrors = false;
     this._releaseShared = trackSharedParts(this.renderer);
     // Имя видеокарты нужно до выбора плотности и частоты кадров: по нему
     // встроенная графика получает облегчённую сцену с первого же кадра.

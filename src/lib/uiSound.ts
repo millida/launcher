@@ -1,22 +1,14 @@
 // Четыре тихих щелчка интерфейса, синтез Web Audio, без файлов:
 // nav (смена экрана), on / off (тумблер), back (закрытие, Esc),
 // focus (смена фокуса на плитке, мягкий тик), select (выбор плитки), success (покупка прошла).
-// Включено по умолчанию; переключатель «Звуки интерфейса» — в настройках, вкладка «Звук».
-import { readPref, writePref } from './prefs'
+// Включены по умолчанию; выключатель и громкость — общие для всех звуков (soundPrefs.ts).
 import { sharedAudio } from './audioHub'
+import { DEFAULT_VOLUME, soundMode, soundVolume } from './soundPrefs'
 
 export type UiSound = 'nav' | 'on' | 'off' | 'back' | 'focus' | 'select' | 'press' | 'success'
 
-const KEY = 'm-ui-sfx'
+/** Усиление при громкости по умолчанию. */
 const MASTER = 0.25
-
-export function uiSoundEnabled(): boolean {
-  return readPref(KEY, '1') !== '0'
-}
-
-export function setUiSoundEnabled(on: boolean) {
-  writePref(KEY, on ? '1' : '0')
-}
 
 interface Tone {
   from: number
@@ -57,6 +49,9 @@ const TONES: Record<UiSound, Tone[]> = {
 
 const MIN_GAP_MS = 45
 const FOCUS_GAP_MS = 40
+/** Одно нажатие — один щелчок: смена экрана, закрытие окна и выбор плитки после него молчат. */
+const TAIL_MS = 400
+let mutedTill = 0
 let last = 0
 let lastFocus = 0
 let master: GainNode | null = null
@@ -64,20 +59,22 @@ let master: GainNode | null = null
 function out(ac: AudioContext): GainNode {
   if (!master || master.context !== ac) {
     master = ac.createGain()
-    master.gain.value = MASTER
     master.connect(ac.destination)
   }
+  master.gain.value = (MASTER * soundVolume()) / DEFAULT_VOLUME
   return master
 }
 
-export function playUiSound(kind: UiSound) {
-  if (!uiSoundEnabled() || readPref('m-sound-mode', 'notify') === 'off') return
+/** `event` — звук события (покупка прошла), а не щелчок: он звучит и сразу после нажатия. Правда — звук пошёл. */
+export function playUiSound(kind: UiSound, event = kind === 'success'): boolean {
+  if (soundMode() !== 'all' || soundVolume() <= 0) return false
   const now = performance.now()
+  if (!event && now < mutedTill) return false
   if (kind === 'focus') {
-    if (now - lastFocus < FOCUS_GAP_MS) return
-  } else if (kind !== 'select' && kind !== 'success' && now - last < MIN_GAP_MS) return
+    if (now - lastFocus < FOCUS_GAP_MS) return false
+  } else if (kind !== 'select' && kind !== 'success' && now - last < MIN_GAP_MS) return false
   const ac = sharedAudio.context()
-  if (!ac) return
+  if (!ac) return false
   if (kind === 'focus') lastFocus = now
   else last = now
   const go = () => {
@@ -103,6 +100,21 @@ export function playUiSound(kind: UiSound) {
   }
   if (ac.state === 'running') go()
   else void ac.resume().then(go).catch(() => {})
+  return true
+}
+
+/** Кнопку нажали: щелчок сразу, а всё, что нажатие вызовет до отпускания и сразу после, звучит уже без своего. */
+export function pressSound(kind: UiSound) {
+  mutedTill = 0
+  if (playUiSound(kind)) mutedTill = Infinity
+}
+/** Плитка звучит на отпускание: дальше — то же правило. */
+export function tapSound(kind: UiSound) {
+  if (playUiSound(kind)) mutedTill = performance.now() + TAIL_MS
+}
+/** Нажатие кончилось. */
+export function pressDone() {
+  if (mutedTill === Infinity) mutedTill = performance.now() + TAIL_MS
 }
 
 const INIT_FLAG = '__millidaUiSoundInit'
@@ -137,15 +149,18 @@ export function initUiSound() {
   }
   const press = (el: HTMLElement) => {
     const m = el.getAttribute('data-sound')
-    playUiSound(m === 'back' ? 'back' : m === 'nav' ? 'nav' : 'press')
+    pressSound(m === 'back' ? 'back' : m === 'nav' ? 'nav' : 'press')
   }
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return
+    mutedTill = 0
     const el = pressEl(e.target)
     if (el) press(el)
   }
   const onPressKey = (e: KeyboardEvent) => {
-    if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat) return
+    if (e.repeat) return
+    mutedTill = 0
+    if (e.key !== 'Enter' && e.key !== ' ') return
     const t = e.target as HTMLElement | null
     if (!t || !/^(BUTTON|A)$/.test(t.tagName)) return
     const el = pressEl(t)
@@ -153,6 +168,7 @@ export function initUiSound() {
   }
   document.addEventListener('pointerdown', onDown, true)
   document.addEventListener('keydown', onPressKey, true)
+  for (const end of ['pointerup', 'pointercancel', 'keyup']) document.addEventListener(end, pressDone, true)
   document.addEventListener('pointerdown', unlock, { capture: true, once: true })
   document.addEventListener('click', onTgl, true)
   document.addEventListener('keydown', onKey, true)

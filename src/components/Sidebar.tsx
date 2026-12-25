@@ -12,8 +12,8 @@ import { FEEDBACK_SHARDS, feedbackRewardReady } from './feedbackStatus'
 
 // Окно отзыва открывают редко: его код — отдельный чанк.
 const FeedbackModal = lazy(() => import('./Feedback').then((m) => ({ default: m.FeedbackModal })))
-import { playSound, setSoundMode, soundMode, soundVolume } from '../lib/sound'
-import { writePref } from '../lib/prefs'
+import { setSoundVolume, toggleSound, useSoundMode, useSoundVolume } from '../lib/soundPrefs'
+import { playUiSound } from '../lib/uiSound'
 import { Slider } from './Slider'
 import { roomsUnreadTotal, useRooms } from '../state/rooms'
 import { openMessages } from '../state/chatScreen'
@@ -52,16 +52,8 @@ function QuickSound() {
   const musicLevel = useMusic((s) => s.level)
   const setMusicLevel = useMusic((s) => s.setVolume)
   const toggleMusic = useMusic((s) => s.toggleRadio)
-  const [sfxLevel, setSfxLevel] = useState(soundVolume)
-  const [ui, setUi] = useState(() => soundMode() === 'all')
-  useEffect(() => {
-    const sync = () => {
-      setUi(soundMode() === 'all')
-      setSfxLevel(soundVolume())
-    }
-    window.addEventListener('focus', sync)
-    return () => window.removeEventListener('focus', sync)
-  }, [])
+  const sfxLevel = useSoundVolume()
+  const ui = useSoundMode() === 'all'
   return (
     <span className="lb-vol-pop lb-quick-pop" role="group" aria-label={t('Звук')}>
       <span className="lb-vol-card lb-quick-card">
@@ -74,10 +66,8 @@ function QuickSound() {
             data-notip
             data-nosound
             onClick={() => {
-              const next = !ui
-              setSoundMode(next ? 'all' : 'notify')
-              setUi(next)
-              if (next) playSound('click')
+              toggleSound()
+              playUiSound('on')
             }}
           >
             <Icon id={ui ? 'i-volume' : 'i-mute'} />
@@ -88,9 +78,8 @@ function QuickSound() {
             max={100}
             width={130}
             onChange={(v) => {
-              setSfxLevel(v)
-              writePref('m-sound-vol', String(v))
-              playSound('click')
+              setSoundVolume(v)
+              playUiSound('press')
             }}
           />
           <b>{sfxLevel + '%'}</b>

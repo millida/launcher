@@ -3,7 +3,7 @@ import '../../styles/pixel/shop-card.css'
 import type { ItemRef, Rarity } from '../../lib/rubies'
 import { RARITY_PALETTE } from '../../lib/rarityPalette'
 import { useT } from '../../i18n'
-import { playUiSound } from '../../lib/uiSound'
+import { playUiSound, tapSound } from '../../lib/uiSound'
 import { ItemCardArt } from './ItemCardArt'
 import { RarityPlate } from './rarityUi'
 
@@ -115,7 +115,7 @@ export function ShopItemCard(p: ShopItemCardProps) {
           aria-label={p.name}
           data-nosound
           onClick={() => {
-            playUiSound('select')
+            tapSound('select')
             p.onPick?.()
           }}
         >

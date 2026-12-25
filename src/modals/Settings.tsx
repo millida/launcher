@@ -67,9 +67,9 @@ import { shouldOfferReturn } from '../lib/betaReturn'
 import { useUpdate } from '../state/update'
 import { discordPresence } from '../lib/launch'
 import { radioOn, useMusic } from '../state/music'
-import { fetchSounds, playSound, setSoundMode, soundMode, soundVolume } from '../lib/sound'
-import type { SoundMode } from '../lib/sound'
-import { setUiSoundEnabled, uiSoundEnabled } from '../lib/uiSound'
+import { fetchSounds, playSound } from '../lib/sound'
+import { setSoundMode, setSoundVolume, useSoundMode, useSoundVolume, type SoundMode } from '../lib/soundPrefs'
+import { playUiSound } from '../lib/uiSound'
 import { notifyLevel, setNotifyLevel } from '../state/notifyPrefs'
 import { setDesktopToasts } from '../lib/desktopToast'
 import { setStreakRemind, streakRemindOn } from '../lib/streakReminder'
@@ -288,10 +288,9 @@ export function Settings({ on }: { on: boolean }) {
   const [afford, setAfford] = useState(affordNoticeOn)
   const [discord, setDiscord] = useState(() => localStorage.getItem('m-discord') !== '0')
   const [musicAuto, setMusicAuto] = useState(musicAutostartOn)
-  const [soundMd, setSoundMd] = useState<SoundMode>(soundMode)
-  const [soundVol, setSoundVol] = useState(soundVolume)
+  const soundMd = useSoundMode()
+  const soundVol = useSoundVolume()
   const [soundBusy, setSoundBusy] = useState(false)
-  const [uiSfx, setUiSfx] = useState(uiSoundEnabled)
   const [notifyLv, setNotifyLv] = useState<Record<NotifyKind, NotifyLevel>>(() => ({
     msg: notifyLevel('msg'),
     play: notifyLevel('play'),
@@ -772,7 +771,7 @@ export function Settings({ on }: { on: boolean }) {
       </Group>
 
       <Group title={t('Звуки')}>
-        <Row title={t('Звуки Minecraft')} keys="звуки интерфейса клики тишина">
+        <Row title={t('Звуки интерфейса')} keys="звуки щелчки клики тишина minecraft">
           <Segs<SoundMode>
             value={soundMd}
             options={[
@@ -781,21 +780,9 @@ export function Settings({ on }: { on: boolean }) {
               ['all', t('Все')],
             ]}
             onPick={(v) => {
-              setSoundMd(v)
               setSoundMode(v)
               if (v === 'notify') playSound('notify')
-              if (v === 'all') playSound('click')
-            }}
-          />
-        </Row>
-        <Row title={t('Звуки интерфейса')} keys="щелчки интерфейса клики экраны тумблеры">
-          <Toggle
-            label={t('Звуки интерфейса')}
-            on={uiSfx}
-            onChange={() => {
-              const next = !uiSfx
-              setUiSfx(next)
-              setUiSoundEnabled(next)
+              else playUiSound('on')
             }}
           />
         </Row>
@@ -807,9 +794,9 @@ export function Settings({ on }: { on: boolean }) {
                 min={0}
                 max={100}
                 onChange={(v) => {
-                  setSoundVol(v)
-                  writePref('m-sound-vol', String(v))
-                  playSound(soundMd === 'all' ? 'click' : 'notify')
+                  setSoundVolume(v)
+                  if (soundMd === 'all') playUiSound('press')
+                  else playSound('notify')
                 }}
               />
               <span className="s2-val">{soundVol + '%'}</span>

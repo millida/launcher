@@ -139,7 +139,7 @@ export function ShopFigure({ on }: { on: boolean }) {
   return (
     <div className="v8-shop-figcol">
     <FigScene rarity={rarity} tier={tone} look={codes.join(',')}>
-      {begin ? <ShopStage on={on} items={items} skin={skin} lead={codes.length === 1 ? codes[0] : ''} loader still={<StageGhost />} /> : <div className="sv-stage is-loading"><SceneBack feet={STAGE_FEET} /><StageGhost /></div>}
+      {begin ? <ShopStage on={on} items={items} skin={skin} lead={codes.length === 1 ? codes[0] : ''} loader /> : <div className="sv-stage is-loading"><SceneBack feet={STAGE_FEET} /><StageGhost skin={skin} /></div>}
       {shownFx && !tone ? (
         <div className="fx-stage fg-fx" data-fxkind={shownFx.kind}>
           <FxCanvas kind={shownFx.kind as EffectKind} style={shownFx.style} big bare={shownFx.kind === 'kill_effect'} />

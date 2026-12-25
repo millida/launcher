@@ -8120,5 +8120,7 @@
   "1 из {n}": "1 z {n}",
   "{p} игроков": "{p} hráčov",
   "топ {p} игроков": "top {p} hráčov",
-  "Цена всех вещей в магазине": "Cena všetkých vecí v obchode"
+  "Цена всех вещей в магазине": "Cena všetkých vecí v obchode",
+  "Java не прочитает папку игры: в пути к ней есть буквы, которых нет в кодировке Windows. Открой «Настройки» → «Файлы» → «Папка игры» → «Сменить» и выбери папку с латинскими буквами в пути": "Java neprečíta priečinok hry: v ceste sú písmená, ktoré v kódovaní Windows nie sú. Otvor „Nastavenia“ → „Súbory“ → „Priečinok hry“ → „Zmeniť“ a vyber priečinok s latinskými písmenami v ceste",
+  "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.": "Modu sa nepodarilo stiahnuť súbor z internetu: spojenie sa nenadviazalo alebo sa prerušilo. Samotný mod je v poriadku, netreba ho aktualizovať ani vypínať. Skontroluj internet, zapni alebo vypni VPN a spusti hru znova."
 }

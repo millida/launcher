@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { ModalX } from '../ModalX'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
-import { playSound } from '../../lib/sound'
+import { effectsEnabled, playSound } from '../../lib/sound'
 import type { ChestTier, DailyClaim, GrantedReward, Reward, WeekItem as WeekItemData } from '../../lib/rubies'
 import { useDaily } from '../../state/daily'
 import { useUi } from '../../state/ui'
@@ -206,7 +206,7 @@ export function Reveal({
       () => {
         const b = beats[shown]
         if (b?.kind === 'card') playSound(b.plus ? 'achievement' : 'success')
-        if (b?.kind === 'plus-head' || b?.kind === 'unlocked') playSound('notify')
+        if ((b?.kind === 'plus-head' || b?.kind === 'unlocked') && effectsEnabled()) playSound('notify')
         setShown((n) => n + 1)
       },
       // Перед праздником вещи — пауза: шкала фрагментов должна успеть заполниться.

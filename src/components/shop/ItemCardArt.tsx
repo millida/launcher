@@ -4,7 +4,7 @@ import '../../styles/pixel/shop-reveal.css'
 import '../../styles/pixel/item-art.css'
 import type { ItemRef } from '../../lib/rubies'
 import { useVariantPreview } from '../../lib/variantArt'
-import { artNow, itemArt, warmItemArt } from '../../lib/itemArtLazy'
+import { artNow, itemArt, neverShot, warmItemArt } from '../../lib/itemArtLazy'
 import { artMount } from '../../lib/itemArtStore'
 import { usePackedArt } from '../../lib/itemPack'
 import { whenNear } from '../../lib/near'
@@ -57,7 +57,8 @@ function SolidArt({ item }: { item: ItemRef }) {
   const [loaded, setLoaded] = useState('')
   const ref = useRef<HTMLSpanElement>(null)
   const mount = artMount(item.slot)
-  const wants = !FLAT && !item.tintFrom && (mount === 'solo' || (RENDER_KIT && mount !== null))
+  // A thing that is never shot must not wake the 3D scene either: a WebGL context for nothing in the middle of the scroll.
+  const wants = !FLAT && !item.tintFrom && ((mount === 'solo' && !neverShot(item.code)) || (RENDER_KIT && mount !== null))
   const code = item.variant && !item.code.includes('~') ? item.code + '~' + item.variant : item.code
   const packed = usePackedArt(wants && !RENDER_KIT ? code : null, item.preview)
   const live = wants && packed === undefined
