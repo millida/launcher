@@ -1,0 +1,150 @@
+/* Открытие ящика (components/chest/CaseStage.tsx). Грузится вместе с ленивым чанком.
+   Свет, кубики и лучи рисует сцена (chest/fx/scene.ts); здесь — подпись вещи и кнопки поверх неё.
+   Рамка — слой .mk-px-ring (--px-n/--px-f/--px-fw) по ступенькам среза. */
+.cst { position: fixed; inset: 0; z-index: 9500; overflow: hidden; background: #050608; color: #fff; font-family: var(--m-font); }
+.cst.is-play, .cst.is-show { cursor: pointer; }
+.cst-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cst.is-flat .cst-gl { visibility: hidden; }
+/* Лёгкий уровень: маленький холст, растянутый точками. */
+.cst-lite { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.cst-lite[hidden] { display: none; }
+.cst-x { position: absolute; z-index: 9; right: 18px; top: 16px; width: 40px; height: 40px; display: grid; place-items: center; background: #0b0d12; color: #fff; clip-path: var(--px-5); cursor: pointer; }
+.cst-x:hover { background: #1c212b; }
+.cst-x > svg { width: 20px; height: 20px; }
+
+/* Подпись справа от вещи: редкость, имя, что с ней стало, кнопки. */
+.cst-say { position: absolute; z-index: 5; left: 57%; right: 24px; top: 46%; translate: 0 -50%; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 520px; cursor: default; }
+.cst-rar { padding: 6px 12px; font-size: 16px; font-weight: 900; line-height: 1.1; text-transform: uppercase; clip-path: var(--px-4); animation: cst-in 0.16s steps(3, end) both; }
+.cst-rar[data-rar='RELIC'] { color: #ffd36a !important; }
+.cst-name { font-size: clamp(32px, 4vw, 60px); font-weight: 900; line-height: 1.04; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; text-shadow: 0 3px 0 #050608; animation: cst-in 0.2s steps(4, end) both; }
+.cst-own { display: inline-flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 900; line-height: 1.1; color: var(--m-accent); text-shadow: 0 2px 0 #050608; animation: cst-in 0.16s steps(3, end) 0.08s both; }
+.cst-own > svg { width: 22px; height: 22px; }
+.cst-note { font-size: 20px; font-weight: 700; line-height: 1.2; color: #d5dae2; text-shadow: 0 2px 0 #050608; }
+.cst-sum-n { font-size: clamp(56px, 7vw, 104px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 5px 0 #050608; }
+.cst-dup { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.cst-coins { display: inline-flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 #050608; }
+.cst-sum-n + .cst-note { font-size: 26px; font-weight: 900; }
+.cst-coins.is-big { gap: 10px; font-size: 40px; line-height: 1; }
+.cst-say .rar-fbar { zoom: 1.7; width: min(220px, 100%); }
+.cst-extra { display: contents; }
+@keyframes cst-in { 0% { transform: translateX(-14px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+.cst-acts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 52px; margin-top: 6px; }
+.cst-say .cst-acts > * { animation: cst-in 0.16s steps(3, end) both; }
+:root:root .cst-acts .btn.lg { min-width: 150px; height: 52px; gap: 8px; font-size: 17px; }
+
+/* Итог: вещи стоят в ряд или в клетках, под каждой — имя. */
+.cst-label { position: absolute; z-index: 5; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; cursor: default; animation: cst-pop 0.14s steps(3, end) both; }
+.cst-label > b { font-size: 17px; font-weight: 900; line-height: 1.1; text-wrap: balance; text-shadow: 0 2px 0 #050608, 2px 0 0 #050608, -2px 0 0 #050608, 0 -2px 0 #050608; }
+.cst-label > b::after { content: ''; display: block; width: 28px; height: 4px; margin: 5px auto 0; background: var(--rt); }
+.cst-label .cst-own { font-size: 14px; gap: 5px; animation: none; }
+.cst-label .cst-own > svg { width: 16px; height: 16px; }
+.cst-label.is-main > b { font-size: clamp(20px, 2vw, 30px); }
+.cst-label.is-main .cst-own { font-size: 17px; }
+.cst-label .cst-note, .cst-card .cst-note { font-size: 13px; }
+.cst-label .cst-dup, .cst-card .cst-dup { gap: 6px; justify-content: center; }
+.cst-label .rar-fbar, .cst-card .rar-fbar { zoom: 1.4; width: 100%; }
+.cst-label > .cst-coins { font-size: 24px; }
+.cst.is-star .cst-label { visibility: hidden; }
+.cst.is-batch .cst-label > b { font-size: clamp(12px, 1.1vw, 17px); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cst.is-batch .cst-label > b::after { display: none; }
+.cst.is-batch .cst-label { gap: 3px; }
+.cst.is-batch .cst-label .cst-own { display: none; }
+.cst.is-batch .cst-label .cst-note { font-size: 14px; }
+.cst.is-batch .cst-label .cst-coins { font-size: 14px; }
+.cst.is-batch .cst-label > .cst-coins { font-size: 18px; }
+.cst.is-batch .cst-label .rar-fbar { zoom: 1; }
+@keyframes cst-pop { 0% { transform: translateY(-8px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+.cst-foot { position: absolute; z-index: 6; left: 0; right: 0; bottom: 28px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: default; }
+.cst-foot .cst-acts { justify-content: center; margin: 0; }
+.cst-totals { display: inline-flex; gap: 18px; }
+.cst-totals .cst-coins { font-size: 22px; }
+.cst-minifan { display: inline-flex; gap: 6px; }
+.cst-mf { width: 44px; height: 44px; clip-path: var(--px-4); }
+.cst-mf .ica { width: 100%; height: 100%; }
+.cst-skip { position: absolute; z-index: 6; right: 18px; bottom: 16px; padding: 12px 14px; font: 800 14px/1 var(--m-font); color: #aab2bf; background: none; cursor: pointer; animation: cst-in 0.2s steps(3, end) 0.7s both; }
+.cst-skip:hover { color: #fff; }
+
+/* Подарок: сундук или награда во весь центр, под ним откуда, что и «Открыть». */
+.cst-gift { position: absolute; z-index: 5; left: 0; right: 0; bottom: 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 24px; text-align: center; animation: cst-slam 0.2s steps(4, end) both; }
+.cst-from { font-size: 19px; font-weight: 900; line-height: 1.1; color: #fff; text-shadow: 0 2px 0 #050608; }
+.cst-gift .cst-name { font-size: clamp(30px, 4vw, 52px); animation: none; }
+.cst-gift .cst-rar, .cst-gift .cst-own { animation: none; }
+:root:root .cst-go.btn.lg { min-width: 220px; height: 56px; margin-top: 6px; font-size: 20px; }
+:root:root .cst-later.btn { min-width: 220px; height: 42px; font-size: 16px; }
+@keyframes cst-slam { 0% { transform: translateY(-26px); opacity: 0; } 50% { transform: translateY(5px); opacity: 1; } 100% { transform: none; } }
+
+/* Большая награда (reward/RewardStage): рисунок без модели падает поверх комнаты вместе с её ударом. */
+.rwd { cursor: pointer; }
+.rwd-drop { position: absolute; z-index: 4; translate: -50% -100%; display: grid; place-items: center; transform-origin: 50% 100%; animation: rwd-fall 0.7s linear both; }
+.rwd-drop > *, .rwd-pic > span { max-width: 100%; max-height: 100%; }
+@keyframes rwd-fall {
+  0% { transform: translateY(-110vh) scale(0.94, 1.12); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.8); }
+  43% { transform: translateY(22%) scale(1.22, 0.64); }
+  54% { transform: translateY(22%) scale(1.22, 0.64); animation-timing-function: cubic-bezier(0.2, 1.5, 0.4, 1); }
+  100% { transform: none; }
+}
+.rwd-flat { position: absolute; inset: 60px 24px 230px; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 20px; }
+.rwd-pic { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 14px; }
+
+/* Ответа нет. */
+.cst-hint { position: absolute; z-index: 5; left: 0; right: 0; bottom: 64px; text-align: center; font-size: 16px; font-weight: 700; color: #d5dae2; }
+.cst-stall { position: absolute; z-index: 7; left: 50%; bottom: 24px; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(440px, 92vw); padding: 20px; text-align: center; background: #12171d; clip-path: var(--px-10); }
+.cst-stall > b { font-size: 20px; font-weight: 900; }
+.cst-stall > span { font-size: 15px; color: var(--m-fg-muted); }
+.cst-stall-acts { display: flex; gap: 10px; margin-top: 6px; }
+.cst-stall > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: #2b333e; position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+
+/* Без WebGL: сундук и вещь картинками на тех же местах. */
+.cst-flat { position: absolute; left: 8%; width: 44%; top: 46%; translate: 0 -50%; display: grid; place-items: center; }
+.cst-flat.is-shut { left: 0; width: 100%; }
+.cst-flat.is-shut .dc-halo, .cst-flat.is-shut .dc-spark { display: none; }
+.cst-prize { position: relative; display: block; width: min(300px, 100%); background: #12171d; clip-path: var(--px-10); }
+.cst.is-play .cst-flat .cst-prize, .cst.is-show .cst-flat .cst-prize { animation: cst-fly 0.36s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+@keyframes cst-fly { 0% { transform: translateY(40vh) scale(0.2); } 100% { transform: none; } }
+.cst-prize-art { display: grid; place-items: center; width: 100%; aspect-ratio: 1; }
+.cst-prize-art .ica { width: 100%; height: 100%; }
+.cst-prize-art .ica img, .cst-mf .ica img { width: 92%; height: 92%; }
+.cst-prize-art .ica .ica-3d, .cst-mf .ica .ica-3d { width: 96%; height: 96%; }
+.cst-prize > .mk-px-ring { --px-n: 10px; --px-fw: 4px; --px-f: var(--rt); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+/* Полка одна на всех: рисунки стоят на общей линии, имена начинаются под ней. */
+.cst-cards { position: absolute; left: 24px; right: 24px; top: 45%; translate: 0 -50%; display: flex; align-items: flex-start; justify-content: center; gap: 18px; }
+.cst-card { display: grid; grid-template-rows: 280px; justify-items: center; gap: 6px; flex: 0 1 170px; min-width: 0; text-align: center; }
+.cst-card > .cst-prize { align-self: end; }
+.cst-card.is-main { flex-basis: 280px; }
+.cst-card > b { font-size: 16px; font-weight: 900; line-height: 1.15; }
+.cst-card.is-main > b { font-size: 22px; }
+.cst-cards.is-many { flex-wrap: wrap; }
+.cst-cards.is-many .cst-card { grid-template-rows: auto; flex-basis: 130px; }
+.cst-cards.is-many .cst-card > b { font-size: 13px; }
+.cst-card .cst-own { font-size: 14px; }
+.cst-card .cst-own > svg { width: 16px; height: 16px; }
+
+/* «Докупить» остаток фрагментов (daily/ChestOpen). */
+.co-topup-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.co-topup-row > small { order: 2; font: 700 14px/1.2 var(--m-font); color: #d5dae2; }
+.cst-label .co-topup-row, .cst-card .co-topup-row { flex-direction: column; gap: 5px; }
+.cst-label .co-topup-row > small, .cst-card .co-topup-row > small { display: none; }
+
+/* Узкое окно: подпись под вещью. */
+@media (max-aspect-ratio: 6/5) {
+  .cst-say { left: 16px; right: 16px; top: auto; bottom: 24px; translate: none; max-width: none; align-items: center; text-align: center; gap: 10px; }
+  .cst-acts { justify-content: center; }
+  .cst-flat { left: 0; width: 100%; top: 34%; }
+}
+@media (max-height: 700px) {
+  .cst-say { gap: 10px; }
+  .cst-label > b { font-size: 15px; }
+  .cst.is-batch .cst-label > b { font-size: 11px; }
+  .cst-foot { bottom: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cst *, .cst *::before, .cst *::after { animation: none !important; }
+}
+/* Невысокое окно (980×640): подпись подарка ниже дна сундука. */
+@media (max-height: 700px) { .cst-gift { bottom: 8px; gap: 5px; } .cst-from { font-size: 16px; } .cst-gift .cst-name { font-size: 30px; } }
+
+/* Сундук, купленный в игре на другой аккаунт (components/shop/GameChest.tsx). */
+.gc-who { margin: 0 0 18px; font: 700 16px/1.35 var(--m-font); color: var(--m-fg-muted); text-align: center; }
+.gc-acts { display: flex; justify-content: center; gap: 10px; }

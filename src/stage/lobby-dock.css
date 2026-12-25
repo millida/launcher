@@ -1,0 +1,139 @@
+/*
+ * Полка «Сегодня играем» (src/components/lobby/Dock.tsx). Цвета — утверждённый макет 24.12.2026. Места и размеры — как в
+ * выпущенной 2.27.0 (владелец 25.12.2026: «такую же расстановку»): плита 812×141 у самого низа, над ней по середине две кнопки.
+ */
+
+:root:root:root:root .lobby-side { left: 50% !important; right: auto !important; bottom: 0; width: 812px !important; max-width: none; gap: 0; transform: translateX(-50%); }
+:root:root:root:root .lobby-side.day0 #playBtn { animation: none; }
+
+/* ---------- плита: край, кромка, тело ---------- */
+.dk-pl { position: absolute; inset: 0; pointer-events: none; }
+.dk-pl > i { position: absolute; inset: 0; clip-path: var(--px-10); background: var(--dk-edge); }
+.dk-pl > i + i { bottom: 8px; background: var(--dk-rim); }
+.dk-pl > i + i + i { inset: 4px 4px 9px; background: var(--dk-body); }
+.dk-build { --dk-body: #345eb6; --dk-rim: #5b7fcb; --dk-edge: #20408a; }
+.dk-chest { --dk-body: #4a3a17; --dk-rim: #6b5525; --dk-edge: #2a1f08; }
+.dk-chest.rd { --dk-body: #efbd45; --dk-rim: #ffdc83; --dk-edge: #a87619; }
+
+.dk-t, .dk-chest { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0; color: #fff; background: none; border: 0; cursor: pointer; }
+.dk-t > :not(.dk-pl), .dk-chest > :not(.dk-pl, .dk-fill) { position: relative; }
+:root:root :is(.dk-t, .dk-chest, .dk-build) { transition: translate 150ms var(--mo-soft); }
+@media (hover: hover) and (pointer: fine) { :root:root :is(.dk-t, .dk-chest, .dk-build):hover { translate: 0 -4px; } }
+:root:root :is(.dk-t, .dk-chest):active, :root:root .dk-build:has(> .dk-hit:active) { translate: 0 3px; transition-duration: 50ms; }
+
+/* ---------- «Найти друзей» и «Каталог» посередине над полкой ---------- */
+.dk-up { display: flex; justify-content: center; gap: 8px; margin-bottom: 9px; pointer-events: none; }
+.dk-t { flex: none; height: 40px; padding: 0 14px 3px; gap: 7px; pointer-events: auto; }
+.dk-t .dk-pl > i { background: #0b0e0d; }
+.dk-t .dk-pl > i + i { display: none; }
+.dk-t .dk-pl > i + i + i { display: block; inset: 3px 3px 6px; background: #1f2624; }
+.dk-t svg { width: 18px; height: 18px; flex: none; }
+.dk-t b { font: 900 17px/1 var(--m-font); white-space: nowrap; }
+.dk-t em { padding: 2px 6px; font: 800 12px/1.1 var(--m-font); font-style: normal; color: #11160f; background: #6fd355; font-variant-numeric: tabular-nums; }
+
+/* ---------- подложка ---------- */
+:root:root:root:root .lobby-row { position: relative; display: flex; align-items: stretch; gap: 6px; padding: 8px 8px 10px; background: none; clip-path: none; --px-ol: transparent; }
+:root:root:root:root .lobby-row::before, :root:root:root:root .lobby-row::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / .55); clip-path: var(--px-10); }
+:root:root:root:root .lobby-row::after { inset: 4px; background: rgb(28 34 32 / .65); }
+.lobby-row > * { z-index: 1; }
+
+/* ---------- плита сборки ---------- */
+.dk-build { position: relative; flex: 0 0 500px; min-width: 0; height: 123px; }
+.dk-hit { position: absolute; inset: 0; z-index: 1; padding: 0; background: none; border: 0; cursor: pointer; clip-path: var(--px-10); }
+.dk-art { position: absolute; left: 10px; top: 10px; bottom: 14px; width: 138px; overflow: hidden; clip-path: var(--px-10); }
+.dk-art > img, .dk-art > .an-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Ещё не выбрано: значок посередине, на своей подложке. */
+.dk-art:has(> svg) { background: rgb(0 0 0 / .22); }
+.dk-art > svg { position: absolute; inset: 0; width: 44px; height: 44px; margin: auto; color: rgb(255 255 255 / .8); }
+.dk-art > .hr { inset: auto; left: 50%; bottom: -58px; width: auto; height: 152px; margin-left: -47px; animation: dk-bob 2.6s steps(6) infinite alternate; }
+.dk-art .bi { position: absolute; inset: 0; width: 100% !important; height: 100% !important; clip-path: none; }
+:root .dk-art .bi:not(.photo) img { width: 80px; height: 80px; max-width: none; max-height: none; object-fit: contain; image-rendering: pixelated; animation: dk-bob 2.6s steps(6) infinite alternate; }
+/* Подпись и сведения — в одной строке: на плите выпущенной высоты под именем помещается только ряд сборок. */
+.dk-tx { position: absolute; left: 164px; right: 14px; top: 10px; bottom: 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; justify-items: start; gap: 5px 12px; pointer-events: none; }
+.dk-tx > :is(.dk-name, .lst) { grid-column: 1 / -1; }
+.dk-tx > small { grid-row: 1; }
+.dk-tx > :is(.dk-meta, .dk-note) { grid-row: 1; grid-column: 2; }
+.dk-tx small { font: 700 13px/1 var(--m-font); letter-spacing: .06em; text-transform: uppercase; color: rgb(255 255 255 / .66); }
+.dk-name { max-width: 100%; padding-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 28px/1.05 var(--m-font); color: #fff; text-shadow: 0 3px 0 rgb(0 0 0 / .2); }
+.dk-name.sm { font-size: 23px; }
+.dk-name.xs { font-size: 19px; }
+.dk-meta { display: flex; align-items: center; gap: 9px; max-width: 100%; font: 600 13px/1.1 var(--m-font); color: rgb(255 255 255 / .77); white-space: nowrap; }
+.dk-meta > * + strong::before { content: ''; display: inline-block; width: 5px; height: 5px; margin-right: 9px; vertical-align: middle; background: rgb(255 255 255 / .44); }
+.dk-meta strong { font-weight: 800; color: #fff; }
+.dk-meta .lnow-pvp { pointer-events: auto; position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 0; font: inherit; font-weight: 800; color: var(--m-gold); background: none; border: 0; cursor: pointer; }
+.dk-note { display: flex; align-items: center; gap: 7px; overflow: hidden; white-space: nowrap; font: 800 13px/1.1 var(--m-font); color: #b7ffb0; }
+.dk-note svg { width: 14px; height: 14px; }
+.dk-next { display: inline-flex; align-items: center; gap: 9px; margin-top: 4px; font: 800 15px/1 var(--m-font); color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.dk-next svg { width: 12px; height: 12px; }
+
+/* ---------- пять последних ---------- */
+.lst { display: flex; gap: 6px; margin-top: 3px; pointer-events: auto; position: relative; z-index: 2; }
+.lst-i { --px-n: 5px; position: relative; flex: none; width: 42px; height: 32px; padding: 0; color: #fff; background: rgb(0 0 0 / .25); border: 0; cursor: pointer; opacity: .62; clip-path: var(--px-4); transition: opacity 130ms linear, translate 130ms var(--mo-soft); }
+.lst-i:is(:hover, :focus-visible, .on) { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .lst-i:hover { translate: 0 -3px; } }
+.lst-i.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #fff; }
+.lst-art { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
+.lst-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lst-hero { position: absolute; left: 4px; top: 2px; width: 34px; }
+.lst-logo { width: 25px; height: 25px; object-fit: contain; }
+.lst-art .bi { width: 100% !important; height: 100% !important; clip-path: none; }
+:root .lst-art .bi:not(.photo) img { width: 27px; height: 27px; object-fit: contain; image-rendering: pixelated; }
+
+/* ---------- «Играть» и сундук ---------- */
+:root:root:root:root .lobby-row .play-col { flex: 0 0 290px; width: 290px; gap: 6px; }
+/* Та же плита, что у сборки: рамку кита (срез 5 px) снимаем, цвет — главной кнопки, под Новый год красный. */
+:root:root:root:root .lobby-row #playBtn {
+  --dk-body: var(--m-accent); --dk-rim: color-mix(in srgb, var(--m-accent) 72%, #fff); --dk-edge: color-mix(in srgb, var(--m-accent) 52%, #000);
+  flex: 1 1 auto; width: 100%; min-width: 0; height: auto; min-height: 0; padding: 0 12px 5px; overflow: visible; font-size: 36px; font-weight: 800;
+  --px-n: 10px; background: none !important; clip-path: none; filter: none; transform: none; transition: translate 150ms var(--mo-soft);
+}
+:root:root:root:root[data-festive] .lobby-row #playBtn.primary:not(.loading) { --dk-body: #c23a3f; --dk-rim: #de6b6f; --dk-edge: #7f2024; }
+/* «Остановить» — тёмная: под Новый год «Играть» сама красная, и по цвету их было не различить. */
+:root:root:root:root .lobby-row #playBtn.stop { --dk-body: #343941; --dk-rim: #535b67; --dk-edge: #14171b; color: #fff; font-size: 28px; }
+:root:root:root:root .lobby-row #playBtn.stop svg { width: 30px; height: 30px; color: var(--m-danger); }
+:root:root:root:root .lobby-row #playBtn.loading { --dk-body: #262c2a; --dk-rim: #4a5450; --dk-edge: #0b0e0d; color: #fff; font-size: 32px; translate: none; }
+:root:root:root:root .lobby-row #playBtn.loading #playLbl { align-items: center; gap: 6px; }
+:root:root:root:root .lobby-row #playBtn .play-stage { order: 2; display: flex; gap: 8px; max-width: 250px; white-space: nowrap; font-size: 15px; font-weight: 700; color: rgb(255 255 255 / .86); }
+:root:root:root:root .lobby-row #playBtn .play-stage > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root:root:root:root .lobby-row #playBtn .play-stage > b { flex: none; font-variant-numeric: tabular-nums; }
+:root:root:root:root .lobby-row #playBtn .play-pct { font-size: 32px; font-variant-numeric: tabular-nums; }
+:root:root:root:root .lobby-row #playBtn .play-pct .spin { display: none; }
+:root:root:root:root .lobby-row #playBtn.loading .fill { opacity: .55; }
+:root:root:root:root .lobby-row .play-cancel { top: 14px; right: 16px; }
+:root:root:root:root .lobby-row #playBtn::before, :root:root:root:root .lobby-row #playBtn::after { content: none; }
+:root:root:root:root .lobby-row #playBtn .lbl { gap: 16px; }
+:root:root:root:root .lobby-row #playBtn:not(.loading, .stop) #playLbl { text-shadow: 0 4px 0 rgb(0 0 0 / .2); }
+:root:root:root:root .lobby-row #playBtn .play-what { color: inherit; opacity: .85; }
+:root:root:root:root .lobby-row #playBtn .fill { inset: 4px 4px 9px; clip-path: var(--px-10); }
+:root:root:root:root .lobby-row #playBtn .dk-arr { flex: none; width: 30px; height: 35px; animation: dk-arrow 1.6s steps(4) infinite; }
+@media (hover: hover) and (pointer: fine) { :root:root:root:root .lobby-row #playBtn:hover:not(:disabled) { translate: 0 -4px; } }
+:root:root:root:root .lobby-row #playBtn:active:not(:disabled) { translate: 0 3px; transition-duration: 50ms; }
+.dk-chest { flex: 0 0 34px; width: 100%; height: 34px; padding-bottom: 4px; }
+.dk-chest .dk-pl > i + i { bottom: 5px; }
+.dk-chest .dk-pl > i + i + i { inset: 3px 3px 6px; }
+.dk-chest svg { width: 19px; height: 19px; flex: none; }
+.dk-chest b { font: 800 14px/1 var(--m-font); color: #fff; white-space: nowrap; }
+.dk-chest.rd b { font-size: 15px; color: #2a1b03; }
+.dk-fill { position: absolute; inset: 3px 3px 6px; overflow: hidden; clip-path: var(--px-10); pointer-events: none; }
+.dk-fill > i { position: absolute; inset: 0; background: #c8952c; transform-origin: 0 50%; }
+html[data-motion='full'] .dk-chest.rd svg { animation: dk-wig 2.6s steps(2) infinite; }
+
+@keyframes dk-bob { to { transform: translateY(-6px); } }
+@keyframes dk-arrow { 50% { transform: translateX(5px); } }
+@keyframes dk-wig { 0%, 64%, 100% { transform: none; } 70% { transform: rotate(-12deg) translateY(-3px); } 76% { transform: rotate(12deg) translateY(-4px); } 82% { transform: rotate(-8deg); } 88% { transform: rotate(4deg); } }
+html:not([data-motion='full']) :is(.dk-art *, .dk-arr) { animation: none !important; }
+
+/* ---------- размер окна ---------- */
+@media (max-width: 1160px) {
+  :root:root:root:root .lobby-side { width: 652px !important; }
+  .dk-up { margin-bottom: 12px; }
+  .dk-build { flex-basis: 400px; height: 120px; }
+  .dk-art { width: 110px; }
+  .dk-tx { left: 134px; }
+  .dk-name { font-size: 23px; }
+  :root:root:root:root .lobby-row .play-col { flex-basis: 230px; width: 230px; }
+  :root:root:root:root .lobby-row #playBtn { font-size: 30px; }
+}
+@media (min-width: 1800px) { :root:root:root:root .lobby-side { zoom: 1.3; } }
+@media (min-width: 2400px) { :root:root:root:root .lobby-side { zoom: 1.6; } }
+:root:root:root:root[data-ui-zoom] .lobby-side { zoom: var(--lobby-z); }

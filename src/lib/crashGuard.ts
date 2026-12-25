@@ -13,7 +13,7 @@ import { launchInProgress, realLaunch } from './launch'
 import { markFixApplied } from './repair'
 import { track } from './telemetry'
 import * as P from './crashGuardPlan'
-import { isUnknownKind, type CulpritVerdict } from './crashCulprit'
+import { isUnknownKind } from './crashCulprit'
 
 type Result = 'ok' | 'fail' | 'recrash'
 
@@ -26,9 +26,8 @@ const SWEEP_GAP_MS = 8_000
 /** Сколько обход ждёт, пока закроют игру или закончится запуск. */
 const SWEEP_WAIT_MS = 20 * 60_000
 
-/** role — suspectRole: кто подозреваемый в вылете с неизвестной причиной (crashCulprit.ts). */
-export function send(action: P.GuardAction | 'culprit_window', kind: string, steps: string, result: Result, role?: string) {
-  track('crash_guard', { action, kind, steps, result, ...(role ? { suspectRole: role } : {}) }, { ok: result === 'ok' })
+export function send(action: P.GuardAction | 'window', kind: string, steps: string, result: Result) {
+  track('crash_guard', { action, kind, steps, result }, { ok: result === 'ok' })
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
@@ -36,9 +35,9 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 /** Сборки, чей вылет оставили окну: дальше игрок чинит сам (manual) или запускает как есть (force). */
 const waiting = new Map<string, string>()
 
-export function toWindow(info: CrashInfo, verdict?: CulpritVerdict | null) {
+export function toWindow(info: CrashInfo) {
   waiting.set(info.profile, info.kind || 'unknown')
-  useCrash.getState().show(info, verdict)
+  useCrash.getState().show(info)
 }
 
 /** «Вернуть»: выключенные моды снова в сборке, и сами мы их больше не выключаем. */
@@ -144,6 +143,29 @@ async function heal(info: CrashInfo, move: Exclude<P.GuardMove, { do: 'window' |
   if (free) realLaunch(profile)
 }
 
+/** Второй вылет подряд, а с прежними модами сборка работала: возвращаем их и запускаем ещё раз. */
+async function restoreGood(info: CrashInfo): Promise<void> {
+  const { profile } = info
+  const kind = info.kind || 'unknown'
+  P.recordAttempt(profile, { action: 'auto_after_crash', kind, steps: P.GOOD_STEP })
+  const setPrelaunch = useUi.getState().setPrelaunch
+  setPrelaunch({ open: true, sub: profile, stage: 0, pct: 4, msg: t('Чиним сборку…'), mode: 'repair' })
+  const free = await waitGameGone(profile)
+  try {
+    await applyCrashFix(profile, P.GOOD_STEP, '')
+  } catch {
+    setPrelaunch({ open: false })
+    send('auto_after_crash', kind, P.GOOD_STEP, 'fail')
+    return toWindow(info)
+  }
+  send('auto_after_crash', kind, P.GOOD_STEP, 'ok')
+  markFixApplied(profile, 'auto:' + P.GOOD_STEP)
+  setPrelaunch({ open: false })
+  const undo = (await import('./crashUndo')).undoRestoreGood(profile)
+  showToast(t('Сборка вылетала. Вернули моды, с которыми она работала'), 'ok', undefined, undo, REVERT_TOAST_MS)
+  if (free) realLaunch(profile)
+}
+
 /**
  * Вылет игры. Известную причину чиним сами и запускаем ещё раз — один раз; повтор той же
  * причины после починки, неизвестная причина и неудачная починка — окно вылета.
@@ -153,23 +175,51 @@ export function guardCrash(info: CrashInfo, startedAt: number): void {
   const again = P.takeRecrash(info.profile, now)
   if (again) send(again.action, again.kind, again.steps, 'recrash')
   if (!hasTauri()) return toWindow(info)
-  // Причины нет: ищем виновный мод по подозреваемому ядра.
-  if (isUnknownKind(info.kind)) return void import('./crashCulpritRun').then((m) => m.culpritCrash(info, now)).catch(() => toWindow(info))
-  const move = P.guardMove({ info, startedAt, now, history: P.guardHistory(info.profile, now), kept: P.keptMods(info.profile) })
-  if (move.do === 'window') return toWindow(info)
+  const history = P.guardHistory(info.profile, now)
+  const good = P.goodMove(info, history, P.keptBroken(info.profile))
+  // Причины нет: возвращаем моды, с которыми работало; не с чем — окно, гадать не будем.
+  if (isUnknownKind(info.kind)) {
+    if (good) return void restoreGood(info)
+    send('window', 'unknown', '', 'ok')
+    return toWindow(info)
+  }
+  const move = P.guardMove({ info, startedAt, now, history, kept: P.keptMods(info.profile) })
+  if (move.do === 'window') return good ? void restoreGood(info) : toWindow(info)
   if (move.do === 'ram') void healRam(info, move.mb)
   else void heal(info, move)
 }
 
 /** Запуск сам доставил зависимости или переставил моды на нужную версию: одно уведомление. */
 export function buildHealed(n: BuildHealed): void {
+  // Уведомление одно на экран: вопрос про включённый мод важнее отчёта о починке.
+  const asked = !!n.switched_on?.length
+  if (n.switched_on?.length) tellSwitchedOn(n.profile, n.switched_on)
+  if (!(n.installed.length + n.moved.length + n.failed.length)) return
   const kind = P.prelaunchKind(n)
   const steps = healedSteps(n)
   const done = n.installed.length + n.moved.length > 0
   send('auto_prelaunch', kind, steps, done ? 'ok' : 'fail')
   if (!done) return
   P.recordAttempt(n.profile, { action: 'auto_prelaunch', kind, steps })
-  showToast(P.healedText({ installed: n.installed.map(P.depTitle), moved: n.moved, off: [] }), 'ok')
+  if (!asked) showToast(P.healedText({ installed: n.installed.map(P.depTitle), moved: n.moved, off: [] }), 'ok')
+}
+
+/**
+ * Запуск включил мод, который выключил, возможно, сам игрок: говорим, какой и зачем. «Оставить
+ * выключенным» выключает его вместе с теми, кому он нужен, — иначе игра не запустится.
+ */
+function tellSwitchedOn(profile: string, mods: NonNullable<BuildHealed['switched_on']>): void {
+  const leaveOff = async () => {
+    for (const m of mods) {
+      const said = await applyCrashFix(profile, 'disable-mod', m.file).catch((e) => {
+        showToast('' + e, 'error')
+        return null
+      })
+      guardManual(profile, 'switched_on', 'disable-mod', m.file, said !== null)
+      if (said) showToast(said)
+    }
+  }
+  showToast(P.switchedOnText(mods), 'ok', undefined, { label: t('Оставить выключенным'), run: () => void leaveOff() }, REVERT_TOAST_MS)
 }
 
 function healedSteps(n: Pick<BuildHealed, 'installed' | 'moved' | 'failed'>): string {

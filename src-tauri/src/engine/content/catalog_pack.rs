@@ -24,6 +24,7 @@ const STORAGE_REFUSED_TEXT: &str = "Хранилище не отдало арх�
 /// Pauses in seconds before the rounds after the first renewal. A storage hiccup passes within a
 /// minute; on 27.11.2026 it refused for hours, and the player waited out the same 12% either way.
 const REFUSED_PAUSES: [u64; 2] = [10, 30];
+const INDEX_RESUME_PAUSES: [u64; 3] = [5, 15, 30];
 const LOADERS: [&str; 5] = ["vanilla", "fabric", "quilt", "forge", "neoforge"];
 
 pub(crate) fn job_key_catalog_pack(slug: &str) -> String {
@@ -308,38 +309,48 @@ async fn fetch_pack(app: &AppHandle, job: &Job, slug: &str, review: bool, reuse:
     let started = std::time::Instant::now();
     if !review && ui_pref("m-pack-index").as_deref() != Some("0") {
         let archive_id = sha512.to_ascii_lowercase();
-        let source = pack_install::IndexSource {
-            file_id: &file_id,
-            link: &link,
-            archive_size: size,
-            archive_id: &archive_id,
-            staging: &idx_staging,
-            marker: &idx_marker,
-        };
-        match pack_install::install_by_index(app, job, source).await {
-            Ok(r) => {
-                eprintln!(
-                    "[pack] «{}» собрана по оглавлению: скачано {} из {} байт, {} файлов из общего склада ({} байт), {} осталось от прошлой попытки, {} скачано",
-                    slug, r.net_bytes, r.archive_bytes, r.linked, r.linked_bytes, r.resumed, r.fetched
-                );
-                report_install(app, "index", started.elapsed(), r.net_bytes, r.linked_bytes, r.files);
-                temp.0.extend([idx_staging.clone(), idx_marker.clone()]);
-                let into = idx_staging.clone();
-                tokio::task::spawn_blocking(move || strip_pack_service_files(&into)).await.map_err(|e| e.to_string())??;
-                job.check()?;
-                let meta = meta_from(&view, read_pack_manifest(&idx_staging).as_ref())?;
-                return Ok(Fetched { view, title, meta, unpacked: idx_staging, sha512: archive_id, _temp: temp });
+        let mut resume_pauses = INDEX_RESUME_PAUSES.iter();
+        loop {
+            let source = pack_install::IndexSource {
+                file_id: &file_id,
+                link: &link,
+                archive_size: size,
+                archive_id: &archive_id,
+                staging: &idx_staging,
+                marker: &idx_marker,
+            };
+            match pack_install::install_by_index(app, job, source).await {
+                Ok(r) => {
+                    eprintln!(
+                        "[pack] «{}» собрана по оглавлению: скачано {} из {} байт, {} файлов из общего склада ({} байт), {} осталось от прошлой попытки, {} скачано",
+                        slug, r.net_bytes, r.archive_bytes, r.linked, r.linked_bytes, r.resumed, r.fetched
+                    );
+                    report_install(app, "index", started.elapsed(), r.net_bytes, r.linked_bytes, r.files);
+                    temp.0.extend([idx_staging.clone(), idx_marker.clone()]);
+                    let into = idx_staging.clone();
+                    tokio::task::spawn_blocking(move || strip_pack_service_files(&into)).await.map_err(|e| e.to_string())??;
+                    job.check()?;
+                    let meta = meta_from(&view, read_pack_manifest(&idx_staging).as_ref())?;
+                    return Ok(Fetched { view, title, meta, unpacked: idx_staging, sha512: archive_id, _temp: temp });
+                }
+                Err(pack_install::IndexError::Cancelled) => return Err(CANCELLED.into()),
+                Err(pack_install::IndexError::Failed(e)) => return Err(e),
+                Err(pack_install::IndexError::Interrupted(why)) => {
+                    if let Some(&wait) = resume_pauses.next() {
+                        eprintln!("[pack] «{}» по оглавлению оборвалась на сети ({}), продолжим через {} с", slug, why, wait);
+                        job.emit(app, job.pct(), "Связь пропала — восстанавливаем");
+                        pause_or_cancel(job, wait).await?;
+                        continue;
+                    }
+                    // Keep the verified files until the whole archive succeeds. A failed first
+                    // route must not force the player to press Install a second time.
+                    eprintln!("[pack] «{}» по оглавлению оборвалась на сети ({}), пробуем архив целиком", slug, why);
+                }
+                Err(pack_install::IndexError::Unavailable(why)) => {
+                    eprintln!("[pack] «{}» по оглавлению не вышла ({}), качаем архив целиком", slug, why);
+                }
             }
-            Err(pack_install::IndexError::Cancelled) => return Err(CANCELLED.into()),
-            Err(pack_install::IndexError::Failed(e)) => return Err(e),
-            Err(pack_install::IndexError::Interrupted(why)) => {
-                // Keep the verified files until the whole archive succeeds. A failed first
-                // route must not force the player to press Install a second time.
-                eprintln!("[pack] «{}» по оглавлению оборвалась на сети ({}), пробуем архив целиком", slug, why);
-            }
-            Err(pack_install::IndexError::Unavailable(why)) => {
-                eprintln!("[pack] «{}» по оглавлению не вышла ({}), качаем архив целиком", slug, why);
-            }
+            break;
         }
     }
 
@@ -982,6 +993,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_cut_index_install_resumes_a_few_times_within_a_minute_before_the_whole_archive() {
+        let resumes = INDEX_RESUME_PAUSES.iter().filter(|&&wait| wait > 0).count();
+        assert_eq!(resumes, INDEX_RESUME_PAUSES.len(), "every resume waits for the network instead of hammering a dead link");
+        assert!(INDEX_RESUME_PAUSES.windows(2).all(|w| w[0] < w[1]), "each pause gives the network more time than the last");
+        assert!(INDEX_RESUME_PAUSES.iter().sum::<u64>() <= 60, "a network that stays down hands over to the archive road within a minute");
+    }
 
     /// download error -> the status the failure statistics carry: a code, never an address.
     #[test]

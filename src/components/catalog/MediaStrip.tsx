@@ -74,7 +74,7 @@ export function MediaStrip({ urls, video, onAll }: { urls: string[]; video?: str
             </span>
           </button>
         ) : (
-          <button className="ci-media-frame" data-track="item_media_zoom" aria-label={t('На весь экран')} onClick={() => openImage(cur.src)}>
+          <button className="ci-media-frame" data-track="item_media_zoom" aria-label={t('На весь экран')} onClick={() => openImage(cur.src, undefined, urls)}>
             {/* Кадр целиком по центру, по бокам — он же размытый: без чёрных полос и без обрезки субтитров. */}
             <img key={'bg' + cur.src} className="ci-media-bg" src={cur.src} alt="" aria-hidden="true" decoding="async" draggable={false} />
             <img key={cur.src} className="ci-media-img" src={cur.src} alt="" decoding="async" draggable={false} />

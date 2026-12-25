@@ -43,7 +43,7 @@ export function OwnerSlot({ src }: { src: string }) {
         <Icon id="i-plus" /> {t('Добавить сервер')}
       </button>
       <button className="btn sm primary" data-sound="open" data-track="rating_boost_server" onClick={() => openExt(RATING_BOOST_URL)}>
-        <Icon id="i-rocket" /> {t('Раскрутить сервер')}
+        <Icon id="i-zap" /> {t('Раскрутить сервер')}
       </button>
     </div>
   )

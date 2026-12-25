@@ -235,8 +235,9 @@
 .ivp { --ivp-w: 176px; --ivp-h: 200px; --bp-gold: var(--m-rarity-legendary); }
 .ivp-earned {
   display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; padding: 4px 10px 6px;
-  background: #ffc933; color: #3a2400; font-size: 13px; font-weight: 900; font-variant-numeric: tabular-nums;
-  clip-path: var(--px-4); box-shadow: inset 0 -3px 0 #c98a00, inset 0 2px 0 #ffe79a;
+  background-color: #ffc933; color: #3a2400; font-size: 13px; font-weight: 900; font-variant-numeric: tabular-nums;
+  clip-path: var(--px-4);
+  background-image: linear-gradient(#c98a00, #c98a00), linear-gradient(#ffe79a, #ffe79a); background-size: 100% 3px, 100% 2px; background-position: 0 100%, 0 0; background-repeat: no-repeat;
 }
 .ivp-bar.bp-bar { flex: none; height: 12px; background: var(--m-inset); }
 .ivp-bar.bp-bar > i.wait { background: color-mix(in srgb, var(--m-accent) 38%, transparent); }
@@ -256,7 +257,7 @@
 .ivp-art { display: grid; place-items: center; }
 .ivp-icon { display: block; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.35)); }
 .ivp-plus, .ivp-perk { display: grid; place-items: center; align-content: center; width: var(--ra-size); height: var(--ra-size); clip-path: var(--px-5); }
-.ivp-plus { gap: 2px; background: #ffc933; color: #3a2400; box-shadow: inset 0 -4px 0 #c98a00, inset 0 3px 0 #ffe79a; }
+.ivp-plus { gap: 2px; background-color: #ffc933; color: #3a2400; box-shadow: inset 0 -4px 0 #c98a00, inset 0 3px 0 #ffe79a; }
 .ivp-plus > b { font-size: calc(var(--ra-size) * 0.4); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 .ivp-perk { background: rgba(0, 0, 0, 0.45); color: var(--m-rarity-rare); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.35); }
 .ivp-perk.title { color: #ffc933; }

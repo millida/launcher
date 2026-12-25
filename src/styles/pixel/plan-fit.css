@@ -31,13 +31,13 @@
 .pf-grid { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 24px) / 5); gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; padding: 20px 2px 8px; scrollbar-width: none; }
 .pf-grid::-webkit-scrollbar { display: none; }
 .pf-cell { position: relative; display: grid; scroll-snap-align: start; }
-.pf-card { position: relative; display: grid; gap: 8px; align-content: start; justify-items: center; text-align: center; min-height: 100%; padding: 22px 8px 10px; color: var(--m-fg); background-color: var(--m-surface-2); clip-path: var(--px-10); cursor: pointer; outline: none; transition: background-color 120ms var(--m-ease-smooth, ease); }
-.pf-card.rooms-skel { min-height: 300px; }
-@media (hover: hover) and (pointer: fine) { .pf-card:hover { background-color: var(--m-raised); } }
-.pf-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; clip-path: var(--px-ring-10); background-color: transparent; }
-.pf-card[data-on] { background-color: rgba(89, 217, 107, 0.14); }
-.pf-card[data-on]::after { background-color: var(--m-accent); }
-.pf-card:focus-visible::after { background-color: var(--m-fg); }
+.plf-card { position: relative; display: grid; gap: 8px; align-content: start; justify-items: center; text-align: center; min-height: 100%; padding: 22px 8px 10px; color: var(--m-fg); background-color: var(--m-surface-2); clip-path: var(--px-10); cursor: pointer; outline: none; transition: background-color 120ms var(--m-ease-smooth, ease); }
+.plf-card.rooms-skel { min-height: 300px; }
+@media (hover: hover) and (pointer: fine) { .plf-card:hover { background-color: var(--m-raised); } }
+.plf-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; clip-path: var(--px-ring-10); background-color: transparent; }
+.plf-card[data-on] { background-color: rgba(89, 217, 107, 0.14); }
+.plf-card[data-on]::after { background-color: var(--m-accent); }
+.plf-card:focus-visible::after { background-color: var(--m-fg); }
 .pf-hint { position: absolute; top: -12px; inset-inline-start: 50%; z-index: 2; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; white-space: nowrap; pointer-events: none; font: 800 11px/1 var(--m-font); color: var(--px-on-accent); background-color: var(--m-accent); clip-path: var(--px-4); }
 .pf-hint svg { width: 14px; height: 14px; }
 .pf-flag { position: absolute; top: 8px; inset-inline-start: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; min-height: 16px; padding: 2px 6px; white-space: nowrap; font: 700 10px/1 var(--m-font); color: var(--m-fg); background-color: rgba(89, 217, 107, 0.22); }
@@ -110,17 +110,17 @@
 :root .hpp-pay { justify-self: start; width: 620px; max-width: 100%; height: 52px; justify-content: center; font-size: 17px; }
 
 /* Цвет тарифа — только мелкий акцент: полоса сверху карточки. */
-.pf-card { --cube: var(--m-fg-muted); }
-.pf-card[data-plan='free'] { --cube: #a38274; }
-.pf-card[data-plan='mc-4'] { --cube: #8e8d91; }
-.pf-card[data-plan='mc-8'] { --cube: #d68361; }
-.pf-card[data-plan='mc-12'] { --cube: #f0dc4e; }
-.pf-card[data-plan='mc-16'] { --cube: #6fe3e6; }
-.pf-card[data-plan='mc-24'] { --cube: #4bd972; }
-.pf-card[data-plan='mc-32'] { --cube: #8a4fc4; }
-.pf-card[data-plan='mc-64'] { --cube: #6e5a78; }
+.plf-card { --cube: var(--m-fg-muted); }
+.plf-card[data-plan='free'] { --cube: #a38274; }
+.plf-card[data-plan='mc-4'] { --cube: #8e8d91; }
+.plf-card[data-plan='mc-8'] { --cube: #d68361; }
+.plf-card[data-plan='mc-12'] { --cube: #f0dc4e; }
+.plf-card[data-plan='mc-16'] { --cube: #6fe3e6; }
+.plf-card[data-plan='mc-24'] { --cube: #4bd972; }
+.plf-card[data-plan='mc-32'] { --cube: #8a4fc4; }
+.plf-card[data-plan='mc-64'] { --cube: #6e5a78; }
 .pf-extra { list-style: none; padding: 4px 0; }
-.pf-card::before { content: ''; position: absolute; inset-inline: 8px; top: 0; height: 4px; background: var(--cube); pointer-events: none; }
+.plf-card::before { content: ''; position: absolute; inset-inline: 8px; top: 0; height: 4px; background: var(--cube); pointer-events: none; }
 
 /* «Срок»: колонка по центру окна. */
 .hpp-fit .pf-term-wrap { margin-inline: auto; width: 620px; max-width: 100%; }
@@ -154,3 +154,5 @@
 :root .modal.hpp-wait-pay { padding: 24px; }
 /* Комнаты: экран ожидания закрывает весь контент лаунчера без просвета. */
 .rmw-pay-screen { position: fixed; top: 44px; left: 0; right: 0; bottom: 0; z-index: 950; display: grid; background-color: var(--m-raised); }
+/* Окно тарифа и ожидание оплаты — выше окон кита (Overlay 950): из карточки каталога и «На хостинг» оно открывается поверх них (ревью оплаты 16.12) */
+.modal-bg.hpp-bg { z-index: 1000; }

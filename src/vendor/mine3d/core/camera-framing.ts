@@ -45,6 +45,8 @@ export interface FrameFitOptions {
   centerX?: boolean;
   /** Итераций подгонки: перспектива нелинейна, 4–6 достаточно (по умолчанию 6) */
   iterations?: number;
+  /** Вернуть и части фигуры по отдельности (measureParts) */
+  parts?: boolean;
 }
 
 export interface FrameFitResult extends FrameMeasure {
@@ -116,6 +118,17 @@ class PointCloud {
     };
 
     visit(root);
+  }
+
+  /** Вершины одной сетки; её мировая матрица уже посчитана */
+  collectOne(mesh: Mesh): void {
+    this.count = 0;
+    const position = (mesh.geometry as BufferGeometry).getAttribute("position");
+    if (!position) return;
+    for (let i = 0; i < position.count; i++) {
+      POINT.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      this.push(POINT.x, POINT.y, POINT.z);
+    }
   }
 
   /** Экранные границы облака точек в NDC */
@@ -195,6 +208,30 @@ function toMeasure(camera: PerspectiveCamera): FrameMeasure {
     },
     points: CLOUD.count,
   };
+}
+
+/** Частицы эффектов: искры и дымка — не тело и не вещь. */
+const PARTICLES = "millida-particles";
+
+/**
+ * Прямоугольники видимых сеток фигуры на экране, каждой отдельно: по ним видно, где у неё крылья и шапка, а где
+ * пусто. Общая рамка с широкими крыльями накрыла бы и воздух над плечами.
+ */
+export function measureParts(root: Object3D, camera: PerspectiveCamera): NdcBox[] {
+  const out: NdcBox[] = [];
+  camera.updateMatrixWorld(true);
+  root.updateWorldMatrix(true, true);
+  const visit = (obj: Object3D): void => {
+    if (!obj.visible || obj.name === PARTICLES) return;
+    const mesh = obj as Mesh;
+    if (mesh.isMesh && mesh.geometry) {
+      CLOUD.collectOne(mesh);
+      if (CLOUD.count > 0) out.push(CLOUD.projectToNdc(camera));
+    }
+    for (const child of obj.children) visit(child);
+  };
+  visit(root);
+  return out;
 }
 
 /** Замер кадрирования объекта без изменения камеры */

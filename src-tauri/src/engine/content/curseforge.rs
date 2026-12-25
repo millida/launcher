@@ -129,6 +129,10 @@ pub(crate) fn cf_sha1(file: &Value) -> String {
         .and_then(|h| h["value"].as_str()).unwrap_or("").to_string()
 }
 
+pub(crate) fn cf_file_length(file: &Value) -> Option<u64> {
+    file["fileLength"].as_u64().filter(|s| *s > 0)
+}
+
 /// `downloadUrl` is null when the author blocks third-party downloads, and the
 /// edge CDN answers 403 for some files while mediafilez serves the same path.
 /// File names must be percent-encoded (spaces and brackets are common).
@@ -173,7 +177,7 @@ pub(crate) async fn cf_download_cancellable(
 ) -> Result<String, String> {
     let sha1 = cf_sha1(file);
     let sum = if sha1.is_empty() { None } else { Some(Sum::Sha1(sha1.as_str())) };
-    let size = file["fileLength"].as_u64();
+    let size = cf_file_length(file);
     // Linked from the shared store when another build already has this file:
     // the digest is CurseForge's own, so the bytes are the ones it would serve.
     if !sha1.is_empty() && !dest.exists() && link_from_store(&sha1, dest, size) {
@@ -940,6 +944,18 @@ pub(crate) async fn cf_projects(ids: &[u32]) -> std::collections::HashMap<u32, V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zero_file_length_is_an_unknown_size() {
+        let cases = [
+            (serde_json::json!({ "fileLength": 212936 }), Some(212936), "a listed size is checked after the download"),
+            (serde_json::json!({ "fileLength": 0 }), None, "Iceberg in All the Mods 10 is listed with 0, and the full file failed as \"212936 instead of 0\""),
+            (serde_json::json!({}), None, "a file without the field has no size to check"),
+        ];
+        for (file, want, why) in cases {
+            assert_eq!(cf_file_length(&file), want, "{why}");
+        }
+    }
 
     #[test]
     fn a_hung_proxy_hands_over_to_the_mirror_within_seconds() {

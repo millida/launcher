@@ -1,0 +1,54 @@
+/* «Серверы» v2 (99.0.8): фон без баннера волной в цветах логотипа, поиск в шапке, фильтры под стрелкой, плашка раскрутки в ленте. */
+
+/* карточка: холст волны под баннером, баннер проявляется только после проверки (lib/bannerQuality.ts) */
+.svx-wave { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.svx-banner { opacity: 0; }
+.svx-banner.ready { opacity: 1; }
+.svx-art.plain .svx-logo-big, .svx-art .svx-logo-big { z-index: 1; }
+:root:root:root:root:root:root:root:root:root #s-servers .svx-logo-big > img {
+  width: auto; height: 62%; max-width: 62%; aspect-ratio: 1; object-fit: contain; image-rendering: auto; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .35));
+}
+:root:root:root:root:root:root:root:root:root #s-servers .svx-art.px .svx-logo-big > img { image-rendering: pixelated; }
+.svx-art > .svx-online { z-index: 3; }
+
+/* наведение: плита полупрозрачная, фон карточки остаётся живым */
+:root:root:root:root:root:root:root:root:root #s-servers .svx-card:is(:hover, :focus-within, [data-ps='focus']) > .svx-art { visibility: visible; }
+:root:root:root:root:root:root:root:root:root #s-servers .svx-more { background: rgba(10, 18, 13, .86); }
+@media (hover: none) { :root:root:root:root:root:root:root:root:root #s-servers .svx-more { background: none; } }
+
+/* шапка: поиск всегда виден и тянется */
+.v8-head:has(.svx-find) .v8-head-t { flex: none; }
+.v8-head:has(.svx-find) .v8-head-act { flex: 1; justify-content: flex-end; min-width: 0; }
+.svx-find { flex: 1 1 auto; width: auto; max-width: 560px; min-width: 200px; }
+
+/* фильтры: чипы в строку, остальное раскрывается */
+.svx-chips { flex-wrap: wrap; }
+.svx-more-btn svg:last-child { transition: transform 120ms steps(3); }
+.svx-more-btn.open svg:last-child { transform: rotate(90deg); }
+.svx-more-btn .svx-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; font: 800 12px/1 var(--m-font); color: #06200e; background: var(--m-accent); clip-path: var(--px-4); --px-n: 4px; }
+html.m-lite .svx-more-btn svg:last-child { transition: none; }
+@media (prefers-reduced-motion: reduce) { .svx-more-btn svg:last-child { transition: none; } }
+
+/* ряд: стрелка у заголовка */
+.v8-sec-head.arrow { justify-content: flex-start; gap: 6px; }
+.v8-sec-head.arrow .v8-sec-action { margin-inline-start: auto; }
+.v8-sec-go { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--m-fg-subtle); background: transparent; border: 0; cursor: pointer; clip-path: var(--px-5); --px-n: 5px; transition: background-color 120ms steps(3), color 120ms steps(3); }
+.v8-sec-go svg { width: 20px; height: 20px; }
+.v8-sec-go:hover, .v8-sec-go:focus-visible { color: #06200e; background-color: var(--m-accent); outline: none; }
+html.m-lite .v8-sec-go { transition: none; }
+@media (prefers-reduced-motion: reduce) { .v8-sec-go { transition: none; } }
+
+/* плашка для владельцев серверов: рамку по ступеням рисует слой .card */
+.svx-promo { display: flex; align-items: center; gap: 16px; margin: 26px 0; padding: 16px 20px; }
+.svx-promo-ic { flex: none; display: grid; place-items: center; width: 48px; height: 48px; color: #06200e; background: var(--m-accent); clip-path: var(--px-5); --px-n: 5px; }
+.svx-promo-ic svg { width: 26px; height: 26px; }
+.svx-promo-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.svx-promo-t h2 { margin: 0; font: 800 20px/1.15 var(--m-font); color: var(--m-fg); }
+.svx-promo-t span { font: 500 14px/1.3 var(--m-font); color: var(--m-fg-muted); }
+.svx-promo-link { flex: none; padding: 6px 4px; font: 600 13px/1 var(--m-font); color: var(--m-fg-subtle); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.svx-promo-link:hover, .svx-promo-link:focus-visible { color: var(--m-fg); outline: none; }
+@media (max-width: 900px) { .svx-promo { flex-wrap: wrap; } .svx-promo-t { flex-basis: 60%; } }
+:root:root:root:root:root:root:root:root:root #s-servers .svx-art > img.svx-banner.fit { object-fit: contain; z-index: 1; filter: drop-shadow(0 2px 6px rgb(0 0 0 / .45)); }
+
+.svx-motto { position: absolute; inset: 0 16px 0 16px; z-index: 1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.svx-motto > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center; font-weight: 700; font-size: clamp(18px, 1.6vw, 26px); line-height: 1.15; color: #fff; text-shadow: 0 2px 0 rgb(0 0 0 / .4), 0 0 18px rgb(0 0 0 / .35); }

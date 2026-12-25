@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { PageHeader } from '../components/v8/PageHeader'
+import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { LoadFail } from '../components/loadfail/LoadFail'
 import { useLocale, useT } from '../i18n'
 import { PremiumHero } from '../components/premium/PremiumHero'
 import { PremiumCard } from '../components/premium/PremiumCard'
 import { PremiumPage } from '../components/premium/PremiumPage'
 import { CancelLine } from '../components/premium/PremiumBuy'
+import { usePackPlans } from '../components/premium/usePackPlans'
 import { useLobby } from '../state/lobbyMode'
-import { loadShowcase, type PremiumPack, type PremiumPlan, type PremiumShowcase } from '../lib/premium'
+import { isBundlePlan, loadShowcase, type PremiumPack, type PremiumPlan, type PremiumShowcase } from '../lib/premium'
 import { trackFailure } from '../lib/telemetry'
 import { ARCANIA2_SLUG, ARCANIA_SLUG, useArcania2Live, withoutArcaniaLegacy } from '../lib/arcaniaRelease'
 
@@ -58,11 +61,15 @@ export function Premium({ on }: { on: boolean }) {
     }
   }, [on, tick, locale])
 
-  const packs: PremiumPack[] = withoutArcaniaLegacy((data && data.packs) || [], arc2)
+  const packs: PremiumPack[] = useMemo(() => withoutArcaniaLegacy((data && data.packs) || [], arc2), [data, arc2])
+  const own = usePackPlans(packs)
   const plans: PremiumPlan[] = (data && data.plans) || []
   const sub = (data && data.subscription) || null
   /// Уровень, о котором говорит витрина: оформленный игроком, иначе первый.
   const plan: PremiumPlan | null = plans.find((x) => x.id === (sub && sub.planId)) || plans[0] || null
+
+  /// На плитке одной сборки — цена этой сборки. Не пришла — цены нет: цена всех сборок здесь обманула бы.
+  const planOf = (p: PremiumPack) => own[p.id] ?? (plan && isBundlePlan(plan) ? null : plan)
 
   const opened = packs.find((p) => p.id === openId) || null
   const featuredId = arc2 && data?.featuredId === ARCANIA_SLUG ? ARCANIA2_SLUG : data?.featuredId
@@ -74,9 +81,7 @@ export function Premium({ on }: { on: boolean }) {
   if (single)
     return (
       <section className={'screen' + (on ? ' on' : '')} id="s-premium">
-        <div className="page-head">
-          <h1>{t('Премиум')}</h1>
-        </div>
+        <PageHeader title={t('Премиум')} />
         <PremiumPage pack={single} plan={plan} sub={sub} />
       </section>
     )
@@ -90,9 +95,7 @@ export function Premium({ on }: { on: boolean }) {
 
   return (
     <section className={'screen' + (on ? ' on' : '')} id="s-premium">
-      <div className="page-head">
-        <h1>{t('Премиум')}</h1>
-      </div>
+      <PageHeader title={t('Премиум')} />
 
       {state === 'load' ? (
         <div className="pm-skel">
@@ -106,13 +109,7 @@ export function Premium({ on }: { on: boolean }) {
       ) : null}
 
       {state === 'error' ? (
-        <div className="pm-state card">
-          <Icon id="i-alert" />
-          <b>{t('Витрина не открылась')}</b>
-          <button className="btn sm secondary" onClick={() => setTick(tick + 1)}>
-            <Icon id="i-restart" /> {t('Повторить')}
-          </button>
-        </div>
+        <LoadFail shape="page" retryKey="premium" track="premium_retry" onRetry={() => setTick((n) => n + 1)} />
       ) : null}
 
       {state === 'ready' && !packs.length ? (
@@ -120,7 +117,7 @@ export function Premium({ on }: { on: boolean }) {
           <Icon id="i-crown" />
           <b>{t('Платные сборки скоро')}</b>
           <button className="btn sm secondary" onClick={() => setTick(tick + 1)}>
-            <Icon id="i-restart" /> {t('Обновить')}
+            <Icon id="i-restart" /> {t('Обновить данные')}
           </button>
         </div>
       ) : null}
@@ -129,7 +126,7 @@ export function Premium({ on }: { on: boolean }) {
         <>
           <PremiumHero
             pack={featured}
-            plan={plan}
+            plan={planOf(featured)}
             sub={sub}
             onOpen={() => setOpenId(featured.id)}
           />
@@ -139,7 +136,7 @@ export function Premium({ on }: { on: boolean }) {
               <h3>{t('Другие сборки')}</h3>
               <div className="pm-grid">
                 {rest.map((p) => (
-                  <PremiumCard key={p.id} pack={p} plan={plan} sub={sub} onOpen={() => setOpenId(p.id)} />
+                  <PremiumCard key={p.id} pack={p} plan={planOf(p)} sub={sub} onOpen={() => setOpenId(p.id)} />
                 ))}
               </div>
             </div>

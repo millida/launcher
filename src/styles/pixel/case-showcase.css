@@ -1,0 +1,19 @@
+/* «Может выпасть» в окне сундука (CaseShowcase): рубины и осколки своим рядом, под ними вещи — по шесть в ряд, в узком окне по пять. */
+.cv { --cv-n: 6; --cv-gap: 10px; }
+.cv-h { margin: 18px 0 14px; font: 900 22px/1 var(--m-font); text-align: center; }
+:root .cv .cv-grid { display: grid; grid-template-columns: repeat(var(--cv-n), minmax(0, 1fr)) !important; gap: var(--cv-gap); }
+@media (max-width: 1099px) { .cv { --cv-n: 5; } }
+.cv-grid .sic-name { -webkit-line-clamp: 3; }
+.cv-skel { aspect-ratio: 1 / 1.5; }
+.cv-own { position: absolute; top: 13px; right: 13px; z-index: 2; display: grid; place-items: center; width: 20px; height: 20px; background: var(--m-accent); color: var(--px-on-accent); --px-n: 4px; clip-path: var(--px-4); }
+.cv-own > svg { width: 13px; height: 13px; }
+
+.cv-coins { display: flex; justify-content: center; gap: var(--cv-gap); margin-bottom: var(--cv-gap); }
+.cv-coins > .sic { flex: 0 0 calc((100% - var(--cv-gap) * (var(--cv-n) - 1)) / var(--cv-n)); }
+.cv-coin.is-rubies { --sic-tone: #e2384a !important; }
+.cv-coin.is-shards { --sic-tone: #3fb4ff !important; }
+.cv-coins > .cv-coin > .sic-pick { height: 152px; }
+.cv-coin .sic-art { padding: 34px 0 0; }
+.cv-coin .sic-art > img { width: auto; height: 100%; min-height: 0; object-fit: contain; image-rendering: pixelated; }
+.cv-coin .sic-name { margin-top: 4px; font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.cv-always { position: absolute; z-index: 2; top: 9px; left: 50%; translate: -50% 0; padding: 4px 7px 5px; font: 900 12px/1 var(--m-font); color: #0b0d12; background: #fff; --px-n: 4px; clip-path: var(--px-4); }

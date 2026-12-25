@@ -10,19 +10,20 @@ const ruleBody = (selector: string): string => {
   return kit.slice(at + selector.length + 1, kit.indexOf('}', at))
 }
 
-describe('the language picker shows every language at once', () => {
+// С 18.12.2026 (8c8b903ad) выбор языка — вертикальный список: флаг, название, отметка; длинный список листается внутри меню.
+describe('the language picker is one vertical list that scrolls inside a capped menu', () => {
   const cases: Array<{ selector: string; has: string[]; lacks: string[]; why: string }> = [
     {
       selector: '.lang-pop-grid',
-      has: ['display:grid', 'grid-template-columns:repeat(3,'],
-      lacks: ['overflow-y:auto', 'max-height'],
-      why: 'twenty languages in three columns fit the smallest window; a scrolling list hid Russian below the fold',
+      has: ['display:grid', 'grid-template-columns:minmax(0,1fr)', 'overflow-y:auto', 'min-height:0'],
+      lacks: ['repeat(3,'],
+      why: 'one language per row with its flag; twenty rows scroll inside the menu instead of pushing it off screen',
     },
     {
       selector: '.mk-menu.lang-pop',
-      has: ['position:fixed', 'max-height:none', 'overflow:visible'],
+      has: ['position:fixed', 'max-height:min(', 'overflow:hidden', 'flex-direction:column'],
       lacks: [],
-      why: 'the kit menu caps its height and scrolls; the picker must override both or the last rows get cut',
+      why: 'the menu keeps its height on a small window, and only the list inside it scrolls',
     },
   ]
   for (const c of cases)

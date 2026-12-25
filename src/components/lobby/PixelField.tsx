@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { throttleTail } from '../../lib/throttleTail'
 import { ACCENT_EVENT, accentBase, shade } from '../../lib/accent'
 import { currentDeviceTier, currentSceneFpsCap, fieldPixelRatio } from '../../lib/deviceTier'
-import { onRenderGate, renderLive } from '../../lib/renderGate'
+import { backdropLive, onRenderGate, requestSceneryFrame } from '../../lib/renderGate'
 import { gpuLite } from '../../lib/gpuLite'
 import { liteOn, onLiteChange } from '../../lib/liteMode'
 import { showToast } from '../../state/ui'
@@ -333,7 +333,7 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
     let lastFrame = 0
     const slow = currentSceneFpsCap() <= 30
     const tick = (now: number) => {
-      raf = requestAnimationFrame(tick)
+      raf = requestSceneryFrame(tick)
       if (!scene) return
       // Кадр волны — до 60 в секунду (одобрено владельцем), искрам в
       // промежутке хватает 30: мерцание ступенчатое. На мониторе 144 Гц
@@ -363,7 +363,7 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
     const run = () => {
       cancelAnimationFrame(raf)
       raf = 0
-      if (scene && !still() && !document.hidden && renderLive()) raf = requestAnimationFrame(tick)
+      if (scene && !still() && !document.hidden && backdropLive(cv)) raf = requestSceneryFrame(tick)
       else if (scene) {
         // Анимацию фона выключили — оставляем статичный кадр без волны и искр.
         paint(ctx, scene, performance.now(), false)

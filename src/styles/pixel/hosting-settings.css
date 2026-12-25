@@ -123,7 +123,7 @@
 .hs-addr svg { width: 13px; height: 13px; }
 
 /* Каталог на сервере: название + одна строка. */
-#s-hosting .host-cat-sum { -webkit-line-clamp: 1; }
+:is(#s-hosting, .hsx-page) .host-cat-sum { -webkit-line-clamp: 1; }
 
 /* Подсказки к кнопкам-иконкам — общий components/PixelTip.tsx (data-tip). */
 

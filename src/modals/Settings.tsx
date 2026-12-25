@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useLayout, type Layout } from '../state/layout'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { showToast, useUi } from '../state/ui'
 import type { SettingsTab } from '../state/ui'
 import { hasTauri } from '../ipc/tauri'
@@ -34,14 +34,21 @@ import type { JavaInfo, JavaRuntime, OverlayState } from '../ipc/commands'
 import { CARD_TTL_CHOICES, CARD_TTL_MS } from '../lib/overlayCards'
 import { apiErrorText } from '../lib/apiError'
 import { Icon } from '../components/Icon'
-import { PxIcon } from '../components/PxIcon'
+import { EmptyState } from '../components/v8/EmptyState'
+import { HubStage } from '../stage/HubStage'
+import { StagePage } from '../stage/StagePage'
+import { useStageItem } from '../stage/store'
+import '../screens/servers-stage.css'
+import '../screens/settings-stage.css'
+import { versionScene } from '../lib/sceneArt'
 import { Block, Group, Query, Row, Segs, Toggle } from '../components/SetKit'
-import { NY_LAB_PIN, useNyLab } from '../lib/nyLab'
+import { useNyLab } from '../lib/nyLab'
 import { CloudSync } from '../components/CloudSync'
 import { SharedStore } from '../components/SharedStore'
 import { DiskUsage } from '../components/DiskUsage'
 import { BackupsFolderRow } from '../components/BackupsFolderRow'
 import { AmbienceRows } from '../components/lobby/AmbienceRows'
+import { MotionRow } from '../motion/MotionRow'
 import { openMcNews } from '../components/mcNewsStore'
 import { A11yRows } from '../components/A11yRows'
 import { GiftsBlock } from '../components/gifts/GiftsBlock'
@@ -62,6 +69,7 @@ import { discordPresence } from '../lib/launch'
 import { radioOn, useMusic } from '../state/music'
 import { fetchSounds, playSound, setSoundMode, soundMode, soundVolume } from '../lib/sound'
 import type { SoundMode } from '../lib/sound'
+import { setUiSoundEnabled, uiSoundEnabled } from '../lib/uiSound'
 import { notifyLevel, setNotifyLevel } from '../state/notifyPrefs'
 import { setDesktopToasts } from '../lib/desktopToast'
 import { setStreakRemind, streakRemindOn } from '../lib/streakReminder'
@@ -111,9 +119,12 @@ import { canPickBackdrop, pickBackdrop } from '../lib/pickBackdrop'
 import { STILLS } from '../lib/wallpaper'
 import { useWallpaper } from '../state/wallpaper'
 import { openWallpaperLibrary } from '../components/wallpaperLibStore'
-import { TAB_MS_DEFAULT, useViewPrefs } from '../state/viewPrefs'
+import { PageHeader } from '../components/v8/PageHeader'
+import { useViewPrefs } from '../state/viewPrefs'
 import type { PerfMode } from '../state/viewPrefs'
 import { explainFolderFailure } from '../lib/folderOpen'
+import { setServerAutoAdd } from '../lib/autoaddSwitch'
+import { autoAddOn } from '../lib/autoaddPref'
 
 /* ============================================================
    НАСТРОЙКИ — упрощены 23.09.2026 по правкам владельца:
@@ -192,7 +203,7 @@ const sections = (): { id: SecId; label: string; icon: string }[] => [
   { id: 'game', label: t('Игра'), icon: 'i-play' },
   { id: 'clips', label: t('Клипы'), icon: 'i-cam' },
   { id: 'files', label: t('Файлы'), icon: 'i-folder' },
-  { id: 'account', label: t('Аккаунт'), icon: 'i-mo-user' },
+  { id: 'account', label: t('Аккаунт'), icon: 'i-users' },
   { id: 'about', label: t('Лаунчер'), icon: 'i-download' },
   // Для тестировщиков, открывается пином; не переводится.
   ...(useNyLab.getState().on ? [{ id: 'newyear' as const, label: 'Новый год · тест', icon: 'i-gift' }] : []),
@@ -206,14 +217,6 @@ function toSec(v: string | null | undefined): SecId | null {
   if (!v) return null
   if (MOVED[v]) return MOVED[v]
   return sections().some((s) => s.id === v) ? (v as SecId) : null
-}
-
-function initialSec(): SecId {
-  try {
-    return toSec(localStorage.getItem('m-set-tab')) || 'look'
-  } catch {
-    return 'look'
-  }
 }
 
 /// Тумблеры приватности профиля. Те же поля правятся на millida.net —
@@ -248,8 +251,6 @@ const LOG_HIDE_NICK_PREF = 'm-log-hide-nick'
 export function Settings({ on }: { on: boolean }) {
   const t = useT()
   const market = useMarket()
-  const [sec, setSecState] = useState<SecId>(initialSec)
-  const [query, setQuery] = useState('')
   const labOn = useNyLab((s) => s.on)
   const [pinAsk, setPinAsk] = useState(false)
   const memProfiles = useProfiles((s) => s.profiles)
@@ -277,6 +278,7 @@ export function Settings({ on }: { on: boolean }) {
   const [moving, setMoving] = useState(false)
   const [winMode, setWinMode] = useState<LaunchWindowMode>(launchWindowMode)
   const [trayClose, setTrayCloseOn] = useState(trayCloseEnabled)
+  const [serverAutoAdd, setServerAutoAddOn] = useState(autoAddOn)
   const [logHideNick, setLogHideNick] = useState(() => readPref(LOG_HIDE_NICK_PREF, '0') === '1')
   const [telemetryOn, setTelemetryOn] = useState(telemetryEnabled)
   const [backAfterGame, setBackAfterGame] = useState(restoreOnGameExit)
@@ -289,6 +291,7 @@ export function Settings({ on }: { on: boolean }) {
   const [soundMd, setSoundMd] = useState<SoundMode>(soundMode)
   const [soundVol, setSoundVol] = useState(soundVolume)
   const [soundBusy, setSoundBusy] = useState(false)
+  const [uiSfx, setUiSfx] = useState(uiSoundEnabled)
   const [notifyLv, setNotifyLv] = useState<Record<NotifyKind, NotifyLevel>>(() => ({
     msg: notifyLevel('msg'),
     play: notifyLevel('play'),
@@ -316,7 +319,6 @@ export function Settings({ on }: { on: boolean }) {
   const [target, setTarget] = useState<SkinTarget>(skinTarget)
   const charAnim = useViewPrefs((s) => s.charAnim)
   const bgAnim = useViewPrefs((s) => s.bgAnim)
-  const tabMs = useViewPrefs((s) => s.tabMs)
   const perf = useViewPrefs((s) => s.perf)
   const layout = useLayout((s) => s.layout)
   useAccounts()
@@ -374,15 +376,9 @@ export function Settings({ on }: { on: boolean }) {
     takeSettingsTab()
   }, [wantTab])
 
-  const setSec = (id: SecId) => {
-    setSecState(id)
-    setQuery('')
-    try {
-      localStorage.setItem('m-set-tab', id)
-    } catch {}
-    const c = document.querySelector('.content')
-    if (c) c.scrollTop = 0
-  }
+  /** Открытый раздел: страница на своей сцене; `null` — список разделов. */
+  const [page, setPage] = useState<SecId | null>(null)
+  const setSec = (id: SecId) => setPage(id)
 
   // Приватность серверная и общая с сайтом: при открытии раздела перечитываем
   // её, чтобы увидеть значение, выставленное на millida.net с другого места.
@@ -712,8 +708,9 @@ export function Settings({ on }: { on: boolean }) {
 
       <A11yRows />
 
-      <Block keys="анимация движение персонаж танцует фон переход между вкладками скорость плавность оптимизация качество слабый пк производительность лаги fps">
+      <Block keys="анимация движение персонаж танцует фон переход между вкладками скорость плавность анимации полные спокойные выключены оптимизация качество слабый пк производительность лаги fps">
         <Group title={t('Анимация')}>
+          <MotionRow />
           <Row title={t('Оптимизация')} keys="оптимизация качество слабый пк производительность лаги fps плавность">
             <Segs<PerfMode>
               value={perf}
@@ -732,18 +729,6 @@ export function Settings({ on }: { on: boolean }) {
             <Toggle label={t('Живой фон')} on={bgAnim} onChange={() => useViewPrefs.getState().setBgAnim(!bgAnim)} />
           </Row>
           <AmbienceRows />
-          <Row title={t('Переход между вкладками')} keys="переход вкладки скорость длительность плавность анимация">
-            <Segs<number>
-              value={tabMs}
-              options={[
-                [0, t('Выкл')],
-                [TAB_MS_DEFAULT, t('Быстро')],
-                [280, t('Обычно')],
-                [640, t('Медленно')],
-              ]}
-              onPick={(v) => useViewPrefs.getState().setTabMs(v)}
-            />
-          </Row>
         </Group>
       </Block>
 
@@ -800,6 +785,17 @@ export function Settings({ on }: { on: boolean }) {
               setSoundMode(v)
               if (v === 'notify') playSound('notify')
               if (v === 'all') playSound('click')
+            }}
+          />
+        </Row>
+        <Row title={t('Звуки интерфейса')} keys="щелчки интерфейса клики экраны тумблеры">
+          <Toggle
+            label={t('Звуки интерфейса')}
+            on={uiSfx}
+            onChange={() => {
+              const next = !uiSfx
+              setUiSfx(next)
+              setUiSoundEnabled(next)
             }}
           />
         </Row>
@@ -1011,7 +1007,7 @@ export function Settings({ on }: { on: boolean }) {
             value={winMode}
             options={[
               ['none', t('Оставить')],
-              ['minimize', t('Свернуть')],
+              ['minimize', t('window|Свернуть')],
               ...(tray ? [['tray', t('В трей')] as [LaunchWindowMode, string]] : []),
             ]}
             onPick={(mode) => {
@@ -1528,6 +1524,17 @@ export function Settings({ on }: { on: boolean }) {
         {diagText && diagOpen ? (
           <textarea className="s2-diag" readOnly value={diagText} onFocus={(e) => e.currentTarget.select()} />
         ) : null}
+        <Row title={t('Добавлять серверы в список игры')} keys="серверы список автодобавление реклама мультиплеер сетевая игра">
+          <Toggle
+            label={t('Добавлять серверы в список игры')}
+            on={serverAutoAdd}
+            onChange={() => {
+              const next = !serverAutoAdd
+              setServerAutoAddOn(next)
+              setServerAutoAdd(next)
+            }}
+          />
+        </Row>
       </Group>
       <p className="s2-legal">{t('Не является официальным продуктом Minecraft. Не одобрено Mojang или Microsoft и не связано с ними. Minecraft — товарный знак Mojang Synergies AB / Microsoft; все права на игру принадлежат их владельцам.')}</p>
     </>
@@ -1548,89 +1555,112 @@ export function Settings({ on }: { on: boolean }) {
       </Suspense>
     ) : null,
   }
-  const q = query.trim()
-  // Раздел спрятали, пока он был открыт, — назад в «Лаунчер».
-  const shown: SecId = sec === 'newyear' && !labOn ? 'about' : sec
+  const blocks = sections().filter((s) => s.id !== 'newyear' || labOn)
+  const open = on ? blocks.find((s) => s.id === page) : undefined
+  // Ушли с экрана — раздел закрыт: вернутся к списку, а не в середину чужих мыслей.
+  useEffect(() => {
+    if (!on) setPage(null)
+  }, [on])
+  const [q, setQ] = useState('')
+  const needle = q.trim()
 
   return (
     <section className={'screen' + (on ? ' on' : '')} id="s-settings">
-      <div className="s2">
-        <div className="s2-head">
-          <h1 className="s2-title">{t('Настройки')}</h1>
-          <label className="input sm s2-search">
-            <PxIcon name="search-line" className="icon" />
-            <input
-              value={query}
-              placeholder={t('Найти')}
-              aria-label={t('Найти настройку')}
-              onChange={(e) => {
-                const v = e.target.value
-                // Пин раздела тестировщиков в поиске открывает его, а не ищет.
-                if (import.meta.env.DEV && v.trim() === NY_LAB_PIN && useNyLab.getState().unlock(v)) {
-                  setSec('newyear')
-                  return
-                }
-                setQuery(v)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setQuery('')
-              }}
-            />
-            {query ? (
-              <button className="s2-search-x" aria-label={t('Очистить поиск')} onClick={() => setQuery('')}>
-                <Icon id="i-x" />
-              </button>
-            ) : null}
-          </label>
-        </div>
-        <nav className="set-tabs s2-tabs" role="tablist" aria-label={t('Разделы настроек')}>
-          {sections().map((s) => (
-            <button
-              key={s.id}
-              role="tab"
-              aria-selected={!q && shown === s.id}
-              className={'set-tab' + (!q && shown === s.id ? ' on' : '')}
-              onClick={() => {
-                // Новая вкладка — с начала: иначе страница прыгала на
-                // прокрутку прошлой вкладки (владелец: «настройки дёрганые»).
-                document.querySelector('.content')?.scrollTo({ top: 0 })
-                setSec(s.id)
-              }}
-            >
-              <Icon id={s.icon} flat />
-              {s.label}
+      <PageHeader title={t('Настройки')} />
+      <div className="set-bar" data-scene-tint="">
+        <label className="input mr-search">
+          <Icon id="i-search" />
+          <input
+            value={q}
+            placeholder={t('Найти настройку')}
+            aria-label={t('Найти настройку')}
+            maxLength={60}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || !q) return
+              e.stopPropagation()
+              setQ('')
+            }}
+          />
+          {q ? (
+            <button type="button" className="hs-clear" aria-label={t('Очистить')} onClick={() => setQ('')}>
+              <Icon id="i-x" />
             </button>
-          ))}
-        </nav>
-
-        <Query.Provider value={q}>
-          <div className="s2-body">
-            {q ? (
-              <>
-                {sections()
-                  .filter((s) => s.id !== 'newyear')
-                  .map((s) => (
-                  <div className="s2-found" key={s.id}>
-                    <button className="s2-found-sec" onClick={() => setSec(s.id)}>
-                      <Icon id={s.icon} flat />
-                      {s.label}
-                      <Icon id="i-chev-r" />
-                    </button>
-                    {views[s.id]}
-                  </div>
-                ))}
-                <div className="s2-empty">
-                  <Icon id="i-search" />
-                  <b>{t('Ничего не нашлось')}</b>
-                </div>
-              </>
-            ) : (
-              views[shown]
-            )}
+          ) : null}
+        </label>
+      </div>
+      {needle ? (
+        // Искали — строки сразу из всех разделов, каждая под своим.
+        <Query.Provider value={needle}>
+          <div className="s2 set-hits" data-scene-tint="">
+            {blocks.map((s) => (
+              <section className="set-hit" key={s.id}>
+                <h2>{s.label}</h2>
+                <div className="s2-body">{views[s.id]}</div>
+              </section>
+            ))}
+            <EmptyState icon="i-search" title={t('Ничего не нашлось')} />
           </div>
         </Query.Provider>
-      </div>
+      ) : (
+        <>
+          <HubStage screen="settings" on={on} home={'set:' + (page ?? blocks[0]!.id)} />
+          <div className="hub-grid v8-grid set-home" data-scene-tint="">
+            {blocks.map((s) => (
+              <SectionTile key={s.id} s={s} onOpen={() => setPage(s.id)} />
+            ))}
+          </div>
+        </>
+      )}
+      {open ? (
+        <StagePage portal key={open.id} scene={versionScene(LOOK[open.id].art)} icon={<Icon id={open.icon} />} title={open.label} line={<SectionFacts id={open.id} />} onClose={() => setPage(null)} section={'settings_' + open.id}>
+          <Query.Provider value="">
+            <div className={'s2 set-page is-' + open.id}>
+              <div className="s2-body">{views[open.id]}</div>
+            </div>
+          </Query.Provider>
+        </StagePage>
+      ) : null}
     </section>
+  )
+}
+
+/** Арт и цвет раздела: у каждого свой мир, чтобы их различать не читая. */
+const LOOK: Record<SecId, { art: string; tone: string; what: () => string[] }> = {
+  look: { art: '1.20.1', tone: '#5b2f63', what: () => [t('Язык'), t('Фон'), t('Уведомления'), t('Анимация')] },
+  graphics: { art: '1.21.11', tone: '#5a4a17', what: () => [t('Для всех сборок')] },
+  sound: { art: '1.21.6', tone: '#7a3b12', what: () => [t('Музыка'), t('Звуки'), t('Микрофон и наушники')] },
+  game: { art: '1.21.1', tone: '#6b2f1c', what: () => [t('Скин'), t('Во время игры')] },
+  clips: { art: '26.2', tone: '#12455e', what: () => [t('Папка клипов')] },
+  files: { art: '1.17', tone: '#3b2f6b', what: () => [t('Папка игры'), 'Java', t('Место на диске')] },
+  account: { art: '1.14', tone: '#5e3a16', what: () => [t('Баланс'), t('Эмоции вдвоём')] },
+  about: { art: '26.3', tone: '#1f5a34', what: () => [t('Тестовые версии'), t('Гайд по лаунчеру')] },
+  newyear: { art: '1.21.5', tone: '#1f5a34', what: () => [] },
+}
+
+/** Что внутри раздела — строкой под названием. */
+function SectionFacts({ id }: { id: SecId }) {
+  return (
+    <>
+      {LOOK[id].what().map((x) => (
+        <span key={x}>{x}</span>
+      ))}
+    </>
+  )
+}
+
+/** Раздел настроек плиткой: рамка на ней — раздел на сцене, нажатие — внутрь. */
+function SectionTile({ s, onOpen }: { s: { id: SecId; label: string; icon: string }; onOpen: () => void }) {
+  const stage = useStageItem('set:' + s.id, { title: s.label, meta: <SectionFacts id={s.id} />, scene: versionScene(LOOK[s.id].art), object: <Icon id={s.icon} />, enter: onOpen }, [s.label])
+  return (
+    <button {...stage} type="button" className="svp" data-tile data-sound="open" data-track={'settings_open_' + s.id} style={{ '--svp-tone': LOOK[s.id].tone } as CSSProperties} onClick={onOpen}>
+      <span className="svp-art">
+        <Icon id={s.icon} />
+      </span>
+      <span className="svp-body">
+        <b>{s.label}</b>
+      </span>
+    </button>
   )
 }
 

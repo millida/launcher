@@ -122,7 +122,6 @@ export default function EventFeed({ s }: { s: Shop }) {
             <PxIcon name="gift" size={48} />
             <span className="sh-elf-txt">
               <b>{t('Подарить другу')}</b>
-              <small>{t('PLUS или рубины')}</small>
             </span>
             <span className="btn md primary">{t('Выбрать')}</span>
           </button>

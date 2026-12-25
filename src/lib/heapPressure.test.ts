@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { heapEventDue } from './heapPressure'
+import { heapEventDue, idleEventDue } from './heapPressure'
 
 // Вход (заполнение кучи, время с прошлого отчёта, был ли уже тревожный) → вердикт.
 // Отчёты о памяти нужны, чтобы отличить утечку в интерфейсе от машины, у которой
@@ -24,4 +24,21 @@ describe('когда лаунчер шлёт замер памяти', () => {
   it('после тревожного отчёта плановые продолжают идти — рост нужно видеть и дальше', () => {
     expect(heapEventDue(85, 3_600_000, true)).toBe('routine')
   })
+})
+
+// Утечка 12.2026: окно, к которому никто не прикасался, за 19 минут выросло с 38 МБ до 3 ГБ.
+describe('замер памяти, пока лаунчер стоит без дела', () => {
+  const min = 60_000
+  const base = { usedMb: 60, idleMs: 0, msSinceIdleReport: 0, grownSent: false, tester: true }
+  const cases: [Partial<typeof base>, 'grown' | 'idle' | null, string][] = [
+    [{ idleMs: 9 * min, msSinceIdleReport: 9 * min }, null, 'десяти минут ещё не прошло'],
+    [{ idleMs: 10 * min, msSinceIdleReport: 10 * min }, 'idle', 'у тестера — каждые десять минут простоя'],
+    [{ idleMs: 14 * min, msSinceIdleReport: 4 * min }, null, 'но не каждую минуту'],
+    [{ idleMs: 2 * min, msSinceIdleReport: 30 * min }, null, 'человек за лаунчером — молчим'],
+    [{ idleMs: 60 * min, msSinceIdleReport: 60 * min, tester: false }, null, 'обычный игрок со здоровым окном не шлёт ничего'],
+    [{ usedMb: 300, tester: false }, 'grown', 'выросшее окно говорит о себе у всех, сразу'],
+    [{ usedMb: 900, tester: false, grownSent: true }, null, 'и только один раз'],
+    [{ usedMb: 900, idleMs: 20 * min, msSinceIdleReport: 10 * min, grownSent: true }, 'idle', 'у тестера кривая идёт дальше'],
+  ]
+  for (const [patch, want, why] of cases) it(why, () => expect(idleEventDue({ ...base, ...patch })).toBe(want))
 })

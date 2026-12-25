@@ -11,13 +11,13 @@ import { maskedSkin } from './maskedSkin'
 import { textureSource } from './textureSource'
 import { loadCosmeticCatalog, type CosmeticItem } from './gameProfile'
 import { wearParticles, type ParticleShow } from './cosmeticParticles'
-import { SHOWCASE_WARM_SECONDS, hasParticles, particlesOf } from './cosmeticParticleData'
+import { hasParticles, particlesOf, showcaseFrame } from './cosmeticParticleData'
 import { gpuLite } from './gpuLite'
-import { pickJob, shotRank } from './shotQueue'
+import { forgetWants, shotQueue, wantShot } from './shotQueue'
 import { textured } from './shotTextures'
 import { withSnapshotGl, type GlHolder } from './glPool'
 import { screenSettled } from './screenSettle'
-import { SHOT_H, SHOT_W, focusOf, shotAspect, type ShotFocus } from './outfitShotMeta'
+import { HERO_FEET, HERO_FILL, HERO_H, HERO_YAW, SHOT_H, SHOT_W, focusOf, loopHeight, shotAspect, type ShotFocus } from './outfitShotMeta'
 import { fromStored, fullShotKey, saveShot, shotCache, storedShot, type OutfitShot, type StoredShot } from './outfitShotStore'
 import { encodeStrip } from './shotEncode'
 
@@ -42,6 +42,7 @@ export { shotKey } from './outfitShotStore'
  */
 /** Тот же поворот три четверти, что у живой сцены. */
 export const SHOP_YAW = 0.26
+const HERO_LIGHT = { ...SHOP_LIGHT, ambientIntensity: 0.78 }
 /** Кадр снимка: ноги на 82% высоты (там подиум задника). */
 export const SHOT_FRAME = { fillY: 0.5, offsetY: 1 - 2 * 0.82 + 0.5 }
 
@@ -60,6 +61,26 @@ const FOCUS: Record<ShotFocus, { fillY: number; offsetY: number; yaw: number }> 
   back: { fillY: 0.72, offsetY: -0.02 - 0.3 * 0.72, yaw: Math.PI - 0.62 },
   // Крылья шире плеч в разы: тело мельче, чтобы размах целиком лёг в рамку плитки.
   wide: { fillY: 0.5, offsetY: -0.02 - 0.3 * 0.5, yaw: Math.PI - 0.62 },
+  winged: { ...SHOT_FRAME, yaw: SHOP_YAW },
+  brim: { ...SHOT_FRAME, yaw: SHOP_YAW },
+  hero: { fillY: HERO_FILL, offsetY: 1 - 2 * HERO_FEET + HERO_FILL, yaw: HERO_YAW },
+}
+
+/** Размах крыльев и поля шляпы на узкой карточке: чем она уже, тем мельче фигура, чтобы вещь поместилась целиком. */
+const SPAN: Partial<Record<ShotFocus, number>> = { winged: 0.52, brim: 0.98 }
+/** Выше этой доли кадра фигура не растёт, как бы широка ни была карточка. */
+const TOP_FILL = 0.62
+/** Рост образа в ростах фигуры: шляпа с крыльями — «Звёздный водоворот» с шаром над ней. По нему образ встаёт по центру карточки. */
+const TALL: Partial<Record<ShotFocus, number>> = { winged: 1.7, brim: 1.36 }
+/** Доля высоты кадра под образ целиком, остальное — поля. */
+const ROOM = 0.94
+function frameOf(focus: ShotFocus, aspect: number) {
+  const k = SPAN[focus]
+  if (!k) return FOCUS[focus]
+  const tall = TALL[focus] ?? 1
+  const fillY = Math.min(TOP_FILL, aspect * k, ROOM / tall)
+  const feet = 0.5 + (fillY * tall) / 2
+  return { ...FOCUS[focus], fillY, offsetY: 1 - 2 * feet + fillY }
 }
 
 type Shot = StoredShot & { partial: boolean; moving?: boolean }
@@ -74,42 +95,8 @@ function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): 
   })
 }
 
-/**
- * Очередь снимков с приоритетом видимого (06.10.2026: «наборы долго
- * коллажем»): движок один, снимки по одному, но следующей берётся плитка,
- * которая сейчас на экране, а не та, что раньше попросила (лента «Скидок дня»
- * за краем окна стояла впереди наборов). Между снимками — пауза в кадр, чтобы
- * прокрутка не подвисала.
- */
-type Job = { at: number; tier: number; el?: Element | null; run: () => Promise<unknown> }
-const jobs: Job[] = []
-let busy = false
-let asked = 0
+const enqueue = shotQueue(screenSettled)
 
-function pump() {
-  if (busy || !jobs.length) return
-  busy = true
-  void screenSettled()
-    .then(() => {
-      const i = pickJob(jobs.map((j) => ({ at: j.at, tier: j.tier, rank: shotRank(j.el) })))
-      return jobs.splice(i, 1)[0]!.run()
-    })
-    .catch(() => null)
-    .then(() => {
-      busy = false
-      // Кадр отдыха между снимками: сборка модели держит поток.
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(pump, 0))
-      else setTimeout(pump, 0)
-    })
-}
-
-/** tier 0 is the first frame of a tile, 1 a loop: every visible tile gets a frame before the first loop. */
-function enqueue<T>(el: Element | null | undefined, run: () => Promise<T>, tier = 0): Promise<T> {
-  return new Promise<T>((ok, fail) => {
-    jobs.push({ at: asked++, tier, el, run: () => run().then(ok, fail) })
-    pump()
-  })
-}
 let engine: SkinViewEngine | null = null
 let idle = 0
 /** Без новых снимков минуту — движок отдаёт контекст WebGL. Короче нельзя:
@@ -139,8 +126,10 @@ export function outfitShot(
    */
   onLoop?: (shot: OutfitShot) => void,
 ): Promise<OutfitShot | null> {
-  const key = fullShotKey(skin, slim, codes, focus, aspect)
-  const ask: ShotAsk = { skin, slim, codes, focus, aspect, el }
+  const loopH = loopHeight(el)
+  const key = fullShotKey(skin, slim, codes, focus, aspect, loopH)
+  const ask: ShotAsk = { skin, slim, codes, focus, aspect, loopH }
+  wantShot(key, el)
   if (!shotCache.has(key)) {
     // A shot from memory or disk (IndexedDB) first: sets appear at once, without 3D.
     const run = storedShot(key)
@@ -159,18 +148,26 @@ export function outfitShot(
     )
   }
   return shotCache.get(key)!.then((shot) => {
-    if (shot?.pending && onLoop) void loopFor(key, ask).then((loop) => loop && onLoop(loop))
+    forgetWants(key)
+    if (shot?.pending && onLoop) {
+      wantShot(loopKey(key), el)
+      void loopFor(key, ask).then((loop) => {
+        forgetWants(loopKey(key))
+        if (loop) onLoop(loop)
+      })
+    }
     return shot
   })
 }
 
-type ShotAsk = { skin: string; slim: boolean; codes: readonly string[]; focus: ShotFocus; aspect: number; el?: Element | null }
+type ShotAsk = { skin: string; slim: boolean; codes: readonly string[]; focus: ShotFocus; aspect: number; loopH: number }
+const loopKey = (key: string) => key + '|loop'
 
 function render(key: string, a: ShotAsk): Promise<OutfitShot | null> {
   // The network starts now, while the shot waits in the queue: models, item pictures, the skin.
   // The shot itself is then only GPU work (about 0.3 s instead of 1.5).
   void prefetch(a.skin, a.codes)
-  return enqueue(a.el, () => withSnapshotGl(holder, () => shoot(a, 'first'))).then((r) => {
+  return enqueue(key, () => withSnapshotGl(holder, () => shoot(a, 'first'))).then((r) => {
     if (!r) return null
     const stored: StoredShot = { blob: r.blob, dressed: r.dressed, frames: r.frames, seconds: r.seconds, pending: r.moving || undefined }
     // Missing pictures may arrive next time: keep the shot neither on disk nor in memory.
@@ -186,7 +183,7 @@ const loops = new Map<string, Promise<OutfitShot | null>>()
 function loopFor(key: string, a: ShotAsk): Promise<OutfitShot | null> {
   const was = loops.get(key)
   if (was) return was
-  const run = enqueue(a.el, () => withSnapshotGl(holder, () => shoot(a, 'loop')), 1)
+  const run = enqueue(loopKey(key), () => withSnapshotGl(holder, () => shoot(a, 'loop')), 1)
     .then((r) => {
       if (!r || r.partial || !r.frames) return null
       const stored: StoredShot = { blob: r.blob, dressed: r.dressed, frames: r.frames, seconds: r.seconds }
@@ -219,7 +216,7 @@ export function warmOutfitShots(): void {
   warmed = true
   // Первый кадр движка компилирует шейдеры (~1–2 с): делаем его заранее,
   // последним в очереди — видимые снимки его обгоняют.
-  void enqueue(null, () =>
+  void enqueue('warm', () =>
     withSnapshotGl(holder, async () => {
       const e = await getEngine()
       try {
@@ -358,10 +355,8 @@ const PARTICLE_FRAMES = 24
 const STRIP_MAX = 16000
 /** Last frames dissolve into the first ones: a particle field never returns to where it started. */
 const SEAM = 0.3
-/** Высота кадра ленты в пикселях: плотнее не нужно, лента и так широкая. */
-const LOOP_FRAME_H = 480
-/** Render density of strip frames: enough to shrink to LOOP_FRAME_H with anti-aliasing. */
-const LOOP_DENSITY = 2
+/** Render density of strip frames: a third more pixels than the strip takes smooths the silhouette, more is lost. */
+const loopDensity = (loopH: number) => Math.max(1, Math.min(2, (loopH * 4) / 3 / SHOT_H))
 /** How long strip frames render in one task before the thread is given back. */
 const STRIP_SLICE_MS = 12
 
@@ -397,10 +392,8 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
     e.clearCosmetics()
     void e.setPartner(null)
     const all = emoteRef ? [...wear, emoteRef] : wear
-    const [files, packs] = await Promise.all([
-      Promise.all(all.map((r) => cosmeticModel(r.item.model as string))),
-      Promise.all(all.map((r) => (hasParticles(r.item.slot) ? particlesOf(r.item.model) : null))),
-    ])
+    const files = await Promise.all(all.map((r) => cosmeticModel(r.item.model as string)))
+    const packs = await Promise.all(all.map((r, i) => (hasParticles(r.item.slot, files[i]?.animations) ? particlesOf(r.item.model, files[i]?.animations) : null)))
 
     // Эмоция двигает самого игрока: её клип вместо позы покоя, её реквизит (кот,
     // телефон) идёт по тем же часам.
@@ -441,7 +434,7 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
         for (const piece of pieces) e.attachCosmetic(piece.anchor, piece.object)
         const objects: import('three').Object3D[] = pieces.map((p) => p.object)
         const show = packs[i]
-          ? wearParticles(packs[i], geometry, texture, r.item.animation, { still: true, lit: true, warm: SHOWCASE_WARM_SECONDS }, (anchor, object) => {
+          ? wearParticles(packs[i], geometry, texture, r.item.animation, { still: true, lit: true, ...showcaseFrame(r.item.model) }, (anchor, object) => {
               e.attachCosmetic(anchor, object)
               objects.push(object)
             })
@@ -463,9 +456,12 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
     // Without its partner the pair is half a picture: shown, but not kept.
     const partial = dressed < worn.length || partnerLost
     // Высота кадра постоянная, ширина — по пропорции плитки.
-    e.setSize(Math.round(SHOT_H * aspect), SHOT_H)
+    const high = focus === 'hero' ? HERO_H : SHOT_H
+    // Крылья и меч за спиной героя стоят против света: без подсветки белые крылья выходили серыми.
+    e.applyLightSettings(focus === 'hero' ? HERO_LIGHT : SHOP_LIGHT)
+    e.setSize(Math.round(high * aspect), high)
     // Эмоция — всё тело крупнее, чем «полный рост» наборов: сидя и в приседе фигура иначе терялась внизу.
-    const frame = playing ? FOCUS.body : FOCUS[focus]
+    const frame = playing ? FOCUS.body : frameOf(focus, aspect)
     if (playing) {
       const anim = playing as unknown as { update(p: unknown, dt: number): void }
       const step = anim.update.bind(playing)
@@ -519,14 +515,15 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
         e.fitPlayerToFrame({ fillY: frame.fillY, offsetY: frame.offsetY })
         // A worn item's clip starts in its authored rest pose; mid-clip, flapping wings can be folded behind the body.
         if (playing) at(seconds / 2)
+        cosmeticClock.still = true
         draw()
         // No await inside try: cosmeticClock is global and must be reset before yielding.
         return canvasBlob(e.canvas, 'image/png').then((blob) => (blob ? { blob, dressed, partial, moving } : null))
       }
-      // The strip shrinks a frame to LOOP_FRAME_H. Density 3 on Retina (960 px tall) renders four
-      // times the pixels that reach the strip; density 2 is enough with anti-aliasing (640 to 480),
-      // and lower would leave the silhouette jagged without supersampling.
-      const density = e.canvas.height > SHOT_H * LOOP_DENSITY ? e.overridePixelRatio(LOOP_DENSITY) : null
+      // The strip shrinks a frame to the height of the tile. Density 3 on Retina (960 px tall) rendered many
+      // times the pixels that reach the strip.
+      const wanted = loopDensity(a.loopH)
+      const density = e.canvas.height > SHOT_H * wanted ? e.overridePixelRatio(wanted) : null
       try {
         // The framing is fitted once on the first frame, otherwise the figure would
         // change scale from frame to frame.
@@ -534,7 +531,7 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
         e.fitPlayerToFrame({ fillY: frame.fillY, offsetY: frame.offsetY })
         const fw0 = e.canvas.width
         const fh0 = e.canvas.height
-        const fh = Math.min(fh0, LOOP_FRAME_H)
+        const fh = Math.min(fh0, a.loopH)
         const fw = Math.round((fw0 * fh) / fh0)
         const n = Math.min(shows.length ? PARTICLE_FRAMES : loopFrames(seconds), Math.floor(STRIP_MAX / fw))
         const strip = document.createElement('canvas')
@@ -569,6 +566,7 @@ async function shoot(a: ShotAsk, mode: 'first' | 'loop'): Promise<Shot | null> {
       }
     } finally {
       cosmeticClock.now = null
+      cosmeticClock.still = false
       e.clearCosmetics()
       for (const show of shows) show.dispose()
       if (pair) void e.setPartner(null)

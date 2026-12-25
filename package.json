@@ -1,13 +1,15 @@
 {
   "name": "millida-launcher",
   "private": true,
-  "version": "2.27.0",
+  "version": "2.29.1",
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build:web": "tsc && vite build && bun scripts/check-frontend-gate.mjs && bun scripts/check-startup-budget.mjs",
     "build:web:release": "vite build && bun scripts/check-frontend-gate.mjs && bun scripts/check-startup-budget.mjs",
+    "pack:items": "node scripts/item-art-pack.mjs",
+    "check:item": "bun scripts/check-item-picture.mjs",
     "check:budget": "bun scripts/check-startup-budget.mjs",
     "typecheck": "tsc",
     "test": "bun scripts/test.mjs",

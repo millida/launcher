@@ -126,7 +126,7 @@ export function TabAccess({ serverId }: { serverId: string }) {
               onKeyDown={(e) => e.key === 'Enter' && void addShare()}
             />
           </div>
-          <button className="btn sm primary" disabled={busy === 'share' || !email.trim()} onClick={() => void addShare()}>
+          <button className="btn sm secondary" disabled={busy === 'share' || !email.trim()} onClick={() => void addShare()}>
             {t('Дать доступ')}
           </button>
         </div>

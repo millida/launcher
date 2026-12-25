@@ -142,6 +142,8 @@ struct ModsOut {
     own_mod_jar: String,
     /// Why our mod is not in the build, for the launch's statistics.
     no_mod: &'static str,
+    /// The jar is still coming down: said only if it is not there by the start either.
+    fetch_later: bool,
     /// What each step of this node took, for the launch's statistics.
     laps: Vec<(&'static str, u64)>,
 }
@@ -152,6 +154,33 @@ struct ModsAsk {
     game_version: String,
     game_dir: PathBuf,
     pack_slug: Option<String>,
+}
+
+/// The mod did not come in time, but may have since. One that is switched off, quarantined or not made for this game
+/// will not appear while the files come down.
+fn worth_second_look(mods: &ModsOut) -> bool {
+    !mods.own_mod && matches!(mods.no_mod, "error" | "fabric_api")
+}
+
+/// The first launch of a new build takes minutes to download, and our jar gave up after twenty silent seconds of it:
+/// 676 of 944 computers that played without the mod had made the build less than ten minutes before (23.12.2026). The
+/// download goes on in the background, so by the start the jar is often there.
+async fn second_look(app: &AppHandle, profile: &str, who: &Who, skin: &Skin, mods: Arc<ModsOut>) -> Arc<ModsOut> {
+    if !worth_second_look(&mods) {
+        return mods;
+    }
+    if millida_mod_landed(profile).await {
+        let licensed = !skin.auth.token.is_empty() && skin.auth.yggdrasil.is_empty();
+        let mut laps = ModLaps::start();
+        if let Ok(ModPlaced::Jar(jar)) = ensure_millida_mod_with(app, profile, &who.nick, licensed, KillPrefetch::none(), &mut laps).await {
+            forget_no_mod_notice(profile);
+            return Arc::new(ModsOut { own_mod: true, own_mod_jar: jar, laps: mods.laps.clone(), ..Default::default() });
+        }
+    }
+    if mods.fetch_later {
+        warn(app, FETCH_LATER);
+    }
+    mods
 }
 
 /// The mods of the build before the game reads them: our cosmetics mod (or the skin mod where ours
@@ -213,6 +242,11 @@ async fn mods_step(
             let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
             match ensure_millida_mod_with(&app, &profile, &w.nick, licensed, kill, &mut laps).await {
                 Ok(ModPlaced::Jar(jar)) => {
+                    if take_quarantine_returning(&profile) {
+                        // Without a Millida login nothing was missing without the mod.
+                        let told = serde_json::json!({ "profile": profile, "version": own_mod_version(&jar), "tell": millida_token().is_some() });
+                        crate::background::emit_main(&app, "own-mod-returned", told);
+                    }
                     out.own_mod = true;
                     // Какой именно файл поехал в сборку: если он её и уронит, под
                     // карантин пойдёт он, а не «мод вообще».
@@ -221,8 +255,9 @@ async fn mods_step(
                 }
                 Ok(ModPlaced::Absent(why)) => {
                     out.no_mod = why.telemetry_code();
-                    // Without a Millida login there are no purchases to miss.
-                    if millida_token().is_some() {
+                    // Without a Millida login there are no purchases to miss, but a trial changes
+                    // the menu of the game for everyone.
+                    if millida_token().is_some() || why == NoMod::Trial {
                         if let Some(text) = take_no_mod_notice(&profile, why) {
                             if why == NoMod::Quarantine {
                                 warn_own_mod_off(&app, &profile, text);
@@ -235,7 +270,7 @@ async fn mods_step(
                 Err(e) => {
                     out.no_mod = "error";
                     if e == FETCH_LATER {
-                        warn(&app, &e);
+                        out.fetch_later = true;
                     } else {
                         warn(&app, &format!("Мод Millida не поставлен: {}", e));
                     }
@@ -249,7 +284,9 @@ async fn mods_step(
         OwnMod::Place => out.no_mod = "vanilla",
         OwnMod::Leave => out.no_mod = "pack",
     }
-    if touch_mods && modded && !out.own_mod {
+    // The trial launch differs from the crashed one by our mod alone, so no skin mod takes its place.
+    let trial = out.no_mod == NoMod::Trial.code();
+    if touch_mods && modded && !out.own_mod && !trial {
         let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
         if want_skin && !csl_fits_game(&game_version) {
             drop_unfit_csl(&profile);
@@ -266,7 +303,7 @@ async fn mods_step(
                 Ok(_) => {}
             }
         }
-    } else if touch_mods && !out.own_mod {
+    } else if touch_mods && !out.own_mod && !trial {
         if let Some(why) = in_game_skin_blocker(&loader, !auth.token.is_empty(), want_skin) {
             warn(&app, why);
         }
@@ -299,6 +336,16 @@ async fn mods_step(
             );
         }
     }
+    // A resource pack made for newer versions stops this game while it loads (FreshLX in Avaloria,
+    // 20.12.2026): switched off in options.txt once, and the player is told which one.
+    if !running_games().iter().any(|p| p == &profile) {
+        let (who_plays, dir, version) = (profile.clone(), game_dir.clone(), game_version.clone());
+        if let Ok(off) = spawn_blocking_held(move |_| super::resourcepack_guard::switch_off_unreadable(&who_plays, &dir, &version)).await {
+            if !off.is_empty() {
+                warn(&app, &super::resourcepack_guard::switched_off_notice(&off));
+            }
+        }
+    }
     laps.lap("rest");
     out.laps = laps.list;
     Ok(Arc::new(out))
@@ -312,7 +359,7 @@ const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) -> Result<u32, String> {
     mods.get().await?;
     work_begins();
-    match tokio::time::timeout(DEPS_BUDGET, settle_launch_deps(&app, &profile)).await {
+    match tokio::time::timeout(DEPS_BUDGET, settle_launch_deps(&app, &profile, true)).await {
         Ok(found) if !found.removed_required.is_empty() => {
             let details = found.removed_required.iter()
                 .map(|(id, by)| format!("«{}» нужен моду «{}»", id, by))
@@ -573,9 +620,12 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     if let Some(outcome) = super::launch::bring_forward_or_adopt(&app, &profile) {
         return Ok(outcome);
     }
-    if let Err(e) = repair_server_file(&profile_dir(&profile).join("servers.dat"))
-        .and_then(|()| super::launch::restore_server_list_quarantine(&profile))
-    {
+    // The broken list goes first: with it the mod that comes back would crash the same way.
+    let mended = match repair_server_file(&profile_dir(&profile).join("servers.dat")) {
+        Ok(()) => super::launch::return_wrongly_quarantined_mod(&profile).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = mended {
         eprintln!("[servers] {}: {}", profile, e);
     }
     // What the in-game mod manager queued goes in before anything reads mods/.
@@ -619,7 +669,16 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         let ask = HorizonAsk { profile, nick: who.nick.clone(), auth: who.auth.clone(), settings, asset };
         return launch_horizon(app, ask, perf).await;
     }
+    if !survives_jar_url(&game_root()) {
+        return Err(GAME_ROOT_WITH_BANG.into());
+    }
+    if super::lost_packs::switch_on_lost_packs(&profile) {
+        perf.fix("packs");
+    }
     share_common_before_launch(&profile);
+    if super::fps_cap::fit_fps_cap(&profile) {
+        perf.fix("fps-cap");
+    }
     fit_lang_to_version(&profile, &game_version);
     let game_dir = profile_dir(&profile);
     // the descriptor is a file in the profile folder: it is honoured only for
@@ -716,8 +775,12 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         done = all => done?,
         stop = until_cancelled() => return Err(stop),
     };
+    let mods = second_look(&app, &profile, &who, &skin, mods).await;
     let done = g.done();
     let own_ms = |name: &str| done.iter().find(|d| d.name == name).map(|d| d.ended_ms.saturating_sub(d.began_ms));
+    if super::openal::swapped_in(&ready.classpath, &game_version) {
+        perf.fix("openal");
+    }
     perf.graph(GraphFacts {
         plan_ms,
         prep_ms: g.elapsed().as_millis() as u64,
@@ -727,6 +790,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         deps,
         auth_ms: own_ms("auth"),
         no_mod: mods.no_mod,
+        own_mod: own_mod_version(&mods.own_mod_jar),
         mod_token: "",
         mods_ms: own_ms("mods"),
         deps_ms: own_ms("deps"),
@@ -840,7 +904,11 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     let party = mod_token.as_ref().and_then(|_| crate::engine::party_voice::bound_party());
     // Our mod is the one reader of the account list; a game without it gets no channel back.
     let bridge = if mods.own_mod { AccountBridge::start(&app, &profile, &account_kind, &account_id) } else { None };
-    let env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
+    let mut env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
+    // The mod's own report of frames carries the same fingerprint as the launch event.
+    if mods.own_mod && game_telemetry_enabled() {
+        env.push(("MILLIDA_MODS_SET", crate::engine::mods_set(&profile).set));
+    }
     // ── Start, then Watch (launch.rs) ───────────────────────────────────────────────────────
     start_game(
         app,
@@ -851,9 +919,11 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
             args,
             env,
             java,
+            java_major,
             settings,
             own_mod: mods.own_mod,
             own_mod_jar: mods.own_mod_jar.clone(),
+            own_mod_trial: mods.no_mod == NoMod::Trial.code(),
             quick_server,
             pack_watch: pack.filter(|s| s.needs_token && !s.slug.is_empty()).map(|s| s.slug),
             agent: held,
@@ -862,4 +932,25 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         &perf,
     )
     .await
+}
+
+#[cfg(test)]
+mod mod_tests {
+    use super::{worth_second_look, ModsOut};
+
+    #[test]
+    fn only_a_late_mod_gets_a_second_look_before_the_start() {
+        let cases = [
+            ("error", false, true, "the jar was still coming down"),
+            ("fabric_api", false, true, "Fabric API was still coming down"),
+            ("off", false, false, "the player switched it off"),
+            ("quarantine", false, false, "it brought this build down"),
+            ("no_variant", false, false, "there is no jar for this game to wait for"),
+            ("pack", false, false, "someone else's build is not touched"),
+            ("", true, false, "the mod is already in the build"),
+        ];
+        for (no_mod, own_mod, want, why) in cases {
+            assert_eq!(worth_second_look(&ModsOut { no_mod, own_mod, ..Default::default() }), want, "{no_mod}: {why}");
+        }
+    }
 }

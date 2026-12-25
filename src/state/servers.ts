@@ -1,3 +1,4 @@
+import { quietRetry } from '../lib/quietRetry'
 import { create } from 'zustand'
 import type { SnapshotServer } from '../lib/snapshot'
 import { api } from '../lib/api'
@@ -104,6 +105,8 @@ export interface RatingServer {
   features?: string[]
   createdAt?: string
   boostPoints?: number
+  market?: string
+  onlineUnknown?: boolean
 }
 
 /**
@@ -146,6 +149,10 @@ interface RatingPage {
 // it, and a "Показать ещё" in flight must not append rows from the old facet.
 let seq = 0
 
+// Nobody looks at this list: it gives names to addresses (a friend's status, hours per server, links). Loaded once at
+// start, it stayed empty for the whole run when the computer had no network yet.
+const retry = quietRetry(() => void loadLiveRating())
+
 export async function loadLiveRating(patch?: Partial<ServerFilters>) {
   const f: ServerFilters = { ...currentFilters(), ...(patch || {}) }
   const my = ++seq
@@ -160,9 +167,10 @@ export async function loadLiveRating(patch?: Partial<ServerFilters>) {
       status: 'ok',
       error: '',
     })
+    retry.stop()
   } catch (e) {
     if (my !== seq) return
-    trackFailure('servers', e, { step: 'list' })
+    if (!retry.fail(e)) trackFailure('servers', e, { step: 'list' })
     useServers.getState().set({
       status: 'error',
       error: apiErrorText(e, t('Список серверов не загрузился')),

@@ -163,7 +163,7 @@ export function FriendRow({
       </span>
       <button
         ref={moreRef}
-        className={'tb-btn fr-more' + (menuOpen ? ' on' : '')}
+        className={'btn sm secondary sq tb-btn fr-more' + (menuOpen ? ' on' : '')}
         aria-label={t('Ещё')}
         aria-expanded={menuOpen}
         data-track="friend_menu"

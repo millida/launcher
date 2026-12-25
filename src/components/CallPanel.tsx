@@ -27,6 +27,8 @@ import { canShareScreen } from '../lib/call/screen'
 import { canUseCamera } from '../lib/call/camera'
 import { t, useT } from '../i18n'
 import { liveInterval } from '../lib/liveInterval'
+import '../styles/pixel/v8-chat.css'
+import '../styles/pixel/v8-rooms.css'
 
 /// Индикатор связи: точное значение задержки в панели звонка никому не нужно,
 /// нужен ответ на вопрос «нормально ли слышно».
@@ -638,14 +640,14 @@ export function CallPanel() {
 
         <div className="call-dock-acts">
           <button
-            className={'tb-btn' + (muted ? ' off' : '')}
+            className={'btn sm secondary sq tb-btn' + (muted ? ' off' : '')}
             title={muted ? t('Включить микрофон') : t('Выключить микрофон')}
             onClick={toggleMute}
           >
             <Icon id={muted ? 'i-mic-off' : 'i-mic'} />
           </button>
           <button
-            className={'tb-btn' + (deafened ? ' off' : '')}
+            className={'btn sm secondary sq tb-btn' + (deafened ? ' off' : '')}
             title={deafened ? t('Включить звук') : t('Заглушить звук')}
             onClick={toggleDeafen}
           >
@@ -653,7 +655,7 @@ export function CallPanel() {
           </button>
           {canShareScreen() ? (
             <button
-              className={'tb-btn' + (sharing ? ' on' : '')}
+              className={'btn sm secondary sq tb-btn' + (sharing ? ' on' : '')}
               title={
                 screenBlocked
                   ? t('Показ экрана — пока в разговоре не больше {n} человек', { n: SCREEN_MAX_VIEWERS + 1 })
@@ -669,7 +671,7 @@ export function CallPanel() {
           ) : null}
           {canUseCamera() ? (
             <button
-              className={'tb-btn' + (camOn ? ' on' : '')}
+              className={'btn sm secondary sq tb-btn' + (camOn ? ' on' : '')}
               title={
                 camBlocked
                   ? t('Камера — пока в разговоре не больше {n} человек', { n: CAM_MAX_VIEWERS + 1 })
@@ -684,14 +686,14 @@ export function CallPanel() {
             </button>
           ) : null}
           <button
-            className={'tb-btn' + (volOpen ? ' on' : '')}
+            className={'btn sm secondary sq tb-btn' + (volOpen ? ' on' : '')}
             title={t('Громкость собеседника')}
             onClick={() => setVolOpen((v) => !v)}
           >
             <Icon id="i-volume" />
           </button>
           {mode === 'room' ? (
-            <button className="tb-btn" title={t('Позвать остальных')} onClick={() => void ringRoom(roomId)}>
+            <button className="btn sm secondary sq tb-btn" title={t('Позвать остальных')} onClick={() => void ringRoom(roomId)}>
               <Icon id="i-bell" />
             </button>
           ) : null}

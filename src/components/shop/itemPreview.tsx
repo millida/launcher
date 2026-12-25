@@ -14,6 +14,7 @@ export function openItemPreview(item: ItemRef, opts: { kind: string; owned?: boo
     name: item.name,
     art: <ItemStage item={item} />,
     confirm: opts.owned ? t('Надеть') : t('Примерить'),
+    wear: opts.owned ? 'on' : undefined,
     run: async () => {
       wearNow([{ code: item.code, variant: item.variant }])
       return null

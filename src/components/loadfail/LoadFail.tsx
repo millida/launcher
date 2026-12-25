@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, type CSSProperties, type ComponentType } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ComponentType } from 'react'
 import { Icon } from '../Icon'
 import { useT } from '../../i18n'
 import { rng } from '../../lib/recsMix'
@@ -58,10 +58,30 @@ function Ground() {
   )
 }
 
+const watchNet = (f: () => void) => {
+  window.addEventListener('online', f)
+  window.addEventListener('offline', f)
+  return () => {
+    window.removeEventListener('online', f)
+    window.removeEventListener('offline', f)
+  }
+}
+/** false — система точно знает, что сети нет; true ничего не обещает: сеть есть, а сервер мог не ответить. */
+const useOnline = () => useSyncExternalStore(watchNet, () => navigator.onLine)
+
 export function LoadFail({ onRetry, shape = 'page', retryKey, track, manual = true, className = '' }: LoadFailProps) {
   const t = useT()
   const r = useAutoRetry(onRetry, retryKey)
   const size = MILLI_PX[shape]
+  const online = useOnline()
+  // Связь вернулась — пробуем сразу, а не по остатку отсчёта.
+  const { retry } = r
+  const was = useRef(online)
+  useEffect(() => {
+    if (online && !was.current) retry()
+    was.current = online
+  }, [online, retry])
+  const title = online ? t('Ой, не загрузилось. Ещё раз?') : t('Нет интернета')
   return (
     <div className={'lf lf-' + shape + (className ? ' ' + className : '')} role="status">
       <div className="lf-stage" aria-hidden="true" style={{ '--lf-milli': size + 'px' } as CSSProperties}>
@@ -71,9 +91,9 @@ export function LoadFail({ onRetry, shape = 'page', retryKey, track, manual = tr
         {shape === 'inline' ? null : <Ground />}
       </div>
       <div className="lf-text">
-        {shape === 'page' ? <h3 className="lf-title">{t('Ой, не загрузилось. Ещё раз?')}</h3> : <b className="lf-title">{t('Ой, не загрузилось. Ещё раз?')}</b>}
+        {shape === 'page' ? <h3 className="lf-title">{title}</h3> : <b className="lf-title">{title}</b>}
         <span className="lf-when" aria-live="off">
-          {r.busy ? t('Пробуем ещё раз…') : t('Попробуем ещё раз через {n} с', { n: r.left })}
+          {r.busy ? t('Пробуем ещё раз…') : !online ? t('Загрузится само, когда связь вернётся') : t('Попробуем ещё раз через {n} с', { n: r.left })}
         </span>
       </div>
       {manual ? (

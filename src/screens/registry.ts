@@ -17,7 +17,11 @@ const loaders = {
   servers: () => import('./Servers'),
   mods: () => import('./Mods'),
   skins: () => import('./Skins'),
-  rubies: () => import('./Rubies'),
+  // Картинки вещей едут вместе с экраном: к открытию магазина они уже в памяти (lib/itemPack).
+  rubies: () => {
+    void import('../lib/itemPack').then((m) => m.loadItemPack(), () => undefined)
+    return import('./Rubies')
+  },
   friends: () => import('./Friends'),
   top: () => import('./Top'),
   chat: () => import('./Messages'),

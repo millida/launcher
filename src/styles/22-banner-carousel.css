@@ -1,0 +1,86 @@
+/* Баннер-карусель (components/v8/BannerCarousel.tsx). Пиксельный язык: срез 10px у подложки, 5px у кнопки и меток,
+   рамка — слой .mk-px-ring по ступенькам среза. Двигаются только transform и opacity. */
+.bc {
+  --px-n: 10px; position: relative; overflow: hidden; min-height: 150px; background: #07140a; clip-path: var(--px-10);
+  touch-action: pan-y; user-select: none; contain: layout paint;
+}
+.bc[data-span='2'] { grid-column: span 2; }
+.bc[data-drag] { cursor: grabbing; }
+.bc-slide { overflow: hidden; position: absolute; inset: 0; display: block; padding: 0; border: 0; color: #fff; text-align: start; background: var(--bc-tone, #0a120d); cursor: pointer; text-decoration: none; will-change: transform; }
+.bc-slide:focus-visible { outline: none; }
+.bc-bg { position: absolute; inset: 0; display: block; will-change: transform; }
+.bc-art { position: absolute; inset: 0; display: block; overflow: hidden; }
+.bc-art > img, .bc-art > video { width: 100%; height: 100%; object-fit: cover; object-position: var(--bc-focus, 50% 30%); display: block; transition: transform 320ms var(--ps-ease, cubic-bezier(.25, 1, .5, 1)); }
+.bc:hover .bc-art > img, .bc:hover .bc-art > video, .bc:focus-within .bc-art > img { transform: scale(1.03); }
+.bc-tag { position: absolute; left: 10px; top: 10px; z-index: 2; height: 18px; padding: 0 7px; display: inline-flex; align-items: center; font: 800 11px/1 var(--m-font); color: #fff; background: var(--bc-tone, #07140a); clip-path: var(--px-5); }
+.bc-fg { position: absolute; inset: 0; z-index: 2; display: flex; align-items: flex-end; will-change: transform; pointer-events: none; }
+.bc-slide[data-side='right'] .bc-fg { justify-content: flex-end; }
+.bc-bar { display: flex; align-items: center; gap: 14px; max-width: 86%; min-width: 0; padding: 10px 14px 10px 16px; background: var(--bc-tone, #07140a); }
+.bc-slide[data-side='left'] .bc-bar { clip-path: polygon(0 0, calc(100% - 5px) 0, calc(100% - 5px) 5px, 100% 5px, 100% 100%, 0 100%); }
+.bc-slide[data-side='right'] .bc-bar { clip-path: polygon(5px 0, 100% 0, 100% 100%, 0 100%, 0 5px, 5px 5px); flex-direction: row-reverse; }
+.bc-bar b { min-width: 0; font: 800 24px/1.15 var(--m-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-cta { flex: none; height: 32px; padding: 0 14px; display: inline-flex; align-items: center; font: 800 14px/1 var(--m-font); color: var(--bc-ink, var(--lib-ink, #06200e)); background: var(--bc-btn, var(--m-accent)); clip-path: var(--px-5); }
+.bc-slide:is(:hover, :focus-visible) .bc-cta { filter: brightness(1.12); }
+.bc-arrow { position: absolute; z-index: 4; top: calc(50% - 20px); width: 34px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; color: #fff; background: #07140a; clip-path: var(--px-5); cursor: pointer; opacity: 0; transition: opacity 150ms ease-out; }
+.bc-arrow.prev { left: 10px; }
+.bc-arrow.next { right: 10px; }
+.bc:hover .bc-arrow, .bc:focus-within .bc-arrow { opacity: 1; }
+.bc-arrow:hover, .bc-arrow:focus-visible { color: var(--lib-ink, #06200e); background: var(--m-accent); outline: none; }
+.bc-arrow svg { width: 18px; height: 18px; }
+.bc-dots { position: absolute; z-index: 4; right: 12px; top: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.bc-dots-row { display: flex; gap: 6px; }
+.bc-dots button { width: 10px; height: 10px; padding: 0; border: 0; background: rgba(255, 255, 255, .45); cursor: pointer; }
+.bc-dots button.on { background: var(--m-accent); }
+/* полоска прогресса под точками: заполняется за период автолистания, под курсором замирает */
+.bc-prog { display: block; align-self: stretch; height: 3px; background: var(--m-accent); transform-origin: 0 50%; transform: scaleX(0); animation: bc-prog linear forwards; }
+.bc[data-hold] .bc-prog { animation-play-state: paused; }
+@keyframes bc-prog { to { transform: scaleX(1); } }
+.bc .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: rgba(255, 255, 255, .18); position: absolute; inset: 0; z-index: 6; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); transition: background-color 120ms ease-out; }
+.bc:hover .mk-px-ring, .bc:focus-within .mk-px-ring { --px-f: #fff; }
+@media (prefers-reduced-motion: reduce) { .bc-art > img { transition: none; } .bc-prog { display: none; } }
+html.m-lite .bc-art > img, html.m-lite .bc-arrow { transition: none; }
+html.m-lite .bc-prog { display: none; }
+
+/* Владелец 16.12 02:03: картинка крупнее, текст закрывает меньше. Баннер — 2 ряда плиток по высоте; полоса текста —
+   только нижние ~22 %, плотная тёмная с прозрачностью, во всю ширину; заголовок одной строкой, кнопка маленькая. */
+:root:root:root:root:root:root:root:root .hub-grid > .bc[data-span='2'] { grid-row: span 2; aspect-ratio: auto; height: auto; min-height: 0; align-self: stretch; }
+.bc-fg { align-items: flex-end; }
+.bc-bar, .bc-slide[data-side='left'] .bc-bar, .bc-slide[data-side='right'] .bc-bar { width: 100%; max-width: none; height: 22%; min-height: 44px; padding: 0 14px 0 16px; gap: 12px; background: rgba(7, 20, 10, .72); clip-path: none; }
+.bc-bar b { font-size: 20px; }
+.bc-cta { height: 26px; padding: 0 10px; font-size: 12px; margin-left: auto; }
+.bc-bar > :not(b):not(.bc-cta):not(.bc-txt) { display: none; }
+/* Две строки на полосе: заголовок + одна строка-объяснение (владелец 16.12 02:31) */
+.bc-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bc-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-line { font: 600 13px/1.2 var(--m-font); color: rgba(255, 255, 255, .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-bar, .bc-slide[data-side='left'] .bc-bar, .bc-slide[data-side='right'] .bc-bar { min-height: 58px; }
+.bc-bar > .bc-txt { display: flex; }
+/* Баннер хостинга: зимний мир фоном, друзья спереди справа, над полосой текста */
+.bc-host-art { position: absolute; inset: 0; display: block; }
+.bc-host-art > img:first-child { width: 100%; height: 100%; object-fit: cover; object-position: 30% 60%; display: block; }
+.bc-host-art > .bc-host-duo { position: absolute; right: 2%; bottom: 20%; height: 78%; width: auto; object-fit: contain; }
+
+/* ---------- Баннер 2: широкий арт, Ken Burns, текст с задержкой, главная кнопка ---------- */
+.bc-art > img:not(.bc-back), .bc-art > video { transition: transform 320ms var(--ps-ease, cubic-bezier(.25, 1, .5, 1)); }
+.bc:hover .bc-art > img:not(.bc-back), .bc:hover .bc-art > video, .bc:focus-within .bc-art > img:not(.bc-back) { transform: scale(1.03); }
+/* узкая обложка: по центру над полосой, фон — её же размытая увеличенная копия */
+.bc-art[data-fit] > img.bc-back { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(26px) brightness(.55) saturate(1.2); transform: scale(1.35); }
+.bc-art[data-fit] > img:not(.bc-back) { position: absolute; inset: 0 0 22% 0; width: 100%; height: 78%; object-fit: contain; object-position: 50% 50%; }
+/* Ken Burns: медленный зум 1→1,08 с лёгкой панорамой на активном слайде; уходящий плавно возвращается */
+.bc-art { transform: scale(1) translate3d(0, 0, 0); transition: transform 600ms ease-out; will-change: transform; }
+.bc-slide[data-on] .bc-art { transform: scale(1.08) translate3d(-1.2%, -.8%, 0); transition: transform 9s ease-in-out; }
+/* текст полосы: +150 мс после смены, появление ≤200 мс */
+.bc-txt, .bc-cta { opacity: 0; transform: translate3d(0, 6px, 0); transition: opacity 120ms ease-out, transform 120ms ease-out; }
+.bc-slide[data-on] .bc-txt, .bc-slide[data-on] .bc-cta { opacity: 1; transform: none; transition: opacity 200ms ease-out 150ms, transform 200ms ease-out 150ms; }
+.bc[data-drag] .bc-txt, .bc[data-drag] .bc-cta { opacity: 1; transform: none; transition: none; }
+/* главная кнопка: плотный акцент, тёмный текст, грани и подошва кита, срез 5px */
+.bc-cta { height: 34px; padding: 0 16px; font-size: 14px; color: #06200e; background: var(--m-accent); box-shadow: var(--px-btn); padding-bottom: 3px; }
+.bc-slide:is(:hover, :focus-visible) .bc-cta { filter: brightness(1.1); }
+/* пропорция 21:9 от ширины (Серверы, каталог); в Библиотеке 2×2 — высоту задаёт сетка */
+.svx-hero .bc, .bc.cat-carousel { height: auto; aspect-ratio: 21 / 9; min-height: 0; max-height: 460px; }
+@media (prefers-reduced-motion: reduce) {
+  .bc-art, .bc-slide[data-on] .bc-art { transform: none; transition: none; }
+  .bc-txt, .bc-cta, .bc-slide[data-on] .bc-txt, .bc-slide[data-on] .bc-cta { opacity: 1; transform: none; transition: none; }
+}
+html.m-lite .bc-art, html.m-lite .bc-slide[data-on] .bc-art { transform: none; transition: none; }
+html.m-lite .bc-txt, html.m-lite .bc-cta, html.m-lite .bc-slide[data-on] .bc-txt, html.m-lite .bc-slide[data-on] .bc-cta { opacity: 1; transform: none; transition: none; }

@@ -1,4 +1,5 @@
 import { useUi } from '../state/ui'
+import { useRubyTopup } from '../state/rubyTopup'
 import { useConfirm } from '../state/confirm'
 import { useBuildPicker } from '../state/buildPicker'
 import { usePackKey } from '../state/packKey'
@@ -17,8 +18,11 @@ import { usePaidOpen } from './catalog/paidOpen'
 import { useReward } from './reward/rewardBus'
 import { useGifts } from '../state/gifts'
 import { useGiftFor } from '../state/giftFor'
+import { useGameChest } from '../state/gameChest'
 import { usePayQr } from '../lib/payQr'
 import { useVisuals } from '../lib/visualsPreset'
+import { useProfileView } from '../state/profileView'
+import { useFirstSteps } from '../state/firstSteps'
 import { lateMount, lazyHost, lazyHostWith } from '../lib/lateMount'
 import { isLinuxDesktop } from '../lib/renderGate'
 
@@ -40,6 +44,7 @@ export const ModpackVersionsOverlay = lazyHost(() => import('../modals/Overlays'
 export const MigrateBuildModal = lazyHost(() => import('../modals/MigrateBuild').then((m) => ({ default: m.MigrateBuildModal })), modalOpen('mgModal'))
 
 export const BuyModal = lazyHost(() => import('./catalog/PaidActs').then((m) => ({ default: m.BuyModal })), () => usePaidOpen((s) => s.open))
+export const RubyTopupModal = lazyHost(() => import('./shop/RubyTopup'), () => useRubyTopup((s) => s.open))
 export const ConfirmModal = lazyHost(() => import('./ConfirmModal').then((m) => ({ default: m.ConfirmModal })), () => useConfirm((s) => s.open))
 export const BuildPicker = lazyHost(() => import('./BuildPicker').then((m) => ({ default: m.BuildPicker })), () => useBuildPicker((s) => s.open))
 /** «Визуалы под…»: набор мода Millida для сборки (ссылка «Под PvP» на плашке лобби и строка в настройках). */
@@ -50,7 +55,7 @@ export const DepPlanModal = lazyHost(() => import('./DepPlanModal').then((m) => 
 export const ServerModsModal = lazyHost(() => import('./ServerModsModal').then((m) => ({ default: m.ServerModsModal })), modalOpen('smModal'))
 export const CrashModal = lazyHost(() => import('./CrashModal').then((m) => ({ default: m.CrashModal })), () => useCrash((s) => !!s.info))
 export const BisectWizard = lazyHost(() => import('../modals/BisectWizard').then((m) => ({ default: m.BisectWizard })), () => useBisect((s) => !!s.profile))
-export const ServerDetail = lazyHost(() => import('./ServerDetail').then((m) => ({ default: m.ServerDetail })), () => useServerDetail((s) => !!s.sv))
+export const ServerDetail = lazyHost(() => import('./ServerDetail').then((m) => ({ default: m.ServerDetail })), () => useServerDetail((s) => !!s.sv || !!s.room))
 export const LiveLog = lazyHost(() => import('./LiveLog').then((m) => ({ default: m.LiveLog })), () => useLiveLog((s) => s.open))
 export const McNewsModal = lazyHost(() => import('./McNews').then((m) => ({ default: m.McNewsModal })), () => useMcNews((s) => s.open))
 export const WallpaperLibrary = lazyHost(() => import('./WallpaperLibrary').then((m) => ({ default: m.WallpaperLibrary })), () => useWallpaperLibrary((s) => s.open))
@@ -70,9 +75,6 @@ export const RoomModals = lazyHost(() => import('./RoomManage').then((m) => ({ d
 /** Помощник Милли / кнопка поддержки: появляется после простоя, не с первым кадром. */
 export const MilliDock = lateMount(() => import('./milli/MilliDock').then((m) => ({ default: m.MilliDock })), 700)
 
-/** Огонёк на скейте: проезжает по низу окна в простое (чанк грузится после старта). */
-export const OgonekSkate = lateMount(() => import('./ogonek/OgonekSkate').then((m) => ({ default: m.OgonekSkate })), 4000)
-
 /** «Почему лагало»: карточка и её логика (lagHelp, lagPlan) — отдельный чанк, не стартовый; слушатели ставит startLagHelp из App. */
 export const LagCard = lateMount(() => import('./LagCard').then((m) => ({ default: m.LagCard })), 1500)
 
@@ -88,6 +90,8 @@ export const GiftBellHost = lazyHost(
   () => useGifts((s) => (s.history?.unopened ?? 0) > 0),
 )
 export const GiftForHost = lazyHost(() => import('./gifts/GiftFor').then((m) => ({ default: m.GiftFor })), () => useGiftFor((s) => !!s.friend))
+/** Сундук, купленный в игре: millida://chest (lib/chestLink). */
+export const GameChestHost = lazyHost(() => import('./shop/GameChest').then((m) => ({ default: m.GameChest })), () => useGameChest((s) => !!s.link))
 export const GiftOpenHost = lazyHost(() => import('./gifts/GiftOpen').then((m) => ({ default: m.GiftOpen })), () => useGifts((s) => !!s.opening))
 
 /** Вход: нужен только тому, кто не вошёл (первый запуск, выход из аккаунта). */
@@ -104,6 +108,15 @@ export const PlayhubBar = lazyHost(
 
 /** Подсказки поверх интерфейса: нужны не с первым кадром, а когда человек начал водить мышью. */
 export const NewbieCard = lateMount(() => import('./lobby/NewbieCard').then((m) => ({ default: m.NewbieCard })), 900)
+/** Первые шаги новичка в лобби и хотбар над магазином, пока он ходит за нимбом (state/firstSteps). */
+export const FirstSteps = lazyHost(() => import('./lobby/FirstSteps').then((m) => ({ default: m.FirstSteps })), () => useFirstSteps((s) => s.phase === 'on'))
+export const FirstStepsBack = lazyHost(
+  () => import('./lobby/FirstStepsBack').then((m) => ({ default: m.FirstStepsBack })),
+  () => {
+    const halo = useFirstSteps((s) => s.phase === 'on' && s.step === 'halo')
+    return useUi((s) => s.screen === 'rubies') && halo
+  },
+)
 export const PixelTip = lateMount(() => import('./PixelTip').then((m) => ({ default: m.PixelTip })), 800)
 export const Tour = lateMount(() => import('./Tour').then((m) => ({ default: m.Tour })), 1200)
 /** «Вещь из „Хочу“ сегодня в магазине» — один запрос магазина через полминуты простоя после старта. */
@@ -116,3 +129,6 @@ export const LobbyKeeper = lazyHost(
 )
 
 export const ResizeEdges = lazyHost(() => import('./ResizeEdges').then((m) => ({ default: m.ResizeEdges })), isLinuxDesktop)
+
+/** Профиль игрока (свой и чужой) поверх экранов; код и стили — отдельный чанк. */
+export const ProfileHost = lazyHost(() => import('./profile/ProfileHost').then((m) => ({ default: m.ProfileHost })), () => useProfileView((s) => !!s.target))

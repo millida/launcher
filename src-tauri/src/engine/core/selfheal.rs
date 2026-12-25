@@ -165,6 +165,11 @@ pub fn arm_selfheal(app: &AppHandle) {
     if std::env::var_os("MILLIDA_NO_SELFHEAL").is_some() {
         return;
     }
+    // Local test builds (version 99.x, see BUILDING.md) never update and have nothing to reinstall from the
+    // update server: self-heal would only show the "download from the website" dialog to the tester.
+    if is_test_build(&app.package_info().version.to_string()) {
+        return;
+    }
     #[cfg(target_os = "macos")]
     super::selfupdate::sweep_retired_bundles();
 
@@ -197,7 +202,7 @@ pub fn arm_selfheal(app: &AppHandle) {
             Err(e) => match unopened {
                 Some(reason) => tell_unopened(&app, reason).await,
                 // The window exists: say it inside it, with one button. A native dialog only if even that cannot be shown.
-                None if show_restart_overlay(&app) => {}
+                None if crate::webview_health::page_alive() && show_restart_overlay(&app) => {}
                 None if crate::webview_health::page_steps_spent() => tell_page_failed(&app, e).await,
                 None => offer_manual_download(&e).await,
             },
@@ -291,6 +296,11 @@ async fn heal(app: &AppHandle, unopened: bool) -> Result<bool, String> {
     run_installer(&file, true)
 }
 
+/// Version major 99 and above: a local test build (src/lib/festive.ts TEST_BUILD_MAJOR).
+fn is_test_build(version: &str) -> bool {
+    version.trim().trim_start_matches('v').split('.').next().and_then(|m| m.parse::<u64>().ok()).is_some_and(|m| m >= 99)
+}
+
 /// Last resort when recovery failed: a native system dialog, since the webview
 /// is exactly what is broken.
 // If healing did not work, we show the normal window that offers to open the launcher download page on millida.net.
@@ -320,6 +330,14 @@ async fn offer_manual_download(reason: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_builds_skip_self_heal() {
+        assert!(is_test_build("99.0.4"));
+        assert!(is_test_build("v99.1.0"));
+        assert!(!is_test_build("2.21.12"));
+        assert!(!is_test_build("garbage"));
+    }
 
     #[test]
     fn first_blank_is_a_quiet_reload_then_the_button() {

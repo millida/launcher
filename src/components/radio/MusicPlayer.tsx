@@ -121,7 +121,7 @@ export function MusicPlayer() {
           onRemove: () => void removeOwn(t.file || ''),
         }))}
       >
-        <button className="btn sm primary" data-track="music_add" onClick={() => void addOwn()}>
+        <button className="btn sm secondary" data-track="music_add" onClick={() => void addOwn()}>
           <Icon id="i-plus" />
           {t('Добавить треки')}
         </button>

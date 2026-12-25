@@ -1,8 +1,9 @@
-import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Icon } from '../Icon'
+import { PxIcon } from '../PxIcon'
 import { Ruby } from '../Ruby'
-import { FRAGMENTS_CHANGED, loadWorkshop } from '../../lib/rubies'
-import { normRarity, rarityOfPrice, RARITY_TONE } from '../shop/rarity'
+import { useFragmentCards } from '../../lib/fragmentCards'
+import { normRarity, RARITY_TONE } from '../shop/rarity'
 import { FragBar, RarityChip, RarityFx } from '../shop/rarityUi'
 import { isDuoEmote } from '../../lib/duoEmotes'
 import '../../styles/pixel/duo.css'
@@ -20,36 +21,6 @@ export const rarityTone = (rarity?: string): string | undefined => {
   const r = normRarity(rarity)
   return r ? RARITY_TONE[r] : undefined
 }
-
-/*
- * Начатые вещи (модель предметов v2): фрагменты из сундуков по коду вещи.
- * Один запрос на всё окно гардероба, общий для всех плиток; нет входа или
- * старая служба — пусто, плитка показывает цену как раньше.
- */
-type Frags = Map<string, { have: number; need: number }>
-let frags: Frags = new Map()
-let fragsAsked = false
-const fragsSubs = new Set<() => void>()
-function askFrags() {
-  fragsAsked = true
-  void loadWorkshop()
-    .then((w) => {
-      frags = new Map((w.fragments || []).map((f) => [f.item.code, { have: f.have, need: f.need }]))
-      fragsSubs.forEach((l) => l())
-    })
-    // Сбой не запоминается навсегда: следующая подписка спросит снова.
-    .catch(() => {
-      fragsAsked = false
-    })
-}
-// Обмен осколков и докупка меняют прогресс: плитки перечитывают его сразу, без перезапуска.
-if (typeof window !== 'undefined') window.addEventListener(FRAGMENTS_CHANGED, () => fragsSubs.size && askFrags())
-function subscribeFrags(fn: () => void) {
-  fragsSubs.add(fn)
-  if (!fragsAsked) askFrags()
-  return () => fragsSubs.delete(fn)
-}
-const useFrags = () => useSyncExternalStore(subscribeFrags, () => frags)
 
 export interface ItemTileProps {
   art: ReactNode
@@ -73,6 +44,8 @@ export interface ItemTileProps {
   /** Статус целиком своими словами — перекрывает расчёт по полям выше. */
   status?: ReactNode
   onClick?: () => void
+  /** Наведение мышью: вещь на минуту встаёт на фигуру (примерка), уход мыши её убирает. */
+  onPreview?: (on: boolean) => void
   onRemove?: () => void
   star?: { on: boolean; toggle: () => void }
   /** Значок в углу: активный аккаунт. */
@@ -81,6 +54,7 @@ export interface ItemTileProps {
   tools?: ReactNode
   /** Начатая вещь: «7/20 фрагментов». Не задано — плитка сама найдёт по itemId. */
   fragments?: { have: number; need: number }
+  topUp?: number
   /** Плитка-действие: «Загрузить», «Сохранить образ». */
   action?: boolean
   /**
@@ -92,12 +66,23 @@ export interface ItemTileProps {
   itemId?: string
 }
 
-function statusOf(p: ItemTileProps): { text: ReactNode; tone: string } | null {
+function statusOf(p: ItemTileProps, fr: { have: number; need: number } | undefined): { text: ReactNode; tone: string } | null {
   if (p.status !== undefined) return p.status === null ? null : { text: p.status, tone: p.on ? 'on' : '' }
-  if (p.on) return { text: t('Надето'), tone: 'on' }
+  if (p.on) return { text: <><PxIcon name="check" size={10} /> {t('Надето')}</>, tone: 'on' }
   if (p.trying) return { text: p.loading ? t('Надеваем…') : t('Примерка'), tone: 'try' }
   // PLUS вещей не даёт (решение владельца 24.09.2026, 18:22): бывшая вещь набора — в магазине.
   if (p.locked && p.plus) return { text: t('В магазине'), tone: 'lock' }
+  if (p.locked && p.topUp && fr)
+    return {
+      text: (
+        <>
+          {t('не хватает {n}', { n: Math.max(0, fr.need - fr.have) })}
+          <Ruby size={12} />
+          {p.topUp}
+        </>
+      ),
+      tone: 'price',
+    }
   if (p.locked && p.priceRubies !== undefined)
     return {
       text: (
@@ -115,12 +100,12 @@ function statusOf(p: ItemTileProps): { text: ReactNode; tone: string } | null {
 
 export function ItemTile(p: ItemTileProps) {
   const t = useT()
-  // Каталог не всегда отдаёт rarity — тогда редкость по цене (как в магазине).
-  const rarity = normRarity(p.rarity) ?? (p.priceRubies ? rarityOfPrice(p.priceRubies) : undefined)
+  // Нет редкости от службы — плитка без плашки: по цене её не угадать (в priceRubies бывает цена со скидкой).
+  const rarity = normRarity(p.rarity) ?? undefined
   const tone = rarity ? RARITY_TONE[rarity] : undefined
-  const all = useFrags()
+  const all = useFragmentCards()
   const fr = p.locked && !p.plus ? p.fragments ?? (p.itemId ? all.get(p.itemId) : undefined) : undefined
-  const status = statusOf(p)
+  const status = statusOf(p, fr)
   return (
     <div
       className={
@@ -136,6 +121,8 @@ export function ItemTile(p: ItemTileProps) {
       data-private
       data-kind={p.kind}
       data-id={p.itemId}
+      onPointerEnter={p.onPreview ? (e) => e.pointerType === 'mouse' && p.onPreview?.(true) : undefined}
+      onPointerLeave={p.onPreview ? (e) => e.pointerType === 'mouse' && p.onPreview?.(false) : undefined}
     >
       {rarity ? <RarityFx /> : null}
       <button className="ch-tile-hit" data-track={p.track || (p.action ? 'tile_action' : 'tile')} onClick={p.onClick}>

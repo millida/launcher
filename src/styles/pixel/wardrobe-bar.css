@@ -1,0 +1,61 @@
+/* Разделы одной строкой (владелец 23.12.2026): кнопки полного размера, ничего не ужимается. Не влезло — строка листается
+   вбок (колесо, тачпад, перетаскивание, стрелки; WardrobeBar), влезло — стоит слева подряд. Зелёная ровно одна: раздел сейчас. */
+.wd-bar { position: relative; width: fit-content; max-width: 100%; height: 50px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); pointer-events: auto; }
+.wd-bar > .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: color-mix(in srgb, var(--m-fg) 16%, transparent); z-index: 2; }
+.wd-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; height: 100%; padding: 0 8px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; user-select: none; -webkit-user-select: none; }
+.wd-chips::-webkit-scrollbar { display: none; }
+.wd-chips[data-drag] { cursor: grabbing; }
+.wd-chips[data-drag] > * { pointer-events: none; }
+.wd-b { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 16px; border: 0; white-space: nowrap; cursor: pointer; background: var(--m-raised); color: var(--m-fg); font: inherit; font-size: 15px; font-weight: 800; line-height: 1.15; clip-path: var(--px-5); }
+/* Край, за которым есть ещё разделы: кнопка-стрелка поверх срезанной кнопки. */
+.wd-edge { position: absolute; top: 0; bottom: 0; z-index: 1; width: 50px; padding: 6px; border: 0; cursor: pointer; background: var(--m-surface-2); color: var(--m-fg); }
+.wd-edge > span { display: grid; place-items: center; width: 38px; height: 38px; background: color-mix(in srgb, var(--m-fg) 18%, var(--m-raised)); clip-path: var(--px-5); }
+.wd-edge.is-left { left: 0; }
+.wd-edge.is-right { right: 0; }
+.wd-edge svg { width: 22px; height: 22px; }
+.wd-edge:focus-visible { outline: 2px solid var(--m-fg); outline-offset: -4px; }
+.wd-label { min-width: 0; white-space: nowrap; }
+.wd-b svg, .wd-find > svg, .wd-x svg { width: 18px; height: 18px; flex: none; }
+.wd-b.on { background: var(--m-accent); color: var(--px-on-accent); }
+.wd-b > .mk-px-ring, .wd-find > .mk-px-ring, .wd-menu > .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: color-mix(in srgb, var(--m-fg) 20%, transparent); }
+.wd-b.on > .mk-px-ring { --px-f: var(--px-on-accent); }
+.wd-b:focus-visible > .mk-px-ring, .wd-find:focus-within > .mk-px-ring { --px-f: var(--m-fg); }
+.wd-b:active, .wd-opt:active { transform: translateY(1px); }
+@media (hover: hover) and (pointer: fine) {
+  .wd-b:not(.on):hover { background-color: color-mix(in srgb, var(--m-fg) 12%, var(--m-raised)); }
+  .wd-x:hover { color: var(--m-fg); }
+  .wd-edge:hover > span { background: var(--m-accent); color: var(--px-on-accent); }
+}
+
+/* Полоса стоит под верхним рядом на любой прокрутке, раздел встаёт сразу под ней (владелец 23.12.2026). Лента срезается
+   в 12 px под полосой маской прокрутки (19-v8-shop.css), поэтому вокруг полосы виден фон окна, а не карточки. */
+.v8-shop-main { --wd-under: calc(var(--tb-float, 56px) + 62px); }
+/* Полоса — на всю ширину окна, над лентой и над фигурой: так помещаются все разделы. Место и ширину даёт пустой .wd-slot
+   в ленте (WardrobeBar.tsx ставит их полосе), сама полоса стоит рядом с верхней строкой, вне прокрутки. */
+.wd-slot { width: calc(100% + var(--fig-w, 0px) + var(--fig-gap, 0px)); height: 62px; margin: calc(var(--tb-float, 56px) - 70px) 0 0; pointer-events: none; }
+.wd-line { display: none; position: absolute; left: 0; top: 56px; width: 100%; z-index: 59; padding-bottom: 12px; pointer-events: none; }
+.app.shop-float { position: relative; }
+.app.shop-float > .wd-line { display: block; }
+:root:root .v8-shop-main [id^="shop-"], :root:root .v8-shop-main .sv-sec { scroll-margin-top: var(--wd-under) !important; }
+
+/* Инструменты в разделе предметов; поиск скинов остаётся в своей вкладке. */
+.wd-tools, .si-group > .wd-catalog-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.si-group > .wd-catalog-head h2:not(:has(*)) { flex: 1 1 10rem; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.wd-find { position: relative; display: flex; align-items: center; gap: 8px; flex: 1 1 150px; min-width: 0; min-height: 38px; padding: 0 12px; background: var(--m-surface-2); color: var(--m-fg-muted); clip-path: var(--px-5); }
+.wd-tools .wd-find { max-width: 280px; }
+.wd-find input { appearance: none; flex: 1; min-width: 0; min-height: inherit; border: 0; outline: 0; background: transparent; color: var(--m-fg); font: inherit; font-size: 14px; }
+.wd-find input::-webkit-search-cancel-button { display: none; }
+.wd-x { display: inline-grid; place-items: center; flex: none; width: 30px; min-height: 34px; padding: 0; border: 0; cursor: pointer; background: transparent; color: var(--m-fg-muted); }
+.wd-x:focus-visible, .wd-opt:focus-visible { outline: 2px solid var(--m-fg); outline-offset: -3px; }
+
+/* Портал сортировки не обрезается срезом каталога и открывается в сторону свободного места. */
+.wd-menu { position: fixed; z-index: 400; background: var(--m-surface-2); clip-path: var(--px-5); }
+.wd-options { display: flex; flex-direction: column; padding: 6px; gap: 2px; overflow-y: auto; }
+.wd-menu > .mk-px-ring { z-index: 0; }
+.wd-opt { position: relative; z-index: 1; flex: none; min-height: 36px; padding: 0 12px; border: 0; cursor: pointer; text-align: start; background: transparent; color: var(--m-fg); font: inherit; font-size: 14px; font-weight: 800; clip-path: var(--px-5); }
+@media (hover: hover) and (pointer: fine) { .wd-opt:not(.on):hover { background-color: var(--m-raised); } }
+.wd-opt.on { background: var(--m-accent); color: var(--px-on-accent); }
+
+/* Пусто: персонаж с пустыми руками и одна строка. */
+.si-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 0; color: var(--m-fg-muted); }
+.si-empty b { font-size: 18px; font-weight: 900; color: var(--m-fg); }

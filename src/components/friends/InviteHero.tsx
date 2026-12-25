@@ -88,6 +88,10 @@ export function InviteHero({ data, onCopy }: { data: InviteOverview; onCopy: (te
           <Icon id="i-msg" />
           Discord
         </button>
+        <button className="btn sm secondary" data-track="invite_share_vk" onClick={() => openExt('https://vk.com/share.php?url=' + share)}>
+          <Icon id="i-send" />
+          VK
+        </button>
       </div>
     </div>
   )

@@ -1,0 +1,114 @@
+/*
+ * Библиотека (16.12.2026): прямоугольные плитки, особые плитки «Моих сборок», баннер-карусель «Рекомендаций»,
+ * плитки серверов и карт. Рамки особых плиток и баннера — слой по ступенькам среза (--px-ring-10), не inset-тень.
+ * Все цвета фонов — плотные, без градиентов.
+ */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid { --lib-ink: #06200e; }
+
+/* ---------- кольцо по ступеням среза у особых плиток (на фокусе его заменяет белая рамка PS) ---------- */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > :is(.v8-add, .v8-imp, .v8-srv, .v8-cta):not([data-ps='focus'])::after {
+  content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none; --px-n: 10px; background: var(--lib-ring, #fff); clip-path: var(--px-ring-10);
+}
+
+/* «Создать»: тёмно-зелёная подложка и светлая зона значка — как устроена синяя «Импорт» */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-add { background: color-mix(in srgb, var(--m-accent) 34%, #000); --lib-ring: var(--m-accent); }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-add > .ph-card-art { background: color-mix(in srgb, var(--m-accent) 52%, #000); display: grid; place-items: center; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-add > .ph-card-art svg { width: 76px; height: 76px; color: #fff; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-add > .ph-card-body { background: color-mix(in srgb, var(--m-accent) 34%, #000); }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-add > .ph-card-body b { color: #fff; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-add > .ph-card-body .ph-card-meta { color: rgba(255, 255, 255, .78); }
+/* «Создать» и «Импорт»: слово и подпись по центру, значок над ними по той же оси */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > :is(.v8-add, .v8-imp) > .ph-card-body { align-items: center; text-align: center; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > :is(.v8-add, .v8-imp) > .ph-card-body :is(b, .ph-card-meta) { max-width: 100%; text-align: center; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > :is(.v8-add, .v8-imp) > .ph-card-art { display: grid; place-items: center; }
+
+/* «Импорт»: синяя плитка со значком и числом найденных — владелец 16.12 00:31: «не чёрная», три особые плитки разные с первого взгляда */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-imp { background: #0f3550; --lib-ring: #5aa9ff; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-imp > .ph-card-art { background: #15507a; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-imp > .ph-card-body { background: #0f3550; }
+.v8-imp-art { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
+.v8-imp-art svg { width: 60px; height: 60px; }
+.v8-imp-art b { position: absolute; right: 12px; top: 12px; min-width: 28px; height: 28px; padding: 0 9px; display: grid; place-items: center; font: 800 16px/1 var(--m-font); color: var(--lib-ink); background: var(--m-accent); clip-path: var(--px-5); }
+
+/* «Мои серверы»: статус, игроки, значок сервера */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-srv { --lib-ring: var(--m-accent); background: #0b2a1c; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-srv > .ph-card-body { background: #0b2a1c; }
+.v8-srv .hub-srv-ic { left: auto; right: 14px; top: auto; bottom: 14px; translate: none; width: 44px; height: 44px; }
+.v8-srv .hub-srv-ic svg { width: 26px; height: 26px; }
+.v8-srv-kind { position: absolute; z-index: 2; right: 14px; top: 14px; width: 26px; height: 26px; display: grid; place-items: center; color: var(--m-accent); background: #07140a; clip-path: var(--px-5); }
+.v8-srv-kind svg { width: 16px; height: 16px; }
+
+/* «Создать свой сервер»: фиолетовая кнопка-плитка с действием внутри */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-cta { background: #2f2166; --lib-ring: #b49cff; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-cta > .ph-card-art { background: #4a35a0; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-cta > .ph-card-body { background: #2f2166; }
+.v8-cta-art { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #fff; }
+.v8-cta-art > svg { width: 36px; height: 36px; }
+.v8-cta-art .btn { pointer-events: none; }
+
+/* ---------- баннер-карусель на двух первых клетках «Рекомендаций» (сама карусель — 22-banner-carousel.css) ---------- */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid > .fy-banner { grid-column: span 2; aspect-ratio: auto; min-height: 150px; transform: none; }
+
+/* ---------- плитки серверов: логотип маленький в углу, крупно — название, режим, онлайн, версия ---------- */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.sv-grid > .srv-tile > .ph-card-art {
+  position: absolute; inset: auto; left: 12px; top: 12px; z-index: 6; flex: none; width: 46px; height: 46px; aspect-ratio: auto; overflow: hidden; clip-path: var(--px-5);
+}
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.sv-grid > .srv-tile > .ph-card-art > img { object-fit: cover; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.sv-grid > .srv-tile > .ph-card-art .srv-tile-go { display: none; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.sv-grid > .srv-tile > .ph-card-body {
+  flex: 1 1 0; height: auto; justify-content: flex-end; gap: 3px; padding: 62px 12px 12px;
+}
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.sv-grid > .srv-tile > .ph-card-body b {
+  font: 800 17px/1.2 var(--m-font); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.sv-grid > .srv-tile > .ph-card-body .srv-mode { display: block; font: 700 13px/1.25 var(--m-font); color: var(--m-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.sv-grid > .srv-tile > .ph-card-body .srv-line { display: flex; align-items: center; gap: 6px; font: 700 13px/1.25 var(--m-font); color: #fff; }
+.srv-line i { flex: none; width: 7px; height: 7px; background: var(--m-accent); }
+.srv-line.off i { background: rgba(255, 255, 255, .4); }
+.srv-line.off { color: rgba(255, 255, 255, .7); }
+
+/* ---------- карты: картинка на всю плитку, название и автор плотной полосой снизу; первая — витрина на две клетки ---------- */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card > .ph-card-art { position: absolute; inset: 0; flex: none; width: 100%; height: 100%; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card > .ph-card-body {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; height: auto; min-height: 0; padding: 8px 12px 9px; background: #07140a;
+}
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card > .ph-card-body b { font-size: 14px; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card > .ph-card-body .ph-card-meta { color: rgba(255, 255, 255, .78); }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card.mf-hero { grid-column: span 2; aspect-ratio: auto; min-height: 170px; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card.mf-hero > .ph-card-body { padding: 12px 16px 13px; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card.mf-hero > .ph-card-body b { font-size: 20px; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.mf-grid > .ph-card.mf-hero > .ph-card-body .ph-card-meta { font-size: 13px; }
+
+/* подпись «Импорта» длиннее остальных: до двух строк */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-imp > .ph-card-body .ph-card-meta { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.2; }
+/* «Импорт»: одна строка «Доступно N», при наведении и фокусе — «Из других лаунчеров» (штаб 00:39) */
+.v8-imp .v8-imp-src { display: none; }
+.v8-imp:is(:hover, :focus-visible, [data-ps='focus']) .v8-imp-n { display: none; }
+.v8-imp:is(:hover, :focus-visible, [data-ps='focus']) .v8-imp-src { display: inline; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .v8-imp > .ph-card-body .ph-card-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+/* «Создать свой сервер»: вся плитка — кнопка, внутри только крупный значок */
+.v8-cta-art > svg { width: 56px; height: 56px; }
+
+/* 99.0.1, снимок владельца 02:36: «+ Создать» сжималась и уезжала вправо — старое .ph-new { margin-inline-start: auto } из playhub.css
+   в сетке ужимает плитку по содержимому. В сетке плитка на всю клетку, как соседи. */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid > .ph-new.v8-add { margin-inline-start: 0; width: auto; justify-self: stretch; align-self: stretch; }
+
+/* Сборки без обложки (иконка версии или пака): значок крупно на всю плитку, пиксельно, фон — цвет значка (--mine-bg),
+   за ним размытая увеличенная копия того же значка, чтобы плитка не была плоской заливкой. */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-mine > .ph-mine-art .bi { position: absolute; inset: 0; width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; background: var(--mine-bg, #2a2017); }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-mine > .ph-mine-art .bi::before { content: ''; position: absolute; inset: -20%; background: var(--bi-img, none) center / 140% auto no-repeat; filter: blur(18px) saturate(1.3); opacity: .55; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-mine > .ph-mine-art .bi img { position: absolute; top: 6%; bottom: 6%; left: 0; right: 0; margin: auto; width: auto; height: 88%; max-width: 92%; max-height: none; object-fit: contain; transform: scale(var(--bi-fit, 1)); image-rendering: pixelated; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, .35)); }
+/* «+ Ещё сервер» — под названием сервера: на обложке кнопка налезала на «Играть» (владелец 23.12). */
+.v8-srv-more { height: 22px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px; font: 800 12px/1 var(--m-font); color: var(--m-accent); background: #07140a; clip-path: var(--px-4); cursor: pointer; }
+.v8-srv-more svg { width: 14px; height: 14px; }
+.v8-srv-more:hover, .v8-srv-more:focus-visible { color: var(--lib-ink, #06200e); background: var(--m-accent); outline: none; }
+/* Пока видна «Играть», нижние значки обложки уступают ей место. */
+.v8-srv:is(:hover, :focus-visible, [data-ps='focus']) :is(.hub-srv-pl, .hub-srv-ic) { opacity: 0; }
+@media (hover: none) { .v8-srv :is(.hub-srv-pl, .hub-srv-ic) { opacity: 0; } }
+
+/* «Мои сборки» (владелец 18.12 03:41): у ВСЕХ плиток название, подпись и значки — по центру, как у «Создать»/«Импорт» */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-card > .ph-card-body { align-items: center; text-align: center; justify-content: center; padding-block: 0; }
+/* Название — на одной линии с соседними плитками, под ним «Ещё сервер» с воздухом до рамки. */
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-card.v8-srv > .ph-card-body { justify-content: flex-start; gap: 3px; padding-block: 13.7px 0; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-card > .ph-card-body :is(b, .ph-card-meta) { max-width: 100%; text-align: center; justify-content: center; margin-inline: auto; }
+:root:root:root:root:root:root:root:root #s-playhub .hub-grid.v8-grid > .ph-card > .ph-card-body .ph-card-meta * { justify-content: center; }

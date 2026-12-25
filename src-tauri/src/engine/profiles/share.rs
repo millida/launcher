@@ -846,6 +846,53 @@ struct Vouched {
     proof: Proof,
     project_id: String,
     version_id: String,
+    version_number: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct ProjectLook {
+    title: String,
+    icon_url: String,
+    description: String,
+    author: String,
+}
+
+const LOOKS_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn text_at(value: &Value, pointer: &str) -> String {
+    value.pointer(pointer).and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+fn modrinth_look(project: &Value) -> ProjectLook {
+    ProjectLook {
+        title: text_at(project, "/title"),
+        icon_url: text_at(project, "/icon_url"),
+        description: text_at(project, "/description"),
+        author: String::new(),
+    }
+}
+
+fn curseforge_look(project: &Value) -> ProjectLook {
+    ProjectLook {
+        title: text_at(project, "/name"),
+        icon_url: text_at(project, "/logo/thumbnailUrl"),
+        description: text_at(project, "/summary"),
+        author: text_at(project, "/authors/0/name"),
+    }
+}
+
+async fn project_looks(vouched: &[Vouched]) -> HashMap<String, ProjectLook> {
+    let ids: HashSet<&str> = vouched.iter().map(|v| v.project_id.as_str()).collect();
+    let curseforge: Vec<u32> = ids.iter().filter_map(|id| id.strip_prefix("cf:")?.parse().ok()).collect();
+    let modrinth: Vec<String> = ids.iter().filter(|id| !id.starts_with("cf:")).map(|id| id.to_string()).collect();
+    let (modrinth, curseforge) = tokio::join!(
+        tokio::time::timeout(LOOKS_WAIT, projects_by_id(&modrinth)),
+        tokio::time::timeout(LOOKS_WAIT, cf_projects(&curseforge)),
+    );
+    let mut looks: HashMap<String, ProjectLook> =
+        modrinth.unwrap_or_default().into_iter().map(|(id, project)| (id, modrinth_look(&project))).collect();
+    looks.extend(curseforge.unwrap_or_default().into_iter().map(|(id, project)| (format!("cf:{id}"), curseforge_look(&project))));
+    looks
 }
 
 fn file_name_of(path: &str) -> String {
@@ -874,6 +921,7 @@ fn modrinth_vouch(version: &Value, f: &PackFile) -> Option<Vouched> {
         proof: Proof::Sha512(sha512.to_ascii_lowercase()),
         project_id: project_id.to_string(),
         version_id: version["id"].as_str().unwrap_or("").to_string(),
+        version_number: text_at(version, "/version_number"),
     })
 }
 
@@ -910,6 +958,7 @@ fn cf_vouch(file: &Value, mod_id: u64, f: &PackFile) -> Option<Vouched> {
         proof: Proof::Fingerprint(print),
         project_id: format!("cf:{}", mod_id),
         version_id: file["id"].as_u64().unwrap_or(0).to_string(),
+        version_number: text_at(file, "/displayName"),
     })
 }
 
@@ -1074,6 +1123,7 @@ pub(crate) async fn install_manifest(
     };
     emit_share_progress(app, 8.0, "Сверяем файлы с Modrinth и CurseForge…");
     let vouched = vouch_files(&files).await?;
+    let looks = project_looks(&vouched).await;
 
     std::fs::create_dir_all(pdir.join("mods")).map_err(|e| e.to_string())?;
     let total = vouched.len().max(1);
@@ -1081,11 +1131,17 @@ pub(crate) async fn install_manifest(
     for (i, v) in vouched.iter().enumerate() {
         let url = fetch_vouched(&pdir, v).await?;
         entries.retain(|e| !(e.kind == v.kind && e.file_name == v.name));
+        let look = looks.get(&v.project_id).cloned().unwrap_or_default();
         entries.push(ContentEntry {
             kind: v.kind.clone(),
             file_name: v.name.clone(),
             project_id: v.project_id.clone(),
             version_id: v.version_id.clone(),
+            version_number: v.version_number.clone(),
+            title: look.title,
+            icon_url: look.icon_url,
+            description: look.description,
+            author: look.author,
             download_url: url,
             sha1: v.sha1.clone(),
             sha512: match &v.proof {
@@ -1093,7 +1149,6 @@ pub(crate) async fn install_manifest(
                 Proof::Fingerprint(_) => String::new(),
             },
             file_size: v.size.unwrap_or(0),
-            ..Default::default()
         });
         emit_share_progress(app, 10.0 + 80.0 * (i as f32 / total as f32), &format!("Файлы сборки {}/{}", i + 1, total));
     }
@@ -1965,6 +2020,26 @@ mod tests {
         }
         assert_eq!(cf_ids(&f), Some((238222, 5000001)));
         assert_eq!(cf_ids(&pack_file("mods/x.jar", &sha1, "AANobbMI", "abc")), None, "Modrinth ids are not CurseForge ids");
+    }
+
+    #[test]
+    fn a_shared_mod_looks_the_way_its_catalogue_shows_it() {
+        let modrinth = serde_json::json!({ "title": "BuildPaste", "icon_url": "https://cdn.modrinth.com/i.png", "description": "Structures", "team": "AbCd1234" });
+        let curseforge = serde_json::json!({ "name": "JEI", "logo": { "thumbnailUrl": "https://media.forgecdn.net/j.png" }, "summary": "Items", "authors": [{ "name": "mezz" }] });
+        let look = |title: &str, icon: &str, description: &str, author: &str| ProjectLook {
+            title: title.into(),
+            icon_url: icon.into(),
+            description: description.into(),
+            author: author.into(),
+        };
+        let cases = [
+            (modrinth_look(&modrinth), look("BuildPaste", "https://cdn.modrinth.com/i.png", "Structures", ""), "Modrinth names no author here, so the jar's own is shown, never an id"),
+            (curseforge_look(&curseforge), look("JEI", "https://media.forgecdn.net/j.png", "Items", "mezz"), "CurseForge names the author"),
+            (curseforge_look(&serde_json::json!({ "logo": null, "authors": [] })), ProjectLook::default(), "a bare project leaves the jar's own data"),
+        ];
+        for (got, want, why) in cases {
+            assert_eq!(got, want, "{why}");
+        }
     }
 
     #[test]

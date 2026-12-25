@@ -1,0 +1,160 @@
+/* Одна карточка вещи (ShopItemCard), вариант B: название сверху, вещь, цена плашкой, редкость жирной полосой по низу.
+   Фон — приглушённый плоский тон редкости (около 28% цвета на #14161a), кромка — цвет редкости слоем .mk-px-ring.
+   Без градиентов и яркой заливки. */
+.sic { container-type: inline-size; --sic-bg: color-mix(in srgb, var(--sic-tone) 28%, #14161a); position: relative; display: flex; flex-direction: column; background: var(--sic-bg); --px-n: 10px; clip-path: var(--px-10); }
+.sic[data-rar="RELIC"] { --sic-bg: var(--sic-solid); }
+.sic-pick { position: relative; display: flex; flex-direction: column; flex: 1; width: 100%; padding: 0; border: 0; background: transparent; color: var(--m-fg); font: inherit; text-align: center; cursor: pointer; }
+div.sic-pick { cursor: default; }
+.sic-pick:focus-visible { outline: 2px solid var(--m-fg); outline-offset: -4px; }
+/* порядок сверху вниз: картинка, название по центру, плашка редкости, цена */
+.sic-name { order: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.2; font-weight: 800; text-align: center; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+.sic-art { order: 0; display: grid; place-items: center; width: 100%; aspect-ratio: 1; padding: 8px 8px 0; overflow: hidden; }
+.sic-art .ica, .sic-art .sh-art { background: transparent; width: 100%; height: 100%; }
+.sic-art .ica::before { display: none; }
+/* Набор: лучи и крапинки за героем — цвета редкости, как у большой сцены справа. */
+.sic .sv-shot { --sh-tone: var(--sic-tone); }
+.sic .sv-shot .sv-scene { background: color-mix(in srgb, var(--sic-tone) 46%, #15181d); }
+.sic[data-rar='RELIC'] .sv-shot .sv-scene { background: #9c6a04; }
+.sic-art .px-icon { color: rgba(255, 255, 255, 0.92); }
+.sic-art .sic-fx { width: 60%; height: 60%; image-rendering: pixelated; display: block; }
+.sic-rar { order: 2; position: relative; display: flex; justify-content: center; margin: 6px 0 0; padding: 0 8px; }
+/* Реликвия: чёрным по золоту, по плашке идёт светлый перелив (градиент разрешён только ей). Прежде золотые буквы терялись на золотой полосе. */
+.sic .rar-plate[data-rar="RELIC"] { position: relative; isolation: isolate; color: #1b1300; background: #FFE08A; }
+/* Перелив едет слоем под текстом: сдвиг фона перерисовывал плашку каждый кадр, и лента магазина теряла на этом кадры. */
+.sic .rar-plate[data-rar="RELIC"]::after { content: ''; position: absolute; z-index: -1; inset: 0 auto 0 0; width: 240%; background: linear-gradient(110deg, transparent 42%, #FFF9E2 50%, transparent 58%); animation: sicFlow 6s linear infinite; }
+@keyframes sicFlow { from { transform: translateX(-58.33%); } to { transform: translateX(58.33%); } }
+@media (prefers-reduced-motion: reduce) { .sic .rar-plate[data-rar="RELIC"]::after { animation: none; } }
+.sic-price { order: 3; box-sizing: border-box; min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px; margin: 6px 0 0; padding: 0 8px 10px; font-size: 20px; line-height: 1.1; font-weight: 900; }
+/* «Почти собрано»: та же карточка лёжа — вещь, имя с полосой фрагментов, кнопка. Два в ряд, нечётная последняя — во всю ширину. */
+.al-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.al-list.one { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.al-list:not(.one) > .al-item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.al-item { flex-direction: row; align-items: center; }
+.al-item > .sic-pick { display: grid; grid-template-columns: 76px minmax(0, 1fr); grid-template-rows: 1fr auto auto 1fr; column-gap: 10px; min-width: 0; padding: 6px 10px 6px 8px; text-align: left; }
+.al-item .sic-art { grid-area: 1 / 1 / -1 / 2; padding: 0; }
+.al-item .sic-name { grid-area: 2 / 2; min-height: 0; padding: 0; text-align: left; }
+.al-item .sic-price { grid-area: 3 / 2; min-height: 0; margin: 6px 0 0; padding: 0; }
+.al-item .sic-rar, .al-item .sic-tip { display: none; }
+.al-item > .sic-act { flex: none; margin: 0 14px 0 0; }
+:root:root .al-item > .sic-act > .btn { height: 38px; padding: 0 12px 3px; }
+.al-item .al-note { font-size: 13px; font-weight: 800; color: var(--m-fg-muted); }
+.al-item .rar-fbar { width: 100%; font-size: 13px; }
+/* Узкая карточка (окно 980): на кнопке остаётся цена — имя и полоса видны целиком. */
+@container (max-width: 380px) { .al-item .al-word { display: none; } }
+.sic-price em { font-style: normal; color: var(--m-accent); }
+.sic-price small { font-size: 11px; font-weight: 700; color: var(--m-fg-faint); }
+.sic-ring { --px-n: 10px; --px-f: var(--sic-tone); --px-fw: 3px; position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.sic.on > .sic-ring { --px-f: #fff; }
+/* Надетая — зелёная и выбранной, и под мышью: иначе её не отличить от той, на которую смотришь. */
+.sic.sic.sic.worn > .sic-ring { --px-f: var(--m-accent); }
+.sic .si-badge { z-index: 2; top: 13px; left: 13px; }
+
+/* Подсказка редкости: поверх картинки, внутри карточки (срез угла режет всё, что снаружи). */
+.sic-tip { position: absolute; left: 8px; right: 8px; top: 34px; display: none; flex-direction: column; gap: 2px; padding: 6px 8px; background: #0b0d12; color: var(--m-fg); font-size: 12px; font-weight: 700; line-height: 1.25; z-index: 3; pointer-events: none; --px-n: 5px; clip-path: var(--px-5); }
+.sic-tip b { color: var(--sic-tone); font-weight: 900; }
+.sic-rar:hover + .sic-tip { display: flex; }
+
+/* Компактная клетка: вещь и полоса редкости; в самой мелкой слово прячется, остаётся цветная полоса. */
+.sic-compact { width: 100%; height: 100%; --px-n: 5px; clip-path: var(--px-5); }
+.sic-compact .sic-pick { height: 100%; }
+.sic-compact .sic-art { aspect-ratio: auto; flex: 1; min-height: 0; padding: 4px 4px 0; }
+.sic-compact .sic-rar { margin: 0; padding: 3px 4px; }
+.sic-compact .rar-plate { font-size: clamp(7px, 11cqw, 11px); }
+.sic-compact .sic-ring { --px-n: 5px; --px-fw: 2px; clip-path: var(--px-ring-5); }
+@container (max-width: 64px) { .sic-compact .rar-plate { font-size: 0; padding: 3px; } }
+
+@media (prefers-reduced-motion: no-preference) { .sic:not(.sic-compact) { transition: transform 120ms ease-out; } }
+
+/* Внутри чужих рамок (клетка пропуска, веер, лента, PLUS): рендер вещи лежит в потоке карточки, а не поверх неё. */
+.sic .sic-art .ica { position: relative; inset: auto; width: 100%; height: 100%; clip-path: none; background: transparent; }
+.sic .sic-art .ica img { max-width: 100%; max-height: 100%; }
+.pv-item { display: block; height: auto; padding: 0; background: none; clip-path: none; }
+.pv-show.is-small .pv-item { height: auto; }
+.ra-card .sic { position: absolute; inset: 0; }
+.rcs-it .sic, .cs2-drop-art .sic { position: absolute; inset: 0; }
+
+/* Эффекты (ауры, следы, убийства): частицы в статичный кадр не попадают — пиксельный значок крупно, около 60% карточки. */
+.sic-art > .px-icon, .sic-art > svg.px-icon { width: 60%; height: 60%; color: color-mix(in srgb, #fff 82%, var(--sic-tone)); }
+
+/* Эффект живым роликом: постер и видео по центру, cover; ролик ложится поверх постера. */
+.sic-art:has(.sic-fxclip) { padding: 0; }
+.sic-fxclip { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; }
+.sic-fxclip > img, .sic-fxclip > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.sic-art .sic-fxclip { width: 100%; height: 100%; }
+
+/* Сетка магазина: карточки одного размера везде, столько в ряд, сколько влезает при минимуме 170 px (на 1440 — 5). */
+:root .si-grid, :root .ssk-grid, :root .ssk-mine, :root .sd-list, :root .cv-grid, :root .sv-sets-list, :root .cs2-grid, :root .pv-show:not(.pvs-art *) .pv-cols, :root .pv-sb:not(.pv-sb-free) > .pv-sb-row { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) !important; }
+
+@media (max-width: 1099px) {
+  :root .si-grid, :root .ssk-grid, :root .ssk-mine, :root .sd-list, :root .cv-grid, :root .sv-sets-list, :root .cs2-grid, :root .pv-show:not(.pvs-art *) .pv-cols, :root .pv-sb:not(.pv-sb-free) > .pv-sb-row { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; }
+}
+
+/* Тиры: PLUS — яркий жёлтый, DIAMOND — яркий голубой; без серых подложек. */
+:root .pv { --a: #FFC531; --sole: #B8891A; background: color-mix(in srgb, var(--a) 16%, #101214); }
+:root .pv.is-diamond { --a: #3FC6FF; --sole: #1E8FC0; --tc: #04243a; }
+:root .pv-tile, :root .pv-bn, :root .pvs .pv-bn { background: color-mix(in srgb, var(--a) 26%, #101214); }
+:root .pv-main, :root .bs-choice .btn.bs-buy.pv-main, :root .pvs-seg button.is-on.is-plus { background: #FFC531; background-color: #FFC531; }
+:root .pv-main.is-diamond, :root .bs-choice .btn.bs-buy.pv-main.is-diamond, :root .pvs-seg button.is-on.is-diamond { background: #3FC6FF; background-color: #3FC6FF; }
+.sic:not(.sic-compact) .rar-plate { font-size: 11px; padding: 3px 9px 3px 7px; }
+.sic-art .sic-cape { width: auto; height: 86%; image-rendering: pixelated; display: block; filter: drop-shadow(0 3px 0 rgb(0 0 0 / .28)); }
+/* Ящики в общей сетке 5 в ряд: кнопки сжимаются, текст не вылезает. */
+:root .cs2-grid .btn { font-size: 13px; padding-inline: 8px; }
+:root .cs2-grid, :root .sv-sets-list { gap: 12px !important; }
+/* Набор в общей карточке: персонаж в наборе на всю картинку, скидка и таймер в углу. */
+.sic[data-kind="set"] .sic-art { padding: 0; }
+.sic[data-kind="set"] .sic-art > * { width: 100%; height: 100%; }
+.sic .sic-corner { position: absolute; z-index: 4; top: 13px; left: 13px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+/* Скидка слева, часы справа: одна строка над головой героя, а не столбик поверх лица. */
+.sic[data-kind="set"] .sic-corner { right: 13px; flex-direction: row; justify-content: space-between; gap: 4px; }
+.sic[data-kind="set"] .sic-corner > * { height: 24px; font-size: 13px; padding-inline: 6px; white-space: nowrap; }
+@container (max-width: 159px) { .sic[data-kind="set"] .sic-corner > .sv-clock > svg { display: none; } }
+.sic[data-kind="set"] .sic-corner > .sv-clock:first-child { margin-left: auto; }
+.sic .sv-was { font-size: 12px; font-weight: 700; color: var(--m-fg-faint); }
+.sic[data-kind="set"] .sic-art { position: relative; }
+.sic[data-kind="set"] .sic-art > * { position: absolute; inset: 0; }
+/* Пока снимок «игрок в наборе» не готов — скелетон фигуры, а не плитки вещей. */
+.sv-shot-skel { position: absolute; left: 50%; top: 50%; width: 34%; height: 78%; transform: translate(-50%, -50%); --px-n: 5px; clip-path: var(--px-5); }
+
+.sic:has(button.sic-pick:active), .sic[data-kind="set"]:has(.sic-pick:active) { transform: translateY(1px); }
+#shop-sets .sd { scroll-margin-top: var(--wd-under, 70px); }
+/* Пока снимок набора рисуется — силуэт по центру, а не серый брусок в углу карточки. */
+.sv-shot > .sv-shot-skel { inset: 50% auto auto 50%; }
+/* Превью с CDN ещё едет: пиксельная заглушка вместо пустой карточки. */
+.sic-art .ica[data-rv="wait"]::before { display: block; inset: 26%; background: rgb(255 255 255 / .1); --px-n: 5px; clip-path: var(--px-5); }
+
+/* ===== Карточка стоя: одни отступы на все витрины (владелец 23.12.2026) =====
+   От рамки 10 px со всех сторон (рамка 3 px, поэтому 13 от края). Картинка → 10 → имя → 8 → редкость → 12 → кнопка → 10 → рамка.
+   Высота считается от ширины карточки и двух строк имени и у всех одна: имя в одну строку — картинка выше на строку. */
+.sic-act { display: flex; }
+.sic-v { --sic-in: 13px; --sic-ctl: 34px; }
+.sic-v > .sic-pick { --rar: 28px; --foot: var(--sic-in); flex: none; box-sizing: border-box; height: calc(100cqw + 30px + var(--rar) + var(--foot)); }
+.sic-v.has-price > .sic-pick { --foot: calc(12px + var(--sic-ctl) + var(--sic-in)); }
+.sic-v.has-act > .sic-pick { --foot: 0px; }
+.sic-v.no-rar > .sic-pick { --rar: 0px; }
+.sic-v:not(.has-act):not(.has-price) > .sic-pick { padding-bottom: var(--sic-in); }
+.sic-v .sic-art { position: relative; flex: 1 1 0; min-height: 0; aspect-ratio: auto; box-sizing: border-box; padding: var(--sic-in) var(--sic-in) 0; }
+.sic-v:has(> .si-badge) .sic-art { padding-top: 39px; }
+.sic-v .sic-name { flex: none; margin: 10px var(--sic-in) 0; }
+.sic-v .sic-rar { flex: none; height: 20px; margin: 8px var(--sic-in) 0; padding: 0; }
+.sic-v .sic-rar > .rar-plate { box-sizing: border-box; height: 20px; padding-block: 0; }
+.sic-v .sic-price { flex: none; height: var(--sic-ctl); min-height: 0; margin: 12px var(--sic-in) var(--sic-in); padding: 0; font-size: 17px; }
+.sic-v > .sic-act { margin: 12px var(--sic-in) var(--sic-in); }
+:root:root:root .sic-v > .sic-act > .btn { flex: 1; min-width: 0; height: var(--sic-ctl); min-height: 0; padding: 0 6px 3px; gap: 6px; font-size: 15px; font-weight: 900; white-space: nowrap; }
+.sic-v > .sic-act > .btn > svg { flex: none; }
+@container (max-width: 159px) { .sic-v .sv-was { display: none; } }
+@container (max-width: 139px) { .sic-v .sic-rar > .rar-plate { padding-inline: 4px 5px; gap: 3px; font-size: 9px; letter-spacing: 0; } }
+
+/* Карточку видно, что можно нажать: приподнялась, вещь крупнее, рамка белая, поверх картинки — что сделает нажатие. */
+.sic-v .sic-art > .sic-try.sic-try { position: absolute; inset: auto auto 4px 50%; z-index: 3; width: auto; height: 30px; padding: 0 12px 3px; font-size: 14px; pointer-events: none; opacity: 0; transform: translate(-50%, 6px); }
+.sic-v.is-press:has(> .sic-pick:focus-visible) .sic-try.sic-try { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: no-preference) {
+  .sic-v .sic-art > * { transition: transform 140ms ease-out; }
+  .sic-v .sic-art > .sic-try.sic-try { transition: transform 140ms ease-out, opacity 90ms linear; }
+}
+@media (hover: hover) {
+  .sic-v.is-press:hover { transform: translateY(-4px); }
+  .sic-v.is-press:hover > .sic-ring { --px-f: #fff; }
+  .sic-v.is-press:hover .sic-art > :not(.sic-try) { transform: scale(1.08); }
+  .sic-v.is-press:hover .sic-try.sic-try { opacity: 1; transform: translate(-50%, 0); }
+}
+.sic-v.is-press:has(> .sic-pick:active) { transform: translateY(1px); }

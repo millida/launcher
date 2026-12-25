@@ -25,7 +25,7 @@ interface Art {
 const PERK_PX: Record<InvitePerk['kind'], string> = { badge: 'star', title: 'crown', frame: 'shield', icon: 'image' }
 
 /** Every reward of a step as a picture: PLUS days, the chest, the app icon, the badge. */
-function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>): Art[] {
+export function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>): Art[] {
   const out: Art[] = []
   if (tier.plusDays > 0)
     out.push({

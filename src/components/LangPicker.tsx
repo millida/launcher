@@ -215,6 +215,7 @@ export function LangPicker({
                       <span className="lang-pop-native" lang={l.code} dir={l.rtl ? 'rtl' : 'ltr'}>
                         {l.native}
                       </span>
+                      {selected ? <Icon id="i-check" className="icon lang-pop-ok" /> : null}
                     </li>
                   )
                 })}

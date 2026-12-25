@@ -545,8 +545,15 @@ fn v3_falls_back(failure: &ApiFailure, repeatable: bool) -> bool {
     refused_before_work || (repeatable && failure.status.is_none_or(|s| s >= 500))
 }
 
+/// Whether `/v3` took a Milli call to a service that has no Milli. It answers with its own older code, which
+/// does not know the fields the launcher sends: a 400, or a 404 without a code, and Milli never saw the call.
+/// Telemetry 17.12–24.12.2026: 401 players got no answer from Milli this way, while `/v2` answered everyone.
+fn milli_missed(failure: &ApiFailure, path: &str) -> bool {
+    path.starts_with("/catalog/milli/") && matches!((failure.status, &failure.code), (Some(400 | 404), None))
+}
+
 /// One call: to `/v3` with the ticket when one is given, and to `/v2` when there is none or `/v3` failed in a
-/// way `v3_falls_back` allows. The player never sees the `/v3` failure itself.
+/// way `v3_falls_back` allows or lost a Milli call. The player never sees the `/v3` failure itself.
 async fn exchange_routed(v2: &str, v3: Option<(&str, &str)>, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
     if let Some((base, ticket)) = v3 {
         let budget = v3_budget(call);
@@ -555,7 +562,7 @@ async fn exchange_routed(v2: &str, v3: Option<(&str, &str)>, call: &Call<'_>, to
             Err(_) => Err(ApiFailure::unanswered(no_answer_within(budget))),
         };
         match tried {
-            Err(failure) if v3_falls_back(&failure, repeatable(call.method, call.path)) => {
+            Err(failure) if v3_falls_back(&failure, repeatable(call.method, call.path)) || milli_missed(&failure, call.path) => {
                 if failure.code.as_deref() == Some(CAPTCHA_REFUSED_CODE) {
                     captcha_ticket_refused(ticket);
                 }
@@ -883,11 +890,52 @@ pub async fn mod_session_token(budget: std::time::Duration) -> ModToken {
         return ModToken::NoSession;
     }
     lift_refresh_cooldown_for_play();
+    let subject = millida_token().as_deref().and_then(token_subject);
     // Its own task: the budget must not cut a token refresh after the server rotated the pair.
     let call = tauri::async_runtime::spawn(millida_api_auth("/launcher/mod-session".into(), "POST".into(), None));
-    match tokio::time::timeout(budget, call).await {
+    let got = match tokio::time::timeout(budget, call).await {
         Ok(Ok(answer)) => mod_token_of(answer),
         _ => ModToken::Failed,
+    };
+    let mut kept = KEPT_MOD_TOKEN.lock().unwrap_or_else(|e| e.into_inner());
+    or_kept_token(got, subject, &mut kept, std::time::Instant::now())
+}
+
+fn token_subject(jwt: &str) -> Option<String> {
+    token_claims(jwt)?["sub"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// The mod's token of an earlier launch, in memory only. The service issues it for 12 hours, the mod reads it once at
+/// the start of the game, and a launch that did not get one shows none of the player's items until the next start
+/// (2 830 launches of 2 368 computers in three days, 23.12.2026).
+struct KeptModToken {
+    subject: String,
+    token: String,
+    issued: std::time::Instant,
+}
+
+static KEPT_MOD_TOKEN: std::sync::Mutex<Option<KeptModToken>> = std::sync::Mutex::new(None);
+
+/// At least half of the token's life is left for the game it is given to.
+const MOD_TOKEN_REUSE: Duration = Duration::from_secs(6 * 3600);
+
+/// A fresh token is remembered; when none came, the remembered one goes to the game, if it belongs to the same account.
+fn or_kept_token(got: ModToken, subject: Option<String>, kept: &mut Option<KeptModToken>, now: std::time::Instant) -> ModToken {
+    match got {
+        ModToken::Issued(token) => {
+            *kept = subject.map(|subject| KeptModToken { subject, token: token.clone(), issued: now });
+            ModToken::Issued(token)
+        }
+        ModToken::Failed => match kept {
+            Some(k) if Some(&k.subject) == subject.as_ref() && now.saturating_duration_since(k.issued) < MOD_TOKEN_REUSE => {
+                ModToken::Kept(k.token.clone())
+            }
+            _ => ModToken::Failed,
+        },
+        other => {
+            *kept = None;
+            other
+        }
     }
 }
 
@@ -895,6 +943,8 @@ pub async fn mod_session_token(budget: std::time::Duration) -> ModToken {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModToken {
     Issued(String),
+    /// The service did not answer, the token of an earlier launch is still good.
+    Kept(String),
     /// Nobody is signed in to Millida: nothing was lost.
     NoSession,
     Failed,
@@ -904,6 +954,7 @@ impl ModToken {
     pub fn code(&self) -> &'static str {
         match self {
             ModToken::Issued(_) => "issued",
+            ModToken::Kept(_) => "kept",
             ModToken::NoSession => "no_session",
             ModToken::Failed => "failed",
         }
@@ -911,7 +962,7 @@ impl ModToken {
 
     pub fn into_token(self) -> Option<String> {
         match self {
-            ModToken::Issued(token) => Some(token),
+            ModToken::Issued(token) | ModToken::Kept(token) => Some(token),
             _ => None,
         }
     }
@@ -1633,6 +1684,33 @@ mod tests {
     }
 
     #[test]
+    fn a_launch_without_an_answer_gets_the_token_of_an_earlier_one() {
+        use super::{or_kept_token, KeptModToken, ModToken, MOD_TOKEN_REUSE};
+        use std::time::Duration;
+        let now = std::time::Instant::now();
+        let me = || Some("me".to_string());
+        let keep = || Some(KeptModToken { subject: "me".into(), token: "old".into(), issued: now });
+        let cases = [
+            (ModToken::Failed, me(), Duration::ZERO, ModToken::Kept("old".into()), "the service is silent: the items stay in the game"),
+            (ModToken::Failed, me(), MOD_TOKEN_REUSE, ModToken::Failed, "a token about to run out would drop the items in the middle of the game"),
+            (ModToken::Failed, Some("other".to_string()), Duration::ZERO, ModToken::Failed, "another account must not wear these items"),
+            (ModToken::Failed, None, Duration::ZERO, ModToken::Failed, "an account nobody can name matches no one"),
+            (ModToken::Issued("new".into()), me(), Duration::ZERO, ModToken::Issued("new".into()), "a fresh one is always better"),
+            (ModToken::NoSession, me(), Duration::ZERO, ModToken::NoSession, "signed out is signed out"),
+        ];
+        for (got, subject, age, expected, why) in cases {
+            assert_eq!(or_kept_token(got, subject, &mut keep(), now + age), expected, "{why}");
+        }
+
+        let mut kept = None;
+        assert_eq!(or_kept_token(ModToken::Failed, me(), &mut kept, now), ModToken::Failed, "nothing to fall back on yet");
+        or_kept_token(ModToken::Issued("t".into()), me(), &mut kept, now);
+        assert_eq!(or_kept_token(ModToken::Failed, me(), &mut kept, now), ModToken::Kept("t".into()), "the first answer is what the next launch falls back on");
+        or_kept_token(ModToken::NoSession, me(), &mut kept, now);
+        assert_eq!(or_kept_token(ModToken::Failed, me(), &mut kept, now), ModToken::Failed, "a refusal forgets it");
+    }
+
+    #[test]
     fn only_reads_are_asked_twice() {
         // (method, path, repeatable, why this case is pinned)
         let cases: [(&str, &str, bool, &str); 9] = [
@@ -1914,6 +1992,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_milli_call_the_service_did_not_know_goes_to_v2() {
+        let failure = |status: Option<u16>, code: Option<&str>| super::ApiFailure { status, code: code.map(str::to_string), message: None, text: "x".into() };
+        // (failure, path, asked again on /v2, why this case is pinned)
+        let cases: [(super::ApiFailure, &str, bool, &str); 8] = [
+            (failure(Some(400), None), "/catalog/milli/messages?lang=ru", true, "a question with the build's facts refused by the older Milli"),
+            (failure(Some(404), None), "/catalog/milli/doctor", true, "the service without the agent has no doctor"),
+            (failure(Some(404), Some("not_found")), "/catalog/milli/messages", false, "Milli's own words: the conversation is gone"),
+            (failure(Some(400), Some("E274d9e6931")), "/catalog/milli/messages", false, "Milli refused in words, the service gave them a code: /v2 would say the same"),
+            (failure(Some(429), Some("milli_limit")), "/catalog/milli/messages", false, "the day's questions are used up on both addresses"),
+            (failure(Some(502), Some("milli_model")), "/catalog/milli/messages", false, "Milli saw the question, and a repeat could cost the player a second one"),
+            (failure(None, None), "/catalog/milli/messages", false, "no answer: Milli may still be thinking"),
+            (failure(Some(400), None), "/launcher/wardrobe", false, "any other refusal is an answer"),
+        ];
+        for (f, path, want, why) in cases {
+            assert_eq!(super::milli_missed(&f, path), want, "{:?} {path}: {why}", f.status);
+        }
+    }
+
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
 
     /// A local API: every request is recorded as (path, captcha header); `/v3/...` answers with `v3`,
@@ -1954,14 +2051,16 @@ mod tests {
     async fn the_flag_picks_v3_with_its_ticket_and_a_refusal_falls_back_to_v2() {
         const REFUSED: &str = r#"{"statusCode":403,"code":"CAPTCHA_REQUIRED","reason":"missing","message":"x"}"#;
         const BROKEN: &str = r#"{"statusCode":503,"message":"x"}"#;
+        const NO_MILLI: &str = r#"{"statusCode":400,"message":["property local should not exist"],"error":"Bad Request"}"#;
         // (v3 answer, flag on, method, path, answer from, requests seen, why this case is pinned)
         type Case = ((u16, &'static str), bool, &'static str, &'static str, &'static str, &'static [(&'static str, Option<&'static str>)], &'static str);
-        let cases: [Case; 5] = [
+        let cases: [Case; 6] = [
             ((200, r#"{"from":"v3"}"#), false, "GET", "/friends", "v2", &[("/v2/friends", None)], "flag off: only /v2, no ticket leaves the launcher"),
             ((200, r#"{"from":"v3"}"#), true, "GET", "/friends", "v3", &[("/v3/friends", Some("tk.1"))], "flag on: /v3 with the ticket in its header"),
             ((403, REFUSED), true, "GET", "/friends", "v2", &[("/v3/friends", Some("tk.1")), ("/v2/friends", None)], "/v3 wants a captcha: the same call goes to /v2"),
             ((403, REFUSED), true, "POST", "/launcher/heartbeat", "v2", &[("/v3/launcher/heartbeat", Some("tk.1")), ("/v2/launcher/heartbeat", None)], "the gate refused before the service, so a write goes to /v2 as well"),
             ((503, BROKEN), true, "GET", "/friends", "v2", &[("/v3/friends", Some("tk.1")), ("/v2/friends", None)], "/v3 is down: a read goes to /v2"),
+            ((400, NO_MILLI), true, "POST", "/catalog/milli/messages", "v2", &[("/v3/catalog/milli/messages", Some("tk.1")), ("/v2/catalog/milli/messages", None)], "/v3 asked a service without Milli: the question goes to /v2"),
         ];
         for (v3, routed, method, path, from, want, why) in cases {
             let (root, seen) = serve_routes(v3).await;
@@ -2269,7 +2368,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_lost_rotation_is_asked_again_inside_the_server_grace() {
-        let attempt = std::time::Duration::from_millis(400);
+        // Long enough for a busy machine to answer in: a slow answer would be asked for twice.
+        let attempt = std::time::Duration::from_secs(2);
         let ok = Ok(("fresh-access".to_string(), "fresh-refresh".to_string()));
         // (server replies per connection, expected result, requests sent, why this case is pinned)
         type Case<'a> = (Vec<Reply>, Result<(String, String), String>, usize, &'a str);

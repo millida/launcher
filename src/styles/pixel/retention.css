@@ -8,31 +8,6 @@
 /* ---------- Чипы над доком ---------- */
 /* Пустая строка над доком (.lobby-side-top) перекрывала чипы и съедала клик. */
 :root .lobby-who { z-index: 5; pointer-events: none; }
-.lobby-chips { pointer-events: auto; }
-.lobby-chips { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.lchip {
-  display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px 2px;
-  font: 700 15px/1 var(--m-font); color: var(--m-fg); white-space: nowrap; cursor: pointer;
-  background-color: rgba(4, 20, 10, 0.72);
-  --px-n: 5px; clip-path: var(--px-5);
-  --px-ol: rgba(0, 0, 0, 0.45); --px-ol-w: 2px;
-  --px-ft: rgba(255, 255, 255, 0.1); --px-ft-w: 2px; --px-fb: rgba(0, 0, 0, 0.35); --px-fb-w: 3px;
-  transition: background-color var(--m-t-fast), transform 90ms var(--m-ease-smooth);
-}
-.lchip b { font-weight: 900; font-size: 17px; }
-.lchip svg { width: 18px; height: 18px; flex: none; }
-.lchip-streak svg { color: var(--m-warning); }
-/* Сегодня день ещё не засчитан: огонь погашен, пока окно не открыто 10 с. */
-.lchip-streak.pending svg { filter: grayscale(1); opacity: 0.55; }
-.lchip-streak.pending b { color: var(--m-fg-muted); }
-.lchip-top { color: var(--m-fg-muted); }
-.lchip-top b { color: var(--m-fg); }
-.lchip-top svg { color: var(--m-rarity-legendary); }
-.lchip-shield { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; color: var(--m-info); }
-.lchip-shield i { font: 900 12px/1 var(--m-font); font-style: normal; }
-.lchip-skel { width: 104px; cursor: default; }
-@media (hover: hover) and (pointer: fine) { .lchip:hover { background-color: rgba(8, 34, 18, 0.88); } }
-.lchip:active { transform: translateY(1px); }
 
 /* ---------- «Играть»: колонка кнопки и строки сундука ---------- */
 :root .lobby-row .play-col { flex: 0 0 290px; width: 290px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -41,50 +16,18 @@
 
 /* Наиграно по всем сборкам: ступень, часы и путь до следующей. */
 .lobby-row #playBtn:not(.loading):not(.running) #playLbl { gap: 7px; }
-:root .lobby-row #playBtn .play-hours {
-  display: inline-flex; align-items: center; gap: 7px;
-  font: 800 19px/1 var(--m-font); letter-spacing: 0; color: rgba(6, 32, 14, 0.85);
-}
-:root .lobby-row #playBtn .play-hours b { font-weight: 900; }
-.play-tier {
-  display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 7px 1px 5px;
-  font: 900 14px/1 var(--m-font); color: #fff4c2; background: rgba(6, 32, 14, 0.78);
-  --px-n: 4px; clip-path: var(--px-4);
-}
-:root .lobby-row #playBtn .play-tier svg { width: 16px; height: 16px; color: var(--m-rarity-legendary); }
-.play-hours-bar { display: inline-block; width: 46px; height: 6px; background: rgba(6, 32, 14, 0.3); }
-.play-hours-bar > span { display: block; height: 100%; background: rgba(6, 32, 14, 0.8); }
 
 /* Строка сундука под кнопкой. */
-.play-chest {
-  display: flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 10px 2px;
-  font: 700 14px/1 var(--m-font); color: var(--m-fg-muted); white-space: nowrap;
-  background-color: rgba(0, 0, 0, 0.32);
-  --px-n: 5px; clip-path: var(--px-5);
-}
-.play-chest b { font-weight: 900; color: var(--m-fg); font-variant-numeric: tabular-nums; }
-.play-chest svg { width: 18px; height: 18px; flex: none; }
-.play-chest.go {
-  width: 100%; cursor: pointer; color: #2b1a00; font-weight: 900; font-size: 15px;
-  background-color: var(--m-rarity-legendary);
-  --px-ft: rgba(255, 255, 255, 0.45); --px-ft-w: 2px; --px-fb: rgba(0, 0, 0, 0.28); --px-fb-w: 3px;
-  transition: background-color var(--m-t-fast), transform 90ms var(--m-ease-smooth);
-  animation: play-chest-hop 1.6s var(--m-ease-smooth) infinite;
-}
-@media (hover: hover) and (pointer: fine) { .play-chest.go:hover { background-color: hsl(42 92% 64%); } }
-.play-chest.go:active { transform: translateY(2px); }
+
 @keyframes play-chest-hop { 50% { transform: translateY(-2px); } }
-.play-chest.promise { color: var(--m-fg); background-color: rgba(0, 0, 0, 0.42); }
-.play-chest.promise svg { color: var(--m-rarity-legendary); }
-.play-chest-skel { display: block; width: 70%; height: 12px; }
 
 /* Первый день: плашка режима — «Начни отсюда», кнопка ещё громче. */
-.lobby-side.day0 .lobby-mode-lab { color: var(--m-rarity-legendary); }
+
 .lobby-side.day0 #playBtn { animation: play-day0 2.4s var(--m-ease-smooth) infinite; }
 @keyframes play-day0 { 0%, 80%, 100% { filter: none; } 40% { filter: brightness(1.12); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .play-chest.go, .lobby-side.day0 #playBtn { animation: none; }
+   .lobby-side.day0 #playBtn { animation: none; }
 }
 
 /* ---------- Экран «Топ»: доски (редизайн 06.10.2026) ---------- */
@@ -137,7 +80,7 @@
 .top-skel-line { display: block; width: 40%; height: 14px; }
 
 /* 3D-пьедестал: сцена на всю ширину, таблички над головами. */
-.tb-scene { position: relative; height: clamp(240px, calc(100vh - 460px), 470px); margin: 4px 0 14px; overflow: hidden; }
+.tb-scene { position: relative; height: clamp(300px, calc(100vh - 380px), 470px); margin: 4px 0 14px; overflow: hidden; }
 .tb-scene.skel { display: block; }
 .tb-scene-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 240ms var(--m-ease-smooth); }
 .tb-scene.ready .tb-scene-canvas { opacity: 1; }
@@ -155,6 +98,8 @@
 .tb-tag.p3 .tb-tag-place { color: hsl(25 70% 64%); }
 .tb-tag-val { display: inline-flex; align-items: center; gap: 4px; font: 800 13px/1 var(--m-font); color: rgba(255, 255, 255, 0.82); }
 .tb-tag-val svg { width: 13px; height: 13px; }
+/* Низкое окно: фигуры мельче, подписи — тоже, иначе они налезают друг на друга. */
+@media (max-height: 759px) { .tb-tag { padding: 4px 6px; gap: 2px; } .tb-tag b { font-size: 12px; } .tb-tag-val { font-size: 11px; } .tb-tag-place { font-size: 10px; } }
 
 .tb-more {
   position: relative; z-index: 2; align-self: center; display: inline-flex; align-items: center; gap: 8px;
@@ -164,7 +109,7 @@
   transition: opacity 200ms steps(4, end), background-color var(--m-t-fast);
 }
 .tb-scene + .tb-more { margin-top: -46px; }
-.tb-more svg { width: 16px; height: 16px; animation: tb-more-nudge 1.4s steps(2, end) infinite; }
+.tb-more svg { width: 16px; height: 16px; animation: tb-more-nudge 1.4s steps(2, end) 6; }
 @media (hover: hover) and (pointer: fine) { .tb-more:hover { background-color: var(--m-inset); } }
 .tb-more.away { opacity: 0; pointer-events: none; }
 .tb-rest-anchor { height: 0; scroll-margin-top: 12px; }
@@ -210,22 +155,17 @@
 .chat-prof-txt b .fire svg { width: 18px; height: 18px; }
 
 /* Своя серия в лобби: сегодня засчитан — огонь крупнее и горит. */
-.lchip-streak.lit { gap: 6px; padding-left: 10px; }
-.lchip-streak.lit svg { width: 26px; height: 26px; transform-origin: 50% 90%; animation: fire-lit 1.2s var(--m-ease-smooth) infinite; }
-.lchip-streak.lit b { font-size: 19px; color: #ffd27a; }
+
 @keyframes fire-lit {
   0%, 100% { transform: scale(1, 1); }
   33% { transform: scale(1.08, 1.14) translateY(-1px); }
   66% { transform: scale(0.96, 1.04); }
 }
-@media (prefers-reduced-motion: reduce) { .lchip-streak.lit svg { animation: none; } }
 
 /* ---------- Темы досок: огоньки — тёплая, часы — прохладная (06.10.2026) ---------- */
 #s-top.theme-fire { --tb-c: #ff7a2f; --tb-c2: #ffd23f; --tb-glow: rgba(255, 96, 32, 0.22); --tb-soft: rgba(255, 110, 40, 0.1); }
 #s-top.theme-time { --tb-c: #3fd0c9; --tb-c2: #7cc7ff; --tb-glow: rgba(56, 196, 220, 0.18); --tb-soft: rgba(60, 200, 220, 0.08); }
 .tb-head-line { display: flex; align-items: center; gap: 12px; }
-.tb-theme-ic { display: grid; place-items: center; width: 48px; height: 48px; background-color: var(--tb-soft); --px-n: 5px; clip-path: var(--px-5); }
-.tb-theme-ic svg { width: 36px; height: 36px; }
 /* Свет только в сцене: мягкое свечение темы за пьедесталом. */
 #s-top .tb-scene { background: radial-gradient(ellipse 60% 70% at 50% 72%, var(--tb-glow), transparent 70%); }
 #s-top .tb-boards .seg.on { color: var(--tb-c); }
@@ -239,12 +179,13 @@
 #s-top .tb-kinds .seg { height: 40px; padding: 0 16px; font-size: 15px; gap: 8px; }
 #s-top .tb-kinds .seg svg { width: 18px; height: 18px; }
 #s-top { position: relative; }
-#s-top .tb-mine { position: absolute; right: 0; top: 64px; display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; background: color-mix(in srgb, var(--tb-c) 16%, var(--m-surface)); --px-n: 5px; clip-path: var(--px-5); }
+#s-top .tb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+#s-top .tb-bar > :is(.tb-boards, .v8-tabs) { margin: 0; }
+#s-top .tb-mine { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; background: color-mix(in srgb, var(--tb-c) 16%, var(--m-surface)); --px-n: 5px; clip-path: var(--px-5); }
 #s-top .tb-mine:hover { background: color-mix(in srgb, var(--tb-c) 24%, var(--m-surface)); }
 .tb-mine-cap { font: 800 12px/1 var(--m-font); color: var(--m-fg-subtle); text-transform: uppercase; letter-spacing: .05em; }
 .tb-mine-rank { font: 900 20px/1 var(--m-font); color: var(--tb-c); }
 #s-top .tb-shield-line { margin: 4px 0 6px; font: 700 13px/1 var(--m-font); color: var(--m-fg-subtle); }
-
 
 /* Часы и огоньки — второстепенные вкладки. */
 #s-top .tb-kinds .seg.minor { height: 32px; padding: 0 10px; font-size: 13px; gap: 6px; color: var(--m-fg-subtle); align-self: center; }

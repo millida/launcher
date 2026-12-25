@@ -1,5 +1,7 @@
 // Friends and private chats: all requests to the Millida API (/friends, /friends/chat/*), the core adds the token. Messages are stored on the server.
+import { quietRetry } from '../lib/quietRetry'
 import { create } from 'zustand'
+import { openPlayerProfile } from './profileView'
 import { api, hasMillidaAccount } from '../lib/api'
 import { coalesce } from '../lib/coalesce'
 import { offPlatformReason } from '../lib/offPlatform'
@@ -218,10 +220,13 @@ async function restoreCopy(owner: string): Promise<void> {
   })
 }
 
+const retry = quietRetry(() => void loadFriends())
+
 const fetchFriends = coalesce(async () => {
   const set = useFriends.setState
   const owner = hasMillidaAccount() ? getMillidaAccount()?.id || '' : ''
   if (owner !== listOwner) {
+    retry.stop()
     listOwner = owner
     set({ friends: [], reqIn: [], reqOut: [], failed: false })
   }
@@ -231,11 +236,12 @@ const fetchFriends = coalesce(async () => {
     if (listOwner !== owner) return
     const fresh: FriendsCopy = { friends: f.friends || [], reqIn: req.incoming || [], reqOut: req.outgoing || [] }
     set({ ...fresh, failed: false })
+    retry.stop()
     void idbSet(copyKey(owner), fresh)
     warmHeads((f.friends || []).filter((x: Friend) => !x.avatarUrl).map((x: Friend) => x.nickname))
   } catch (e) {
-    trackFailure('friends', e, { step: 'load' })
     if (listOwner !== owner) return
+    if (!retry.fail(e)) trackFailure('friends', e, { step: 'load' })
     set({ failed: true })
     await restoreCopy(owner)
   }
@@ -580,47 +586,9 @@ export function applyTypingPush(t: TypingPush) {
   }, typingHoldMs(t.until, Date.now()))
 }
 
+/** Профиль друга — отдельный экран поверх (components/profile), а не шапка переписки. */
 export async function openFriendProfile(uid: string, nick: string) {
-  await openChat(uid, nick, true)
-  const known = useFriends.getState().friends.find((f) => f.userId === uid)
-  const resolved = nick || known?.nickname || ''
-  useFriends.getState().set({
-    chatHeader: {
-      nick: resolved,
-      text: known?.text || '',
-      online: known?.online,
-      playing: known?.playing,
-      serverIp: known?.serverIp || null,
-      serverName: known?.serverName || null,
-      build: known?.build || null,
-      stats: null,
-    },
-    chatMsgs: [],
-    chatEmpty: false,
-  })
-  let p: (Partial<FriendProfile> & { text?: string; nickname?: string }) | null = null
-  try {
-    p = await api('/friends/profile/' + encodeURIComponent(uid))
-  } catch {}
-  const s = useFriends.getState()
-  if (s.chatWith !== uid) return
-  if (p) {
-    s.set({
-      chatHeader: {
-        nick: resolved || p.nickname || '',
-        text: p.text || '',
-        online: p.online,
-        playing: p.playing,
-        serverIp: p.serverIp || null,
-        serverName: p.serverName || null,
-        build: p.build || null,
-        stats: p.stats || null,
-        place: p.place === 'game' || p.place === 'launcher' || p.place === 'web' ? p.place : null,
-        friendsSince: typeof p.friendsSince === 'number' && p.friendsSince > 0 ? p.friendsSince : null,
-      },
-    })
-  }
-  await renderChat(true)
+  openPlayerProfile(uid, nick)
 }
 
 export function appendChatMessage(m: ChatMessage) {

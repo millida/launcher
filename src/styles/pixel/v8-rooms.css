@@ -1,0 +1,163 @@
+/*
+ * Кит v8 в «Комнатах» и в звонке (16.12.2026): образец — «Библиотека» и чат (v8-chat.css).
+ * Строки — как .v8-row: плоская подложка со срезом 10px; выбранная — мягкий акцент; фокус — слой-кольцо по ступенькам.
+ * Бейджи — как .v8-badge. Рамки и тени снимаются: звонок рисует состояние кольцом ::after, а не border.
+ */
+
+/* подложка строки на окне: чуть светлее окна, чтобы строки читались */
+:root:root { --m-row: color-mix(in srgb, #fff 6%, var(--m-surface-2, #1a1b1c)); }
+
+/* ---------- окно «Комнаты»: список держит высоту сам ---------- */
+:root:root .rooms-browser { flex: none; height: min(620px, calc(100vh - 230px)); }
+:root:root .rooms-table { background: none; clip-path: none; }
+:root:root .rooms-tbody.rt-list { gap: 8px; padding: 0 2px 2px; background-color: transparent; }
+:root:root .rooms-tbody > .vrow, :root:root .rooms-tbody > .rooms-skel { margin: 0; }
+
+/* строка комнаты */
+:root:root .vrow {
+  position: relative; align-items: center; min-height: 64px; padding: 8px 12px; border: 0;
+  background-color: var(--m-row); clip-path: var(--px-10); --px-n: 10px;
+}
+:root:root .vrow::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; clip-path: var(--px-ring-10); background-color: transparent; }
+:root:root .vrow:focus-visible::after { background-color: #fff; }
+:root:root .vrow:hover:not(.sel) { background-color: color-mix(in srgb, #fff 10%, var(--m-surface-2, #1a1b1c)); }
+:root:root .vrow.sel { background-color: var(--m-accent-soft); }
+:root:root .vrow-icon { width: 44px; height: 44px; clip-path: var(--px-5); --px-n: 5px; }
+:root:root .vrow-icon.ph svg { width: 22px; height: 22px; }
+:root:root .vrow-icon.ph.is-mode img { width: 32px; height: 32px; }
+:root:root .vrow-main { gap: 2px; }
+:root:root .vrow-main b { font: 750 15px/1.2 var(--m-font); }
+:root:root .vrow-main > i { min-height: 16px; font: 500 12.5px/1.25 var(--m-font); color: var(--m-fg-muted); }
+:root:root .vrow-side { flex-direction: row; align-items: center; gap: 8px; }
+/* онлайн — как бейдж кита: тёмная плашка, белое число */
+:root:root .vrow-online { height: 22px; padding: 0 8px; gap: 6px; font: 800 12px/1 var(--m-font); color: #fff; background-color: #07140a; clip-path: var(--px-5); }
+:root:root .vrow-online.full { color: #ff8a8f; }
+:root:root .rooms-hold { height: 22px; padding: 0 7px; margin: 0; color: #06200e; background-color: var(--m-warning); clip-path: var(--px-5); }
+:root:root .rooms-skel { height: 64px; background-color: var(--m-surface); clip-path: var(--px-10); --px-n: 10px; }
+
+/* шапка и фильтры */
+:root:root .rooms-big { height: 44px; font-size: 15px; }
+:root:root .rooms-bar .rooms-refresh { width: 44px; height: 44px; }
+:root:root .rooms-search { background-color: var(--m-inset); }
+:root:root .rooms-code { background-color: var(--m-inset); }
+
+/* пусто — как EmptyState кита */
+:root:root .rooms-empty { gap: 12px; }
+:root:root .rooms-empty > b { font: 750 18px/1.2 var(--m-font); }
+:root:root .rooms-empty .v8-empty-ic { margin-bottom: 2px; }
+:root:root .rooms-empty .btn { height: 40px; font-size: 14px; }
+
+/* плашки: очередь, подсказка, свои серверы, игроки, окно поверх списка */
+:root:root .rooms-strip { background-color: var(--m-row); clip-path: var(--px-10); --px-n: 10px; }
+:root:root .rooms-strip.nudge { background-color: var(--m-accent-soft); }
+:root:root .rooms-mine, :root:root .rooms-upsell { clip-path: var(--px-10); --px-n: 10px; }
+:root:root .rooms-mine { background-color: var(--m-row); }
+:root:root .rooms-upsell { background-color: var(--m-accent-soft); }
+:root:root .rooms-upsell-text b { font: 750 18px/1.2 var(--m-font); }
+:root:root .rooms-upsell-text span { font: 500 13px/1.3 var(--m-font); }
+:root:root .rooms-ico { background-color: var(--m-inset); clip-path: var(--px-5); }
+:root:root .rooms-sheet { background-color: var(--m-surface-2); }
+:root:root .rooms-sheet-h { font: 750 20px/1.2 var(--m-font); }
+:root:root .rooms-sheet-facts span { height: 22px; display: inline-flex; align-items: center; padding: 0 8px; font: 800 12px/1 var(--m-font); color: #fff; background-color: #07140a; clip-path: var(--px-5); }
+:root:root .rooms-warn { clip-path: var(--px-10); --px-n: 10px; }
+:root:root .rc-form input { background-color: var(--m-inset); }
+:root:root .rmw-meta select { border: 0; box-shadow: none; background-color: var(--m-inset); clip-path: var(--px-5); --px-n: 5px; }
+:root:root .rooms-chip, :root:root .rooms-tag { background-color: #07140a; color: #fff; clip-path: var(--px-5); }
+:root:root .rooms-tag { color: #06200e; background-color: var(--m-warning); }
+
+/* «Создать комнату»: вкладки и срок — чипы кита (.seg.on — плотный акцент) */
+:root:root .rmw-find .segs, :root:root .rmw .segs { gap: 8px; }
+:root:root .rmw-card { background-color: var(--m-row); }
+:root:root .rmw-card:hover:not(.on) { background-color: var(--m-surface-2); }
+:root:root .rmw-card.on { background-color: var(--m-accent-soft); }
+:root:root .rmw-card-kind { height: 22px; display: inline-flex; align-items: center; padding: 0 8px; font: 800 12px/1 var(--m-font); background-color: #07140a; clip-path: var(--px-5); }
+:root:root .rmw-card-text b { font: 750 15px/1.2 var(--m-font); }
+:root:root .rmw-card-text i { font: 500 12.5px/1.25 var(--m-font); }
+
+/* ---------- звонок: входящий, док, участники, карточка в переписке ---------- */
+:root:root :is(.call-ring-card, .call-dock) { border: 0; box-shadow: none; background-color: var(--m-surface-2); --px-n: 10px; --px-fw: 3px; --px-f: rgba(255, 255, 255, .16); }
+/* кольцо состояния по ступенькам: обычное, говорю я (акцент), говорит собеседник (синий), тащу (белое) */
+:root:root .call-dock::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; clip-path: var(--px-ring-10); background-color: var(--px-f); }
+:root:root .call-dock.talking { --px-f: var(--m-accent); }
+:root:root .call-dock.peer-talking { --px-f: var(--m-info); }
+:root:root .call-dock.dragging { --px-f: #fff; box-shadow: none; }
+/* пульс входящего — кольцом, а не тенью: тень срезается clip-path */
+:root:root .call-ring-card::before { inset: 0; border-radius: 0; box-shadow: none; clip-path: var(--px-ring-10); background-color: var(--m-accent); opacity: 0; animation: call-ring-pulse 1.8s ease-out infinite; }
+@keyframes call-ring-pulse { 0% { opacity: .9; } 70%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :root:root .call-ring-card::before { animation: none; opacity: .5; } }
+:root:root .call-ring-card img, :root:root .call-dock-who img, :root:root .call-part img, :root:root .room-member img, :root:root .room-pick-row img { border-radius: 0; clip-path: var(--px-4); }
+:root:root .call-ring-body b, :root:root .call-dock-name b { font-weight: 750; }
+:root:root :is(.call-graph, .call-screen-mini, .call-cam, .call-screen-stage) { border-radius: 0; clip-path: var(--px-5); --px-n: 5px; }
+:root:root :is(.call-screen-max, .call-screen-x) { border: 0; border-radius: 0; background-color: #07140a; clip-path: var(--px-5); --px-n: 5px; }
+:root:root :is(.call-screen-max, .call-screen-x):hover { color: #06200e; background-color: var(--m-accent); }
+:root:root .call-dock-resize::after { border-bottom-right-radius: 0; }
+:root:root .msg-call { border-radius: 0; clip-path: var(--px-10); --px-n: 10px; }
+:root:root .msg-call-body b { font-weight: 750; }
+:root:root .call-vol { font: 500 12px/1 var(--m-font); }
+
+/* участники разговора: говорящий — плотный акцент, без рамки и пилюль */
+:root:root .call-part { border: 0; border-radius: 0; background-color: var(--m-surface); clip-path: var(--px-5); --px-n: 5px; }
+:root:root .call-part.talking { box-shadow: none; background-color: var(--m-accent-soft); color: var(--m-accent); }
+:root:root .call-part.lost { border-style: none; opacity: .55; }
+
+/* значок комнаты, состав, выбор в окне группы */
+:root:root .room-ava { border: 0; border-radius: 0; background-color: var(--m-accent-soft); clip-path: var(--px-5); --px-n: 5px; }
+:root:root .room-modal { border: 0; box-shadow: none; background-color: var(--m-surface-2); }
+:root:root .room-modal-back { background: rgba(5, 11, 7, .82); }
+:root:root .room-member, :root:root .room-pick-row { border-radius: 0; clip-path: var(--px-5); --px-n: 5px; background-color: transparent; }
+:root:root .room-member:hover, :root:root .room-pick-row:hover { background-color: var(--m-surface); }
+:root:root .room-pick-row.on { background-color: var(--m-accent-soft); }
+:root:root .room-tag { border-radius: 0; height: 20px; display: inline-flex; align-items: center; padding: 0 7px; color: #fff; background-color: #07140a; clip-path: var(--px-4); }
+:root:root .room-tag.own { color: #06200e; background-color: var(--m-accent); }
+:root:root .room-call-n { border-radius: 0; background-color: var(--m-accent); clip-path: var(--px-4); }
+
+/* мастер: лента обложек получает высоту окна, а не сжимается до одной строки */
+:root:root .rmw.fill { height: min(640px, calc(100vh - 230px)); }
+
+/* ---------- «Комнаты»: плитки кита, два входа сверху, чипы режима, полоса выбранной ---------- */
+.rr-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.rr-acts .rr-act { min-height: 0; padding: 16px 20px; display: grid; grid-template-columns: 48px 1fr auto; grid-template-areas: "ic h btn" "ic p btn"; column-gap: 14px; row-gap: 2px; align-items: center; }
+.rr-acts .rr-act .fh-ic { grid-area: ic; }
+.rr-acts .rr-act h2 { grid-area: h; font-size: 20px; align-self: end; }
+.rr-acts .rr-act p { grid-area: p; align-self: start; }
+.rr-acts .rr-act .fh-act { grid-area: btn; margin: 0; }
+:root:root .rr-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+:root:root .rr-filters .rooms-search { flex: 1 1 160px; min-width: 140px; }
+:root:root .rr-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 4px 2px; scrollbar-width: thin; }
+:root:root .rr-scroll .v8-grid { --tile: 148px; }
+:root:root .rr-art { position: absolute; inset: 0; display: grid; place-items: center; background-size: cover; image-rendering: pixelated; }
+:root:root .rr-art img { width: 56%; height: 56%; image-rendering: pixelated; }
+:root:root .rr-art svg { width: 40%; height: 40%; color: var(--m-fg-muted); }
+:root:root .rr-bar { display: flex; align-items: center; gap: 8px; padding-top: 12px; }
+:root:root .rr-bar-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+:root:root .rr-bar-who b { font: 750 16px/1.2 var(--m-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root:root .rr-bar-who i { font: 500 12.5px/1.25 var(--m-font); font-style: normal; color: var(--m-fg-muted); }
+@media (max-width: 760px) { .rr-acts { grid-template-columns: 1fr; } }
+
+/* мастер: шаги 1·2·3 и строка «Дальше: …» */
+:root:root .rmw-top { display: flex; align-items: center; gap: 16px; }
+:root:root .rmw-top .v8-wiz-h { font-size: 20px; }
+:root:root .rmw-nav .v8-wiz-next { margin-inline-end: auto; margin-inline-start: 8px; }
+
+/* экран комнаты: плитки игроков, голос, действия */
+:root:root .rr-filters .v8-tabs .seg svg { display: none; }
+:root:root .rr-filters .rooms-search { flex: 1 1 90px; min-width: 90px; }
+:root:root .rr-filters .v8-tabs { flex: none; }
+
+/* Владелец 18.12 02:06: иконки комнат сплющены — квадрат и object-fit, поиск как в сборках. */
+:root:root .rr-scroll .ph-card-art { display: grid; place-items: center; }
+:root:root .rr-scroll .ph-card-art > img { width: 64%; height: auto; max-height: 78%; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; }
+:root:root .rr-art img { width: auto; height: 56%; aspect-ratio: 1; object-fit: contain; }
+:root:root .rr-filters { gap: 10px; margin-bottom: 16px; }
+:root:root .rr-filters .input.rooms-search { height: 40px; gap: 10px; padding-inline: 14px; background-color: var(--m-surface-2); --px-ol: color-mix(in srgb, var(--m-fg) 14%, transparent); --px-ol-w: 2px; }
+:root:root .rr-filters .input.rooms-search svg { width: 18px; height: 18px; color: var(--m-fg-subtle); }
+:root:root .rr-filters .input.rooms-search:focus-within { --px-ol: var(--m-accent); }
+:root:root .rr-filters .input.rooms-search:focus-within svg { color: var(--m-accent); }
+
+/* Иконки комнат (владелец 18.12 02:43): крупно, чётко, на плашке цвета режима, без повторов в списке. ?ri=a|b */
+:root:root .rr-scroll .rr-art { display: grid; place-items: center; background-image: none !important; }
+:root:root .rr-art-a .rr-plate { display: grid; place-items: center; width: 84px; height: 84px; background: rgb(0 0 0 / .28); clip-path: var(--px-10); }
+:root:root .rr-art-a .rr-plate img { width: 64px; height: 64px; object-fit: contain; image-rendering: pixelated; aspect-ratio: 1; }
+:root:root .rr-art-b { position: relative; }
+:root:root .rr-art-b .rr-own { width: 72px; height: 72px; object-fit: contain; image-rendering: pixelated; clip-path: var(--px-5); }
+:root:root .rr-art-b .rr-mode { position: absolute; right: 10px; bottom: 8px; width: 32px; height: 32px; padding: 3px; background: rgb(0 0 0 / .45); clip-path: var(--px-5); image-rendering: pixelated; object-fit: contain; }

@@ -4,6 +4,8 @@ import type { Rarity } from '../../lib/rubies'
 import { RARITY_NAME_SHORT, RARITY_SHORT, RARITY_TONE, normRarity } from './rarity'
 import '../../styles/pixel/rarity.css'
 import '../../styles/pixel/chest.css'
+import '../../styles/pixel/rarity-glyph.css'
+import { RarityGlyph } from './RarityGlyph'
 import { useT } from '../../i18n'
 
 /*
@@ -14,6 +16,8 @@ import { useT } from '../../i18n'
 /** Слой эффекта редкости: кладётся прямым потомком корня с data-rar (rarityProps). */
 export function RarityFx() {
   return (
+    <>
+    <i className="rar-flow" aria-hidden="true"><i className="rl-layer" /></i>
     <i className="rar-fx" aria-hidden="true">
       <i className="rar-bar" />
       <i className="rar-rv l" />
@@ -23,6 +27,7 @@ export function RarityFx() {
       <i className="rar-sp s3" />
       <i className="rar-gl" />
     </i>
+    </>
   )
 }
 
@@ -32,6 +37,7 @@ export function RarityPlate({ rarity, small }: { rarity?: string | null; small?:
   if (!r) return null
   return (
     <span className={'rar-plate' + (small ? ' sm' : '')} data-rar={r} style={{ ['--rar' as string]: RARITY_TONE[r] } as CSSProperties}>
+      <RarityGlyph rarity={r} size={16} />
       {RARITY_SHORT[r]}
     </span>
   )

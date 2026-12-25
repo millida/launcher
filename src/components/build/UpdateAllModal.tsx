@@ -1,9 +1,7 @@
-import { ModalX } from '../ModalX'
-import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Overlay } from '../v8/Overlay'
+import { useState } from 'react'
 import type { UpdateInfo } from '../../ipc/commands'
 import { renderMarkdown } from '../../lib/markdown'
-import { backdropClose } from '../../lib/dismiss'
 import { Icon } from '../Icon'
 import { useT } from '../../i18n'
 import '../../styles/pixel/build-extras.css'
@@ -24,18 +22,8 @@ export function UpdateAllModal({
   const t = useT()
   const [open, setOpen] = useState<string | null>(updates.length === 1 ? updates[0]!.file_name : null)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  return createPortal(
-    <div className="modal-bg open vis" style={{ zIndex: 970 }} {...backdropClose(onClose)}>
-      <div className="modal mw-md bx-upd">
-        <ModalX onClick={onClose} />
+  return (
+    <Overlay center size={560} z={970} backdrop onClose={onClose}>
         <h3>{t('Что изменится · {n}', { n: updates.length })}</h3>
         <div className="bx-upd-list">
           {updates.map((u) => {
@@ -64,8 +52,6 @@ export function UpdateAllModal({
             <Icon id="i-arrow-up" /> {t('Обновить всё')}
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Overlay>
   )
 }
