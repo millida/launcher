@@ -32,7 +32,8 @@ import { duoPair, showPartner } from '../../lib/duoPreview'
 import { emoteSequence } from '../../lib/emoteSequence'
 import { readAnimations } from '../../lib/cosmeticAnimation'
 import { emoteShowMs, showPicker, skinMaskEmote, wornEmoteLoops } from '../../lib/lobbyShow'
-import { lookStages } from '../../lib/lobbyLook'
+import { lookAfterFailedRead, lookStages } from '../../lib/lobbyLook'
+import { onRealtimeLiveChange } from '../../lib/realtime'
 import { defaultVariant } from '../../lib/cosmeticVariants'
 import { Nametag, nametagSpot } from '../character/Nametag'
 import { noteContextCreated, noteContextLost } from '../../lib/gpuLite'
@@ -78,6 +79,7 @@ interface Look {
   provisional?: boolean
   /** Каталог или надетые вещи не ответили: пустой список тут значит «не знаем», а не «ничего не надето». */
   outfitFailed?: boolean
+  skinFailed?: boolean
 }
 
 /**
@@ -443,10 +445,26 @@ export function LobbyCharacter({
   // Образ перечитываем при каждом заходе на главную и сразу, как он сменился в гардеробе, — и у
   // отложенной сцены (LobbyKeeper): к возврату в лобби новые вещи уже надеты (04.11.2026).
   const readVer = useRef(-1)
+  const readMissed = useRef(false)
+  const [netBack, setNetBack] = useState(0)
+  useEffect(() => {
+    const retry = () => {
+      if (readMissed.current) setNetBack((n) => n + 1)
+    }
+    window.addEventListener('online', retry)
+    const offLive = onRealtimeLiveChange((live) => {
+      if (live) retry()
+    })
+    return () => {
+      window.removeEventListener('online', retry)
+      offLive()
+    }
+  }, [])
   useEffect(() => {
     if (!on && readVer.current === lookVer) return
     let alive = true
     const read = () => {
+      readMissed.current = false
       const { first, full } = takeLook(nick, signedIn)
       void first.then((l) => alive && setLook((cur) => cur ?? { ...l, provisional: true }))
       void full.then((l) => {
@@ -454,10 +472,10 @@ export function LobbyCharacter({
         // Сеть не ответила: фигура остаётся как есть, кэш вещей и снимок не трогаем, образ прочтётся при следующем заходе.
         // Вещи не пришли, а скин и плащ — свежие: первый кадр из кэша получает их, вещи остаются прежними.
         // Раньше кадр из кэша оставался целиком, и в лобби висел старый скин (обращения 13.11.2026).
-        if (l.outfitFailed)
-          return setLook((cur) =>
-            cur && !cur.provisional ? cur : cur ? { ...cur, skin: l.skin, slim: l.slim, cape: l.cape } : (lastLook ?? { ...l, provisional: true }),
-          )
+        if (l.outfitFailed) {
+          readMissed.current = true
+          return setLook((cur) => lookAfterFailedRead(cur, l, lastLook))
+        }
         // Прочитанным образ считается, только когда он пришёл: ушли из лобби до ответа — чтение
         // отменилось, и отложенная сцена прочтёт его снова, а не останется раздетой.
         readVer.current = lookVer
@@ -475,7 +493,7 @@ export function LobbyCharacter({
       alive = false
       cancel()
     }
-  }, [on, nick, activeId, signedIn, lookVer])
+  }, [on, nick, activeId, signedIn, lookVer, netBack])
 
   // Сторож (09.10.2026: «персонаж иногда пропадает»): если сцена готова, а одетый
   // кадр так и не пришёл (скин или вещь зависли в загрузке), через 5 с показываем как есть.

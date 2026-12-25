@@ -85,22 +85,66 @@ pub(crate) fn exit_tag(code: Option<i32>) -> Option<String> {
     code.map(|c| if c >= 0 { c.to_string() } else { format!("0x{:08X}", c as u32) })
 }
 
-/// Код, с которым Windows выходит, когда игру закрыли снаружи (кнопка закрытия окна
-/// посреди загрузки или зависания, «Снять задачу»): 0xCFFFFFFF. У настоящего вылета
-/// Майнкрафта код 0xFFFFFFFF (-1) и есть отчёт в crash-reports; здесь отчёта нет, а в
-/// логе только сетевой шум входа. Разбор 30.11.2026: ~3 000 игроков за 3 дня.
-const EXIT_CLOSED_FROM_OUTSIDE: &str = "0xCFFFFFFF";
-/// Раньше этого игру закрыл не игрок: она не успела подняться.
-const CLOSED_MIN_SECS: u64 = 60;
+/// STATUS_APPLICATION_HANG: окно перестало отвечать, и Windows завершила игру. Первая ошибка из лога
+/// тут ни при чём: 14 500 зависаний за неделю показывались вылетом со случайной причиной (23.12.2026).
+const EXIT_HUNG: &str = "0xCFFFFFFF";
 
-/// Игру закрыли снаружи, а не она упала: код 0xCFFFFFFF, живая сессия, ни отчёта JVM,
-/// ни настоящего исключения (пусто или шум входа). Экран вылета тут не нужен.
-pub(crate) fn closed_from_outside(exit: &str, kind: &str, cause: &str, ran_s: u64, has_native_report: bool) -> bool {
-    exit == EXIT_CLOSED_FROM_OUTSIDE
-        && matches!(kind, "unknown" | "no_log")
-        && ran_s >= CLOSED_MIN_SECS
-        && !has_native_report
-        && (cause.trim().is_empty() || super::crashcause::is_offline_noise(&cause.to_lowercase()))
+/// Игра зависла, а не упала. Отчёт о вылете важнее кода: упавшая игра тоже может не закрыть окно.
+pub(crate) fn hung(exit: &str, has_report: bool) -> bool {
+    exit == EXIT_HUNG && !has_report
+}
+
+/// How a game ends when it is killed by the player, another program or the system past the launcher:
+/// a signal, and on Windows the code the task manager leaves.
+const EXIT_KILLED: [&str; 4] = ["sig9", "sig15", "137", "143"];
+const EXIT_TASK_MANAGER: &str = "1";
+/// Java ends with 1 by itself as well, and then it has said why.
+const JAVA_SAID_WHY: [&str; 5] = [
+    "exception in thread \"",
+    "unsupportedclassversionerror",
+    "error: could not find or load main class",
+    "error occurred during initialization of",
+    "-javaagent failed",
+];
+
+/// The game was closed from outside, it did not crash: whatever error the log holds, the game lived on
+/// after it. On 24.12.2026 a game closed so in a running world cost the player the Millida mod.
+pub(crate) fn closed_from_outside(exit: &str, has_report: bool, log: &str) -> bool {
+    if has_report {
+        return false;
+    }
+    EXIT_KILLED.contains(&exit)
+        || (exit == EXIT_TASK_MANAGER
+            && !log.lines().map(str::to_lowercase).any(|l| JAVA_SAID_WHY.iter().any(|m| l.contains(m)))
+            && super::crashcause::loader_findings(log).is_empty())
+}
+
+/// What the Millida mod wrote about a game that stopped answering: it watches the frames from
+/// inside and leaves this file only while the game stands still.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Freeze {
+    /// The four frames the game stood in.
+    pub at: String,
+    pub stack: String,
+    /// «phase=game seconds=41 gc=93 heap=4012/4096»: how long, and whether it was the memory.
+    pub detail: String,
+}
+
+pub(crate) const FREEZE_FILE: &str = "logs/millida-freeze.txt";
+
+pub(crate) fn freeze_in(text: &str) -> Option<Freeze> {
+    let mut f = Freeze::default();
+    let (mut facts, mut stack) = (vec![], vec![]);
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        match line.split_once('=') {
+            Some(("at", v)) if f.at.is_empty() => f.at = v.to_string(),
+            Some((k @ ("phase" | "seconds" | "gc" | "heap"), v)) => facts.push(format!("{k}={v}")),
+            _ => stack.push(line.trim_start_matches("at ")),
+        }
+    }
+    f.stack = stack.join(" | ");
+    f.detail = facts.join(" ");
+    (!f.at.is_empty()).then_some(f)
 }
 
 /// Кадр падения JVM из hs_err: исключение и «Problematic frame», одной строкой.
@@ -196,6 +240,8 @@ pub(crate) fn broken_runtime(log: &str) -> bool {
         "error loading: ",
         "java/lang/noclassdeffounderror: java/lang/object",
         "failed setting boot class path",
+        "error in opening jar file",
+        "error loading java.security file",
     ]
     .iter()
     .any(|m| low.contains(m))
@@ -338,6 +384,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_freeze_report_of_the_mod_is_read() {
+        let text = "seconds=41\nphase=game\ngc=93\nheap=4012/4096\nat=a.B.c < a.B.d < e.F.g < h.I.j\n\tat a.B.c(B.java:10)\n\tat a.B.d(B.java:20)\n";
+        let f = freeze_in(text).expect("a report");
+        assert_eq!(f.at, "a.B.c < a.B.d < e.F.g < h.I.j");
+        assert_eq!(f.stack, "a.B.c(B.java:10) | a.B.d(B.java:20)");
+        assert_eq!(f.detail, "seconds=41 phase=game gc=93 heap=4012/4096");
+        assert_eq!(freeze_in("seconds=41\n"), None, "cut off before it said where");
+    }
+
+    #[test]
     fn real_error_comes_first_not_agent_noise() {
         let log = "[authlib-injector] [INFO] Logging file: C:\\Users\\User\\AppData\\Roaming\\net.millida.launcher\\logs\\authlib.log\n\
                    [authlib-injector] [INFO] Version: 1.2.5\n\
@@ -370,21 +426,42 @@ mod tests {
         assert_eq!(exit_code_text(None).0, "без кода");
     }
 
-    /// exit code -> what the game_crash event carries as `exit`.
     #[test]
-    fn closed_from_outside_needs_the_code_a_live_session_and_no_real_error() {
-        let noise = "Couldn't connect to realms";
-        let cases: Vec<(&str, &str, &str, u64, bool, bool, &str)> = vec![
-            ("0xCFFFFFFF", "unknown", noise, 600, false, true, "шум входа и долгая сессия: закрыли снаружи"),
-            ("0xCFFFFFFF", "unknown", "", 120, false, true, "пустая причина тоже"),
-            ("0xCFFFFFFF", "unknown", noise, 10, false, false, "не успела подняться: это вылет на старте"),
-            ("0xCFFFFFFF", "unknown", noise, 600, true, false, "есть отчёт JVM: настоящее падение"),
-            ("0xCFFFFFFF", "unknown", "java.lang.IllegalStateException: x", 600, false, false, "настоящее исключение"),
-            ("0xCFFFFFFF", "oom", "", 600, false, false, "класс уже назван"),
-            ("0xFFFFFFFF", "unknown", "", 600, false, false, "-1 — свой выход Майнкрафта при вылете"),
+    fn a_game_killed_from_outside_is_told_from_one_that_ended_by_itself() {
+        // 26.3 on Vulkan, 24.12.2026: our mod wrote this error at the start, the game played on and was killed.
+        let survived = "[Render thread/ERROR]: java.lang.IllegalStateException: no current OpenGL context\n\tat knot//net.millida.mod.fg.FailSafe.noGlContext(FailSafe.java:67)\n[Render thread/INFO]: Connecting to 127.0.0.1, 25671";
+        let cases: [(&str, bool, &str, bool, &str); 12] = [
+            ("143", false, survived, true, "SIGTERM that Java took itself"),
+            ("sig15", false, survived, true, "SIGTERM"),
+            ("sig9", false, survived, true, "SIGKILL: a monitor, or Linux out of memory"),
+            ("137", false, survived, true, "the same through a shell"),
+            ("1", false, survived, true, "the task manager of Windows"),
+            ("143", true, survived, false, "the game had crashed and was closed after its report"),
+            ("1", true, survived, false, "the JVM left a report"),
+            ("1", false, "Exception in thread \"main\" java.lang.RuntimeException: x\n\tat net.millida.mod.Boot.run(Boot.java:1)", false, "Java said why it ended"),
+            ("1", false, "java.lang.UnsupportedClassVersionError: net/millida/mod/Boot has been compiled by a more recent version", false, "a jar for a newer Java"),
+            ("1", false, "[main/ERROR]: Could not execute entrypoint stage 'client' due to errors, provided by 'millida' at 'net.millida.mod.Boot'!", false, "the loader named the mod"),
+            ("0xFFFFFFFF", false, survived, false, "the game's own exit after a crash"),
+            ("0", false, survived, false, "an ordinary quit"),
         ];
-        for (exit, kind, cause, ran, native, want, why) in cases {
-            assert_eq!(closed_from_outside(exit, kind, cause, ran, native), want, "{}", why);
+        for (exit, report, log, want, why) in cases {
+            assert_eq!(closed_from_outside(exit, report, log), want, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_hang_is_the_verdict_of_windows_unless_the_game_left_a_report() {
+        let cases = [
+            ("0xCFFFFFFF", false, true, "окно не отвечало"),
+            ("0xCFFFFFFF", true, false, "отчёт есть: игра упала и не закрыла окно"),
+            ("0xFFFFFFFF", false, false, "-1 — свой выход Майнкрафта при вылете"),
+            ("0xC0000005", false, false, "упал драйвер"),
+            ("1", false, false, "«Снять задачу» и ошибка до старта"),
+            ("0", false, false, "обычный выход"),
+            ("", false, false, "кода нет"),
+        ];
+        for (exit, report, want, why) in cases {
+            assert_eq!(hung(exit, report), want, "{why}");
         }
     }
 
@@ -395,6 +472,7 @@ mod tests {
         assert_eq!(native_frame_line("обычный лог"), "");
     }
 
+    /// exit code -> what the game_crash event carries as `exit`.
     #[test]
     fn crash_statistics_get_the_exit_code_support_reads() {
         let cases: [(Option<i32>, Option<&str>, &str); 5] = [
@@ -438,6 +516,14 @@ mod tests {
     #[test]
     fn broken_runtime_is_recognised() {
         assert!(broken_runtime("Error: could not find java.dll\nError: Could not find Java SE Runtime Environment."));
+        assert!(
+            broken_runtime("Error occurred during initialization of VM\njava/lang/ClassNotFoundException: error in opening JAR file <Zip file open error> C:\\Users\\User\\AppData\\Roaming\\net.millida.launcher\\java\\8\\lib\\rt.jar"),
+            "Java 8 that cannot open its own rt.jar is reinstalled, not shown as an unknown early exit"
+        );
+        assert!(
+            broken_runtime("[authlib-injector] [ERROR] An exception has occurred, exiting\njava.lang.InternalError: Error loading java.security file"),
+            "Java without conf/security/java.security is reinstalled, not shown as an unknown early exit"
+        );
         assert!(!broken_runtime("Unrecognized option: -p"));
     }
 

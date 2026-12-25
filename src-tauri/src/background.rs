@@ -470,6 +470,8 @@ const HOUR_MS: u64 = 60 * 60 * 1000;
 const RULES: &[Rule] = &[
     Rule { event: "game-exit", cap: 16, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     Rule { event: "game-crash", cap: 16, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
+    Rule { event: "own-mod-trial", cap: 8, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
+    Rule { event: "own-mod-returned", cap: 8, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     Rule { event: "overlay-open", cap: 16, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     Rule { event: "pack-access-lost", cap: 8, keep_newest: false, repeat: Repeat::Keep, stamp: false, max_age_ms: 0 },
     // The game showed no window for minutes while the launcher was unloaded for it: the rebuilt page asks.
@@ -953,6 +955,9 @@ fn update_check_event(ms: u64, result: &Result<Option<crate::engine::FallbackUpd
                 "where": "core",
                 "found": found.is_some(),
                 "critical": found.as_ref().is_some_and(|u| u.critical),
+                // Which version and how it came here (everybody, testers, the share of a staged release).
+                "version": found.as_ref().map(|u| u.version.as_str()),
+                "from": found.as_ref().map(|u| u.from),
             },
             "durationMs": ms,
             "ok": true,
@@ -976,7 +981,14 @@ async fn check_update(app: &AppHandle) {
     if first_of_series(&UPDATE_CHECK_FAILING, checked.is_ok()) {
         send_perf(app, vec![update_check_event(started.elapsed().as_millis() as u64, &checked)]);
     }
-    let Ok(Some(update)) = checked else { return };
+    let Ok(Some(update)) = checked else {
+        // A release stopped halfway is not offered any more: the tray must not go on calling for it.
+        if checked.is_ok() && lock(&NOTIFIED_UPDATE).is_some() && !crate::engine::staged_hint(app) {
+            *lock(&NOTIFIED_UPDATE) = None;
+            crate::tray::set_update(None);
+        }
+        return;
+    };
     stage_in_background(app, update.clone());
     {
         let mut seen = lock(&NOTIFIED_UPDATE);

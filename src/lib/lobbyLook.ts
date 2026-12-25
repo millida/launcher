@@ -39,3 +39,17 @@ export function lookStages<S extends object, O extends object>(
   const interim = Promise.all([skinSoon, outfitSoon]).then(([s, o]) => ({ ...s, ...o }))
   return { first: Promise.race([full, interim]), full }
 }
+
+export interface ReadLook {
+  skin: string
+  slim: boolean
+  cape: string | null
+  provisional?: boolean
+  skinFailed?: boolean
+}
+
+export function lookAfterFailedRead<L extends ReadLook>(cur: L | null, read: L, last: L | null): L {
+  if (cur && (!cur.provisional || read.skinFailed)) return cur
+  if (cur) return { ...cur, skin: read.skin, slim: read.slim, cape: read.cape }
+  return last ?? { ...read, provisional: true }
+}

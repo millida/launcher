@@ -436,8 +436,8 @@ mod tests {
         let library = vec![9u8; 48 * 1024];
         let sum = |b: &[u8]| format!("{:x}", Sha1::digest(b));
         let server = mock::Server::start(vec![
-            ("/client.jar", client.clone(), Duration::from_millis(250)),
-            ("/lib.jar", library.clone(), Duration::from_millis(250)),
+            ("/client.jar", client.clone(), Duration::from_secs(1)),
+            ("/lib.jar", library.clone(), Duration::from_secs(1)),
             ("/bad.jar", vec![1u8; 100], Duration::ZERO),
         ])
         .await;
@@ -465,7 +465,7 @@ mod tests {
         let b: Node<()> = fetch(&mut g, "lib", "lib", dir.join("lib.jar"));
         let t = Instant::now();
         futures::future::try_join(a.get(), b.get()).await.expect("both files arrive");
-        assert!(t.elapsed() < Duration::from_millis(480), "the two downloads overlapped: {:?}", t.elapsed());
+        assert!(t.elapsed() < Duration::from_millis(1900), "the two downloads overlapped: {:?}", t.elapsed());
         assert_eq!(std::fs::read(dir.join("client.jar")).unwrap(), client);
         assert_eq!(std::fs::read(dir.join("lib.jar")).unwrap(), library);
         let done = g.done();

@@ -14,6 +14,7 @@ const RoomHoldBar = lazy(() => import('../rooms/RoomHoldBar').then((m) => ({ def
 import { useRoomHold } from '../../state/roomHold'
 const RoomInvites = lazy(() => import('../rooms/RoomInvites').then((m) => ({ default: m.RoomInvites })))
 const LfgModal = lazy(() => import('./LfgModal').then((m) => ({ default: m.LfgModal })))
+const AgeModal = lazy(() => import('./LfgModal').then((m) => ({ default: m.AgeModal })))
 const PackConfirmModal = lazy(() => import('./PackConfirmModal').then((m) => ({ default: m.PackConfirmModal })))
 const ReportModal = lazy(() => import('./ReportModal').then((m) => ({ default: m.ReportModal })))
 import '../../styles/pixel/party.css'
@@ -39,6 +40,7 @@ export function PartyHost() {
   const inviteOpen = usePartyStore((s) => s.inviteOpen)
   const roomsOpen = usePartyStore((s) => s.roomsOpen)
   const lfgOpen = usePartyStore((s) => s.lfgOpen)
+  const ageOpen = usePartyStore((s) => s.ageOpen)
   const packAsk = usePartyStore((s) => s.packAsk)
   const reportAsk = usePartyStore((s) => s.reportAsk)
   const party = usePartyStore((s) => s.party)
@@ -126,6 +128,7 @@ export function PartyHost() {
       {inviteOpen ? <PartyRoomsMenu key="f" start="friends" close={() => set({ inviteOpen: false, roomsOpen: false })} /> : null}
       {roomsOpen && !inviteOpen ? <RoomsMenu close={() => set({ roomsOpen: false })} /> : null}
       {lfgOpen ? <LfgModal close={() => set({ lfgOpen: false })} /> : null}
+      {ageOpen && !lfgOpen ? <AgeModal close={() => set({ ageOpen: false })} /> : null}
       {packAsk ? (
         <PackConfirmModal
           ask={packAsk}

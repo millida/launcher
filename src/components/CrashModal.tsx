@@ -6,10 +6,11 @@ import { applyCrashFix, listContent, listProfiles, openProfileFolder, openUrl, t
 import type { CrashInfo } from '../ipc/events'
 import { copyText } from '../lib/clipboard'
 import { showToast, type ToastAction } from '../state/ui'
-import { filesDisabledBy } from '../lib/crashUndo'
+import { filesDisabledBy, undoRestoreGood } from '../lib/crashUndo'
 import { NOTHING_TO_REPAIR, markFixApplied, modFixOf, repairChangedFiles, runRepair } from '../lib/repair'
 import { useCrash } from '../state/crash'
 import { openBisect } from '../state/bisect'
+import { autoSearch, canSearchAlone } from '../lib/bisectAuto'
 import { backdropClose } from '../lib/dismiss'
 import { buildCrashReport, shareCrashLog } from '../lib/crashSupport'
 import { SUPPORT_URL } from '../lib/api'
@@ -18,13 +19,16 @@ import { milliCrash } from '../lib/milli'
 import { useHasMillida } from '../state/auth'
 import { Milli } from './milli/Milli'
 import { Ogonek } from './ogonek/Ogonek'
-import { crashWhy, isModCrash } from '../lib/crashWhy'
+import { crashTitle, crashWhy, isModCrash } from '../lib/crashWhy'
 import { exactCrashFix } from '../lib/liveLog'
-import { crashTones, verdictText } from '../lib/crashCulprit'
+import { crashTones, isUnknownKind, suspectsOf } from '../lib/crashCulprit'
 import { t, tx, useT } from '../i18n'
 import { explainFolderFailure } from '../lib/folderOpen'
 
 const SUPPORT_ACT = 'support'
+/** Строк «что вернём» в окне: дальше — числом, иначе кнопки уезжают за край. */
+const WAY_BACK_SHOWN = 6
+const AGAIN_ROW = 2
 
 /** Починка из окна вылета — в телеметрию crash_guard (manual): видно, что лаунчер не смог сам. */
 function manual(info: CrashInfo, fix: string, arg: string | undefined, ok: boolean) {
@@ -33,6 +37,7 @@ function manual(info: CrashInfo, fix: string, arg: string | undefined, ok: boole
 
 /** A fix that switched mods off is a guess the player may disagree with, so the toast offers to undo it. */
 function undoDisable(profile: string, kind: string, arg: string | undefined): ToastAction | undefined {
+  if (kind === 'restore-good') return undoRestoreGood(profile)
   const files = filesDisabledBy(kind, arg)
   if (!files.length) return undefined
   return {
@@ -47,7 +52,7 @@ function undoDisable(profile: string, kind: string, arg: string | undefined): To
 
 export function CrashModal() {
   const t = useT()
-  const { info, close, verdict } = useCrash()
+  const { info, close } = useCrash()
   const [showTail, setShowTail] = useState(false)
   const [repairing, setRepairing] = useState(false)
   const [acting, setActing] = useState('')
@@ -69,13 +74,17 @@ export function CrashModal() {
   const fixes = (info.actions ?? []).filter((a) => a.kind !== 'repair' && a.kind !== 'fix-plan' && a.kind !== 'share-log')
   const planSteps = (info.actions ?? []).find((a) => a.kind === 'fix-plan')?.steps ?? []
   const addedMods = fixes.find((a) => a.kind === 'disable-added')?.steps ?? []
+  const wayBack = fixes.find((a) => a.kind === 'restore-good')?.steps ?? []
   const mainFix = exactCrashFix(info.actions)
   const hasMainFix = !!mainFix
-  const lib = verdict?.role === 'library'
-  const noCause = verdict?.role === 'none' || verdict?.role === 'many'
-  const tone = crashTones(verdict, hasMainFix)
+  const noCause = isUnknownKind(info.kind)
+  // Поиск идёт без игрока, если сборка падает сама на старте. Со второго вылета подряд это главная кнопка:
+  // после первого 42 % сборок просто запускаются снова.
+  const alone = canSearchAlone(info.ranS)
+  const again = alone && (info.row ?? 0) >= AGAIN_ROW
+  const tone = crashTones({ noCause, mainFix: hasMainFix, again })
   // Окно про виновника: главная кнопка первой, сразу под строкой про него (штаб 15.12).
-  const lead = (x: string) => (verdict && x === 'primary' ? { order: -1 } : undefined)
+  const lead = (x: string) => ((noCause || again) && x === 'primary' ? { order: -1 } : undefined)
   const mainFixKey = mainFix ? mainFix.kind + (mainFix.arg ?? '') : ''
   const repairWithMilli = () => {
     void import('../lib/milliDoctor').then(async (d) => {
@@ -100,13 +109,13 @@ export function CrashModal() {
             <Icon id="i-alert" />
           </span>
           <div>
-            <h3>{t('Игра вылетела')}</h3>
+            <h3>{crashTitle(info.kind)}</h3>
             <div className="sub" style={{ marginTop: '2px' }}>
               {info.profile}
             </div>
           </div>
         </div>
-        <p className={'crash-reason' + (verdict ? ' verdict' : '')}>{verdict ? verdictText(verdict) : tx(info.reason)}</p>
+        <p className={'crash-reason' + (noCause ? ' verdict' : '')}>{noCause ? t('Причину не нашли') : tx(info.reason)}</p>
         {why ? <p className="crash-plan">{why}</p> : null}
         {planSteps.length ? (
           <div className="crash-plan">
@@ -126,6 +135,18 @@ export function CrashModal() {
               {addedMods.map((f) => (
                 <li key={f}>{f}</li>
               ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {wayBack.length ? (
+          <div className="crash-plan">
+            <span>{t('Что вернём:')}</span>
+            <ul>
+              {wayBack.slice(0, WAY_BACK_SHOWN).map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+              {wayBack.length > WAY_BACK_SHOWN ? <li>{t('и ещё {n}', { n: wayBack.length - WAY_BACK_SHOWN })}</li> : null}
             </ul>
           </div>
         ) : null}
@@ -216,46 +237,49 @@ export function CrashModal() {
             player who could not fix it himself simply closed the window — he
             never guessed the chat on the site was an option. */}
         <div className="crash-acts">
-          <button
-            className={'btn lg ' + tone.repair}
-            style={lead(tone.repair)}
-            disabled={repairing}
-            onClick={() => {
-              if (!hasTauri()) return
-              setRepairing(true)
-              const fix = modFixOf(info.actions)
-              if (fix) {
-                applyCrashFix(info.profile, fix.kind, fix.arg ?? '')
-                  .then((msg) => {
-                    manual(info, fix.kind, fix.arg, true)
-                    markFixApplied(info.profile, 'crash:' + fix.kind)
-                    showToast(msg, 'ok', undefined, undoDisable(info.profile, fix.kind, fix.arg))
-                    close()
-                  })
-                  .catch((e) => {
-                    manual(info, fix.kind, fix.arg, false)
-                    showToast('' + e, 'error')
+          {/* «Починить» ниже ищет мод само: вторая кнопка с тем же словом рядом только путает. */}
+          {again && !hasMainFix ? null : (
+            <button
+              className={'btn lg ' + tone.repair}
+              style={lead(tone.repair)}
+              disabled={repairing}
+              onClick={() => {
+                if (!hasTauri()) return
+                setRepairing(true)
+                const fix = modFixOf(info.actions)
+                if (fix) {
+                  applyCrashFix(info.profile, fix.kind, fix.arg ?? '')
+                    .then((msg) => {
+                      manual(info, fix.kind, fix.arg, true)
+                      markFixApplied(info.profile, 'crash:' + fix.kind)
+                      showToast(msg, 'ok', undefined, undoDisable(info.profile, fix.kind, fix.arg))
+                      close()
+                    })
+                    .catch((e) => {
+                      manual(info, fix.kind, fix.arg, false)
+                      showToast('' + e, 'error')
+                    })
+                    .finally(() => setRepairing(false))
+                  return
+                }
+                // The dialog closes only on a repair that actually changed files:
+                // a clean re-check does not remove the cause of this crash. A mod
+                // crash without a ready fix goes on to Milli, who reads the log and
+                // the mod list; a dead-end toast there left the button doing nothing.
+                runRepair(info.profile)
+                  .then((r) => {
+                    manual(info, 'repair', '', !!r && repairChangedFiles(r))
+                    if (!r) return
+                    if (repairChangedFiles(r)) close()
+                    else if (isModCrash(info.kind)) repairWithMilli()
+                    else showToast(NOTHING_TO_REPAIR, 'error')
                   })
                   .finally(() => setRepairing(false))
-                return
-              }
-              // The dialog closes only on a repair that actually changed files:
-              // a clean re-check does not remove the cause of this crash. A mod
-              // crash without a ready fix goes on to Milli, who reads the log and
-              // the mod list; a dead-end toast there left the button doing nothing.
-              runRepair(info.profile)
-                .then((r) => {
-                  manual(info, 'repair', '', !!r && repairChangedFiles(r))
-                  if (!r) return
-                  if (repairChangedFiles(r)) close()
-                  else if (isModCrash(info.kind)) repairWithMilli()
-                  else showToast(NOTHING_TO_REPAIR, 'error')
-                })
-                .finally(() => setRepairing(false))
-            }}
-          >
-            <Icon id="i-wrench" /> {repairing ? t('Чиним…') : t('Починить сборку')}
-          </button>
+              }}
+            >
+              <Icon id="i-wrench" /> {repairing ? t('Чиним…') : t('Починить сборку')}
+            </button>
+          )}
           {/* Автопочинка через Милли (09.10.2026): она объясняет причину и сама применяет исправления ядра. */}
           <button
             className={'btn lg ' + tone.milli}
@@ -266,7 +290,7 @@ export function CrashModal() {
             <Ogonek state="stand" cell={1} className="crash-btn-ogk" /> {t('Починить с Милли')}
           </button>
           {/* Лог не назвал мод: мастер найдёт виновника выключением половин (modals/BisectWizard). */}
-          {(lib || ((!info.kind || info.kind === 'unknown' || info.kind === 'mod_loading') && !hasMainFix)) && info.profile ? (
+          {(noCause || info.kind === 'mod_loading' || (again && isModCrash(info.kind))) && !hasMainFix && info.profile ? (
             <button
               className={'btn lg ' + tone.bisect}
             style={lead(tone.bisect)}
@@ -274,10 +298,10 @@ export function CrashModal() {
               onClick={() => {
                 manual(info, 'bisect', '', true)
                 close()
-                openBisect(info.profile)
+                openBisect(info.profile, alone ? autoSearch(info.ranS ?? 0, suspectsOf(info)) : null)
               }}
             >
-              <Icon id="i-search" /> {lib ? t('Найти виновника') : t('Найти мод, из-за которого вылет')}
+              <Icon id={again ? 'i-wrench' : 'i-search'} /> {again ? t('Починить') : t('Найти мод, из-за которого вылет')}
             </button>
           ) : null}
           <button

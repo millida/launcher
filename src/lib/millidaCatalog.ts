@@ -102,6 +102,7 @@ export interface CatalogFile {
   sha1: string | null
   /// Файл лежит у нас. Без зеркала резолвер отдаёт страницу автора, а не файл.
   mirrored: boolean
+  privateFile?: boolean
   origin: string | null
   releasedAt: string | null
   downloads: number
@@ -450,7 +451,7 @@ export function fileFits(f: CatalogFile, version: string, loader: string, kind: 
 /// из равных — свежий (API отдаёт файлы от новой версии игры к старой).
 export function pickFile(files: CatalogFile[], version: string, loader: string, kind: string): CatalogFile | null {
   const fit = files.filter((f) => fileFits(f, version, loader, kind))
-  return fit.find((f) => f.mirrored) || fit[0] || null
+  return fit.find((f) => f.mirrored || f.privateFile) || fit[0] || null
 }
 
 /// Сборки, в которые материал встанет без вопросов. Ссылка сайта сужает выбор

@@ -26,6 +26,8 @@ const reported: unknown[] = []
 let games: string[] = []
 const pluginCheckOptions: Array<{ timeout?: number } | undefined> = []
 const toasts: Array<[string, string | undefined]> = []
+/** С чем ядро спрашивали о запасном канале: ручная проверка берёт раздачу по долям, какой бы доля ни была. */
+const askedByHand: boolean[] = []
 
 mock.module('../ipc/tauri', () => ({ hasTauri: () => true, tauri: () => null }))
 mock.module('../ipc/commands', () => ({
@@ -33,7 +35,7 @@ mock.module('../ipc/commands', () => ({
   isFlatpak: async () => false,
   runningGames: async () => games,
   showAfterUpdate: async () => void calls.showAfter++,
-  updateFallbackCheck: async () => ({ version: manifest.version, notes: '', url: '', file: 'f', signature: 's', source: '', critical: manifest.critical }),
+  updateFallbackCheck: async (byHand?: boolean) => (askedByHand.push(!!byHand), { version: manifest.version, notes: '', url: '', file: 'f', signature: 's', source: '', critical: manifest.critical }),
   updateFallbackRun: async (path: string, restart?: boolean) => {
     calls.run.push([path, restart])
     return { version: '', path, started: true }
@@ -244,5 +246,20 @@ describe('обновление лаунчера лежит на диске у я
     expect(await U.bootUpdate()).toBe(false)
     expect(useUpdate.getState().bootPhase).toBe('idle')
     expect(reported).toEqual([])
+  })
+
+  test('доля раздачи не касается только кнопки «Проверить»', async () => {
+    const cases: [string, () => Promise<unknown>, boolean][] = [
+      ['сам, по расписанию', () => U.autoUpdate(), false],
+      ['тихая проверка экрана', () => U.checkForUpdate(false), false],
+      ['человек нажал «Проверить»', () => U.checkForUpdate(true), true],
+    ]
+    for (const [why, ask, want] of cases) {
+      pluginFindsVersion = null
+      U.__resetUpdaterForTests()
+      askedByHand.length = 0
+      await ask()
+      expect([why, ...askedByHand]).toEqual([why, want])
+    }
   })
 })

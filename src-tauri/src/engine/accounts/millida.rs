@@ -545,8 +545,15 @@ fn v3_falls_back(failure: &ApiFailure, repeatable: bool) -> bool {
     refused_before_work || (repeatable && failure.status.is_none_or(|s| s >= 500))
 }
 
+/// Whether `/v3` took a Milli call to a service that has no Milli. It answers with its own older code, which
+/// does not know the fields the launcher sends: a 400, or a 404 without a code, and Milli never saw the call.
+/// Telemetry 17.12–24.12.2026: 401 players got no answer from Milli this way, while `/v2` answered everyone.
+fn milli_missed(failure: &ApiFailure, path: &str) -> bool {
+    path.starts_with("/catalog/milli/") && matches!((failure.status, &failure.code), (Some(400 | 404), None))
+}
+
 /// One call: to `/v3` with the ticket when one is given, and to `/v2` when there is none or `/v3` failed in a
-/// way `v3_falls_back` allows. The player never sees the `/v3` failure itself.
+/// way `v3_falls_back` allows or lost a Milli call. The player never sees the `/v3` failure itself.
 async fn exchange_routed(v2: &str, v3: Option<(&str, &str)>, call: &Call<'_>, token: Option<String>) -> Result<Value, ApiFailure> {
     if let Some((base, ticket)) = v3 {
         let budget = v3_budget(call);
@@ -555,7 +562,7 @@ async fn exchange_routed(v2: &str, v3: Option<(&str, &str)>, call: &Call<'_>, to
             Err(_) => Err(ApiFailure::unanswered(no_answer_within(budget))),
         };
         match tried {
-            Err(failure) if v3_falls_back(&failure, repeatable(call.method, call.path)) => {
+            Err(failure) if v3_falls_back(&failure, repeatable(call.method, call.path)) || milli_missed(&failure, call.path) => {
                 if failure.code.as_deref() == Some(CAPTCHA_REFUSED_CODE) {
                     captcha_ticket_refused(ticket);
                 }
@@ -1914,6 +1921,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_milli_call_the_service_did_not_know_goes_to_v2() {
+        let failure = |status: Option<u16>, code: Option<&str>| super::ApiFailure { status, code: code.map(str::to_string), message: None, text: "x".into() };
+        // (failure, path, asked again on /v2, why this case is pinned)
+        let cases: [(super::ApiFailure, &str, bool, &str); 8] = [
+            (failure(Some(400), None), "/catalog/milli/messages?lang=ru", true, "a question with the build's facts refused by the older Milli"),
+            (failure(Some(404), None), "/catalog/milli/doctor", true, "the service without the agent has no doctor"),
+            (failure(Some(404), Some("not_found")), "/catalog/milli/messages", false, "Milli's own words: the conversation is gone"),
+            (failure(Some(400), Some("E274d9e6931")), "/catalog/milli/messages", false, "Milli refused in words, the service gave them a code: /v2 would say the same"),
+            (failure(Some(429), Some("milli_limit")), "/catalog/milli/messages", false, "the day's questions are used up on both addresses"),
+            (failure(Some(502), Some("milli_model")), "/catalog/milli/messages", false, "Milli saw the question, and a repeat could cost the player a second one"),
+            (failure(None, None), "/catalog/milli/messages", false, "no answer: Milli may still be thinking"),
+            (failure(Some(400), None), "/launcher/wardrobe", false, "any other refusal is an answer"),
+        ];
+        for (f, path, want, why) in cases {
+            assert_eq!(super::milli_missed(&f, path), want, "{:?} {path}: {why}", f.status);
+        }
+    }
+
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
 
     /// A local API: every request is recorded as (path, captcha header); `/v3/...` answers with `v3`,
@@ -1954,14 +1980,16 @@ mod tests {
     async fn the_flag_picks_v3_with_its_ticket_and_a_refusal_falls_back_to_v2() {
         const REFUSED: &str = r#"{"statusCode":403,"code":"CAPTCHA_REQUIRED","reason":"missing","message":"x"}"#;
         const BROKEN: &str = r#"{"statusCode":503,"message":"x"}"#;
+        const NO_MILLI: &str = r#"{"statusCode":400,"message":["property local should not exist"],"error":"Bad Request"}"#;
         // (v3 answer, flag on, method, path, answer from, requests seen, why this case is pinned)
         type Case = ((u16, &'static str), bool, &'static str, &'static str, &'static str, &'static [(&'static str, Option<&'static str>)], &'static str);
-        let cases: [Case; 5] = [
+        let cases: [Case; 6] = [
             ((200, r#"{"from":"v3"}"#), false, "GET", "/friends", "v2", &[("/v2/friends", None)], "flag off: only /v2, no ticket leaves the launcher"),
             ((200, r#"{"from":"v3"}"#), true, "GET", "/friends", "v3", &[("/v3/friends", Some("tk.1"))], "flag on: /v3 with the ticket in its header"),
             ((403, REFUSED), true, "GET", "/friends", "v2", &[("/v3/friends", Some("tk.1")), ("/v2/friends", None)], "/v3 wants a captcha: the same call goes to /v2"),
             ((403, REFUSED), true, "POST", "/launcher/heartbeat", "v2", &[("/v3/launcher/heartbeat", Some("tk.1")), ("/v2/launcher/heartbeat", None)], "the gate refused before the service, so a write goes to /v2 as well"),
             ((503, BROKEN), true, "GET", "/friends", "v2", &[("/v3/friends", Some("tk.1")), ("/v2/friends", None)], "/v3 is down: a read goes to /v2"),
+            ((400, NO_MILLI), true, "POST", "/catalog/milli/messages", "v2", &[("/v3/catalog/milli/messages", Some("tk.1")), ("/v2/catalog/milli/messages", None)], "/v3 asked a service without Milli: the question goes to /v2"),
         ];
         for (v3, routed, method, path, from, want, why) in cases {
             let (root, seen) = serve_routes(v3).await;
@@ -2269,7 +2297,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_lost_rotation_is_asked_again_inside_the_server_grace() {
-        let attempt = std::time::Duration::from_millis(400);
+        // Long enough for a busy machine to answer in: a slow answer would be asked for twice.
+        let attempt = std::time::Duration::from_secs(2);
         let ok = Ok(("fresh-access".to_string(), "fresh-refresh".to_string()));
         // (server replies per connection, expected result, requests sent, why this case is pinned)
         type Case<'a> = (Vec<Reply>, Result<(String, String), String>, usize, &'a str);

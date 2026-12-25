@@ -1,3 +1,21 @@
+import { applyCrashFix } from '../ipc/commands'
+import { t, tx } from '../i18n'
+import { showToast, type ToastAction } from '../state/ui'
+import { keepBroken } from './crashGuardPlan'
+
+/** «Вернуть, как работало» обратимо: моды, что были до этого, лежат снимком рядом со сборкой. */
+export function undoRestoreGood(profile: string): ToastAction {
+  return {
+    label: t('Отменить возврат'),
+    run: () => {
+      keepBroken(profile)
+      void applyCrashFix(profile, 'undo-restore-good', '')
+        .then((msg) => showToast(tx(msg), 'ok'))
+        .catch((e) => showToast(tx(e), 'error'))
+    },
+  }
+}
+
 /** Mods a crash-dialog action switches off, so «Вернуть» can switch exactly those back on. */
 export function filesDisabledBy(kind: string, arg: string | undefined): string[] {
   if (!arg) return []

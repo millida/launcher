@@ -64,7 +64,8 @@ struct ScanPrep {
 /// Everything the scan does on the disk, for the blocking pool: the metadata (only new and changed
 /// files are opened) and the hashes (only of files whose stored hash is gone with a change).
 /// Computed hashes are kept next to the metadata, so the next scan reads nothing it has seen.
-fn prepare_scan(profile: &str, kind: &str) -> ScanPrep {
+/// With `only`, nothing but those files is hashed.
+fn prepare_scan(profile: &str, kind: &str, only: Option<&[String]>) -> ScanPrep {
     let local = scan_local_meta(profile, kind, false);
     let manifest = load_content_manifest(profile);
     let known: std::collections::HashSet<String> = manifest
@@ -76,7 +77,7 @@ fn prepare_scan(profile: &str, kind: &str) -> ScanPrep {
     let mut by_hash: HashMap<String, String> = HashMap::new();
     let mut computed: Vec<HashedFile> = Vec::new();
     for m in &local {
-        if known.contains(&m.file_name) {
+        if known.contains(&m.file_name) || only.is_some_and(|files| !files.contains(&m.file_name)) {
             continue;
         }
         if !m.sha1.is_empty() {
@@ -122,7 +123,7 @@ pub(crate) async fn versions_by_hash_checked(hashes: &[String]) -> Result<HashMa
     Ok(out)
 }
 
-async fn projects_by_id(ids: &[String]) -> HashMap<String, Value> {
+pub(crate) async fn projects_by_id(ids: &[String]) -> HashMap<String, Value> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(50) {
         let list = serde_json::to_string(&chunk.to_vec()).unwrap_or_else(|_| "[]".into());
@@ -148,10 +149,33 @@ pub async fn scan_content(profile: String, kind: String) -> Result<ScanResult, S
     let k = kind.clone();
     // Disk work (opening jars, reading and hashing mods) never on the async thread: it would hold
     // up every other request of the launcher for as long as a spinning disk takes.
-    let ScanPrep { scanned, by_hash } = tauri::async_runtime::spawn_blocking(move || prepare_scan(&p, &k))
+    let ScanPrep { scanned, by_hash } = tauri::async_runtime::spawn_blocking(move || prepare_scan(&p, &k, None))
         .await
         .map_err(|e| e.to_string())?;
-    let dir = profile_dir(&profile).join(content_dir(&kind));
+    let (modrinth, curseforge) = identify(&profile, &kind, &by_hash).await;
+
+    Ok(ScanResult {
+        scanned,
+        identified: modrinth + curseforge,
+        modrinth,
+        curseforge,
+        items: list_content(&profile, &kind),
+    })
+}
+
+/// Finds out where the given files came from, for those no catalogue put in: a mod that arrived with
+/// an imported pack or by hand has no source until the build's page is opened, and without one its
+/// version cannot be changed.
+pub(crate) async fn find_sources(profile: &str, kind: &str, files: &[String]) {
+    let (p, k, only) = (profile.to_string(), kind.to_string(), files.to_vec());
+    let Ok(prep) = tauri::async_runtime::spawn_blocking(move || prepare_scan(&p, &k, Some(&only))).await else { return };
+    identify(profile, kind, &prep.by_hash).await;
+}
+
+/// Writes the source of each file (sha1 -> file name) a catalogue knows into the manifest. Returns how
+/// many Modrinth and CurseForge named.
+async fn identify(profile: &str, kind: &str, by_hash: &HashMap<String, String>) -> (u32, u32) {
+    let dir = profile_dir(profile).join(content_dir(kind));
     let mut identified = 0u32;
     let mut found: std::collections::HashSet<String> = std::collections::HashSet::new();
     if !by_hash.is_empty() {
@@ -175,9 +199,9 @@ pub async fn scan_content(profile: String, kind: String) -> Result<ScanResult, S
                 .as_array()
                 .and_then(|fs| fs.iter().find(|f| f["hashes"]["sha1"].as_str() == Some(&hash)).or_else(|| fs.first()));
             manifest_upsert(
-                &profile,
+                profile,
                 ContentEntry {
-                    kind: kind.clone(),
+                    kind: kind.to_string(),
                     file_name: file_name.clone(),
                     project_id: pid.clone(),
                     version_id: ver["id"].as_str().unwrap_or("").to_string(),
@@ -196,23 +220,14 @@ pub async fn scan_content(profile: String, kind: String) -> Result<ScanResult, S
             found.insert(file_name.clone());
         }
     }
-    let modrinth = identified;
 
     let left: Vec<(String, String)> = by_hash
         .iter()
         .filter(|(_, file_name)| !found.contains(*file_name))
         .map(|(hash, file_name)| (hash.clone(), file_name.clone()))
         .collect();
-    let curseforge = identify_on_curseforge(&profile, &kind, &dir, &left).await;
-    identified += curseforge;
-
-    Ok(ScanResult {
-        scanned,
-        identified,
-        modrinth,
-        curseforge,
-        items: list_content(&profile, &kind),
-    })
+    let curseforge = identify_on_curseforge(profile, kind, &dir, &left).await;
+    (identified, curseforge)
 }
 
 /// CurseForge fingerprints of the files Modrinth did not know (sha1, file name), streamed from disk.

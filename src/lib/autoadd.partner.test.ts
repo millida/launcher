@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test'
 
 const store = new Map<string, string>()
 ;(globalThis as unknown as { localStorage: Storage }).localStorage = {
@@ -24,7 +24,13 @@ mock.module('../ipc/commands', () => ({
   unpinServerDat: async (...args: unknown[]) => void calls.push({ cmd: 'unpin', args }),
   unpinPaidServerDat: async (...args: unknown[]) => void calls.push({ cmd: 'unpinPaid', args }),
 }))
-mock.module('./api', () => ({ api: async () => paidList }))
+let apiFails = false
+mock.module('./api', () => ({
+  api: async () => {
+    if (apiFails) throw new Error('offline')
+    return paidList
+  },
+}))
 
 const { pinAutoAdd, takesPaidPlaces } = await import('./autoadd')
 
@@ -32,6 +38,11 @@ beforeEach(() => {
   store.clear()
   calls.length = 0
   settings = {}
+  apiFails = false
+})
+
+afterEach(() => {
+  setSystemTime()
 })
 
 describe('packs that take paid auto-add places', () => {
@@ -61,11 +72,24 @@ describe('pinAutoAdd on launch', () => {
           [
             { name: 'SkyBars', ip: 'paid.example' },
             { name: 'bare.example', ip: 'bare.example' },
+            { name: '', ip: 'paid.example' },
+            { name: '', ip: 'mlld.skybars.me' },
           ],
         ],
       },
     ])
     expect(JSON.parse(store.get('m-autoadd-pinned') || '{}')).toEqual({ OneBlock: [] })
+  })
+
+  test('the partner pack is cleaned without the network and of places whose paid days are over', async () => {
+    settings = { catalogPackSlug: 'oneblock-metalabs' }
+    apiFails = true
+    setSystemTime(new Date(Date.now() + 60 * 60_000))
+    store.set('m-autoadd-pinned', JSON.stringify({ OneBlock: ['old.example'] }))
+    await pinAutoAdd('OneBlock')
+    expect(calls).toEqual([
+      { cmd: 'unpinPaid', args: ['OneBlock', [{ name: '', ip: 'old.example' }, { name: '', ip: 'mlld.skybars.me' }]] },
+    ])
   })
 
   test('an ordinary pack still gets the paid places pinned as auto-add, and nothing is taken back', async () => {

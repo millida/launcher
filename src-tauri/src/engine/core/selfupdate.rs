@@ -5,7 +5,8 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
-use super::http::{download_checked, download_fresh, get_json, Sum};
+use super::http::{download_checked, download_fresh, get_json, get_json_optional, Sum};
+use super::rollout;
 use super::selfdelta::{self, DeltaOffer};
 use super::silentupdate;
 use super::paths::{data_dir, is_flatpak};
@@ -99,6 +100,9 @@ pub struct FallbackUpdate {
     /// never sees it: the core decides whether to use it.
     #[serde(skip)]
     pub delta: Option<DeltaOffer>,
+    /// How this version came to this launcher, for the statistics: `release` (everybody gets it), `beta` (testers),
+    /// `share` (a staged release reached this computer), `manual` (staged, taken by a check by hand).
+    pub from: &'static str,
 }
 
 /// `critical` in the manifest, at the top level or on the platform's own entry.
@@ -261,23 +265,123 @@ fn file_from_url(url: &str) -> Result<String, String> {
 }
 
 pub async fn fallback_check(app: &AppHandle) -> Result<Option<FallbackUpdate>, String> {
-    fetch_manifest(app, true).await
+    find_update(app, false).await
+}
+
+/// The player pressed «Проверить»: a staged release is offered whatever its share, unless it is stopped.
+pub async fn fallback_check_by_hand(app: &AppHandle) -> Result<Option<FallbackUpdate>, String> {
+    find_update(app, true).await
+}
+
+/// The staged version a check by hand let in during this run: its download asks the lists again and must get the
+/// same answer.
+static LET_IN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+async fn find_update(app: &AppHandle, by_hand: bool) -> Result<Option<FallbackUpdate>, String> {
+    let current = app.package_info().version.to_string();
+    // Testers have the version in beta.json already; Flatpak updates through its own repository.
+    let staged = if is_flatpak() || (beta_channel() && !by_hand) { vec![] } else { staged_endpoints(app) };
+    let let_in = LET_IN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let look = look(endpoints(app), staged, &platform_keys()?, rollout::computer_seed, by_hand, let_in.as_deref()).await?;
+    if let Some(version) = &look.stopped {
+        drop_stopped(version);
+    }
+    if look.found.from == "manual" {
+        *LET_IN.lock().unwrap_or_else(|e| e.into_inner()) = Some(look.found.version.clone());
+    }
+    Ok(update_acceptable(&look.found.version, &current, true).then_some(look.found))
+}
+
+fn staged_endpoints(app: &AppHandle) -> Vec<String> {
+    configured_endpoints(app).iter().filter_map(|u| rollout::staged_url(u)).collect()
+}
+
+/// What the lists say to this launcher.
+struct Look {
+    found: FallbackUpdate,
+    /// A staged release stopped halfway: its download, if there is one, is not to be installed.
+    stopped: Option<String>,
+}
+
+/// The ordinary list and the staged one, asked together. Without the ordinary list there is no answer: a staged
+/// version is only judged against the one everybody gets.
+async fn look(urls: Vec<String>, staged: Vec<String>, keys: &[String], seed: impl Fn() -> String, by_hand: bool, let_in: Option<&str>) -> Result<Look, String> {
+    let (everybody, staged) = beside(channel_manifest(urls, keys), staged_manifest(staged, keys), rollout::STAGED_GRACE).await;
+    let everybody = everybody?;
+    let Some((mut next, share)) = staged else { return Ok(Look { found: everybody, stopped: None }) };
+    let number = rollout::place(&seed(), &next.version);
+    let asked = by_hand || let_in == Some(next.version.as_str());
+    Ok(match rollout::judge(&next.version, &everybody.version, share, number, asked) {
+        rollout::Staged::Offer => {
+            next.from = if number < share { "share" } else { "manual" };
+            Look { found: next, stopped: None }
+        }
+        rollout::Staged::Stopped => Look { found: everybody, stopped: Some(next.version) },
+        rollout::Staged::Past | rollout::Staged::NotYet => Look { found: everybody, stopped: None },
+    })
+}
+
+/// Runs both and waits for the second no longer than `grace` after the first has answered.
+async fn beside<A, B>(main: impl std::future::Future<Output = A>, extra: impl std::future::Future<Output = Option<B>>, grace: std::time::Duration) -> (A, Option<B>) {
+    tokio::pin!(main);
+    tokio::pin!(extra);
+    let mut got: Option<Option<B>> = None;
+    let a = loop {
+        tokio::select! {
+            a = &mut main => break a,
+            b = &mut extra, if got.is_none() => got = Some(b),
+        }
+    };
+    let b = match got {
+        Some(b) => b,
+        None => tokio::time::timeout(grace, extra).await.ok().flatten(),
+    };
+    (a, b)
+}
+
+/// The first staged file that can be read, with its share. A missing, broken or unreachable one is no staged release.
+async fn staged_manifest(urls: Vec<String>, keys: &[String]) -> Option<(FallbackUpdate, u8)> {
+    for url in urls {
+        match get_json_optional(&url).await {
+            Ok(Some(doc)) => match read_manifest(&doc, &url, keys) {
+                Ok(next) => return Some((next, rollout::share_of(&doc))),
+                Err(e) => eprintln!("[update] the staged release is not readable: {e}"),
+            },
+            Ok(None) => {}
+            Err(e) => eprintln!("[update] the staged release was not asked for: {e}"),
+        }
+    }
+    None
+}
+
+/// A stopped release that was downloaded and waits for an exit must not go in. A download still on its way holds the
+/// turn; the next check finds its file.
+fn drop_stopped(version: &str) {
+    let Ok(_turn) = staging_turn().try_lock() else { return };
+    drop_version_in(&updates_dir(), version);
+}
+
+fn drop_version_in(dir: &Path, version: &str) {
+    for (file, _) in staged_found(dir).into_iter().filter(|(_, v)| bare_version(v) == bare_version(version)) {
+        eprintln!("[update] {version} is stopped, the downloaded {} goes away", file.display());
+        for path in [sig_path(&file), ver_path(&file), file] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Accepts any manifest version, including the current one — recovery repairs a
 /// corrupted install by reinstalling the same artifact.
 pub async fn fallback_latest(app: &AppHandle) -> Result<Option<FallbackUpdate>, String> {
-    fetch_manifest(app, false).await
-}
-
-async fn fetch_manifest(app: &AppHandle, require_newer: bool) -> Result<Option<FallbackUpdate>, String> {
     let keys = platform_keys()?;
     let current = app.package_info().version.to_string();
     let found = channel_manifest(endpoints(app), &keys).await?;
-    if !update_acceptable(&found.version, &current, require_newer) {
-        return Ok(None);
+    if update_acceptable(&found.version, &current, false) {
+        return Ok(Some(found));
     }
-    Ok(Some(found))
+    // This launcher already runs the staged version: its files and its notes are in the staged list, whatever the share.
+    let own = tokio::time::timeout(MANIFEST_LOOK, staged_manifest(staged_endpoints(app), &keys)).await.ok().flatten();
+    Ok(own.map(|(next, _)| next).filter(|next| bare_version(&next.version) == bare_version(&current)))
 }
 
 async fn channel_manifest(urls: Vec<String>, keys: &[String]) -> Result<FallbackUpdate, String> {
@@ -295,34 +399,16 @@ async fn channel_manifest(urls: Vec<String>, keys: &[String]) -> Result<Fallback
                 continue;
             }
         };
-        let version = doc["version"].as_str().unwrap_or("").trim().trim_start_matches('v').to_string();
-        if version.is_empty() {
-            last = format!("{}: в манифесте нет версии", url);
-            continue;
+        let mut found = match read_manifest(&doc, &url, keys) {
+            Ok(found) => found,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        if beta {
+            found.from = "beta";
         }
-        let entry = |key: &str| {
-            let e = &doc["platforms"][key];
-            let link = e["url"].as_str().unwrap_or("").trim().to_string();
-            let signature = e["signature"].as_str().unwrap_or("").trim().to_string();
-            let mirror = e["mirror"].as_str().map(|m| m.trim().to_string()).filter(|m| m.starts_with("https://"));
-            let critical = manifest_critical(&doc, key);
-            (!link.is_empty() && !signature.is_empty()).then(|| (link, signature, mirror, critical, selfdelta::parse_offer(&e["delta"])))
-        };
-        let Some((link, signature, mirror, critical, delta)) = keys.iter().find_map(|k| entry(k.as_str())) else {
-            last = format!("{}: в манифесте нет сборки для {}", url, keys.join(" / "));
-            continue;
-        };
-        let found = FallbackUpdate {
-            file: file_from_url(&link)?,
-            version,
-            notes: doc["notes"].as_str().unwrap_or("").to_string(),
-            url: link,
-            signature,
-            source: url,
-            mirror,
-            critical,
-            delta,
-        };
         if best.as_ref().is_none_or(|b| is_newer(&found.version, &b.version)) {
             best = Some(found);
         }
@@ -331,6 +417,37 @@ async fn channel_manifest(urls: Vec<String>, keys: &[String]) -> Result<Fallback
         }
     }
     best.ok_or(last)
+}
+
+/// One update list, read for this platform.
+fn read_manifest(doc: &serde_json::Value, url: &str, keys: &[String]) -> Result<FallbackUpdate, String> {
+    let version = doc["version"].as_str().unwrap_or("").trim().trim_start_matches('v').to_string();
+    if version.is_empty() {
+        return Err(format!("{}: в манифесте нет версии", url));
+    }
+    let entry = |key: &str| {
+        let e = &doc["platforms"][key];
+        let link = e["url"].as_str().unwrap_or("").trim().to_string();
+        let signature = e["signature"].as_str().unwrap_or("").trim().to_string();
+        let mirror = e["mirror"].as_str().map(|m| m.trim().to_string()).filter(|m| m.starts_with("https://"));
+        let critical = manifest_critical(doc, key);
+        (!link.is_empty() && !signature.is_empty()).then(|| (link, signature, mirror, critical, selfdelta::parse_offer(&e["delta"])))
+    };
+    let Some((link, signature, mirror, critical, delta)) = keys.iter().find_map(|k| entry(k.as_str())) else {
+        return Err(format!("{}: в манифесте нет сборки для {}", url, keys.join(" / ")));
+    };
+    Ok(FallbackUpdate {
+        file: file_from_url(&link)?,
+        version,
+        notes: doc["notes"].as_str().unwrap_or("").to_string(),
+        url: link,
+        signature,
+        source: url.to_string(),
+        mirror,
+        critical,
+        delta,
+        from: "release",
+    })
 }
 
 fn parse_revoked(doc: &serde_json::Value) -> Result<Vec<String>, String> {
@@ -1118,6 +1235,102 @@ fn install_appimage(file: &Path, restart: Restart) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pair of update lists on a local port: path -> (status, body, delay before the answer).
+    async fn lists(routes: Vec<(&'static str, u16, String, u64)>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let routes = routes.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+                    let (status, body, wait) = routes.iter().find(|r| r.0 == path).map_or((404, String::new(), 0), |r| (r.1, r.2.clone(), r.3));
+                    tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                    let answer = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = sock.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        base
+    }
+
+    fn list(version: &str, share: Option<serde_json::Value>) -> String {
+        let mut doc = serde_json::json!({ "version": version, "platforms": { "here": { "url": format!("https://x.example/Millida_{version}_x64-setup.exe"), "signature": "sig" } } });
+        if let Some(s) = share {
+            doc["share"] = s;
+        }
+        doc.to_string()
+    }
+
+    /// The staged list against a live server: absent, stopped, a tenth, everyone, broken, slow.
+    #[tokio::test]
+    async fn a_staged_release_reaches_its_share_and_never_holds_the_ordinary_one() {
+        const OLD: &str = "2.28.0";
+        const NEW: &str = "2.29.0";
+        let inside = (0..).map(|i| format!("pc-{i}")).find(|s| rollout::place(s, NEW) < 10).unwrap();
+        let outside = (0..).map(|i| format!("pc-{i}")).find(|s| rollout::place(s, NEW) >= 10).unwrap();
+        let ok = |v: &str, s: serde_json::Value| (200, list(v, Some(s)), 0);
+        // next.json (status, body, delay), computer, asked by hand -> version, how it came, stopped
+        type Case<'a> = ((u16, String, u64), &'a str, bool, &'a str, &'a str, Option<&'a str>, &'a str);
+        let cases: Vec<Case> = vec![
+            ((404, String::new(), 0), &inside, false, OLD, "release", None, "no file: as today"),
+            ((404, String::new(), 0), "", false, OLD, "release", None, "no number of the computer: the ordinary update as today"),
+            (ok(NEW, 1.into()), "", false, OLD, "release", None, "no number: a small share leaves the ordinary update alone"),
+            (ok(NEW, 100.into()), "", false, NEW, "share", None, "no number: a full share is for it too"),
+            (ok(NEW, 0.into()), &inside, false, OLD, "release", Some(NEW), "share 0: stopped"),
+            (ok(NEW, 0.into()), &inside, true, OLD, "release", Some(NEW), "share 0: a check by hand does not get it either"),
+            (ok(NEW, 10.into()), &inside, false, NEW, "share", None, "share 10: inside"),
+            (ok(NEW, 10.into()), &outside, false, OLD, "release", None, "share 10: outside"),
+            (ok(NEW, 10.into()), &outside, true, NEW, "manual", None, "share 10: a check by hand"),
+            (ok(NEW, 100.into()), &outside, false, NEW, "share", None, "share 100: everyone"),
+            ((200, list(NEW, None), 0), &inside, false, OLD, "release", Some(NEW), "the share was forgotten: nobody"),
+            ((200, "{ \"version\": \"2.29.0\", ".into(), 0), &inside, false, OLD, "release", None, "broken JSON: as today"),
+            ((500, String::new(), 0), &inside, false, OLD, "release", None, "the storage fails: as today"),
+            ((200, list(NEW, Some(100.into())), 20_000), &inside, false, OLD, "release", None, "a slow answer: as today, and in time"),
+            (ok(OLD, 0.into()), &inside, false, OLD, "release", None, "everybody has this version: the zero left behind stops nothing"),
+        ];
+        for ((status, body, wait), seed, by_hand, version, from, stopped, why) in cases {
+            let base = lists(vec![("/latest.json", 200, list(OLD, None), 0), ("/next.json", status, body, wait)]).await;
+            let started = std::time::Instant::now();
+            let keys = ["here".to_string()];
+            let got = look(vec![format!("{base}/latest.json")], vec![format!("{base}/next.json")], &keys, || seed.to_string(), by_hand, None).await.unwrap_or_else(|e| panic!("{why}: {e}"));
+            assert_eq!((got.found.version.as_str(), got.found.from, got.stopped.as_deref()), (version, from, stopped), "{why}");
+            assert!(started.elapsed() < std::time::Duration::from_secs(8), "{why}: the ordinary update waited {:?}", started.elapsed());
+        }
+    }
+
+    /// The download of a version taken by hand asks the lists again, now by itself: the answer must be the same.
+    #[tokio::test]
+    async fn a_version_let_in_by_hand_stays_let_in() {
+        let outside = (0..).map(|i| format!("pc-{i}")).find(|s| rollout::place(s, "2.29.0") >= 10).unwrap();
+        let base = lists(vec![("/latest.json", 200, list("2.28.0", None), 0), ("/next.json", 200, list("2.29.0", Some(10.into())), 0)]).await;
+        let keys = ["here".to_string()];
+        let ask = |let_in: Option<&'static str>| look(vec![format!("{base}/latest.json")], vec![format!("{base}/next.json")], &keys, || outside.clone(), false, let_in);
+        assert_eq!(ask(None).await.unwrap().found.version, "2.28.0");
+        assert_eq!(ask(Some("2.29.0")).await.unwrap().found.version, "2.29.0");
+        assert_eq!(ask(Some("2.27.0")).await.unwrap().found.version, "2.28.0", "another version opens nothing");
+    }
+
+    #[test]
+    fn a_stopped_download_goes_away_and_no_other() {
+        let dir = std::env::temp_dir().join(format!("millida-stopped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for version in ["2.28.1", "2.29.0"] {
+            let file = dir.join(format!("Millida_{version}_x64-setup.exe"));
+            std::fs::write(&file, b"x").unwrap();
+            record_staged(&file, "sig", version).unwrap();
+        }
+        drop_version_in(&dir, "v2.29.0");
+        assert_eq!(staged_found(&dir).into_iter().map(|(_, v)| v).collect::<Vec<_>>(), ["2.28.1"]);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "the file, its signature and its version");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn staged(list: &[(&str, &str)]) -> Vec<(PathBuf, String)> {
         list.iter().map(|(f, v)| (PathBuf::from(f), v.to_string())).collect()

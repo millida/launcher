@@ -25,6 +25,8 @@ export type RamAdvice =
   | { kind: 'ok' }
   | { kind: 'raise'; toGb: number; haveGb: number }
   | { kind: 'busy' }
+  /** Сборке каталога нужно больше, чем этот ПК может дать: говорим до запуска, а не после вылета. */
+  | { kind: 'short'; needGb: number; haveGb: string }
   | { kind: 'weak'; mods: number; needGb: number; haveGb: string; totalGb: number; preset: WeakPreset }
 
 const oneDecimal = (mb: number) => (mb / 1024).toFixed(1).replace(/\.0$/, '')
@@ -41,6 +43,11 @@ export function ramAdvice(c: RamCheck): RamAdvice {
       totalGb: Math.max(1, Math.round(c.totalMb / 1024)),
       preset: c.mods > POTATO_MODS ? 'potato' : 'low',
     }
+  const packNeed = c.packNeedMb ?? 0
+  if (packNeed > 0 && c.ownArgsMb === 0 && !c.packMinMb && packNeed - c.heapMb >= MIN_GAP_MB) {
+    if (c.manual && c.fitMb - c.heapMb >= MIN_GAP_MB) return { kind: 'raise', toGb: Math.floor(c.fitMb / 1024), haveGb: Math.max(1, Math.round(c.heapMb / 1024)) }
+    return { kind: 'short', needGb: Math.round(packNeed / 1024), haveGb: oneDecimal(c.heapMb) }
+  }
   // The build's own JVM arguments set the memory: raising the slider would change nothing.
   if (c.packOwned || c.ownArgsMb > 0 || c.totalMb <= 0) return { kind: 'ok' }
   const target = Math.min(c.needMb, c.fitMb)
@@ -162,6 +169,12 @@ export async function prelaunchCare(profile: string): Promise<void> {
   }
   if (advice.kind === 'busy') {
     showToast(t('Компьютеру мало свободной памяти — закрой браузер, чтобы игра не тормозила'), 'error')
+    return
+  }
+  if (advice.kind === 'short') {
+    if (skipped(profile)) return
+    remember(profile, skipKey)
+    showToast(t('Сборке нужно {need} ГБ памяти, этот компьютер даёт ей {have} ГБ. Закрой лишние программы: она может вылететь', { need: advice.needGb, have: advice.haveGb }), 'error')
     return
   }
   if (advice.kind !== 'raise' || skipped(profile)) return

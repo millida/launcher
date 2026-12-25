@@ -78,15 +78,22 @@ function update(patch: Partial<GateState>) {
  * чтобы каждый экран помнил про паузу сам, и новый цикл не забудет её.
  */
 const parked = new Map<number, FrameRequestCallback>()
+/** Разбуженные кадры: хозяин помнит номер из тишины и отменять будет по нему. */
+const woken = new Map<number, number>()
 let parkedId = 1_000_000_000
 let nativeRaf: ((cb: FrameRequestCallback) => number) | null = null
 let nativeCancel: ((id: number) => void) | null = null
 
 function flushParked() {
   if (!nativeRaf || !parked.size) return
-  const cbs = [...parked.values()]
+  const cbs = [...parked]
   parked.clear()
-  for (const cb of cbs) nativeRaf(cb)
+  for (const [id, cb] of cbs) {
+    woken.set(id, nativeRaf((t) => {
+      woken.delete(id)
+      cb(t)
+    }))
+  }
 }
 
 export function gateAnimationFrames(w: Window = window) {
@@ -100,13 +107,20 @@ export function gateAnimationFrames(w: Window = window) {
     return id
   }
   w.cancelAnimationFrame = (id: number) => {
-    if (!parked.delete(id)) nativeCancel!(id)
+    if (parked.delete(id)) return
+    const real = woken.get(id)
+    woken.delete(id)
+    nativeCancel!(real ?? id)
   }
 }
 
+let last = Date.now()
+/** Сколько окна никто не касался. Только читает часы: никого не будит и таймера не держит. */
+export const untouchedMs = () => Date.now() - last
+
 /** Руки на окне: любое касание будит, минута без них — тишина. */
 function watchIdle() {
-  let last = Date.now()
+  last = Date.now()
   const touch = () => {
     last = Date.now()
     if (state.idle) update({ idle: false })

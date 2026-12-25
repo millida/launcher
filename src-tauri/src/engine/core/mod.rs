@@ -13,6 +13,7 @@ mod ids;
 mod jobs;
 mod proc;
 mod selfupdate;
+mod rollout;
 mod selfdelta;
 mod silentupdate;
 mod selfheal;

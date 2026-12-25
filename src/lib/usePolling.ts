@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { isRealtimeLive, onRealtime, onRealtimeLiveChange } from './realtime'
 import { realtimePaceMs, type RealtimeTopic } from './realtimePace'
+import { pollWait } from './pollWait'
 
 interface Options {
+  /** Пауза, пока окна не видно; 0 — не спрашивать вовсе, до возвращения. */
   hiddenMs?: number
   enabled?: boolean
   immediate?: boolean
@@ -21,10 +23,7 @@ export function usePolling(fn: () => void, ms: number, opts: Options = {}) {
     let stopped = false
 
     const pace = () => realtimePaceMs(!!realtime && isRealtimeLive(), ms)
-    const delay = () => {
-      const p = pace()
-      return p === null ? null : document.hidden ? hiddenMs : p
-    }
+    const delay = () => pollWait(pace(), document.hidden, hiddenMs)
     const arm = (wait: number | null) => {
       clearTimeout(timer)
       timer = wait === null ? undefined : setTimeout(tick, wait)
