@@ -55,3 +55,7 @@
   .lg2 .lg2-wrap { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); padding: 24px 32px 0; }
   .lg2 .lg2-art { height: 80%; margin-right: -32px; }
 }
+
+/* Вернувшийся игрок: его голова и ник вместо «Нет аккаунта — создастся при входе». */
+.lg2 .lg2-card h1 { text-align: center; text-wrap: balance; }
+.lg2 .lg2-card .lg-who { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 700; color: var(--m-fg); }

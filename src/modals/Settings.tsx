@@ -115,6 +115,8 @@ import { openWallpaperLibrary } from '../components/wallpaperLibStore'
 import { TAB_MS_DEFAULT, useViewPrefs } from '../state/viewPrefs'
 import type { PerfMode } from '../state/viewPrefs'
 import { explainFolderFailure } from '../lib/folderOpen'
+import { setServerAutoAdd } from '../lib/autoaddSwitch'
+import { autoAddOn } from '../lib/autoaddPref'
 
 /* ============================================================
    НАСТРОЙКИ — упрощены 23.09.2026 по правкам владельца:
@@ -278,6 +280,7 @@ export function Settings({ on }: { on: boolean }) {
   const [moving, setMoving] = useState(false)
   const [winMode, setWinMode] = useState<LaunchWindowMode>(launchWindowMode)
   const [trayClose, setTrayCloseOn] = useState(trayCloseEnabled)
+  const [serverAutoAdd, setServerAutoAddOn] = useState(autoAddOn)
   const [logHideNick, setLogHideNick] = useState(() => readPref(LOG_HIDE_NICK_PREF, '0') === '1')
   const [telemetryOn, setTelemetryOn] = useState(telemetryEnabled)
   const [backAfterGame, setBackAfterGame] = useState(restoreOnGameExit)
@@ -1527,6 +1530,17 @@ export function Settings({ on }: { on: boolean }) {
         {diagText && diagOpen ? (
           <textarea className="s2-diag" readOnly value={diagText} onFocus={(e) => e.currentTarget.select()} />
         ) : null}
+        <Row title={t('Добавлять серверы в список игры')} keys="серверы список автодобавление реклама мультиплеер сетевая игра">
+          <Toggle
+            label={t('Добавлять серверы в список игры')}
+            on={serverAutoAdd}
+            onChange={() => {
+              const next = !serverAutoAdd
+              setServerAutoAddOn(next)
+              setServerAutoAdd(next)
+            }}
+          />
+        </Row>
       </Group>
       <p className="s2-legal">{t('Не является официальным продуктом Minecraft. Не одобрено Mojang или Microsoft и не связано с ними. Minecraft — товарный знак Mojang Synergies AB / Microsoft; все права на игру принадлежат их владельцам.')}</p>
     </>

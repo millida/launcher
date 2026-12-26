@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { joinPlan, type JoinPlan } from './joinPlan'
+import { joinPlan, loaderBuild, type JoinPlan } from './joinPlan'
 
 const BUILDS = [
   { name: 'HiTech', version: '26.2' },
@@ -67,3 +67,26 @@ test('решение о сборке для входа на сервер', () =>
     expect(joinPlan(builds, selected, wanted), why).toEqual(want)
   }
 })
+
+const MODDED = [
+  { name: 'Clean', version: '1.21.1', loader: 'fabric' },
+  { name: 'ATM10', version: '1.21.1', loader: 'neoforge' },
+  { name: 'ATM10 copy', version: '1.21.1', loader: 'neoforge' },
+  { name: 'Next', version: '1.21.4', loader: 'neoforge' },
+  { name: 'Old', version: '1.20.1', loader: 'forge' },
+]
+
+const LOADER_CASES: [string, string[], string, string | null, string][] = [
+  ['Clean', ['1.21.1'], 'neoforge', 'ATM10', 'a NeoForge server refuses a clean build: «You are trying to connect to a server that is running NeoForge, but you are not»'],
+  ['ATM10 copy', ['1.21.1'], 'NeoForge', 'ATM10 copy', 'the selected build stays when it fits'],
+  ['Next', ['1.21.1'], 'neoforge', 'ATM10', 'a modded server takes its exact version only'],
+  ['Clean', ['1.20.1'], 'forge', 'Old', 'Forge is matched the same way'],
+  ['Clean', ['1.21.1'], 'forge', null, 'NeoForge is not Forge'],
+  ['ATM10', ['1.21.1'], 'paper', null, 'a plugin server is joined with a clean build'],
+  ['ATM10', [], 'neoforge', null, 'an unknown version is asked about, not guessed'],
+]
+
+for (const [selected, wanted, core, want, why] of LOADER_CASES)
+  test(`a ${core} ${wanted.join() || '?'} server from «${selected}»: ${why}`, () => {
+    expect(loaderBuild(MODDED, selected, wanted, core)).toBe(want)
+  })

@@ -9,12 +9,13 @@ import { HostPlanPicker } from '../components/HostPlanPicker'
 import { loadMillidaProfile, showLogin } from '../lib/session'
 import { hasTauri } from '../ipc/tauri'
 import { addServer, pinServerDat } from '../ipc/commands'
+import { forgetHostPin, hostPinReplaces, rememberHostPin } from '../lib/hostPin'
 import { rememberServerName } from '../state/playStats'
 import { useHasMillida } from '../state/auth'
 import { noteHostingServers } from '../state/navHint'
 import { takePlanPick } from '../state/hostingEntry'
 import { joinStarted, joinWithAuth, showLaunchError } from '../lib/launch'
-import { buildForServer } from '../lib/joinServer'
+import { buildForHostedServer } from '../lib/joinServer'
 import { serverVersions } from '../lib/mcVersion'
 import { anyGameRunning, isGameRunning } from '../state/game'
 import { uiConfirm } from '../state/confirm'
@@ -193,11 +194,9 @@ export function Hosting({ on }: { on: boolean }) {
     // «Позвать играть» из друзей ждёт сервер: как только у него есть адрес,
     // приглашение уходит само (state/playInvite).
     noteMyServers(arr)
-    try {
-      const primary = arr.find((s) => s.address)
-      if (primary) localStorage.setItem('m-host-pin', JSON.stringify({ name: primary.name || t('Мой сервер'), addr: primary.address }))
-      else localStorage.removeItem('m-host-pin')
-    } catch {}
+    const primary = arr.find((s) => s.address)
+    if (primary?.address) rememberHostPin(primary.name || t('Мой сервер'), primary.address)
+    else forgetHostPin()
   }
 
   useEffect(() => {
@@ -238,14 +237,14 @@ export function Hosting({ on }: { on: boolean }) {
     // Свой сервер тоже не пустит клиент чужой версии: сборку выбираем (или
     // предлагаем создать) под версию, на которой он крутится.
     const wanted = serverVersions(s.version ? [s.version] : [])
-    const prof = await buildForServer({ ip: addr, name: sname, licensed: false, versions: wanted }, wanted)
+    const prof = await buildForHostedServer({ ip: addr, name: sname, licensed: false, versions: wanted }, wanted, s.core || '')
     if (!prof) return
     addServer(prof, sname, addr).catch(() => {})
     rememberServerName(addr, sname)
     if (anyGameRunning()) {
       // Вторая копия ради входа на сервер почти всегда не нужна: игра уже
       // запущена, и сервер достаточно закрепить в её списке.
-      void pinServerDat(prof, sname, addr).catch(() => {})
+      void pinServerDat(prof, sname, addr, false, hostPinReplaces(addr)).catch(() => {})
       void uiConfirm(
         isGameRunning(prof)
           ? t('Игра уже запущена — «{server}» закреплён первым в списке серверов, зайди прямо из неё. Запустить вторую копию игры?', { server: sname })

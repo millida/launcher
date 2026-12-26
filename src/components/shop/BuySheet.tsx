@@ -79,13 +79,14 @@ export const useBuySheet = create<SheetState>((set) => ({
 export const openSheet = (spec: SheetSpec) => useBuySheet.getState().open(spec)
 
 /** «Купить ◆1 020» — главная кнопка покупки за рубины. */
-export function BuyLabel({ verb, price }: { verb?: string; price: number }) {
+export function BuyLabel({ verb, price, was }: { verb?: string; price: number; /** Прежняя цена, пока идёт скидка магазина. */ was?: number }) {
   const t = useT()
   return (
     <>
       {verb ?? t('Купить')}
       <Ruby size={18} />
       {price.toLocaleString(intlTag())}
+      {was ? <s className="sv-was">{was.toLocaleString(intlTag())}</s> : null}
     </>
   )
 }

@@ -9,7 +9,9 @@ import { LangPicker } from '../components/LangPicker'
 import { useT } from '../i18n'
 import { cancelWebLogin, copyUserCode, copyVerifyLink, startWebLogin, useLogin } from '../state/login'
 import { finishFirstRun, useFirstRun } from '../state/firstRun'
-import { isGameAccountKind, useAccounts } from '../state/accounts'
+import { isGameAccountKind, isMillidaKind, useAccounts } from '../state/accounts'
+import { millidaEver } from '../state/onboarding'
+import { Head } from '../components/Head'
 import { refreshGameNick } from '../state/gameNick'
 import { openExt } from '../lib/api'
 import { PixelField } from '../components/lobby/PixelField'
@@ -119,6 +121,9 @@ export function Login({ on }: { on: boolean }) {
   const login = useLogin()
   const step = useFirstRun((s) => s.open)
   const why = useLoginWhy((s) => s.why)
+  // The row of the account stays when its sign-in is gone: the player is called back by nick, not offered a new account.
+  const gone = useAccounts((s) => s.list.find((a) => isMillidaKind(a.kind)))
+  const back = !why && (!!gone || millidaEver())
 
   return (
     <div id="scr-login" className={'lg2' + (on ? ' on' : '')}>
@@ -132,10 +137,19 @@ export function Login({ on }: { on: boolean }) {
         <div className="login-form lg2-card">
           <LangPicker className="lg2-lang" />
           <BrandLogo />
-          <h1>{t('Вход в Millida')}</h1>
+          <h1>{back ? t('Войди, твои вещи на месте') : t('Вход в Millida')}</h1>
           {/* Одна строка вместо абзаца: остальное показывает сам поток входа —
               код, «Открыть страницу», «Копировать ссылку» (аудит 22.09.2026). */}
-          <p className="sub">{why === 'hosting' ? t('Свой сервер') : why === 'party' ? t('Играть с людьми — после входа') : t('Нет аккаунта — создастся при входе')}</p>
+          {back ? (
+            gone ? (
+              <p className="sub lg-who">
+                <Head nick={gone.nick} kind={gone.kind} src={gone.avatar} size={32} />
+                {gone.nick}
+              </p>
+            ) : null
+          ) : (
+            <p className="sub">{why === 'hosting' ? t('Свой сервер') : why === 'party' ? t('Играть с людьми — после входа') : t('Нет аккаунта — создастся при входе')}</p>
+          )}
 
           <button
             className="btn lg primary lg2-main"
@@ -144,7 +158,7 @@ export function Login({ on }: { on: boolean }) {
             onClick={() => void startWebLogin()}
           >
             <Icon id={why && !login.webBusy ? 'i-send' : 'i-shield'} />
-            {why && !login.webBusy ? t('Войти через Telegram') : login.webLabel}
+            {why && !login.webBusy ? t('Войти через Telegram') : back && !login.webBusy ? t('Войти') : login.webLabel}
           </button>
           {why && !login.webBusy ? (
             // Пришёл из лаунчера за сервером, а не выкинут сессией: можно вернуться, ничего не теряя.

@@ -47,3 +47,17 @@ describe('ramAdvice: сборка тяжелее ПК с 4 ГБ', () => {
     expect(ramAdvice({ ...pc4, packOwned: true }).kind).toBe('weak')
   })
 })
+
+describe('ramAdvice: сборке каталога нужна известная память', () => {
+  const pack = { ...base, mods: 180, packOwned: true, packNeedMb: 12288, needMb: 12288 }
+  test('ПК не даёт столько — говорим до запуска', () => {
+    expect(ramAdvice({ ...pack, heapMb: 6144, fitMb: 6144 })).toEqual({ kind: 'short', needGb: 12, haveGb: '6' })
+  })
+  test('память занижена рукой, а ПК может больше — предлагаем поднять', () => {
+    expect(ramAdvice({ ...pack, manual: true, heapMb: 4096, fitMb: 10240 })).toEqual({ kind: 'raise', toGb: 10, haveGb: 4 })
+  })
+  test('памяти хватает или сборка сама задаёт границы — молчим', () => {
+    expect(ramAdvice({ ...pack, heapMb: 12288, fitMb: 12288 }).kind).toBe('ok')
+    expect(ramAdvice({ ...pack, heapMb: 6144, fitMb: 6144, packMinMb: 6144 }).kind).toBe('ok')
+  })
+})

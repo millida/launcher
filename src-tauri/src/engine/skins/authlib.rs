@@ -1,6 +1,6 @@
 // authlib-injector agent: a small jar attached to the game with the -javaagent flag. It points login and skins to the Millida server.
 // Downloaded from the project's GitHub release (pinned version and sha256) and put into agents/ in the launcher data. It is loaded only after the sha256 check.
-use crate::engine::game::{ansi_readable_as_is, managed_runtime_home};
+use crate::engine::game::{ansi_readable_as_is, jvm_reads_long_name, managed_runtime_home, survives_jar_url};
 use crate::engine::*;
 use serde_json::Value;
 use std::future::Future;
@@ -86,7 +86,7 @@ fn unreadable_agent_path(e: String) -> String {
 }
 
 pub fn agent_for_game(jar: &Path) -> Result<GameAgent, String> {
-    if ansi_readable_as_is(jar) {
+    if ansi_readable_as_is(jar) && (survives_jar_url(jar) || !cfg!(windows)) {
         return Ok(GameAgent { path: jar.to_path_buf(), _pins: Vec::new() });
     }
     private_copy(jar).map_err(unreadable_agent_path)
@@ -116,8 +116,8 @@ pub fn ascii_agent_for_java8(jar: &Path) -> Result<GameAgent, String> {
 /// dies with «find class on InstrumentationImpl failed». A junction is resolved
 /// by the loader and changes nothing, so such a profile runs a copy of the
 /// runtime from the agent's private folder. A player's own Java stays as it is.
-pub fn runtime_for_agent(java: &Path) -> Result<PathBuf, String> {
-    if ansi_readable_as_is(java) {
+pub fn runtime_for_agent(java: &Path, java_major: Option<u32>) -> Result<PathBuf, String> {
+    if jvm_reads_long_name(java, java_major) {
         return Ok(java.to_path_buf());
     }
     let Some(home) = managed_runtime_home(java) else {
@@ -147,7 +147,8 @@ fn private_runtime(java: &Path, home: &Path) -> Result<PathBuf, String> {
 /// folder instead of overwriting one a running game still uses.
 fn runtime_copy_name(home: &Path) -> Result<String, String> {
     let release = std::fs::read(home.join("release")).map_err(|e| io_fail("Агент скинов", home, &e))?;
-    let modules = home.join("lib").join("modules");
+    let lib = home.join("lib");
+    let modules = ["modules", "rt.jar"].map(|n| lib.join(n)).into_iter().find(|p| p.is_file()).unwrap_or_else(|| lib.join("modules"));
     let size = std::fs::metadata(&modules).map_err(|e| io_fail("Агент скинов", &modules, &e))?.len();
     let mut stamp = release;
     stamp.extend_from_slice(&size.to_le_bytes());
@@ -191,6 +192,48 @@ fn sweep_runtime_copies(dir: &Path, home: &Path, current: &str) {
             let _ = std::fs::remove_dir_all(&trash);
         }
     }
+}
+
+pub fn natives_for_java(natives: &Path, java_major: Option<u32>) -> Result<PathBuf, String> {
+    if jvm_reads_long_name(natives, java_major) {
+        return Ok(natives.to_path_buf());
+    }
+    let base = program_data().filter(|d| ansi_readable_as_is(d)).ok_or("нет папки с подходящим именем")?;
+    let (dir, _pin) = private_dir::claim(&base)?;
+    let dest = dir.join(natives_copy_name(natives));
+    mirror_files(natives, &dest)?;
+    Ok(dest)
+}
+
+fn natives_copy_name(natives: &Path) -> String {
+    format!("natives-{}", &sha256_hex(natives.to_string_lossy().as_bytes())[..12])
+}
+
+fn mirror_files(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| io_fail("natives", dst, &e))?;
+    let entries = match std::fs::read_dir(src) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(io_fail("natives", src, &e)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| io_fail("natives", src, &e))?;
+        let (from, to) = (entry.path(), dst.join(entry.file_name()));
+        if from.is_dir() {
+            mirror_files(&from, &to)?;
+            continue;
+        }
+        let bytes = std::fs::read(&from).map_err(|e| io_fail("natives", &from, &e))?;
+        if std::fs::read(&to).is_ok_and(|have| have == bytes) {
+            continue;
+        }
+        let part = dst.join(format!(".{}.{}.part", entry.file_name().to_string_lossy(), std::process::id()));
+        if let Err(e) = std::fs::write(&part, &bytes).and_then(|_| std::fs::rename(&part, &to)) {
+            let _ = std::fs::remove_file(&part);
+            return Err(io_fail("natives", &to, &e));
+        }
+    }
+    Ok(())
 }
 
 fn private_copy(jar: &Path) -> Result<GameAgent, String> {
@@ -453,7 +496,39 @@ mod pin_tests {
             eprintln!("the temp folder itself is outside the code page, nothing to check");
             return;
         }
-        assert_eq!(runtime_for_agent(&readable).unwrap(), readable, "a readable runtime must not be copied anywhere");
+        assert_eq!(runtime_for_agent(&readable, Some(25)).unwrap(), readable, "a readable runtime must not be copied anywhere");
+        assert_eq!(natives_for_java(&readable, Some(25)).unwrap(), readable, "readable natives must not be copied anywhere");
+    }
+
+    #[test]
+    fn a_java_8_runtime_has_a_copy_name_too() {
+        let home = std::env::temp_dir().join(format!("millida-runtime-8-{}", std::process::id())).join("8");
+        std::fs::create_dir_all(home.join("lib")).unwrap();
+        std::fs::write(home.join("release"), "JAVA_VERSION=1.8.0_431").unwrap();
+        assert!(runtime_copy_name(&home).is_err(), "a runtime without its classes is not copied");
+        std::fs::write(home.join("lib").join("rt.jar"), b"classes").unwrap();
+        let name = runtime_copy_name(&home).expect("Java 8 keeps its classes in rt.jar, not in lib/modules");
+        assert!(name.starts_with("java-8-"), "{name}");
+        std::fs::remove_dir_all(home.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_natives_copy_follows_the_folder_it_was_made_from() {
+        let root = std::env::temp_dir().join(format!("millida-natives-{}", std::process::id()));
+        let (src, dst) = (root.join("natives"), root.join("copy"));
+        std::fs::create_dir_all(src.join("lwjgl")).unwrap();
+        std::fs::write(src.join("lwjgl64.dll"), b"one").unwrap();
+        std::fs::write(src.join("lwjgl").join("openal.dll"), b"al").unwrap();
+        mirror_files(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(dst.join("lwjgl64.dll")).unwrap(), b"one");
+        assert_eq!(std::fs::read(dst.join("lwjgl").join("openal.dll")).unwrap(), b"al", "folders inside the natives are copied as well");
+        std::fs::write(src.join("lwjgl64.dll"), b"two").unwrap();
+        mirror_files(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(dst.join("lwjgl64.dll")).unwrap(), b"two", "another loader laid other natives out");
+        mirror_files(&root.join("absent"), &root.join("empty")).unwrap();
+        assert!(root.join("empty").is_dir(), "newer versions unpack into the folder themselves, it only has to exist");
+        assert_ne!(natives_copy_name(&src), natives_copy_name(&dst), "two versions of the game must not share one copy");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

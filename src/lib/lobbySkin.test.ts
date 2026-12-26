@@ -3,14 +3,51 @@ import type { Wait } from './lobbyLook'
 
 let detect: () => Promise<boolean> = () => new Promise(() => {})
 let drawnSlim: () => Promise<boolean> = () => new Promise(() => {})
+let wardrobe: () => Promise<unknown> = async () => null
 
 mock.module('./characterStage', () => ({ nickSkinUrl: (nick: string) => 'https://skins.test/' + nick }))
-mock.module('./gameProfile', () => ({ loadWardrobe: async () => null, textureVersion: 0 }))
+mock.module('./gameProfile', () => ({ loadWardrobe: () => wardrobe(), textureVersion: 0 }))
 mock.module('./lookHint', () => ({ lookHint: () => null }))
 mock.module('../state/accounts', () => ({ lookOwner: () => '' }))
 mock.module('./skinArms', () => ({ detectSlimFromUrl: () => detect(), slimDrawnFromUrl: () => drawnSlim() }))
+const MANNEQUIN_URL = '/skins/mannequin.png'
+mock.module('../state/bareSkin', () => ({ MANNEQUIN_URL, noteBareSkin: () => {} }))
 
-const { nickLookSkin, wornSlim, SLIM_DETECT_WAIT_MS } = await import('./lobbySkin')
+const { nickLookSkin, wornSlim, loadLookSkin, SLIM_DETECT_WAIT_MS } = await import('./lobbySkin')
+
+const WARDROBE: { why: string; answer: () => Promise<unknown>; skin: string; failed: boolean }[] = [
+  {
+    why: 'no network: the nick skin is only a stand-in, and the lobby swapped the kept skin for this unreachable address and showed no figure',
+    answer: () => Promise.reject(new Error('host unknown')),
+    skin: 'https://skins.test/Player',
+    failed: true,
+  },
+  {
+    why: 'the wardrobe answered with a skin: the real answer must replace the kept skin',
+    answer: async () => ({ active: { skinUrl: 'https://skins.test/own.png', capeUrl: null, model: 'classic' } }),
+    skin: 'https://skins.test/own.png',
+    failed: false,
+  },
+  {
+    why: 'the wardrobe answered with no skin of its own: the mannequin is an answer, not a failure',
+    answer: async () => ({ active: { skinUrl: null, capeUrl: null, model: 'classic' } }),
+    skin: MANNEQUIN_URL,
+    failed: false,
+  },
+]
+
+describe('a wardrobe that did not answer is told apart from its answer', () => {
+  for (const row of WARDROBE) {
+    it(row.why, async () => {
+      wardrobe = row.answer
+      detect = async () => false
+      drawnSlim = async () => false
+      const look = await loadLookSkin('Player', true)
+      expect(look.skin, row.why).toBe(row.skin)
+      expect(look.skinFailed === true, row.why).toBe(row.failed)
+    })
+  }
+})
 
 function clock() {
   const timers: { ms: number; fire: () => void }[] = []

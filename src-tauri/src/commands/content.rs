@@ -98,8 +98,8 @@ pub fn bisect_status(profile: String) -> Option<engine::BisectView> {
 }
 
 #[tauri::command(async)]
-pub fn bisect_start(profile: String) -> Result<engine::BisectView, String> {
-    engine::bisect_start(&profile)
+pub fn bisect_start(profile: String, first: Option<Vec<String>>) -> Result<engine::BisectView, String> {
+    engine::bisect_start(&profile, first.unwrap_or_default())
 }
 
 /// The player's answer about the launch under test (`step`, as the wizard showed it): it crashed or it started.
@@ -431,6 +431,11 @@ pub async fn catalog_install_plan(app: tauri::AppHandle, req: engine::CatalogPla
 #[tauri::command]
 pub async fn millida_mod_state(profile: String) -> Result<engine::MillidaModState, String> {
     engine::millida_mod_state(profile).await
+}
+
+#[tauri::command]
+pub async fn millida_mod_fits(version: String, loader: String) -> Result<bool, String> {
+    engine::millida_mod_fits(version, loader).await
 }
 
 /// Only the build name crosses the bridge; the core checks it against its own

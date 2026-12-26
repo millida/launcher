@@ -19,10 +19,15 @@ fn player_decides(own_args: &str) -> bool {
     })
 }
 
+/// Windows: with the archive the JVM went silent for minutes and the window did not come. On the same
+/// 524 PCs 39% of launches were closed like that against 0.1% without it (18-25.12.2026).
+const HANGS_HERE: bool = cfg!(windows);
+
 /// The switch in the build's settings (`cds`, off unless set to true), the mark a failed launch leaves
 /// (`cdsBroken`), the Java of the launch (19+), the player's own arguments.
 pub(crate) fn wanted(settings: &Value, java_major: Option<u32>, own_args: &str) -> bool {
-    settings["cds"].as_bool() == Some(true)
+    !HANGS_HERE
+        && settings["cds"].as_bool() == Some(true)
         && settings["cdsBroken"].as_bool() != Some(true)
         && java_major.is_some_and(|m| m >= MIN_JAVA)
         && !player_decides(own_args)
@@ -92,7 +97,7 @@ mod tests {
     fn the_archive_is_for_java_19_and_up_only_when_switched_on_and_not_broken() {
         assert!(!wanted(&json!({}), Some(21), ""), "off by default: launches with it were slower");
         let on = json!({"cds": true});
-        assert!(wanted(&on, Some(21), ""));
+        assert_eq!(wanted(&on, Some(21), ""), !cfg!(windows), "on Windows the switch left on earlier must not hang the game");
         assert!(!wanted(&on, Some(17), ""), "no AutoCreateSharedArchive before Java 19");
         assert!(!wanted(&on, None, ""), "an unknown Java is not trusted with it");
         assert!(!wanted(&json!({"cds": false}), Some(21), ""));

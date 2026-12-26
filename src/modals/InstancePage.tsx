@@ -37,6 +37,7 @@ import { ShortcutRow } from '../components/ShortcutRow'
 import { CommonShareRows } from '../components/CommonShareRows'
 import { PackAutoUpdateRow } from '../components/PackAutoUpdateRow'
 import { VoiceChatRow } from '../components/VoiceChatRow'
+import { addBuildServer, removeBuildServer } from '../lib/buildServers'
 import { TunePanel } from '../components/TunePanel'
 import { buildRamGb, ramGbOf, setBuildRamMb } from '../lib/ramPref'
 import { jvmHeapMb, withoutHeapArgs } from '../lib/jvmHeap'
@@ -52,7 +53,6 @@ import { listenDragDrop, listenDragState } from '../ipc/events'
 import { followGameLog } from '../lib/gameLogFeed'
 import {
   addLocalFile,
-  addServer,
   auditDeps,
   checkUpdates,
   countScreenshots,
@@ -83,7 +83,6 @@ import {
   pickJavaPath,
   pingServer,
   readLog,
-  removeServer,
   renameProfile,
   saveProfileSettings,
   setProfileCds,
@@ -292,6 +291,9 @@ function ModArt({ src, icon, sm }: { src?: string; icon: string; sm?: boolean })
 
 /** Главная кнопка вкладки «Контент»: что именно добавляем (владелец 07.10.2026: «Скачать» непонятно). */
 const addLabel = (): Record<string, string> => ({ mod: t('Добавить моды'), resourcepack: t('Добавить ресурс-паки'), shader: t('Добавить шейдеры'), datapack: t('Добавить дата-паки') })
+
+const ON_WINDOWS = typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent)
+
 export function InstancePage() {
   const t = useT()
   const modal = useUi((s) => s.modals.bsModal)
@@ -2400,7 +2402,11 @@ export function InstancePage() {
                               className="icon-btn del w-del"
                               aria-label={t('Убрать сервер')}
                               data-ip={s2.ip}
-                              onClick={() => removeServer(profile!, s2.ip).then(() => loadWorlds())}
+                              onClick={() =>
+                                void removeBuildServer(profile!, s2.ip).then((ok) => {
+                                  if (ok) loadWorlds()
+                                })
+                              }
                             >
                               <Icon id="i-trash" />
                             </button>
@@ -2427,7 +2433,8 @@ export function InstancePage() {
                           showToast(t('Доступно в приложении'))
                           return
                         }
-                        addServer(profile!, wsName.trim() || ip, ip).then(() => {
+                        void addBuildServer(profile!, wsName.trim() || ip, ip).then((ok) => {
+                          if (!ok) return
                           setWsName('')
                           setWsIp('')
                           setServerForm(false)
@@ -2817,7 +2824,7 @@ export function InstancePage() {
                 </div>
               ) : null}
               {profile ? <PackAutoUpdateRow profile={profile} revision={contentRev} /> : null}
-              {profile ? <VoiceChatRow profile={profile} revision={contentRev} running={thisRunning} /> : null}
+              {profile ? <VoiceChatRow profile={profile} revision={contentRev} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               {profile ? <PackwizRow profile={profile} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               {profile ? <FtbUpdateRow profile={profile} running={thisRunning} onUpdated={() => loadMods()} /> : null}
               <div className="bx-opts-cap">{t('Игра')}</div>
@@ -2899,6 +2906,20 @@ export function InstancePage() {
                   }}
                 ></span>
               </div>
+              {/* На Windows с архивом классов игра молчала минутами и не открывалась: ядро его там не включает (cds.rs). */}
+              {ON_WINDOWS ? null : (
+                <div className="set-row">
+                  <span className="lab">{t('Быстрый старт Java')}</span>
+                  <span
+                    className={'tgl' + (cds ? ' on' : '')}
+                    data-cds={cds ? 'on' : 'off'}
+                    role="switch"
+                    aria-checked={cds}
+                    aria-label={t('Быстрый старт Java')}
+                    onClick={pickCds}
+                  ></span>
+                </div>
+              )}
               {gpuOk && gpu === 'integrated' && hasDiscrete ? (
                 <p className="faint-note">
                   {t('Сборка запускается на встроенной видеокарте, поэтому FPS ниже. Лаунчер мог выбрать её сам, когда игра вылетела при открытии окна.')}{' '}

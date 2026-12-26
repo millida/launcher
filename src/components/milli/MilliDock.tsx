@@ -15,7 +15,7 @@ import { MilliAva, MilliHead, MilliSafe, MilliScene } from './MilliStage'
 import { MilliBubble, MilliSays } from '../ogonek/MilliSays'
 import { PxArt, type PxName } from './px'
 import { SUPPORT_URL, openExt } from '../../lib/api'
-import { LOADER_LABEL, MILLI_TEXT_MAX, isMilliSizeAsk, milliLeft, milliLook, milliOutError, milliPlanNumbers, milliPreviewOn, milliPreviewTier, milliResetText, setMilliPreviewTier } from '../../lib/milli'
+import { LOADER_LABEL, MILLI_TEXT_MAX, isMilliSizeAsk, milliLeft, milliLook, milliOpenPlan, milliOutError, milliPlanNumbers, milliPreviewOn, milliPreviewTier, milliResetText, setMilliPreviewTier } from '../../lib/milli'
 import type { MilliError, MilliGreeting, MilliGreetingChip, MilliMessage } from '../../lib/milli'
 import { milliCue, type MilliMode } from './Milli'
 import { useHasMillida } from '../../state/auth'
@@ -256,14 +256,14 @@ function Composer() {
   return (
     <>
       <form
-        className="mlc"
+        className="ml-ask"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
         {preset && !hasMessages ? (
-          <span className="mlc-preset">
+          <span className="ml-ask-preset">
             {preset.mcVersion ? <span className="mpk-plate">{preset.mcVersion}</span> : null}
             {preset.loader ? <span className="mpk-plate">{LOADER_LABEL[preset.loader]}</span> : null}
             <button type="button" className="mpk-x" aria-label={t('Убрать версию')} onClick={() => useMilli.setState({ preset: null })}>
@@ -271,8 +271,8 @@ function Composer() {
             </button>
           </span>
         ) : null}
-        <span className="mlc-row">
-          <label className="input mlc-input">
+        <span className="ml-ask-row">
+          <label className="input ml-ask-input">
             <textarea
               ref={ref}
               rows={1}
@@ -292,11 +292,11 @@ function Composer() {
           <MilliSafe
             fallback={
               pending ? (
-                <button type="button" className="btn md danger mlc-send" aria-label={t('Остановить')} data-track="milli_cancel" onClick={cancelMilli}>
+                <button type="button" className="btn md danger ml-ask-send" aria-label={t('Остановить')} data-track="milli_cancel" onClick={cancelMilli}>
                   <PxIcon name="x" size={18} />
                 </button>
               ) : (
-                <button type="submit" className="btn md primary mlc-send" aria-label={t('Отправить')} data-track="milli_send" disabled={!text.trim() || out}>
+                <button type="submit" className="btn md primary ml-ask-send" aria-label={t('Отправить')} data-track="milli_send" disabled={!text.trim() || out}>
                   <PxIcon name="send" size={18} />
                 </button>
               )
@@ -376,7 +376,7 @@ function PlusNudges({ m, asked }: { m: MilliMessage; asked: string }) {
   )
 }
 
-function Bubble({ m, last, cheer, asked = '' }: { m: MilliMessage; last: boolean; cheer?: boolean; asked?: string }) {
+function Bubble({ m, last, planOpen = false, cheer, asked = '' }: { m: MilliMessage; last: boolean; planOpen?: boolean; cheer?: boolean; asked?: string }) {
   if (m.role === 'user') {
     return (
       <div className="ml-msg me">
@@ -396,7 +396,7 @@ function Bubble({ m, last, cheer, asked = '' }: { m: MilliMessage; last: boolean
             <MilliSizePick onPick={pickSize} />
           </MilliSafe>
         ) : null}
-        {m.plan && !m.pack ? <MilliPlan plan={m.plan} active={last} /> : null}
+        {m.plan && !m.pack ? <MilliPlan plan={m.plan} active={last || planOpen} /> : null}
         {m.pack ? <MilliPackCard pack={m.pack} /> : null}
         {m.pack ? <BenchChanges pack={m.pack} /> : null}
         {m.looks ? (
@@ -778,6 +778,7 @@ function Panel() {
   }, [pending])
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
+  const openPlan = milliOpenPlan(messages)
   const off = status && !status.enabled
   const blocked = status?.blocked
   const shownError = error ?? (pending ? null : milliOutError(status))
@@ -796,7 +797,7 @@ function Panel() {
         <Hello mood={mood} />
       ) : null}
       {messages.map((m, i) => (
-        <Bubble key={m.id} m={m} last={!pending && !error && m === lastAssistant} cheer={mood === 'happy' && m === lastAssistant} asked={messages[i - 1]?.role === 'user' ? messages[i - 1]!.text : ''} />
+        <Bubble key={m.id} m={m} last={!pending && !error && m === lastAssistant} planOpen={!pending && !error && m === openPlan} cheer={mood === 'happy' && m === lastAssistant} asked={messages[i - 1]?.role === 'user' ? messages[i - 1]!.text : ''} />
       ))}
       {pending ? <Thinking /> : null}
       {shownError && shownError.kind !== 'auth' ? <ErrorCard e={shownError} /> : null}

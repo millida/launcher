@@ -7,7 +7,8 @@ export const modDependents = (profile: string, names: string[]) => invoke<ModDep
 /** «Выключить только этот»: починка при запуске не вернёт копию этих модов, пока игрок их не включит. */
 export const keepModsOff = (profile: string, names: string[]) => invoke<void>('keep_mods_off', { profile, names })
 export const bisectStatus = (profile: string) => invoke<BisectView | null>('bisect_status', { profile })
-export const bisectStart = (profile: string) => invoke<BisectView>('bisect_start', { profile })
+/** first — подозреваемые вылета: их выключают в первом же запуске. */
+export const bisectStart = (profile: string, first: string[] = []) => invoke<BisectView>('bisect_start', { profile, first })
 /** `step` — шаг, на который отвечаем (view.step): повторный ответ на тот же запуск ядро не засчитает следующему. */
 export const bisectAnswer = (profile: string, crashed: boolean, step: number) => invoke<BisectView>('bisect_answer', { profile, crashed, step })
 export const bisectVerify = (profile: string) => invoke<BisectView>('bisect_verify', { profile })

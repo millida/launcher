@@ -73,7 +73,6 @@ import {
   ServerDetail,
   Tour,
   LagCard,
-  OgonekSkate,
   LobbyKeeper,
   McNewsModal,
   WallpaperLibrary,
@@ -102,9 +101,8 @@ import { initAccent } from './lib/accent'
 import { initDensity } from './lib/density'
 import { refreshGameNick } from './state/gameNick'
 import { warmHeads } from './lib/heads'
-import { Guard } from './components/Guard'
+import { Guard, WindowGuard } from './components/Guard'
 import { useUi, closeModal, setScreen as gotoScreen, showToast } from './state/ui'
-import { openBuildSettings } from './state/instance'
 import { modalToClose, openLayers } from './lib/escClose'
 import { installModalFocus } from './lib/modalFocus'
 import { useWallpaper } from './state/wallpaper'
@@ -249,6 +247,7 @@ import { claimJoin, watchJoinClaims } from './lib/joinClaim'
 import { quickJoin } from './lib/joinServer'
 import { findProfile, refreshProfiles } from './state/profiles'
 import { gameCrashData, heapFacts } from './lib/crashEvent'
+import { buildTag } from './lib/telemetryPrivacy'
 import { initMusic, startMusicAfterLogin, stopMusicNow } from './state/music'
 import { initSounds, playSound } from './lib/sound'
 import { initUiTracking } from './lib/uiTrack'
@@ -265,7 +264,7 @@ import { useMods } from './state/mods'
 import { refreshMsAccounts } from './state/msLogin'
 import { enterApp, noAccountReason, showLogin } from './lib/session'
 import { initSecrets, refreshSessionState, type SessionCheck } from './lib/secure'
-import { listenBuildHealed, listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenOwnModOff, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
+import { listenBuildHealed, listenEarlyWindow, listenGameCrash, listenGameExit, listenGameServer, listenGameStuck, listenGameWindow, listenLaunchWarning, listenDepSteps, listenModProblems, listenPackAccessLost, listenTrayExit } from './ipc/events'
 import { useCrash } from './state/crash'
 import { fixMark, forgetCrash, rememberCrash } from './lib/repair'
 import { exitToastWithFps } from './lib/gfxFpsToast'
@@ -280,10 +279,11 @@ import { frontendReady } from './ipc/commands'
 import { initTelemetry, track, trackAppExit } from './lib/telemetry'
 import { screenPainted } from './lib/screenOpen'
 import { reportWebviewFailure, setLauncherIdleMemory, watchHeap, watchWebviewContext } from './lib/webviewHealth'
+import { noteWindowSize } from './lib/windowSize'
 import { onRenderGate, renderLive } from './lib/renderGate'
 import { currentDeviceTier } from './lib/deviceTier'
 import { liteOn } from './lib/liteMode'
-import { flushPrefs, hydratePrefs } from './lib/prefs'
+import { flushPrefs, hydratePrefs, readPref } from './lib/prefs'
 const checkOfflineEntry = () => import('./lib/offlineEntry').then((m) => m.checkOfflineEntry())
 
 /// The window may be unloaded and rebuilt while the game runs (lib/window.ts): the
@@ -440,9 +440,12 @@ export function App() {
   const navPending = useUi((s) => s.navPending)
   const setScreen = useUi((s) => s.setScreen)
   const instanceMounted = useUi((s) => s.modals.bsModal.open || s.modals.bsModal.vis)
-  const projectMounted = useEverTrue(useUi((s) => s.modals.pjModal.open || s.modals.pjModal.vis))
-  const newBuildMounted = useEverTrue(useUi((s) => s.modals.nbModal.open || s.modals.nbModal.vis))
-  const onboardingMounted = useEverTrue(useOnboarding((s) => s.open))
+  const projectOpen = useUi((s) => s.modals.pjModal.open || s.modals.pjModal.vis)
+  const projectMounted = useEverTrue(projectOpen)
+  const newBuildOpen = useUi((s) => s.modals.nbModal.open || s.modals.nbModal.vis)
+  const newBuildMounted = useEverTrue(newBuildOpen)
+  const onboardingOpen = useOnboarding((s) => s.open)
+  const onboardingMounted = useEverTrue(onboardingOpen)
 
   useEffect(() => {
     // Until this lands, the native watchdog treats the window as blank and
@@ -612,7 +615,8 @@ export function App() {
       void windowReopened()
         .then((again) => initTelemetry(performance.now(), again))
         .then(reportWebviewFailure)
-      watchHeap()
+      watchHeap(readPref('m-beta', '') === '1')
+      noteWindowSize()
     })
     return () => {
             stopRelay()
@@ -699,19 +703,18 @@ export function App() {
 
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
-    let unlistenOwnMod: UnlistenFn | null = null
     void listenLaunchWarning((msg) => showToast(msg, 'error')).then((u) => {
       unlisten = u
     })
-    void listenOwnModOff((n) =>
-      showToast(n.message, 'error', undefined, { label: t('Вернуть мод'), run: () => openBuildSettings(n.profile, 'content') }),
-    ).then((u) => {
-      unlistenOwnMod = u
-    })
     return () => {
       if (unlisten) unlisten()
-      if (unlistenOwnMod) unlistenOwnMod()
     }
+  }, [])
+
+  // Мод Millida выключен или проверялся: всё об этом — отдельным чанком.
+  useEffect(() => {
+    const stop = import('./lib/ownModNotices').then((m) => m.watchOwnMod())
+    return () => void stop.then((off) => off())
   }, [])
 
   useEffect(() => startAccountsBridge(), [])
@@ -731,7 +734,7 @@ export function App() {
     })
     // Что этап deps сделал с каждой зависимостью: по этому видно, помогает ли он (content_install, stage=deps).
     void listenDepSteps((steps) => {
-      for (const s of steps) track('content_install', { stage: 'deps', id: s.id, result: s.result, source: s.source }, { durationMs: s.ms, ok: s.result === 'installed' || s.result === 'refitted' })
+      for (const s of steps) track('content_install', { stage: 'deps', id: s.id, result: s.result, source: s.source }, { durationMs: s.ms, ok: ['installed', 'enabled', 'refitted'].includes(s.result) })
     }).then((u) => {
       unlistenDeps = u
     })
@@ -839,7 +842,14 @@ export function App() {
       // а починка перед ним засчитывается.
       const calm = !!gameStartedAt && Date.now() - gameStartedAt > 180_000
       const fixed = fixMark(profile, calm)
-      track('game_exit', fixed ? { fix: fixed } : {}, { durationMs: gameStartedAt ? Date.now() - gameStartedAt : undefined })
+      const played = gameStartedAt ? Date.now() - gameStartedAt : undefined
+      // Сборка в событии: по ней видно, играют ли в неё после вылета.
+      void loadProfileSettings(profile)
+        .catch(() => null)
+        .then((s) => {
+          const build = buildTag(profile, s?.catalogPackSlug || null)
+          track('game_exit', { ...(fixed ? { fix: fixed } : {}), ...(build ? { build } : {}) }, { durationMs: played })
+        })
       if (calm) {
         forgetCrash(profile, gameStartedAt)
         void import('./lib/crashGuardPlan').then((m) => m.clearGuard(profile))
@@ -894,8 +904,6 @@ export function App() {
       })
       // Вылет на проверке поиска виновника — ответ мастеру, а не окно вылета и не авто-починка.
       if (bisectTakesCrash(info?.profile ?? '')) return
-      // Игру закрыли снаружи (окно, диспетчер задач): ошибки нет, экран вылета не нужен; событие уже ушло в статистику.
-      if (info?.kind === 'closed_outside') return
       // Известную причину чиним сами и запускаем снова, один раз; повтор той же причины и неизвестную — окну вылета.
       const startedAt = lastGameStartAt
       if (info?.profile)
@@ -1230,9 +1238,11 @@ export function App() {
               if (c) c.scrollTop = 0
             }
             return classic ? (
-              <Suspense fallback={null}>
-                <ClassicSidebar onNav={onNav} />
-              </Suspense>
+              <Guard what="Меню">
+                <Suspense fallback={null}>
+                  <ClassicSidebar onNav={onNav} />
+                </Suspense>
+              </Guard>
             ) : (
               <Sidebar onNav={onNav} />
             )
@@ -1326,9 +1336,9 @@ export function App() {
         </div>
 
         {instanceMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Окно сборки" open={instanceMounted} close={() => closeModal('bsModal')}>
             <InstancePage />
-          </Suspense>
+          </WindowGuard>
         )}
         {/* 3D-персонаж лобби переживает уход с главной: возврат без пересборки сцены. */}
         <LobbyKeeper />
@@ -1336,14 +1346,14 @@ export function App() {
         <ImportModal />
         <MoveBuildsModal />
         {projectMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Окно мода" open={projectOpen} close={() => closeModal('pjModal')}>
             <ProjectModal />
-          </Suspense>
+          </WindowGuard>
         )}
         {newBuildMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Новая сборка" open={newBuildOpen} close={() => closeModal('nbModal')}>
             <NewBuildModal />
-          </Suspense>
+          </WindowGuard>
         )}
         <AccountAddModal />
         <AccountManagerModal />
@@ -1361,7 +1371,6 @@ export function App() {
         <CrashModal />
         <BisectWizard />
         <LagCard />
-        <OgonekSkate />
         <LiveLog />
         <ServerDetail />
         <ChatNotify />
@@ -1375,9 +1384,9 @@ export function App() {
         <ConfirmModal />
         <ImageLightbox />
         {onboardingMounted && (
-          <Suspense fallback={null}>
+          <WindowGuard what="Знакомство" open={onboardingOpen} close={() => useOnboarding.setState({ open: false })}>
             <OnboardingModal />
-          </Suspense>
+          </WindowGuard>
         )}
         <Tour />
         <Installs />
@@ -1388,9 +1397,11 @@ export function App() {
         <GiftOpenHost />
         <GiftForHost />
         <PayQrHost />
-        <Suspense fallback={null}>
-          <ChestOpenHost />
-        </Suspense>
+        <Guard what="Открытие сундука" silent>
+          <Suspense fallback={null}>
+            <ChestOpenHost />
+          </Suspense>
+        </Guard>
         <PixelTip />
         <WishWatch />
       </div>

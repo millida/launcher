@@ -38,6 +38,7 @@ export function PlusFacts({ tier = 'PLUS' }: { tier?: PlusTier }) {
 export function PlusArt({ tier = 'PLUS', size = 'lg' }: { tier?: PlusTier; size?: 'lg' | 'md' }) {
   const t = useT()
   const big = size === 'lg'
+  const pass = usePlusPass()
   return (
     <span className={'pl-art is-' + size + (tier === 'DIAMOND' ? ' is-diamond' : '')}>
       <span className="pl-crown">
@@ -45,7 +46,7 @@ export function PlusArt({ tier = 'PLUS', size = 'lg' }: { tier?: PlusTier; size?
       </span>
       <span className="pl-sum">
         <Ruby size={big ? 56 : 44} />
-        <b>{PLUS_PASS.rubies.toLocaleString(intlTag())}</b>
+        <b>{pass.rubies.toLocaleString(intlTag())}</b>
       </span>
       <small className="pl-month">{t('каждый месяц')}</small>
     </span>
@@ -105,7 +106,7 @@ export function PlusChips({ tier = 'PLUS' }: { tier?: PlusTier }) {
   const parts = [
     <>
       <Ruby size={20} />
-      <b>{PLUS_PASS.rubies.toLocaleString(intlTag())}</b> {t('из пропуска')}
+      <b>{pass.rubies.toLocaleString(intlTag())}</b> {t('из пропуска')}
     </>,
     <>
       <ChestArt ready={false} tier="EPIC" size={22} />

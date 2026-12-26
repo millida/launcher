@@ -1,15 +1,18 @@
 import { describe, expect, test } from 'bun:test'
-import { crashWhy, isModCrash, modTitle } from './crashWhy'
+import { crashTitle, crashWhy, isModCrash, modTitle } from './crashWhy'
 
 describe('crashWhy: чья поломка', () => {
   test('конфликт мода называет мод и снимает вину с лаунчера', () => {
-    expect(crashWhy({ kind: 'conflict', culprits: ['create-1.20.1-6.0.4.jar'] })).toContain('«create»')
+    expect(crashWhy({ kind: 'conflict', culprits: ['create-1.20.1-6.0.4.jar'], loaderNamed: true })).toContain('«create»')
   })
   test('мод не назван — говорим про моды вообще', () => {
     expect(crashWhy({ kind: 'missing_deps' })).toContain('проблема модов')
   })
   test('драйвер видеокарты — не лаунчер', () => {
     expect(crashWhy({ kind: 'gpu_driver' })).toContain('драйвер')
+  })
+  test('про драйвер уже советовали — второй раз не повторяем', () => {
+    expect(crashWhy({ kind: 'gpu_driver', driverAgain: true })).toBeNull()
   })
   test('свою ошибку и память ядро объясняет само — строку не дублируем', () => {
     expect(crashWhy({ kind: 'own_mod' })).toBeNull()
@@ -19,6 +22,16 @@ describe('crashWhy: чья поломка', () => {
     expect(crashWhy({ kind: 'unknown' })).toBeNull()
     expect(crashWhy({})).toBeNull()
   })
+})
+
+describe('crashTitle: зависла или вылетела', () => {
+  const cases: [string | undefined, string][] = [
+    ['hang', 'Игра зависла'],
+    ['unknown', 'Игра вылетела'],
+    ['oom', 'Игра вылетела'],
+    [undefined, 'Игра вылетела'],
+  ]
+  for (const [kind, title] of cases) test(`${kind} → ${title}`, () => expect(crashTitle(kind)).toBe(title))
 })
 
 describe('modTitle', () => {

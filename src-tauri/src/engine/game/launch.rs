@@ -2,6 +2,7 @@
 // Almost no network here: only the mod token and the paid modpack key from the Millida API, and the data of
 // the Millida skin server if that account is selected. Writes the launch log and crash snapshots to the modpack folder.
 use super::gameserver::track_server_hop;
+use super::own_mod_trial::{Ending, Run, Verdict};
 use super::pipeline::AuthSource;
 use crate::engine::*;
 use serde_json::Value;
@@ -100,17 +101,36 @@ fn end_game(profile: Option<&str>, force: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Evidence older than the launch belongs to an earlier run. Reading it as the
-/// reason THIS run died is how a week-old crash report kept taking a mod out of
-/// a build that had nothing to do with the crash.
-const EVIDENCE_SLACK: std::time::Duration = std::time::Duration::from_secs(30);
+const HUNG_REASON: &str = "Окно игры перестало отвечать, и Windows её закрыла.";
 
-fn is_fresh(path: &Path, since: std::time::SystemTime) -> bool {
-    let cutoff = since.checked_sub(EVIDENCE_SLACK).unwrap_or(since);
-    std::fs::metadata(path)
-        .and_then(|md| md.modified())
-        .map(|mt| mt >= cutoff)
-        .unwrap_or(false)
+/// The logs and reports that lay in the build's folder when the game was started: they belong to earlier
+/// runs. Reading one as the reason THIS run died is how a week-old crash report kept taking a mod out of
+/// a build that had nothing to do with the crash.
+///
+/// Files are compared, not clocks. Until 24.12.2026 a report up to thirty seconds older than the launch
+/// counted as its own: whoever crashed, pressed a repair and started again at once was shown the old crash
+/// once more after a good game, 7,900 times in a week, and our mod was switched off for 178 of them.
+#[derive(Default)]
+pub(crate) struct Earlier(std::collections::HashMap<PathBuf, (u64, std::time::SystemTime)>);
+
+fn stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let md = std::fs::metadata(path).ok()?;
+    Some((md.len(), md.modified().ok()?))
+}
+
+impl Earlier {
+    fn in_folder(game_dir: &Path) -> Self {
+        let files = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+        let reports = files(&game_dir.join(CRASH_REPORTS));
+        let native = files(game_dir).into_iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(HS_ERR)));
+        let found = reports.into_iter().chain(native).chain([game_dir.join(LATEST_LOG)]);
+        Self(found.filter_map(|p| stamp(&p).map(|was| (p, was))).collect())
+    }
+
+    /// Still the file it was before the start.
+    fn has(&self, path: &Path) -> bool {
+        self.0.get(path).is_some_and(|was| stamp(path).as_ref() == Some(was))
+    }
 }
 
 /// Game logs are not required to be UTF-8: on a Russian Windows the JVM prints
@@ -127,18 +147,14 @@ pub(super) fn read_log_file(path: &Path) -> Option<String> {
     std::fs::read(path).ok().map(|b| decode_log_bytes(&b))
 }
 
-fn read_fresh(path: &Path, since: std::time::SystemTime) -> Option<String> {
-    is_fresh(path, since).then(|| read_log_file(path))?
-}
-
-fn newest_fresh_in(dir: &Path, since: std::time::SystemTime, name_starts: &str) -> Option<PathBuf> {
+fn newest_of_this_run(dir: &Path, earlier: &Earlier, name_starts: &str) -> Option<PathBuf> {
     let mut newest: Option<(PathBuf, std::time::SystemTime)> = None;
     for e in std::fs::read_dir(dir).ok()?.flatten() {
         if !e.file_name().to_string_lossy().starts_with(name_starts) {
             continue;
         }
         let p = e.path();
-        if !is_fresh(&p, since) {
+        if earlier.has(&p) {
             continue;
         }
         let mt = e.metadata().and_then(|md| md.modified()).unwrap_or(std::time::UNIX_EPOCH);
@@ -149,16 +165,16 @@ fn newest_fresh_in(dir: &Path, since: std::time::SystemTime, name_starts: &str) 
     newest.map(|(p, _)| p)
 }
 
-fn newest_crash_report(game_dir: &Path, since: std::time::SystemTime) -> Option<PathBuf> {
-    newest_fresh_in(&game_dir.join("crash-reports"), since, "")
+fn newest_crash_report(game_dir: &Path, earlier: &Earlier) -> Option<PathBuf> {
+    newest_of_this_run(&game_dir.join(CRASH_REPORTS), earlier, "")
 }
 
 /// A JVM that dies inside a native library (video driver, LWJGL) writes no crash
 /// report and no last log line — the only trace is hs_err_pid<pid>.log next to
 /// the game. Without it such a launch looks like "no evidence at all" and any
 /// unrelated keyword in an old log becomes the verdict.
-fn native_crash_log(game_dir: &Path, since: std::time::SystemTime) -> Option<String> {
-    let p = newest_fresh_in(game_dir, since, "hs_err_pid")?;
+fn native_crash_log(game_dir: &Path, earlier: &Earlier) -> Option<String> {
+    let p = newest_of_this_run(game_dir, earlier, HS_ERR)?;
     read_log_file(&p).map(|text| fatal_error_report(&text).to_string())
 }
 
@@ -169,27 +185,38 @@ fn fatal_error_report(text: &str) -> &str {
 }
 
 #[cfg(test)]
-pub(crate) fn crash_text(game_dir: &Path, since: std::time::SystemTime) -> String {
-    evidence_text(&crash_evidence(game_dir, since))
+pub(crate) fn crash_text(game_dir: &Path, earlier: &Earlier) -> String {
+    evidence_text(&crash_evidence(game_dir, earlier))
 }
 
 pub(super) const LAUNCH_CAPTURE: &str = "logs/launcher-latest.log";
+const LATEST_LOG: &str = "logs/latest.log";
+const CRASH_REPORTS: &str = "crash-reports";
+const HS_ERR: &str = "hs_err_pid";
 
 type Evidence = Vec<(&'static str, String)>;
 
 /// Captured stdout plus the game's own latest.log, the newest crash report and a
 /// JVM fatal-error log — all of them only if written by THIS launch. Fabric and
 /// Quilt report mod resolution and mixin failures only in latest.log.
-fn crash_evidence(game_dir: &Path, since: std::time::SystemTime) -> Evidence {
+fn crash_evidence(game_dir: &Path, earlier: &Earlier) -> Evidence {
+    let latest = game_dir.join(LATEST_LOG);
     [
-        (LAUNCH_CAPTURE, read_fresh(&game_dir.join(LAUNCH_CAPTURE), since)),
-        ("logs/latest.log", read_fresh(&game_dir.join("logs/latest.log"), since)),
-        ("crash-reports", newest_crash_report(game_dir, since).and_then(|p| read_log_file(&p))),
-        ("hs_err_pid", native_crash_log(game_dir, since)),
+        // Emptied by the launcher before every start.
+        (LAUNCH_CAPTURE, read_log_file(&game_dir.join(LAUNCH_CAPTURE))),
+        (LATEST_LOG, if earlier.has(&latest) { None } else { read_log_file(&latest) }),
+        (CRASH_REPORTS, newest_crash_report(game_dir, earlier).and_then(|p| read_log_file(&p))),
+        (HS_ERR, native_crash_log(game_dir, earlier)),
     ]
     .into_iter()
     .filter_map(|(name, text)| text.map(|t| (name, t)))
     .collect()
+}
+
+/// A library ended the process past Java: no report of the game, none of the JVM. Whatever error the
+/// log holds, the game survived it.
+fn died_outside_java(exit: &str, evidence: &Evidence) -> bool {
+    super::winfault::native_exit(exit) && !evidence.iter().any(|(name, _)| matches!(*name, "crash-reports" | "hs_err_pid"))
 }
 
 fn evidence_text(evidence: &Evidence) -> String {
@@ -232,6 +259,31 @@ fn snapshot_body(evidence: &Evidence) -> String {
         out.push('\n');
     }
     out
+}
+
+/// `snapshot_body` read back. The first lines of a part that was cut are the middle of something and are left out.
+fn evidence_of(snapshot: &str) -> Evidence {
+    let mut evidence: Evidence = vec![];
+    let mut cut = false;
+    for line in snapshot.lines() {
+        let named = line.strip_prefix("===== ").and_then(|l| l.strip_suffix(" ====="));
+        if let Some(name) = named.and_then(|n| [LAUNCH_CAPTURE, LATEST_LOG, CRASH_REPORTS, HS_ERR].into_iter().find(|known| *known == n)) {
+            evidence.push((name, String::new()));
+            cut = false;
+            continue;
+        }
+        let Some((_, part)) = evidence.last_mut() else { continue };
+        if part.is_empty() && line.starts_with("[показаны последние ") {
+            cut = true;
+            continue;
+        }
+        cut = cut && !line.starts_with('[');
+        if !cut {
+            part.push_str(line);
+            part.push('\n');
+        }
+    }
+    evidence
 }
 
 fn snapshot_name(launch_id: &str) -> String {
@@ -418,20 +470,39 @@ fn problematic_frame(text: &str) -> Option<String> {
 /// The empty vendor covers the API layers themselves: the frame proves the crash
 /// is in graphics, but not whose driver is behind it.
 const GPU_DRIVER_FRAMES: [(&str, &[&str]); 4] = [
-    ("AMD", &["atio", "amdvlk", "amdxc", "aticfx", "amdxx"]),
-    ("NVIDIA", &["nvoglv", "nvwgf2um", "nvd3dum", "nvcuda"]),
-    ("Intel", &["igdumdim", "igxelpicd", "ig9icd", "igvk", "igdusc"]),
+    ("AMD", &["atio", "atig6", "amdvlk", "amdxc", "aticfx", "amdxx"]),
+    ("NVIDIA", &["nvoglv", "nvwgf2um", "nvd3dum", "nvcuda", "nvapi64", "nvgpucomp"]),
+    // One OpenGL library per generation: 2,900 crashes in thirty days on Haswell to Rocket Lake were
+    // told «Java аварийно завершилась» because only the ninth was listed (24.12.2026).
+    ("Intel", &["igdumdim", "ig7icd", "ig75icd", "ig8icd", "ig9icd", "ig11icd", "ig12icd", "igxelpicd", "igxelpgicd", "igxehpgicd", "igvk", "igdusc", "igc64", "igc-default64"]),
     ("", &["opengl32", "vulkan-1", "libgl", "lwjgl_opengl"]),
 ];
 
 /// Vendor of the video driver the JVM died in, `Some("")` when only the graphics
 /// API layer is named. `None` — the crash is not in a video driver.
-fn gpu_driver_vendor(frame: &str) -> Option<&'static str> {
+pub(super) fn gpu_driver_vendor(frame: &str) -> Option<&'static str> {
     let low = frame.to_lowercase();
     GPU_DRIVER_FRAMES
         .iter()
         .find(|(_, libs)| libs.iter().any(|l| low.contains(l)))
         .map(|(vendor, _)| *vendor)
+}
+
+const HS_ERR_FRAME_SECTIONS: [&str; 2] = ["native frames:", "java frames:"];
+
+fn own_mod_in_native_stack(text: &str) -> bool {
+    let mut in_frames = false;
+    for line in text.lines() {
+        let low = line.trim().to_lowercase();
+        if HS_ERR_FRAME_SECTIONS.iter().any(|s| low.starts_with(s)) {
+            in_frames = true;
+        } else if low.is_empty() {
+            in_frames = false;
+        } else if in_frames && super::crashcause::OWN_MOD.packages.iter().any(|p| low.contains(p)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// True only when the injected skin mod is the one that failed: its code at the
@@ -449,18 +520,20 @@ fn skin_mod_implicated(text: &str) -> bool {
 ///
 /// Имя мода стоит в каждом запуске в списке загруженных, а его логгер пишет о
 /// своих сетевых неудачах под WARN — ни то ни другое вылетом не является.
-/// Улики перечислены в `crashcause::mod_implicated`. Отдельно ловится
+/// Улики перечислены в `crashcause::mod_evidence`. Отдельно ловится
 /// UnsupportedClassVersionError: так выглядит мод, собранный под Java новее
 /// игры, и это единственная поломка, которая валит ВСЕ модовые сборки сразу
 /// (16.09.2026).
-pub(crate) fn own_mod_implicated(text: &str) -> bool {
-    super::crashcause::mod_implicated(text, &super::crashcause::OWN_MOD)
+fn own_mod_evidence(text: &str) -> Option<String> {
+    super::crashcause::mod_evidence(text, &super::crashcause::OWN_MOD)
 }
 
 /// Кого из наших модов винить в вылете, и какие чужие моды назвал загрузчик.
 pub(crate) struct Blame {
     pub skin: bool,
     pub own: bool,
+    /// The line of the log that says it of our own mod.
+    pub own_told: String,
     pub others: Vec<ModFault>,
 }
 
@@ -473,9 +546,11 @@ pub(crate) fn blame(text: &str) -> Blame {
     let is_own = |f: &ModFault| f.name.eq_ignore_ascii_case("millida");
     let is_skin = |f: &ModFault| f.name.to_lowercase().replace(' ', "") == "customskinloader";
     let resolved = faults.is_empty();
+    let own_told = if faults.iter().any(is_own) { Some("refused by the loader".to_string()) } else if resolved { own_mod_evidence(text) } else { None };
     Blame {
         skin: faults.iter().any(is_skin) || (resolved && skin_mod_implicated(text)),
-        own: faults.iter().any(is_own) || (resolved && own_mod_implicated(text)),
+        own: own_told.is_some(),
+        own_told: own_told.unwrap_or_default(),
         others: faults.into_iter().filter(|f| !is_own(f) && !is_skin(f)).collect(),
     }
 }
@@ -496,16 +571,42 @@ fn server_list_encoding_error(cause: &str) -> bool {
     cause.contains("UTFDataFormatException: malformed input around byte")
 }
 
-pub(super) fn restore_server_list_quarantine(profile: &str) -> Result<(), String> {
-    let Ok(quarantined_at) = std::fs::metadata(quarantine_file(profile)).and_then(|m| m.modified()) else { return Ok(()) };
-    if server_list_quarantine_matches(&profile_dir(profile), quarantined_at) {
-        lift_millida_mod_quarantine(profile)?;
-    }
-    Ok(())
+/// Our mod goes back into a build it was taken out of for nothing: the log of that crash is still
+/// there, and by today's rules it does not name the mod. Once for a file of the mod, so that a build
+/// it does break is not started with it over and over. A verdict of the trial launch and the
+/// player's own switch are left alone.
+pub(super) async fn return_wrongly_quarantined_mod(profile: &str) -> Result<(), String> {
+    let off = super::switches::off(super::switches::OWN_MOD_RETURN);
+    give_back(quarantined_for_nothing(profile), off, || return_quarantined_mod(profile)).await
 }
 
-fn server_list_quarantine_matches(game_dir: &Path, quarantined_at: std::time::SystemTime) -> bool {
-    let Ok(entries) = std::fs::read_dir(game_dir.join("logs")) else { return false };
+/// The list of switches is asked only when there is something to give back, and while it says no
+/// nothing is written down: the build keeps its one return for later.
+async fn give_back(due: bool, off: impl std::future::Future<Output = bool>, back: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    if !due || off.await {
+        return Ok(());
+    }
+    back()
+}
+
+fn quarantined_for_nothing(profile: &str) -> bool {
+    let Ok(quarantined_at) = std::fs::metadata(quarantine_file(profile)).and_then(|m| m.modified()) else { return false };
+    // A newer file of the mod may be in the build by now, and then there is nothing to give back.
+    let gone = quarantined_mod_version(profile).is_some();
+    if !gone || !millida_mod_wanted(profile) || super::own_mod_trial::found_guilty(profile) || quarantine_returned_before(profile) {
+        return false;
+    }
+    crash_at_quarantine(&profile_dir(profile), quarantined_at).is_some_and(|crash| !own_mod_named_by(&crash))
+}
+
+fn own_mod_named_by(crash: &Evidence) -> bool {
+    let text = evidence_text(crash);
+    crash_blame(crash, &text, &super::crashcause::crash_cause(&text)).own
+}
+
+/// The crash the mod was taken out for: its snapshot is written right after the quarantine.
+fn crash_at_quarantine(game_dir: &Path, quarantined_at: std::time::SystemTime) -> Option<Evidence> {
+    let entries = std::fs::read_dir(game_dir.join("logs")).ok()?;
     let snapshot = entries.flatten().filter_map(|entry| {
         let name = entry.file_name();
         let name = name.to_str()?;
@@ -515,8 +616,7 @@ fn server_list_quarantine_matches(game_dir: &Path, quarantined_at: std::time::Sy
         let delay = entry.metadata().ok()?.modified().ok()?.duration_since(quarantined_at).ok()?;
         (delay <= std::time::Duration::from_secs(15)).then(|| (delay, entry.path()))
     }).min_by_key(|(delay, _)| *delay);
-    snapshot.and_then(|(_, path)| read_log_file(&path))
-        .is_some_and(|text| server_list_encoding_error(&super::crashcause::crash_cause(&text)))
+    snapshot.and_then(|(_, path)| read_log_file(&path)).map(|body| evidence_of(&body)).filter(|crash| !crash.is_empty())
 }
 
 /// A mod the loader refused to load. `wrong_version` — the unmet requirement is
@@ -674,18 +774,20 @@ fn app_control_blocked(low: &str) -> bool {
     })
 }
 
+pub(crate) const MOD_OFFLINE_REASON: &str = "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.";
+
 const HEAP_EXHAUSTION_MARKERS: [&str; 3] = ["outofmemoryerror", "java heap space", "gc overhead limit exceeded"];
 
 fn java_heap_exhausted(low: &str) -> bool {
     HEAP_EXHAUSTION_MARKERS.iter().any(|m| low.contains(m))
 }
 
-const VIDEO_MEMORY_MARKERS: [&str; 3] = ["gpuoutofmemoryexception", "gl_out_of_memory", "opengl driver has encountered an out of memory"];
+const VIDEO_MEMORY_MARKERS: [&str; 4] = ["gpuoutofmemoryexception", "gl_out_of_memory", "vk_error_out_of_device_memory", "opengl driver has encountered an out of memory"];
 
 pub(crate) const VIDEO_MEMORY_REASON: &str = "Видеокарте не хватило своей памяти: игра просила больше, чем на ней есть. Оперативная память тут ни при чём, прибавлять её не нужно. Уменьши дальность прорисовки, убери тяжёлые ресурспаки и шейдеры и запусти игру снова.";
 
 fn video_memory_exhausted(low: &str) -> bool {
-    VIDEO_MEMORY_MARKERS.iter().any(|m| low.contains(m))
+    low.lines().any(|l| !l.contains("static final") && VIDEO_MEMORY_MARKERS.iter().any(|m| l.contains(m)))
 }
 
 const FROZEN_NVIDIA_REASON: &str = "Игра упала внутри драйвера видеокарты. Для этой видеокарты новых драйверов больше не выходит: установленный уже последний, и обновлять его бесполезно. Убери шейдеры, снизь настройки графики, а если это ноутбук — в настройках сборки переключи видеокарту.";
@@ -710,18 +812,15 @@ pub(crate) struct CrashVerdict {
     pub cause: String,
 }
 
-/// Игра дошла до меню: звук поднят, атласы текстур собраны. После этого окно
-/// уже открыто, и слова «GLFW»/«OpenGL» в логе — не отказ окна.
-fn startup_finished(low: &str) -> bool {
-    low.contains("sound engine started") || low.contains("-atlas") || low.contains("[chat]")
-}
-
 /// Отказ открыть окно — только по строкам, которые это и говорят, и только
 /// если игра до окна не дошла. Голое «glfw» есть в любом отчёте о вылете
 /// посреди игры: 112 из 344 «видеокарта не открыла окно» случились после
 /// десяти минут игры (25.09.2026).
-const WINDOW_FAILURE_MARKERS: [&str; 9] = [
+const WINDOW_FAILURE_MARKERS: [&str; 12] = [
+    "failed to create a glfw window with any profile",
+    "vulkan loader library is missing",
     "failed to create window",
+    "could not create the display window",
     "pixel format",
     "no opengl",
     "glfw error 65542",
@@ -732,8 +831,10 @@ const WINDOW_FAILURE_MARKERS: [&str; 9] = [
     "opengl version is not supported",
 ];
 
+const WINDOW_FAILURE_REASON: &str = "Игра не смогла открыть окно — дело в видеокарте или её драйвере. Обнови драйвер видеокарты.";
+
 fn window_failed(low: &str) -> bool {
-    !startup_finished(low) && WINDOW_FAILURE_MARKERS.iter().any(|m| low.contains(m))
+    !super::crashcause::startup_finished(low) && WINDOW_FAILURE_MARKERS.iter().any(|m| low.contains(m))
 }
 
 const GRAPHICS_START_MARKERS: [&str; 2] = ["backend library: lwjgl", "trying gl version"];
@@ -768,14 +869,14 @@ fn gpu_fallback_state(settings: &serde_json::Value) -> Option<bool> {
 /// creates its window, with no Java exception at all: the log just stops.
 fn died_bringing_up_graphics(kind: &str, cause: &str, text: &str) -> bool {
     let low = text.to_lowercase();
-    if startup_finished(&low) {
+    if super::crashcause::startup_finished(&low) {
         return false;
     }
     match kind {
         "gpu" | "gpu_driver" | "amd_driver" | "gpu_legacy" => true,
         // Not "jvm_fatal": a JVM that died inside a video driver is already "gpu_driver",
         // so a fatal error in any other library says the card is not the cause.
-        "unknown" => {
+        "unknown" | "native" if super::winfault::frame_in(text).is_none() => {
             GRAPHICS_START_MARKERS.iter().any(|m| low.contains(m))
                 && !cause.split(" | ").any(super::crashcause::is_exception_line)
         }
@@ -821,9 +922,17 @@ fn sodium_hook_gone_from_neoforge(low: &str) -> bool {
 }
 
 #[cfg(test)]
-pub(crate) fn analyze_crash(game_dir: &Path, since: std::time::SystemTime) -> (String, String) {
-    let v = crash_verdict(&crash_text(game_dir, since));
+pub(crate) fn analyze_crash(game_dir: &Path, earlier: &Earlier) -> (String, String) {
+    let v = crash_verdict(&crash_text(game_dir, earlier));
     (v.reason, v.tail)
+}
+
+/// A resource pack made for 1.21.9+ (pack.mcmeta without pack_format) in an older game: the next
+/// launch switches it off (resourcepack_guard), so nothing else of the build is touched for it.
+const RESOURCE_PACK_REASON: &str = "Ресурспак сборки сделан для новой версии игры и не загружается. Перед следующим запуском лаунчер его выключит — запусти игру ещё раз.";
+
+fn unreadable_resource_pack(text: &str) -> bool {
+    super::crashcause::died_of(text, "no key pack_format")
 }
 
 pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
@@ -839,6 +948,14 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         .and_then(|f| gpu_driver_vendor(&f));
     let findings = super::crashcause::loader_findings(text);
     let missing_minecraft = findings.contains(&super::crashcause::LoaderFinding::MissingMinecraft);
+    let package_clash = findings.iter().find_map(|f| match f {
+        super::crashcause::LoaderFinding::PackageClash { a, b, .. } => Some((a.clone(), b.clone())),
+        _ => None,
+    });
+    let failed_to_load = findings.iter().find_map(|f| match f {
+        super::crashcause::LoaderFinding::FailedToLoad { by } => Some(by.name.clone()),
+        _ => None,
+    });
     let faults = mod_faults_from(findings);
     let wrong_game = wrong_game_files(text);
     let verdict = |reason: String, kind: &'static str| CrashVerdict {
@@ -847,7 +964,9 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         kind,
         cause: super::crashcause::crash_cause(text),
     };
-    let (reason, kind): (&str, &'static str) = if auth_server_certificate_rejected(&low) {
+    let (reason, kind): (&str, &'static str) = if unreadable_resource_pack(text) {
+        (RESOURCE_PACK_REASON, "resourcepack")
+    } else if auth_server_certificate_rejected(&low) {
         ("Java этой сборки не доверяет сертификату сервера входа Millida, поэтому игра закрылась на старте. Чаще всего сертификат подменяет антивирус с проверкой защищённых соединений (Kaspersky, ESET, Dr.Web, AdGuard) — выключи в нём проверку HTTPS. Если на компьютере старая версия Java, поставь свежую кнопкой ниже.", "auth_cert")
     } else if system_memory_exhausted(&low) {
         (SYSTEM_MEMORY_REASON, "system_memory")
@@ -862,7 +981,9 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
     } else if gpu_vendor == Some("NVIDIA") && runs_on_frozen_nvidia(text) {
         let reason = if low.contains("using graphics backend vulkan") { FROZEN_NVIDIA_VULKAN_REASON } else { FROZEN_NVIDIA_REASON };
         return verdict(reason.to_string(), "gpu_legacy");
-    } else if let Some(vendor) = gpu_vendor {
+    } else if gpu_vendor == Some("") && window_failed(&low) {
+        (WINDOW_FAILURE_REASON, "gpu")
+    } else if let Some(vendor) = gpu_vendor.filter(|_| !own_mod_in_native_stack(text)) {
         let kind = if vendor == "AMD" { "amd_driver" } else { "gpu_driver" };
         return verdict(driver_crash_reason(vendor), kind);
     } else if fatal_jvm {
@@ -896,6 +1017,10 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         return verdict(reason, "wrong_mc");
     } else if let Some(file) = wrong_loader_file(text) {
         return verdict(format!("В папке mods лежит мод для другого загрузчика: {}. Поставь версию под загрузчик сборки или убери его.", file), "wrong_loader");
+    } else if let Some((a, b)) = package_clash {
+        return verdict(format!("Моды «{}» и «{}» не могут стоять вместе: в них одна и та же часть.", a, b), "conflict");
+    } else if super::crashcause::mod_lost_the_network(text) {
+        (MOD_OFFLINE_REASON, "network")
     } else if low.contains("duplicate mod")
         || low.contains("incompatible mods found")
         || low.contains("incompatible mod set")
@@ -916,9 +1041,11 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         let reason = if links_into_game(&line) { API_MISMATCH_GAME_REASON } else { API_MISMATCH_LIBRARY_REASON };
         (reason, "api_mismatch")
     } else if window_failed(&low) {
-        ("Игра не смогла открыть окно — дело в видеокарте или её драйвере. Обнови драйвер видеокарты.", "gpu")
+        (WINDOW_FAILURE_REASON, "gpu")
     } else if let Some((reason, kind)) = frequent_cause(&low) {
         (reason, kind)
+    } else if let Some(name) = failed_to_load {
+        return verdict(format!("Мод «{}» не смог запуститься, и загрузчик остановил игру.", name), "mod_loading");
     } else if text.trim().is_empty() {
         ("Игра закрылась без единой строчки в логе — чаще всего её закрыл антивирус. Добавь папку игры в исключения.", "no_log")
     } else {
@@ -931,7 +1058,7 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
 /// из 18 тыс. с вылетом). Каждая запись — признак в логе, текст игроку и стабильный класс. Слова в тексте
 /// подобраны под `crashfix::diagnose`: «оператив» даёт кнопку памяти, «Java … верси» — кнопку Java,
 /// «драйвер видеокарты» — ссылку на сайт производителя, а у повреждённых файлов главной остаётся «Починить сборку».
-const FREQUENT_CAUSES: [(&[&str], &str, &str); 6] = [
+const FREQUENT_CAUSES: [(&[&str], &str, &str); 8] = [
     (
         &["zip end header not found", "invalid or corrupt jarfile", "zip file is empty"],
         "Файл игры или мода повреждён (обрыв загрузки или сбой диска). Нажми «Починить сборку» — лаунчер проверит файлы и перекачает битые.",
@@ -946,6 +1073,16 @@ const FREQUENT_CAUSES: [(&[&str], &str, &str); 6] = [
         &["unable to create openal context", "failed to open openal device"],
         "Игре не удалось включить звук: в Windows не выбрано устройство вывода звука или оно занято. Подключи наушники или колонки, выбери их в настройках звука Windows и запусти игру снова.",
         "audio",
+    ),
+    (
+        &["installed intel graphics driver is not compatible"],
+        super::driveradvice::INTEL_DRIVER_REASON,
+        "gpu_driver",
+    ),
+    (
+        &["vk_error_device_lost"],
+        "Драйвер видеокарты не справился с Vulkan. Перейди на OpenGL кнопкой ниже.",
+        "gpu_driver",
     ),
     (
         &["failed to complete gpu fence"],
@@ -1751,9 +1888,12 @@ pub(crate) struct StartSpec {
     /// What the game process finds in its environment from the launcher (plan::game_env).
     pub env: Vec<(&'static str, String)>,
     pub java: PathBuf,
+    pub java_major: Option<u32>,
     pub settings: Value,
     pub own_mod: bool,
     pub own_mod_jar: String,
+    /// The game goes without our mod to find out whether it is what crashes the build.
+    pub own_mod_trial: bool,
     pub quick_server: Option<String>,
     /// Slug of a paid pack whose access is rechecked while it runs.
     pub pack_watch: Option<String>,
@@ -1766,13 +1906,13 @@ pub(crate) struct StartSpec {
 /// Start: the command line goes to Java (through an argument file when Windows would not take it
 /// whole), the process starts, and Watch follows it from there.
 pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::launch_perf::LaunchPerf) -> Result<String, String> {
-    let StartSpec { profile, nick, game_dir, mut args, env, java, settings, own_mod, own_mod_jar, quick_server, pack_watch, agent, bridge } = spec;
+    let StartSpec { profile, nick, game_dir, mut args, env, java, java_major, settings, own_mod, own_mod_jar, own_mod_trial, quick_server, pack_watch, agent, bridge } = spec;
     // Captured separately from the game's own log: it also covers crashes that
     // happen before the game logger is initialized.
     let logs = game_dir.join("logs");
     std::fs::create_dir_all(&logs).ok();
     let log_path = logs.join("launcher-latest.log");
-    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()]);
+    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()], java_major);
     /*
      * Сборка со своим classpath не влезает в командную строку Windows: четыреста
      * jar дают 80 000 символов при пределе в 32 767, и процесс не стартует
@@ -1781,6 +1921,12 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
      */
     let argfile = if args_need_file(&args) {
         Some(write_argfile(&game_dir, &args)?)
+    } else if super::short_line::wanted(&super::gpu::adapter_names(), java_major) && !super::switches::off(super::switches::SHORT_LINE).await {
+        let file = super::short_line::argfile(&game_dir, &args);
+        if file.is_some() {
+            perf.fix("args");
+        }
+        file
     } else {
         None
     };
@@ -1813,6 +1959,8 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
         apply_display_backend(&mut cmd);
         match &argfile {
             Some(path) => {
+                // The Intel driver looks for this one in the command line itself.
+                cmd.args(args.iter().filter(|a| a.starts_with("-XX:HeapDumpPath=MojangTricks")));
                 cmd.arg(format!("@{}", path.to_string_lossy()));
             }
             None => {
@@ -1834,16 +1982,16 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
         cmd
     };
     // Одна повторная попытка: занятый антивирусом java.exe — через паузу,
-    // пропавший или неполный наш рантайм — после переустановки.
+    // пропавшая Java — после установки своей.
     super::launch_hooks::run_pre_launch(&hooks, &game_dir, &profile).await?;
     let mut java = java;
     let mut retried = false;
-    let (child, start, start_wall, server_now, readers, window_probe) = loop {
+    let (child, start, start_wall, earlier, server_now, readers, window_probe) = loop {
         grant_java_microphone(&java).await;
         let log_file = std::fs::File::create(&log_path).map_err(|e| io_fail("Лог запуска", &log_path, &e))?;
         let start = std::time::Instant::now();
-        // Wall clock too: crash evidence is filtered by file mtime, and Instant has
-        // no common ground with a file timestamp.
+        let earlier = Earlier::in_folder(&game_dir);
+        // Wall clock too: Instant has no common ground with a file timestamp.
         let start_wall = std::time::SystemTime::now();
         let exe = branded_java(&java);
         // The game process starts here.
@@ -1858,7 +2006,7 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
             Ok(c) => c,
             Err(e) => {
                 if !retried && spawn_missing(&e) {
-                    if let Some(fresh) = reinstall_managed_java(&app, &java).await {
+                    if let Some(fresh) = replace_missing_java(&app, &java).await {
                         java = fresh?;
                         retried = true;
                         continue;
@@ -1892,8 +2040,9 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
         // No pause here to see whether the JVM dies at once: the page hears "started" right
         // away, and a game that exits within seconds is reported by the watcher below, the same
         // way as any other crash (with the launcher's capture of the JVM's own output).
-        break (child, start, start_wall, server_now, readers, window_probe);
+        break (child, start, start_wall, earlier, server_now, readers, window_probe);
     };
+    super::goodrun::note_launch(&profile, super::goodrun::loader_build_in(&args));
     watch_game(Watch {
         app: app.clone(),
         profile,
@@ -1903,11 +2052,13 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
         child,
         start,
         start_wall,
+        earlier,
         server_now,
         readers,
         window_probe,
         hooks,
         own_mod_jar,
+        own_mod_trial,
         gpu,
         gpu_fallback,
         lag_watch,
@@ -1930,11 +2081,13 @@ struct Watch {
     child: std::process::Child,
     start: std::time::Instant,
     start_wall: std::time::SystemTime,
+    earlier: Earlier,
     server_now: ServerSlot,
     readers: Vec<Arc<std::sync::atomic::AtomicBool>>,
     window_probe: Arc<super::launch_perf::WindowProbe>,
     hooks: super::launch_hooks::LaunchHooks,
     own_mod_jar: String,
+    own_mod_trial: bool,
     gpu: GpuPref,
     /// What the launcher already did with the card after a crash (`gpu_fallback_state`).
     gpu_fallback: Option<bool>,
@@ -1945,10 +2098,29 @@ struct Watch {
     bridge: Option<crate::engine::AccountBridge>,
 }
 
+/// What this session says about our mod in a build that keeps crashing (own_mod_trial.rs). The
+/// window hears the verdict: it goes to the statistics, and the player is told of a mod switched off.
+fn judge_own_mod(app: &AppHandle, profile: &str, jar: &str, trial: bool, ending: Ending, secs: u64, mods: &[String]) {
+    // The file of our mod would not leave the folder (the game holds it): that launch proved nothing.
+    let trial = trial && !mods.iter().any(|m| is_millida_mod_file(m));
+    let run = Run { jar, trial, ending, secs, mods: super::own_mod_trial::others_of(mods) };
+    let Some(verdict) = super::own_mod_trial::own_mod_trial_after(profile, &run) else { return };
+    if verdict == Verdict::Guilty {
+        // Told by the window now, with a way back: the next launch does not say it again.
+        let _ = take_no_mod_notice(profile, NoMod::Quarantine);
+    }
+    let kind = if let Ending::Crash(kind) = ending { kind } else { "" };
+    crate::background::emit_main(
+        app,
+        "own-mod-trial",
+        serde_json::json!({ "profile": profile, "result": verdict.code(), "kind": kind }),
+    );
+}
+
 /// Watch: the game counts as running, its window is timed, its playtime is credited, and when it
 /// exits a crash is read, explained and sent to the window.
 fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
-    let Watch { app, profile, nick, game_dir, java, mut child, start, start_wall, server_now, readers, window_probe, hooks, own_mod_jar, gpu, gpu_fallback, lag_watch, media, agent, pack_watch, bridge } = w;
+    let Watch { app, profile, nick, game_dir, java, mut child, start, start_wall, earlier, server_now, readers, window_probe, hooks, own_mod_jar, own_mod_trial, gpu, gpu_fallback, lag_watch, media, agent, pack_watch, bridge } = w;
     let launch_id = format!(
         "{}-{}",
         start_wall.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
@@ -1961,6 +2133,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
     let post_exit = hooks.clone();
     let early_java = java.clone();
     let pid = child.id();
+    let fixes = perf.fixes();
     if let Ok(mut v) = RUNNING.lock() {
         v.push((profile.clone(), pid));
     }
@@ -1980,12 +2153,13 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
         let _bridge = bridge;
         let mods_at_start = super::goodrun::enabled_mod_files(&pname);
         let (status, evidence, elapsed) = watch_session(&mut child, start, pid, &pname, &server_now, &app2, |status| {
-            if status.is_ok() {
-                wait_log_readers(&readers, LOG_DRAIN_WAIT);
-                crash_evidence(&gdir, start_wall)
-            } else {
-                Evidence::new()
+            let Ok(s) = status else { return Evidence::new() };
+            wait_log_readers(&readers, LOG_DRAIN_WAIT);
+            let mut found = crash_evidence(&gdir, &earlier);
+            if died_outside_java(&super::earlyexit::exit_of(s), &found) {
+                found.extend(super::winfault::of_process(pid).map(|f| (super::winfault::EVIDENCE, super::winfault::text_of(&f))));
             }
+            found
         });
         super::launch_hooks::run_post_exit(&post_exit, &gdir, &pname);
         /*
@@ -1996,7 +2170,9 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
          */
         let log_text = evidence_text(&evidence);
         let crashed = match &status {
-            Ok(s) => !s.success() || super::crashcause::reports_crash(&log_text),
+            Ok(s) => {
+                super::crashcause::reports_crash(&log_text) || (!s.success() && !super::crashcause::died_while_quitting(&log_text))
+            }
             Err(_) => false,
         };
         // The JVM refused its class archive: the next launch goes without it, and stays without it.
@@ -2004,7 +2180,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             crate::engine::merge_settings(&pname, serde_json::Map::from_iter([("cdsBroken".to_string(), Value::Bool(true))]));
         }
         let review_ok = (status.is_ok() && !crashed) || elapsed >= LAUNCH_CHECK_ALIVE;
-        if review_ok && !crashed && elapsed >= EARLY_EXIT_SECS {
+        if review_ok && !crashed && elapsed >= super::goodrun::GOOD_RUN_SECS {
             super::goodrun::record_good_run(&pname, &mods_at_start);
         }
         if review_ok {
@@ -2013,8 +2189,13 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 report_review_launch(&checked, true, &format!("сессия {} с", elapsed)).await;
             });
         }
+        let judge = |ending: Ending| judge_own_mod(&app2, &pname, &own_mod_jar, own_mod_trial, ending, elapsed, &mods_at_start);
         if was_stopped(pid) {
+            judge(Ending::Stopped);
             return;
+        }
+        if status.is_ok() && !crashed {
+            judge(Ending::Quit);
         }
         if !crashed && matches!(&status, Ok(s) if s.success()) {
             super::mod_changes::relaunch_for_mod_changes(&app2, &pname);
@@ -2022,7 +2203,27 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
         if crashed {
             let verdict = crash_verdict(&log_text);
             let (mut reason, tail, mut kind) = (verdict.reason, verdict.tail, verdict.kind);
-            let Blame { skin: skin_blamed, own: own_blamed, others } = crash_blame(&evidence, &log_text, &verdict.cause);
+            let exit = status.as_ref().map(super::earlyexit::exit_of).unwrap_or_default();
+            let hs_text = evidence.iter().find(|(n, _)| *n == "hs_err_pid").map(|(_, t)| t.as_str());
+            let has_report = hs_text.is_some() || super::crashcause::reports_crash(&log_text);
+            let hung = super::earlyexit::hung(&exit, has_report);
+            let killed = super::earlyexit::closed_from_outside(&exit, has_report, &log_text);
+            let Blame { skin: skin_blamed, own: own_blamed, own_told, others } = crash_blame(&evidence, &log_text, &verdict.cause);
+            // A resource pack stopped the game: our mods in its stack only loaded it, and taking our
+            // cosmetics away for it fixed nothing (477 installs on 1.21.1 NeoForge in December).
+            // Neither is any stack in the log of a hung game the reason it hung, or of a killed one the
+            // reason it ended.
+            let outside_java = died_outside_java(&exit, &evidence);
+            let fault = super::winfault::frame_in(&log_text);
+            let (skin_blamed, own_blamed) = if kind == "resourcepack" || hung || killed || outside_java { (false, false) } else { (skin_blamed, own_blamed) };
+            if outside_java && super::winfault::from_the_log(kind) {
+                match fault.and_then(gpu_driver_vendor) {
+                    Some(vendor) => (reason, kind) = (driver_crash_reason(vendor), if vendor == "AMD" { "amd_driver" } else { "gpu_driver" }),
+                    None => (reason, kind) = (super::winfault::reason(fault), "native"),
+                }
+            }
+            // What the launcher has just done with the card by itself.
+            let mut moved_card: Option<&str> = None;
             let java_damaged = (corrupted_class_library(&log_text) || runtime_data_missing(&log_text)) && java_replaceable(&early_java);
             if java_damaged {
                 let (repair_app, bin) = (app2.clone(), early_java.clone());
@@ -2073,6 +2274,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(true));
                 merge_settings(&pname, patch);
                 (kind, reason) = gpu_retry_verdict(kind, &reason, "gpu_fallback", DISCRETE_FALLBACK_REASON);
+                moved_card = Some(DISCRETE_FALLBACK_REASON);
             }
             else if gpu_fallback == Some(true) && gpu == GpuPref::Integrated && died_bringing_up_graphics(kind, &verdict.cause, &log_text) {
                 let mut patch = serde_json::Map::new();
@@ -2080,11 +2282,15 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(false));
                 merge_settings(&pname, patch);
                 (kind, reason) = gpu_retry_verdict(kind, &reason, "gpu_fallback_undone", FALLBACK_UNDONE_REASON);
+                moved_card = Some(FALLBACK_UNDONE_REASON);
             }
             // The game died within seconds of starting. The page was told "started" before this
             // could be known, so the failure to start is told here, from the launcher's capture
             // of the JVM's own output (it is part of `log_text`).
-            if elapsed < EARLY_EXIT_SECS && matches!(kind, "unknown" | "no_log" | "jvm_fatal") {
+            if hung && matches!(kind, "unknown" | "no_log") {
+                reason = HUNG_REASON.into();
+                kind = "hang";
+            } else if elapsed < EARLY_EXIT_SECS && (matches!(kind, "unknown" | "no_log" | "jvm_fatal") || (kind == "native" && fault.is_none())) {
                 if broken_runtime(&log_text) {
                     // Parts of the Java runtime are missing: it is put back for the next try.
                     let (repair_app, bin) = (app2.clone(), early_java.clone());
@@ -2099,28 +2305,53 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                     kind = "early_exit";
                 }
             }
+            let driver_frame = hs_text.and_then(problematic_frame).or_else(|| fault.map(str::to_string)).or_else(|| problematic_frame(&log_text));
+            let driver_again = super::driveradvice::told_before(&reason, kind, driver_frame.as_deref()).then(|| {
+                // The launcher has just changed the card itself: that is this crash's answer, the rest waits for the next one.
+                let untouched = moved_card.is_none();
+                reason = moved_card.unwrap_or(super::driveradvice::AGAIN_REASON).to_string();
+                super::crashfix::DriverAgain {
+                    other_card: if untouched && gpu_fallback.is_none() { super::driveradvice::other_card(gpu, &super::gpu::adapter_names(), kind, driver_frame.as_deref()) } else { None },
+                    on_vulkan: untouched && log_text.to_lowercase().contains("using graphics backend vulkan"),
+                    latest_mods: untouched,
+                }
+            });
             let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
-            let cause = super::crashcause::scrub_cause(&verdict.cause, home.as_deref(), &crash_nick);
-            let exit = status.as_ref().map(super::earlyexit::exit_of).unwrap_or_default();
-            let hs_text = evidence.iter().find(|(n, _)| *n == "hs_err_pid").map(|(_, t)| t.as_str());
+            // Nothing in the log explains a hang or a death outside Java: neither the statistics nor the fixes may take a line of it for the cause.
+            let blamed_log = if matches!(kind, "hang" | "native") { "" } else { log_text.as_str() };
+            let cause = if blamed_log.is_empty() { String::new() } else { super::crashcause::scrub_cause(&verdict.cause, home.as_deref(), &crash_nick) };
+            let stack = super::crashcause::scrub_cause(&super::crashcause::crash_stack(blamed_log), home.as_deref(), &crash_nick);
             let native_frame = hs_text
-                .map(|t| super::crashcause::scrub_cause(&super::earlyexit::native_frame_line(t), home.as_deref(), &crash_nick))
+                .map(super::earlyexit::native_frame_line)
+                .or_else(|| fault.map(|f| format!("Windows | {f}")))
+                .map(|t| super::crashcause::scrub_cause(&t, home.as_deref(), &crash_nick))
                 .unwrap_or_default();
-            if super::earlyexit::closed_from_outside(&exit, kind, &verdict.cause, elapsed, hs_text.is_some()) {
-                reason = "Игру закрыли снаружи: окно, диспетчер задач или антивирус. Ошибки в логе нет.".into();
-                kind = "closed_outside";
-            }
+            let freeze_file = gdir.join(super::earlyexit::FREEZE_FILE);
+            let fresh = std::fs::metadata(&freeze_file).and_then(|m| m.modified()).is_ok_and(|at| at >= start_wall);
+            let freeze = (kind == "hang" && fresh)
+                .then(|| read_log_file(&freeze_file))
+                .flatten()
+                .and_then(|t| super::earlyexit::freeze_in(&t))
+                .map(|f| {
+                    let clean = |s: &str| super::crashcause::scrub_cause(s, home.as_deref(), &crash_nick);
+                    super::earlyexit::Freeze { at: clean(&f.at), stack: clean(&f.stack), detail: f.detail }
+                });
             let log_file = save_crash_snapshot(&gdir, &launch_id, &evidence)
                 .map_err(|e| eprintln!("[crash] {}", e))
                 .ok();
             crate::background::emit_main(
                 &app2,
                 "game-crash",
-                diagnose(&pname, &reason, &tail, &log_text).classified(kind, cause).with_log_file(log_file)
+                diagnose(&pname, &reason, &tail, blamed_log).with_driver_again(driver_again).classified(kind, cause).with_stack(stack).with_log_file(log_file)
                     .with_mod_jar(&own_mod_jar)
+                    .with_freeze(freeze)
+                    .with_blame(if own_blamed { super::crashcause::scrub_cause(&own_told, home.as_deref(), &crash_nick) } else { String::new() })
                     .with_exit(exit)
-                    .with_run(elapsed, native_frame),
+                    .with_fixes(fixes)
+                    .with_run(elapsed, native_frame)
+                    .with_row(super::goodrun::note_crash(&pname, elapsed)),
             );
+            judge(if killed { Ending::Killed } else { Ending::Crash(kind) });
             if !review_ok {
                 let checked = pname.clone();
                 let why = reason.clone();
@@ -2204,6 +2435,34 @@ mod tests {
 
     use super::*;
 
+    /// FreshLX in Avaloria (1.21.1 NeoForge, December 2026): the cause is the pack, not the mods in its stack.
+    #[test]
+    fn a_resource_pack_for_newer_versions_is_its_own_crash() {
+        let log = "[12:00:00] [Render thread/ERROR] [minecraft/Minecraft]: Unreported exception\n\
+            com.google.gson.JsonParseException: No key pack_format in MapLike[{\"description\":\"§a■ 1.9.2 : All Extensions§8\\n■ By FreshLX\",\"min_format\":34}]\n\
+            \tat net.minecraft.server.packs.metadata.pack.PackMetadataSection.lambda$static$0(PackMetadataSection.java:20)\n\
+            \tat net.millida.mod.hud.ResourceReload.apply(ResourceReload.java:12)\n";
+        let v = crash_verdict(log);
+        assert_eq!(v.kind, "resourcepack", "{}", v.reason);
+        assert_eq!(v.reason, RESOURCE_PACK_REASON);
+        let skipped = "[12:00:00] [Worker/WARN]: Failed to read pack: No key pack_format in MapLike[{}]\n\
+            java.lang.OutOfMemoryError: Java heap space\n";
+        assert_ne!(crash_verdict(skipped).kind, "resourcepack", "a pack skipped with a warning is not why the game stopped");
+        let caught = "[12:00:00] [Worker-Main-1/ERROR] [minecraft/AbstractPackResources]: Couldn't load pack metadata\n\
+            com.google.gson.JsonParseException: No key pack_format in MapLike[{\"min_format\":34}]\n\
+            \tat net.minecraft.server.packs.AbstractPackResources.getMetadataFromStream(AbstractPackResources.java:40)\n";
+        assert_eq!(crash_verdict(caught).kind, "unknown", "a caught error alone does not explain a later death");
+        let unhandled = caught.replace("Couldn't load pack metadata", "Unhandled game exception");
+        assert_eq!(crash_verdict(&unhandled).kind, "resourcepack", "nobody caught this one");
+        let heap = format!("{caught}[12:09:00] [Render thread/ERROR]: Game ran out\njava.lang.OutOfMemoryError: Java heap space\n");
+        assert_eq!(crash_verdict(&heap).kind, "oom", "the caught pack error must not hide the real reason");
+        let report = "---- Minecraft Crash Report ----\nDescription: Initializing game\n\n\
+            java.lang.IllegalStateException: reload failed\n\tat net.minecraft.client.main.Main.main(Main.java:1)\n\
+            Caused by: com.google.gson.JsonParseException: No key pack_format in MapLike[{}]\n\n\
+            A detailed walkthrough of the error, its code path and all known details is as follows:\n";
+        assert_eq!(crash_verdict(report).kind, "resourcepack", "the crash report names the pack");
+    }
+
     #[test]
     fn changing_the_gpu_keeps_a_confirmed_driver_crash_diagnosis() {
         let (kind, reason) = gpu_retry_verdict("amd_driver", "Сбой в драйвере AMD.", "gpu_fallback_undone", FALLBACK_UNDONE_REASON);
@@ -2260,7 +2519,7 @@ mod tests {
         // On the way to the process the list passes the chosen Java's filter and the path fixer.
         let mut fitted = args.clone();
         fit_jvm_args(&mut fitted, Some(25));
-        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")]);
+        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")], Some(25));
         assert_eq!(own(&fitted), args, "on Java 25 nothing the manifest lists is lost, reordered or rewritten");
 
         // The older line asks for the flag 26.1 removed: kept on a Java that knows it, taken out on one that does not.
@@ -2615,9 +2874,9 @@ java.lang.IllegalStateException: true
         ];
         for (text, expected, why) in cases {
             assert_eq!(
-                own_mod_implicated(text),
+                own_mod_evidence(text).is_some(),
                 expected,
-                "own_mod_implicated({text:?}) обязан быть {expected}. Закреплено потому, что: {why}"
+                "own_mod_evidence({text:?}) обязан быть {expected}. Закреплено потому, что: {why}"
             );
         }
     }
@@ -2634,6 +2893,19 @@ java.lang.IllegalStateException: true
         assert!(crash_blame(&own_evidence, own, "Millida").own);
         assert!(!crash_blame(&own_evidence, own, "Caused by: java.io.UTFDataFormatException: malformed input around byte 23").own);
         assert!(!crash_blame(&jvm_evidence, earlier, "EXCEPTION_ACCESS_VIOLATION").own);
+    }
+
+    #[test]
+    fn a_death_outside_java_is_told_from_a_crash_the_game_reported() {
+        let log = ("logs/latest.log", "[Render thread/INFO]: Loaded 5 advancements".to_string());
+        let with = |name: &'static str| vec![log.clone(), (name, "x".to_string())];
+        assert!(died_outside_java("0xC0000409", &vec![log.clone()]), "OpenAL Soft 1.23 calls abort(): no report at all");
+        assert!(!died_outside_java("0xC0000409", &with("hs_err_pid")), "the JVM has said where it died");
+        assert!(!died_outside_java("0xC0000409", &with("crash-reports")), "the game has said why it stopped");
+        assert!(!died_outside_java("1", &vec![log.clone()]) && !died_outside_java("0xCFFFFFFF", &vec![log.clone()]), "an ordinary exit and a hang");
+        let native = super::super::winfault::text_of(&super::super::winfault::Fault { module: "atio6axx.dll".into(), version: "32.0".into(), code: "0xc0000005".into(), offset: 1 });
+        assert_eq!(super::super::winfault::frame_in(&native).and_then(gpu_driver_vendor), Some("AMD"), "a driver Windows names reads as a driver");
+        assert_eq!(crash_verdict(&native).kind, "unknown", "and is not taken for a report of the JVM");
     }
 
     /// Отказ загрузчика из-за чужого мода не обвиняет наши моды — дословно
@@ -2665,9 +2937,12 @@ java.lang.IllegalStateException: true
                                   ---- Minecraft Crash Report ----\nDescription: Initializing game\n\n\
                                   java.lang.IllegalStateException: Failed to bake models\n\tat net.foo.Bar.baz(Bar.java:1)\n\n\
                                   Backend library: LWJGL version 3.3.3+5";
-        let cases: [(&str, &str, bool, &str); 9] = [
+        let named = format!("{fabric_amd}\n# Windows closed the game, the fault is in:\n# C  [OpenAL.dll+0xa2b05] 1.23.1.0\n# 0xc0000409\n");
+        let cases: [(&str, &str, bool, &str); 11] = [
             ("unknown", fabric_amd, true, "Gobses 25.09: Vega 3 + Radeon 535, лог обрывается на окне, 26.2 Fabric"),
             ("unknown", forge_early, true, "тот же ПК, 26.1 Forge: окно раннего экрана Forge"),
+            ("native", fabric_amd, true, "тот же обрыв, когда Windows назвала только код"),
+            ("native", &named, false, "Windows назвала библиотеку, и это не видеокарта"),
             ("unknown", mod_throw, false, "исключение Java — вылет мода, а не видеокарты"),
             ("unknown", in_menu, false, "игра дошла до меню — окно открылось"),
             ("unknown", "[main/INFO]: Loading 51 mods", false, "до окна игра не дошла вовсе"),
@@ -2780,6 +3055,15 @@ java.lang.IllegalStateException: true
         }
     }
 
+    #[test]
+    fn a_mod_that_lost_the_connection_is_not_offered_for_an_update() {
+        let log = "[main/ERROR]: Mod loading has failed\n---- Minecraft Crash Report ----\nDescription: Initializing game\n\njavax.net.ssl.SSLHandshakeException: Remote host terminated the handshake\n\tat TRANSFORMER/gml@4.0.11/org.groovymc.gml.mappings.MappingsProvider.checkAndUpdateMCPConfigFile(MappingsProvider.java:90)\nCaused by: java.net.SocketException: Connection reset\n\tat java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:328)";
+        let v = crash_verdict(log);
+        assert_eq!((v.kind, v.reason.as_str()), ("network", MOD_OFFLINE_REASON));
+        let kinds: Vec<String> = super::super::crashfix::diagnose("Test-no-such-profile", &v.reason, "", log).actions.into_iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, ["repair", "share-log"], "no button changes the mods of the build");
+    }
+
     /// Частые вылеты 30.11.2026 получают свой класс вместо «unknown», а сетевой шум не становится причиной.
     #[test]
     fn frequent_causes_get_their_own_kind() {
@@ -2799,6 +3083,23 @@ java.lang.IllegalStateException: true
         assert!(!crash_verdict(noisy).cause.contains("realms"), "{}", crash_verdict(noisy).cause);
         let json_warning = "[main/WARN]: Skipping datapacks/bundle/pack.mcmeta: End of input at line 1 column 1\n[main/ERROR]: Something real broke";
         assert_ne!(crash_verdict(json_warning).kind, "corrupt_files");
+    }
+
+    /// What the log says outright is not «unknown»: the lines of the week to 24.12.2026.
+    #[test]
+    fn a_cause_written_in_the_log_is_read() {
+        let cases = [
+            ("Exception in thread \"main\" java.lang.module.ResolutionException: Modules sodium and sodium_service export package net.caffeinemc.mods.sodium.client.platform.windows.api to module iris", "conflict"),
+            ("java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'watermedia' at 'org.watermedia.bootstrap.FabricBootstrap'!", "mod_loading"),
+            ("java.lang.RuntimeException: Failed to setup mod Zoomify (C:\\x\\zoomify-2.17.2+mc26.4-universal.jar)\nCaused by: java.lang.Exception: Could not find adapter 'kotlin' (mod zoomify!)", "missing_deps"),
+            ("The game failed to start because the currently installed Intel Graphics Driver is not compatible.", "gpu_driver"),
+            ("com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore", "gpu_driver"),
+            ("java.lang.IllegalStateException: VK_ERROR_OUT_OF_DEVICE_MEMORY: Failed to allocate VkBuffer", "gpu_memory"),
+            ("Exception in thread \"main\" java.lang.IllegalStateException: Failed to create a GLFW window with any profile", "gpu"),
+        ];
+        for (log, kind) in cases {
+            assert_eq!(crash_verdict(log).kind, kind, "{log}");
+        }
     }
 
     #[test]
@@ -2836,6 +3137,18 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         let diag = super::super::crashfix::diagnose("Test", &v.reason, "", log);
         assert!(!diag.actions.iter().any(|a| a.kind == "set-ram"), "лишняя ОЗУ только отнимает память у системы");
         assert_eq!(crash_verdict("java.lang.OutOfMemoryError: Java heap space").kind, "oom");
+    }
+
+    #[test]
+    fn a_gl_constant_in_a_jvm_dump_is_not_a_video_memory_verdict() {
+        let log = "[Client thread/ERROR] [Angelica]: FATAL: Angelica requires an OpenGL 3.3 core profile context and could not create one. Last error: Could not create the Display window: Could not create GLES window surface.\n\
+                   # A fatal error has been detected by the Java Runtime Environment:\n\
+                   # Problematic frame:\n\
+                   # C  [liblwjgl_opengl.so+0xa34c]  Java_org_lwjgl_opengl_GL11C_nglGetIntegerv__IJ+0xc\n\
+                    - public static final 'GL_OUT_OF_MEMORY' 'I' @336  1285 (0x00000505)";
+        let v = crash_verdict(log);
+        assert_ne!(v.kind, "gpu_memory", "{}", v.reason);
+        assert_eq!(v.kind, "gpu", "{}", v.reason);
     }
 
     #[test]
@@ -3060,7 +3373,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         line.extend_from_slice(b"customskinloader.CustomSkinLoader.init(X.java:1)");
         std::fs::write(dir.join("logs/latest.log"), &line).unwrap();
 
-        let text = crash_text(&dir, std::time::SystemTime::now());
+        let text = crash_text(&dir, &Earlier::default());
         assert!(
             text.contains("Мод"),
             "лог в кодировке консоли обязан доехать до разбора; получили: {text:?}"
@@ -3134,17 +3447,51 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         dir
     }
 
+    /// The mod comes back only when the crash it was taken out for does not name it by today's rules.
     #[test]
-    fn only_a_matching_server_list_crash_restores_the_quarantined_mod() {
-        let dir = crash_dir("server-list-quarantine");
+    fn a_quarantine_is_judged_again_by_the_log_of_its_crash() {
+        let dir = crash_dir("quarantine-again");
         let time = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
-        let snapshot = dir.join("logs/crash-test.log");
-        std::fs::write(&snapshot, "---- Minecraft Crash Report ----\nDescription: Loading NBT\n\njava.io.UTFDataFormatException: malformed input around byte 23").unwrap();
-        assert!(server_list_quarantine_matches(&dir, time));
-        assert!(!server_list_quarantine_matches(&dir, time - std::time::Duration::from_secs(30)));
-        std::fs::write(&snapshot, "---- Minecraft Crash Report ----\nDescription: Rendering\n\njava.lang.NullPointerException\n\tat net.millida.mod.Renderer.render(Renderer.java:1)").unwrap();
-        assert!(!server_list_quarantine_matches(&dir, time));
+        let ours = "---- Minecraft Crash Report ----\nDescription: Rendering\n\njava.lang.NullPointerException\n\tat net.millida.mod.Renderer.render(Renderer.java:1)";
+        let server_list = "---- Minecraft Crash Report ----\nDescription: Loading NBT\n\njava.io.UTFDataFormatException: malformed input around byte 23\n\tat net.millida.mod.ui.MenuGame.savedServers(MenuGame.java:356)";
+        let recipe = "[08:54:34] [Render thread/ERROR]: Parsing error loading recipe a:b\ncom.google.gson.JsonParseException: x\n\
+                      \tat net.minecraft.client.Minecraft.setScreen(Minecraft.java:1057)\n\tat net.millida.mod.ui.MenuGame.open(MenuGame.java:207)";
+        let cases: [(Evidence, bool, &str); 5] = [
+            (vec![(CRASH_REPORTS, ours.into())], true, "our code threw: it stays out"),
+            (vec![(LATEST_LOG, recipe.into())], false, "a recipe of another mod under our menu button"),
+            (vec![(LATEST_LOG, recipe.into()), (CRASH_REPORTS, ours.into())], true, "the report decides, not the log beside it"),
+            (vec![(CRASH_REPORTS, server_list.into())], false, "a broken server list"),
+            (vec![(LATEST_LOG, "x".repeat(SNAPSHOT_PART_MAX) + "\n\tat net.millida.mod.Renderer.render(Renderer.java:1)\n[12:00:00] [main/INFO]: Stopping!")], false, "the first lines of a part that was cut say nothing"),
+        ];
+        for (evidence, named, why) in cases {
+            save_crash_snapshot(&dir, "test", &evidence).unwrap();
+            let crash = crash_at_quarantine(&dir, time).expect(why);
+            assert_eq!(own_mod_named_by(&crash), named, "{why}");
+            assert!(crash_at_quarantine(&dir, time - std::time::Duration::from_secs(30)).is_none(), "the log of another crash");
+        }
+        save_crash_snapshot(&dir, "test", &vec![]).unwrap();
+        assert!(crash_at_quarantine(&dir, time).is_none(), "no log: nothing to judge by");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn the_switch_keeps_the_mod_out_and_spends_nothing() {
+        let cases = [
+            (true, false, true, "wrongly taken out, the switch is on: it comes back"),
+            (true, true, false, "turned off from the server: neither the return nor its mark, so the build gets it later"),
+            (false, false, false, "nothing to give back"),
+        ];
+        for (due, off, want, why) in cases {
+            let mut back = false;
+            let gave = give_back(due, async { off }, || {
+                back = true;
+                Ok(())
+            });
+            assert!(gave.await.is_ok());
+            assert_eq!(back, want, "{why}");
+        }
+        let asked = give_back(false, async { panic!("a launch with nothing to give back waits for no list") }, || Ok(()));
+        assert!(asked.await.is_ok());
     }
 
     /// OneBlock, 28.09: crash at 19:35:36, relaunch at 19:35:42, share at
@@ -3155,7 +3502,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         let dir = crash_dir("relaunch");
         std::fs::write(dir.join(LAUNCH_CAPTURE), "CRASHED-RUN launcher line\njava.lang.NullPointerException").unwrap();
         std::fs::write(dir.join("logs/latest.log"), "CRASHED-RUN game line").unwrap();
-        let evidence = crash_evidence(&dir, std::time::SystemTime::now());
+        let evidence = crash_evidence(&dir, &Earlier::default());
         let rel = save_crash_snapshot(&dir, "1790000136-4242", &evidence).unwrap();
 
         std::fs::write(dir.join(LAUNCH_CAPTURE), "LIVE-RUN launcher line").unwrap();
@@ -3191,7 +3538,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
             if let Some(t) = game {
                 std::fs::write(dir.join("logs/latest.log"), t).unwrap();
             }
-            assert_eq!(crash_text(&dir, std::time::SystemTime::now()), want, "{why}");
+            assert_eq!(crash_text(&dir, &Earlier::default()), want, "{why}");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
@@ -3243,6 +3590,34 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Crashed, moved More Culling to the version that fits, started again six seconds later and played
+    /// for six minutes: the quit was shown as the same crash.
+    #[test]
+    fn the_report_of_the_crash_before_a_quick_restart_is_not_this_launchs() {
+        for name in ["crash-reports/crash-1.txt", "hs_err_pid42.log", "logs/latest.log"] {
+            let dir = crash_dir("quick-restart");
+            std::fs::create_dir_all(dir.join("crash-reports")).unwrap();
+            std::fs::write(dir.join(name), "java.lang.NoSuchMethodError: getWrapper()").unwrap();
+            let earlier = Earlier::in_folder(&dir);
+            assert_eq!(crash_text(&dir, &earlier).trim(), "", "{name}: the crash the player had just repaired");
+            std::fs::write(dir.join(name), "java.lang.NoSuchMethodError: another()").unwrap();
+            assert!(crash_text(&dir, &earlier).contains("another"), "{name}: written over by this launch, whatever the clock says");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        let dir = crash_dir("quick-restart-new");
+        std::fs::create_dir_all(dir.join("crash-reports")).unwrap();
+        let old = dir.join("crash-reports/crash-1.txt");
+        std::fs::write(&old, "old").unwrap();
+        let earlier = Earlier::in_folder(&dir);
+        let new = dir.join("crash-reports/crash-2.txt");
+        std::fs::write(&new, "new").unwrap();
+        // The clock of the computer went back an hour while the game ran.
+        let back = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&new).unwrap().set_modified(back).unwrap();
+        assert_eq!(crash_text(&dir, &earlier).trim(), "new", "a report that was not there before is this launch's");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A crash report left by an earlier run is not evidence about this launch.
     /// Reading it is exactly how a stale CustomSkinLoader crash kept removing the
     /// mod from a build whose current crash had another cause.
@@ -3260,9 +3635,8 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         .unwrap();
         std::fs::write(dir.join("logs/latest.log"), "[main/INFO]: Loading 3 mods").unwrap();
 
-        // Дата файлов = «сейчас», а запуск считаем случившимся сильно позже.
-        let much_later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
-        let text = crash_text(&dir, much_later);
+        // Файлы лежали в папке ещё до запуска.
+        let text = crash_text(&dir, &Earlier::in_folder(&dir));
         assert!(
             text.trim().is_empty(),
             "логи и отчёты старше запуска обязаны игнорироваться, иначе прошлый вылет объявляется причиной нового; получили: {text:?}"
@@ -3272,7 +3646,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
             "мод скинов нельзя обвинять по чужому отчёту — именно так сборка теряла скины и продолжала падать"
         );
 
-        let text_now = crash_text(&dir, std::time::SystemTime::now());
+        let text_now = crash_text(&dir, &Earlier::default());
         assert!(
             skin_mod_implicated(&text_now),
             "свежий отчёт с кадром в моде обязан читаться, иначе мы перестанем чинить реальный конфликт"
@@ -3292,6 +3666,9 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
             ),
             ("C  [nvoglv64.dll+0x9a1b30]", Some("NVIDIA"), "тот же вылет на карте NVIDIA"),
             ("C  [igdumdim64.dll+0x1234]", Some("Intel"), "встроенная графика Intel"),
+            ("C  [ig11icd64.dll+0x452fb0]", Some("Intel"), "Ice Lake: читалось как поломка Java"),
+            ("C  [ig75icd64.dll+0x10]", Some("Intel"), "Haswell: читалось как поломка Java"),
+            ("C  [igxelpicd64.dll+0x10]", Some("Intel"), "Tiger Lake"),
             ("C  [opengl32.dll+0x10]", Some(""), "слой API назван, вендор — нет"),
             ("V  [jvm.dll+0x5f0a2b]", None, "падение в самой JVM драйвером не является"),
             (
@@ -3324,13 +3701,49 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         )
         .unwrap();
 
-        let (reason, _) = analyze_crash(&dir, std::time::SystemTime::now());
+        let (reason, _) = analyze_crash(&dir, &Earlier::default());
         assert!(
             reason.contains("драйвер") && reason.contains("AMD"),
             "вылет в atio6axx.dll обязан читаться как драйвер AMD, иначе игрок опять услышит «виноват мод скинов»; получили: {reason}"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_driver_crash_under_our_mod_frames_is_not_sent_to_the_driver() {
+        let hs_err = |frames: &str| {
+            format!(
+                "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n\
+                 #  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ff9a1b2c3d4, pid=4242, tid=777\n#\n\
+                 # Problematic frame:\n# C  [amdvlk64.dll+0x5c3d4]\n#\n\n\
+                 Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)\n\
+                 C  [amdvlk64.dll+0x5c3d4]\n{frames}\n\n\
+                 siginfo: EXCEPTION_ACCESS_VIOLATION (0xc0000005), reading address 0x0000000000000000\n"
+            )
+        };
+        let warn = "[Render thread/WARN] [net.millida.mod.net.SkinFetch/]: Could not fetch skin\n";
+        let cases: [(String, &str, &str); 3] = [
+            (
+                hs_err("J 18342 c2 net.millida.mod.menu.MenuWorld.render(Lcom/mojang/blaze3d/vertex/PoseStack;F)V (412 bytes)\nj  net.millida.mod.menu.MenuBackdrop.draw()V+31"),
+                "jvm_fatal",
+                "вылет шёл из кода нашего мода: совет обновить драйвер AMD отправлял игрока чинить не то",
+            ),
+            (
+                hs_err("j  net.minecraft.client.renderer.GameRenderer.render(FJZ)V+120"),
+                "amd_driver",
+                "без наших кадров вылет в драйвере по-прежнему читается как драйвер",
+            ),
+            (
+                format!("{warn}{}", hs_err("j  net.minecraft.client.renderer.GameRenderer.render(FJZ)V+120")),
+                "amd_driver",
+                "наш мод в обычном логе — свидетель, а не участник вылета",
+            ),
+        ];
+        for (text, kind, why) in cases {
+            let v = crash_verdict(&text);
+            assert_eq!(v.kind, kind, "{why}; причина: {}", v.reason);
+        }
     }
 
     #[test]
@@ -3370,8 +3783,8 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
             )
             .unwrap();
 
-            let (reason, _) = analyze_crash(&dir, std::time::SystemTime::now());
-            let text = crash_text(&dir, std::time::SystemTime::now());
+            let (reason, _) = analyze_crash(&dir, &Earlier::default());
+            let text = crash_text(&dir, &Earlier::default());
             let _ = std::fs::remove_dir_all(&dir);
 
             assert!(
@@ -3379,7 +3792,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
                 "кадр {frame:?}: вердикт обязан содержать {expected:?}, получили {reason:?}. Зачем случай закреплён: {why}"
             );
             assert!(
-                !own_mod_implicated(&text),
+                own_mod_evidence(&text).is_none(),
                 "кадр {frame:?}: промах поиска класса мода в истории JVM не повод отправлять косметику в карантин. Зачем случай закреплён: {why}"
             );
         }
@@ -3430,7 +3843,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
             std::fs::create_dir_all(dir.join("logs")).unwrap();
             std::fs::write(dir.join("logs/launcher-latest.log"), log).unwrap();
 
-            let (reason, _) = analyze_crash(&dir, std::time::SystemTime::now());
+            let (reason, _) = analyze_crash(&dir, &Earlier::default());
             let _ = std::fs::remove_dir_all(&dir);
 
             assert_eq!(
@@ -3483,7 +3896,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
             std::fs::create_dir_all(dir.join("logs")).unwrap();
             std::fs::write(dir.join("logs/launcher-latest.log"), log).unwrap();
 
-            let (reason, _) = analyze_crash(&dir, std::time::SystemTime::now());
+            let (reason, _) = analyze_crash(&dir, &Earlier::default());
             let _ = std::fs::remove_dir_all(&dir);
 
             assert_eq!(&reason, expected, "лог {log:?}. Зачем случай закреплён: {why}");
@@ -3549,7 +3962,7 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
             std::fs::create_dir_all(dir.join("logs")).unwrap();
             std::fs::write(dir.join("logs/launcher-latest.log"), log).unwrap();
 
-            let (reason, _) = analyze_crash(&dir, std::time::SystemTime::now());
+            let (reason, _) = analyze_crash(&dir, &Earlier::default());
             let _ = std::fs::remove_dir_all(&dir);
 
             assert_eq!(

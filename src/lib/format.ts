@@ -202,9 +202,10 @@ export function clipWords(text: string, max: number): string {
 /// the first letter is touched so "NeoForge" and "1.21.4" stay as they are.
 export const cap = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s)
 
-/// A player has two kinds of game account: a licence, and everything else is offline. Millida and Telegram rows
-/// (and old guest rows) are only how the nick was obtained; the stored kind stays as it is.
-export const accKindLabel = (k?: string): string => (k === 'microsoft' ? t('Лицензия') : t('Офлайн'))
+/// What is under the nick in the lobby and in the account list. «Офлайн» alone stood there from 08.12.2026 for every
+/// account but a licence, next to «N в сети», and players with a live sign-in read it as «not connected».
+export const accKindLabel = (k?: string): string =>
+  k === 'microsoft' ? t('Лицензия') : k === 'millida' || k === 'tg' ? t('Аккаунт Millida') : t('Офлайн-ник')
 
 export function monogramAvatar(nick: string | undefined, size = 40): string {
   const name = (nick || '?').trim() || '?'

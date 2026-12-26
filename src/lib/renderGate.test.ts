@@ -24,14 +24,33 @@ test('лаунчер замирает, когда поверх идёт игра
 test('кадры в тишине паркуются и идут дальше, когда окно оживает', async () => {
   const { gateAnimationFrames, _resetRenderGate, _setQuietForTest } = await import('./renderGate')
   const ran: string[] = []
-  const fake = { requestAnimationFrame: (cb: FrameRequestCallback) => (cb(0), 1), cancelAnimationFrame: () => {} } as unknown as Window
+  const queue = new Map<number, FrameRequestCallback>()
+  let next = 0
+  const frame = () => {
+    const cbs = [...queue.values()]
+    queue.clear()
+    for (const cb of cbs) cb(0)
+  }
+  // Шлюз ставится один раз на процесс, поэтому обе проверки — на одном окне.
+  const fake = { requestAnimationFrame: (cb: FrameRequestCallback) => (queue.set(++next, cb), next), cancelAnimationFrame: (id: number) => void queue.delete(id) } as unknown as Window
   _resetRenderGate()
   gateAnimationFrames(fake)
   _setQuietForTest(true)
   fake.requestAnimationFrame(() => ran.push('a'))
-  const id = fake.requestAnimationFrame(() => ran.push('cancelled'))
-  fake.cancelAnimationFrame(id)
+  fake.cancelAnimationFrame(fake.requestAnimationFrame(() => ran.push('cancelled')))
+  frame()
   expect(ran).toEqual([])
   _setQuietForTest(false)
+  frame()
   expect(ran).toEqual(['a'])
+
+  // Проснулись, но кадр ещё не пришёл: хозяин отменяет по номеру из тишины. Раньше отмена промахивалась,
+  // и рядом с новым циклом оставался старый.
+  _setQuietForTest(true)
+  const id = fake.requestAnimationFrame(() => ran.push('orphan'))
+  _setQuietForTest(false)
+  expect(queue.size).toBe(1)
+  fake.cancelAnimationFrame(id)
+  frame()
+  expect([ran, queue.size]).toEqual([['a'], 0])
 })

@@ -1189,10 +1189,21 @@ export const readLog = (profile: string, name: string) => invoke<string>('read_l
 export const removeServer = (profile: string, ip: string) =>
   invoke<ServerEntry[]>('remove_server', { profile, ip })
 
-export const pinServerDat = (profile: string, name: string, ip: string, autoAdd = false) =>
-  invoke<void>('pin_server_dat', { profile, name, ip, autoAdd })
-export const unpinServerDat = (profile: string, ips: string[]) =>
-  invoke<void>('unpin_server_dat', { profile, ips })
+/** `true` — the player had this address in the list before the launcher: the entry is theirs. */
+export const pinServerDat = (profile: string, name: string, ip: string, autoAdd = false, replaces: ServerEntry[] = []) =>
+  invoke<boolean>('pin_server_dat', { profile, name, ip, autoAdd, replaces })
+export const unpinServerDat = (profile: string, expired: ServerEntry[]) =>
+  invoke<void>('unpin_server_dat', { profile, expired })
+export const unpinPaidServerDat = (profile: string, paid: ServerEntry[]) =>
+  invoke<void>('unpin_paid_server_dat', { profile, paid })
+/** Which servers left which build; an empty profile is the list the builds share. */
+export interface ForgottenServer {
+  profile: string
+  ip: string
+}
+/** `written` — entries on record as the launcher's own; the core touches no untagged entry that is not among them. */
+export const forgetAutoServers = (written: ServerEntry[], listed: ServerEntry[]) =>
+  invoke<ForgottenServer[]>('forget_auto_servers', { written, listed })
 /** Набор визуалов для мода Millida: ядро кладёт `config/millida-preset.json` в папку сборки (lib/visualsPreset.ts). */
 export const writeVisualsPreset = (profile: string, preset: 'pvp189' | 'crystals' | 'anarchy') =>
   invoke<void>('write_visuals_preset', { profile, preset })
@@ -1405,6 +1416,8 @@ export interface FallbackUpdate {
   mirror?: string
   /** Манифест назвал релиз срочным: его не откладывают до выхода. */
   critical?: boolean
+  /** Как версия пришла сюда: всем, тестерам, по доле раздачи или по ручной проверке. */
+  from?: 'release' | 'beta' | 'share' | 'manual'
 }
 
 export interface FallbackInstall {
@@ -1413,7 +1426,7 @@ export interface FallbackInstall {
   started: boolean
 }
 
-export const updateFallbackCheck = () => invoke<FallbackUpdate | null>('update_fallback_check')
+export const updateFallbackCheck = (byHand = false) => invoke<FallbackUpdate | null>('update_fallback_check', { byHand })
 
 export const updateNotes = () => invoke<FallbackUpdate | null>('update_notes')
 
@@ -1818,6 +1831,8 @@ export interface RamCheck {
   /** Memory bounds of a catalogue pack, 0 for no bound. */
   packMinMb: number
   packMaxMb: number
+  /** Сколько памяти нужно этой сборке каталога по телеметрии, 0 — нет в списке. */
+  packNeedMb?: number
 }
 
 export const ramCheck = (profile: string, requested: number) => invoke<RamCheck>('ram_check', { profile, requested })
@@ -1938,6 +1953,7 @@ export interface MillidaModState {
 }
 
 export const millidaModState = (profile: string) => invoke<MillidaModState>('millida_mod_state', { profile })
+export const millidaModFits = (version: string, loader: string) => invoke<boolean>('millida_mod_fits', { version, loader })
 export const millidaModInstall = (profile: string) => invoke<MillidaModState>('millida_mod_install', { profile })
 export const millidaModEnabled = () => invoke<boolean>('millida_mod_enabled')
 export const setMillidaModEnabled = (on: boolean) => invoke<void>('set_millida_mod_enabled', { on })

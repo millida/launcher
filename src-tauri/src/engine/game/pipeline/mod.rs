@@ -213,6 +213,11 @@ async fn mods_step(
             let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
             match ensure_millida_mod_with(&app, &profile, &w.nick, licensed, kill, &mut laps).await {
                 Ok(ModPlaced::Jar(jar)) => {
+                    if take_quarantine_returning(&profile) {
+                        // Without a Millida login nothing was missing without the mod.
+                        let told = serde_json::json!({ "profile": profile, "version": own_mod_version(&jar), "tell": millida_token().is_some() });
+                        crate::background::emit_main(&app, "own-mod-returned", told);
+                    }
                     out.own_mod = true;
                     // Какой именно файл поехал в сборку: если он её и уронит, под
                     // карантин пойдёт он, а не «мод вообще».
@@ -221,8 +226,9 @@ async fn mods_step(
                 }
                 Ok(ModPlaced::Absent(why)) => {
                     out.no_mod = why.telemetry_code();
-                    // Without a Millida login there are no purchases to miss.
-                    if millida_token().is_some() {
+                    // Without a Millida login there are no purchases to miss, but a trial changes
+                    // the menu of the game for everyone.
+                    if millida_token().is_some() || why == NoMod::Trial {
                         if let Some(text) = take_no_mod_notice(&profile, why) {
                             if why == NoMod::Quarantine {
                                 warn_own_mod_off(&app, &profile, text);
@@ -249,7 +255,9 @@ async fn mods_step(
         OwnMod::Place => out.no_mod = "vanilla",
         OwnMod::Leave => out.no_mod = "pack",
     }
-    if touch_mods && modded && !out.own_mod {
+    // The trial launch differs from the crashed one by our mod alone, so no skin mod takes its place.
+    let trial = out.no_mod == NoMod::Trial.code();
+    if touch_mods && modded && !out.own_mod && !trial {
         let licensed = !auth.token.is_empty() && auth.yggdrasil.is_empty();
         if want_skin && !csl_fits_game(&game_version) {
             drop_unfit_csl(&profile);
@@ -266,7 +274,7 @@ async fn mods_step(
                 Ok(_) => {}
             }
         }
-    } else if touch_mods && !out.own_mod {
+    } else if touch_mods && !out.own_mod && !trial {
         if let Some(why) = in_game_skin_blocker(&loader, !auth.token.is_empty(), want_skin) {
             warn(&app, why);
         }
@@ -299,6 +307,16 @@ async fn mods_step(
             );
         }
     }
+    // A resource pack made for newer versions stops this game while it loads (FreshLX in Avaloria,
+    // 20.12.2026): switched off in options.txt once, and the player is told which one.
+    if !running_games().iter().any(|p| p == &profile) {
+        let (who_plays, dir, version) = (profile.clone(), game_dir.clone(), game_version.clone());
+        if let Ok(off) = spawn_blocking_held(move |_| super::resourcepack_guard::switch_off_unreadable(&who_plays, &dir, &version)).await {
+            if !off.is_empty() {
+                warn(&app, &super::resourcepack_guard::switched_off_notice(&off));
+            }
+        }
+    }
     laps.lap("rest");
     out.laps = laps.list;
     Ok(Arc::new(out))
@@ -312,7 +330,7 @@ const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) -> Result<u32, String> {
     mods.get().await?;
     work_begins();
-    match tokio::time::timeout(DEPS_BUDGET, settle_launch_deps(&app, &profile)).await {
+    match tokio::time::timeout(DEPS_BUDGET, settle_launch_deps(&app, &profile, true)).await {
         Ok(found) if !found.removed_required.is_empty() => {
             let details = found.removed_required.iter()
                 .map(|(id, by)| format!("«{}» нужен моду «{}»", id, by))
@@ -573,9 +591,12 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     if let Some(outcome) = super::launch::bring_forward_or_adopt(&app, &profile) {
         return Ok(outcome);
     }
-    if let Err(e) = repair_server_file(&profile_dir(&profile).join("servers.dat"))
-        .and_then(|()| super::launch::restore_server_list_quarantine(&profile))
-    {
+    // The broken list goes first: with it the mod that comes back would crash the same way.
+    let mended = match repair_server_file(&profile_dir(&profile).join("servers.dat")) {
+        Ok(()) => super::launch::return_wrongly_quarantined_mod(&profile).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = mended {
         eprintln!("[servers] {}: {}", profile, e);
     }
     // What the in-game mod manager queued goes in before anything reads mods/.
@@ -618,6 +639,12 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         let who = sign_in(app.clone(), auth_source, nick).await?;
         let ask = HorizonAsk { profile, nick: who.nick.clone(), auth: who.auth.clone(), settings, asset };
         return launch_horizon(app, ask, perf).await;
+    }
+    if !survives_jar_url(&game_root()) {
+        return Err(GAME_ROOT_WITH_BANG.into());
+    }
+    if super::lost_packs::switch_on_lost_packs(&profile) {
+        perf.fix("packs");
     }
     share_common_before_launch(&profile);
     fit_lang_to_version(&profile, &game_version);
@@ -718,6 +745,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     let done = g.done();
     let own_ms = |name: &str| done.iter().find(|d| d.name == name).map(|d| d.ended_ms.saturating_sub(d.began_ms));
+    if super::openal::swapped_in(&ready.classpath, &game_version) {
+        perf.fix("openal");
+    }
     perf.graph(GraphFacts {
         plan_ms,
         prep_ms: g.elapsed().as_millis() as u64,
@@ -727,6 +757,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         deps,
         auth_ms: own_ms("auth"),
         no_mod: mods.no_mod,
+        own_mod: own_mod_version(&mods.own_mod_jar),
         mod_token: "",
         mods_ms: own_ms("mods"),
         deps_ms: own_ms("deps"),
@@ -752,13 +783,13 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     }
     let platform = Platform::host();
     let quick_server = quick.server.clone();
-    let runtime = if skin.agent.is_some() {
+    let java_major = runtime_major(&ready.java);
+    let runtime = if skin.agent.is_some() || java_major.is_some_and(|m| m <= 8) {
         let bin = ready.java.clone();
-        tokio::task::spawn_blocking(move || runtime_for_agent(&bin)).await.map_err(|e| e.to_string()).and_then(|made| made)
+        tokio::task::spawn_blocking(move || runtime_for_agent(&bin, java_major)).await.map_err(|e| e.to_string()).and_then(|made| made)
     } else {
         Ok(ready.java.clone())
     };
-    let java_major = java_major_of_bin(&ready.java);
     // Java 8 takes the agent only from a plain ASCII path (authlib.rs, needs_ascii_agent).
     let java8_copy = match skin.held.as_ref().filter(|h| skin.agent.is_some() && needs_ascii_agent(&h.path, java_major)) {
         Some(h) => {
@@ -792,6 +823,22 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         Some(sv) => Some(server_join_target(&game_version, sv).await),
         None => None,
     };
+    let natives_dir = if ready.natives_dir == game_dir {
+        ready.natives_dir.clone()
+    } else {
+        let laid_out = ready.natives_dir.clone();
+        match tokio::task::spawn_blocking(move || natives_for_java(&laid_out, java_major)).await.map_err(|e| e.to_string()).and_then(|made| made) {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("[launch] {e}");
+                warn(&app, GAME_ROOT_UNREADABLE);
+                ready.natives_dir.clone()
+            }
+        }
+    };
+    if ![game_dir.clone(), game_root()].iter().all(|dir| jvm_opens(dir, java_major)) {
+        warn(&app, GAME_ROOT_UNREADABLE);
+    }
     let mut args = jvm_args(&ArgsInput {
         v: &ready.v,
         main_class: &ready.main_class,
@@ -799,7 +846,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         nick: &who.nick,
         game_dir: &game_dir,
         assets_root: &ready.assets_root,
-        natives_dir: &ready.natives_dir,
+        natives_dir: &natives_dir,
         libraries_dir: &ready.libraries_dir,
         auth: &auth,
         agent,
@@ -813,6 +860,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         java_major,
         platform: &platform,
     });
+    if natives_dir != ready.natives_dir {
+        repoint_args(&mut args, &ready.natives_dir, &natives_dir);
+    }
     // The class archive of the JVM (Java 19+): the game reads it on every start after the first.
     // A catalogue pack keeps its own arguments and is left alone.
     if pack.is_none()
@@ -851,9 +901,11 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
             args,
             env,
             java,
+            java_major,
             settings,
             own_mod: mods.own_mod,
             own_mod_jar: mods.own_mod_jar.clone(),
+            own_mod_trial: mods.no_mod == NoMod::Trial.code(),
             quick_server,
             pack_watch: pack.filter(|s| s.needs_token && !s.slug.is_empty()).map(|s| s.slug),
             agent: held,

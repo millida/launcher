@@ -322,7 +322,18 @@ pub async fn set_tray_last_build(build: String) -> Result<(), String> {
 /// Web storage is committed lazily and a tray quit tears the process down
 /// before it lands, so settings the user must not lose are mirrored to disk.
 #[tauri::command]
-pub async fn ui_prefs() -> Result<engine::UiPrefs, String> { super::blocking(engine::ui_prefs).await }
+pub async fn ui_prefs() -> Result<engine::UiPrefs, String> {
+    super::blocking(|| {
+        let mut prefs = engine::ui_prefs();
+        // A window on a clean profile has no install id of its own: without this one it makes a new id and the player
+        // counts as a newcomer. Never part of the synced settings: another PC has another id.
+        if let Some(id) = engine::stored_install_id_value() {
+            prefs.insert("m-install-id".into(), id);
+        }
+        prefs
+    })
+    .await
+}
 
 /// File writes retry with sleeps while an antivirus holds the file, so they
 /// must not run on the UI thread.
@@ -341,8 +352,13 @@ pub fn is_flatpak() -> bool {
 /// Fallback update path over the same signed latest.json, used when the updater
 /// plugin can neither check nor install.
 #[tauri::command]
-pub async fn update_fallback_check(app: tauri::AppHandle) -> Result<Option<engine::FallbackUpdate>, String> {
-    engine::fallback_check(&app).await
+/// `by_hand`: the player pressed the check, so a staged release is offered whatever its share (engine/core/rollout.rs).
+pub async fn update_fallback_check(app: tauri::AppHandle, by_hand: Option<bool>) -> Result<Option<engine::FallbackUpdate>, String> {
+    if by_hand.unwrap_or(false) {
+        engine::fallback_check_by_hand(&app).await
+    } else {
+        engine::fallback_check(&app).await
+    }
 }
 
 /// `skip_delta` is for the retry after a patch update failed to install: the full installer then, whatever the release offers.
@@ -410,6 +426,7 @@ pub struct PageMode {
 pub fn frontend_ready(app: tauri::AppHandle) -> PageMode {
     engine::mark_frontend_ready();
     let emergency = crate::webview_health::page_came_up();
+    crate::webview_health::settle_profile(&app);
     crate::background::replay(&app);
     // Started with the system and still in the tray a minute later: the page has
     // sent its start and checked for updates, the window is no longer needed.
@@ -427,6 +444,12 @@ pub fn frontend_ready(app: tauri::AppHandle) -> PageMode {
         });
     }
     PageMode { emergency }
+}
+
+/// The page of a rescue profile gives what the person chose in it (window_carry.js), asked by `settle_profile` only.
+#[tauri::command]
+pub async fn window_carry_put(app: tauri::AppHandle, data: std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    super::blocking(move || crate::webview_health::leave_profile(&app, data)).await?
 }
 
 #[tauri::command]

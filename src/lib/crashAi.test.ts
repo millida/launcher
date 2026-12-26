@@ -33,3 +33,9 @@ test('crashDisableOffers: кнопка только для мода, котор�
   )
   expect(offers, 'gone.jar удалён, b.jar уже выключен — предлагать нечего').toEqual([{ file: 'a.jar', title: 'Mod A' }])
 })
+
+test('crashDisableOffers: мод Millida не предлагаем — решает запуск без него', () => {
+  const own = 'millida-mod-fabric-1.21.1-0.3.35.jar'
+  const offers = crashDisableOffers({ explain: 'x', steps: [], remaining: 1, disable: [{ file: own }, { file: 'a.jar' }] }, [mod(own), mod('a.jar', true, 'Mod A')])
+  expect(offers).toEqual([{ file: 'a.jar', title: 'Mod A' }])
+})

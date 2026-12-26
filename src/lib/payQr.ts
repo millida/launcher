@@ -18,12 +18,22 @@ export interface PayQrSpec {
 
 interface PayQrState {
   spec: PayQrSpec | null
+  /** Оплата прошла, а разовый пакет уже недоступен: деньги остались на кошельке (services#527). */
+  wallet: { amountKopecks: number } | null
+  showWallet: (amountKopecks: number) => void
+  closeWallet: () => void
   open: (spec: PayQrSpec) => void
   close: () => void
 }
 
 export const usePayQr = create<PayQrState>((set) => ({
   spec: null,
+  wallet: null,
+  showWallet: (amountKopecks) => {
+    set({ spec: null, wallet: { amountKopecks } })
+    track('pay_wallet_note', { kopecks: amountKopecks })
+  },
+  closeWallet: () => set({ wallet: null }),
   open: (spec) => {
     set({ spec })
     track('pay_qr_open', { kopecks: spec.amountKopecks })

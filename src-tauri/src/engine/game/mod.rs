@@ -17,7 +17,17 @@ mod launch_snap;
 mod gamewin;
 mod launch_hooks;
 mod earlyexit;
+mod winfault;
 mod ansi_path;
+mod openal;
+mod short_line;
+mod switches;
+
+/// Two window profiles of one PC are left as they are (window_carry.rs).
+#[cfg(target_os = "windows")]
+pub(crate) async fn window_profile_off() -> bool {
+    switches::off(switches::WINDOW_PROFILE).await
+}
 mod pack_keep;
 mod pack_launch;
 mod native_launch;
@@ -31,8 +41,12 @@ mod worldmgr;
 mod world_packs;
 mod linux_tools;
 mod crashfix;
+mod driveradvice;
+mod resourcepack_guard;
+mod lost_packs;
 mod crashcause;
 mod goodrun;
+mod own_mod_trial;
 pub(crate) mod nbt;
 mod serversdat;
 mod playtime;
@@ -69,8 +83,12 @@ pub use launch::*;
 pub use account_switch::{last_launch, relaunch_as, LastLaunch};
 pub use launch_guard::*;
 pub use launch_perf::note_launch_prep;
+pub(crate) use own_mod_trial::{forget_own_mod_trial, own_mod_trial_begins, own_mod_trial_due};
 pub(crate) use earlyexit::*;
-pub(crate) use ansi_path::{ansi_readable_as_is, ansi_safe_args, ansi_safe_path};
+pub(crate) use ansi_path::{
+    ansi_readable_as_is, ansi_safe_args, ansi_safe_path, jvm_opens, jvm_reads_long_name, repoint_args, survives_jar_url, GAME_ROOT_UNREADABLE,
+    GAME_ROOT_WITH_BANG,
+};
 pub use pack_keep::*;
 pub use pack_launch::*;
 pub(crate) use native_launch::*;

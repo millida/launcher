@@ -8,6 +8,9 @@ import { BuyLabel, openSheet } from './BuySheet'
 import { openPackNeed } from './packNeed'
 import { RARITY_NAME_SHORT, RARITY_SHORT, RARITY_TONE, rarityProps } from './rarity'
 import { FxCanvas } from './fx/FxCanvas'
+import { OffBadge } from './SetsV2'
+import { movedItemPrice } from '../../lib/rubies'
+import { useShopSale } from '../../state/shopSale'
 import { buyEffect, equipEffect, loadEffects, sortEffects, withBought, withWorn, type EffectCard, type EffectKind, type EffectOrder, type EffectShelf } from './effectsData'
 import '../../styles/pixel/effects.css'
 
@@ -75,6 +78,9 @@ export function EffectsSection({
   const [kind, setKind] = useState<EffectKind | null>(null)
   const [order, setOrder] = useState<EffectOrder>('rare')
   const [busy, setBusy] = useState('')
+  const sale = useShopSale()
+  /** Цена эффекта сменилась при открытом магазине: полки перечитываются. */
+  const [moved, setMoved] = useState(0)
   useEffect(() => {
     if (!signedIn) return
     let alive = true
@@ -84,7 +90,7 @@ export function EffectsSection({
     return () => {
       alive = false
     }
-  }, [signedIn])
+  }, [signedIn, sale, moved])
   const shelf = shelves.find((s) => s.kind === kind) ?? shelves[0]
   const items = useMemo(() => (shelf ? sortEffects(shelf.items, order) : []), [shelf, order])
   if (!shelf) return null
@@ -106,7 +112,7 @@ export function EffectsSection({
 
   const open = (card: EffectCard) => {
     const kindNow = shelf.kind
-    const base = { name: t(card.name), tone: RARITY_TONE[card.rarity], art: <EffectStage kind={kindNow} card={card} />, note: <EffectNote card={card} /> }
+    const base = { name: t(card.name), tone: RARITY_TONE[card.rarity], art: <><EffectStage kind={kindNow} card={card} />{card.cut && !card.owned ? <span className="sv-corner"><OffBadge pct={card.cut.pct} /></span> : null}</>, note: <EffectNote card={card} /> }
     if (card.owned)
       return openSheet({
         ...base,
@@ -120,7 +126,7 @@ export function EffectsSection({
     openSheet({
       ...base,
       kind: 'effect',
-      confirm: <BuyLabel price={card.price} />,
+      confirm: <BuyLabel price={card.price} was={card.cut?.was} />,
       run: async () => {
         if (card.price > balance) {
           openPackNeed({ target: card.price, from: 'effect', title: t(card.name) })
@@ -133,6 +139,7 @@ export function EffectsSection({
           return { onWear: () => void wear(card, true) }
         } catch (e) {
           showToast(apiErrorText(e, t('Не получилось, попробуй ещё раз')), 'error')
+          if (movedItemPrice(e)) setMoved((n) => n + 1)
           throw e
         }
       },
@@ -176,6 +183,7 @@ export function EffectsSection({
           <div key={c.code} role="listitem" className={'sh-card sv-card fx-card' + (c.equipped ? ' on' : '')} {...rarityProps(c.rarity)} data-kind="effect" data-id={c.code} data-fx-hover>
             <button className="sv-card-pick fx-pick" aria-label={t(c.name)} disabled={busy === c.code} data-track="shop_fx_pick" onClick={() => open(c)}>
               <FxCanvas kind={shelf.kind} style={c.style} />
+              {c.cut && !c.owned ? <span className="sv-corner"><OffBadge pct={c.cut.pct} /></span> : null}
               <span className="rar-chip fx-chip" data-rar={c.rarity}>
                 {RARITY_SHORT[c.rarity]}
               </span>
@@ -194,6 +202,7 @@ export function EffectsSection({
               <button className={'btn md sv-pbtn ' + (c.price > balance ? 'secondary' : 'primary')} disabled={busy === c.code} data-track="shop_fx_buy" onClick={() => open(c)}>
                 <Ruby size={16} />
                 {c.price.toLocaleString(intlTag())}
+                {c.cut ? <s className="sv-was">{c.cut.was.toLocaleString(intlTag())}</s> : null}
               </button>
             )}
           </div>

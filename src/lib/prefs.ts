@@ -61,6 +61,8 @@ const DURABLE = [
   'm-festive-snow',
   // Отказ от статистики: потерянная запись молча включает отправку снова.
   'm-telemetry-off',
+  // Номер установки: ядро отдаёт его из своего файла (ui_prefs). Окно с чистым профилем не заводит второй.
+  'm-install-id',
   // Копия списка аккаунтов (без токенов): стёртое хранилище вебвью не «забывает» аккаунт
   // (state/accounts, restoreAccounts). Подставляется, только если своего списка нет.
   'm-accounts-backup',
@@ -73,6 +75,8 @@ const DURABLE = [
   'm-bedrock-hint',
   // Читает и ядро: одни options.txt на все сборки, пока не выключено (common_share.rs).
   'm-sync-options',
+  // «Добавлять серверы в список игры» (lib/autoaddPref): отказ не возвращается после обновления.
+  'm-server-autoadd',
 ] as const
 
 export type PrefKey = (typeof DURABLE)[number]
@@ -152,7 +156,8 @@ async function load(): Promise<void> {
     const stored = await uiPrefs()
     DURABLE.forEach((key) => {
       const v = stored[key]
-      if (typeof v === 'string') localStorage.setItem(key, v)
+      // Свой номер установки у окна главнее: чужой он только там, где своего нет.
+      if (typeof v === 'string' && !(key === 'm-install-id' && localStorage.getItem(key))) localStorage.setItem(key, v)
     })
   } catch {}
 }

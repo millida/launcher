@@ -90,8 +90,9 @@ import { gzipSync } from 'node:zlib'
 const LIMITS = {
   /** Входной index-*.js, байт. Цель 300 000 (react-dom ≈183 КБ из них). */
   entryJs: 352_700,
-  /** Whole startup JS (index + modulepreload), bytes. */
-  startJs: 857_000,
+  /** Whole startup JS (index + modulepreload), bytes. 2.28.1: +5 KB for the sale prices, the server
+   *  switch and the guards of windows; their own windows load when needed, gzip stays under its limit. */
+  startJs: 862_500,
   /** Весь стартовый CSS, байт. */
   startCss: 414_400,
   /** Startup JS in gzip, bytes. Measured with the Bun that CI installs (setup-bun latest): its gzip

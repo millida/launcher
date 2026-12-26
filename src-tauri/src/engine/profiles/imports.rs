@@ -203,6 +203,13 @@ fn extra_roots() -> (SourceRoots, SourceRoots) {
 pub(crate) fn detect_from_game_dir(dir: &Path) -> Option<(String, String)> {
     if let Ok(log) = std::fs::read_to_string(dir.join("logs/latest.log")) {
         for line in log.lines().take(80) {
+            if let Some(rest) = line.split("--fml.mcVersion, ").nth(1) {
+                let ver = rest.split([',', ']']).next().unwrap_or("").trim();
+                if is_release_version(ver) {
+                    let loader = if line.contains("neoForgeVersion") || line.contains("net.neoforged") { "neoforge" } else { "forge" };
+                    return Some((ver.to_string(), loader.to_string()));
+                }
+            }
             if let Some(rest) = line.split("Loading Minecraft ").nth(1) {
                 let ver = rest.split_whitespace().next().unwrap_or("").to_string();
                 let loader = if rest.contains("Quilt") { "quilt" }
@@ -582,15 +589,25 @@ fn read_version_dir(dir: &Path, home: &Path, source: &str) -> Option<FoundInstan
     if !json.is_file() { return None }
     let meta = std::fs::read_to_string(&json).ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
-    let version = game_version_of(&id, &meta);
+    let mut version = game_version_of(&id, &meta);
+    let from_own_files = version.is_empty() && home == dir;
+    let mut logged_loader = None;
+    if from_own_files {
+        if let Some(v) = version_from_mod_names(dir) {
+            version = v;
+        } else if let Some((v, l)) = detect_from_game_dir(dir) {
+            version = v;
+            logged_loader = Some(l);
+        }
+    }
     if version.is_empty() { return None }
     let mut loader = loader_from_id(&id);
     if loader == "vanilla" {
         if let Some(detected) = loader_from_version_json(&meta) {
             loader = detected;
-        } else if meta["inheritsFrom"].as_str().is_some_and(|parent| !parent.is_empty()) {
+        } else if from_own_files || meta["inheritsFrom"].as_str().is_some_and(|parent| !parent.is_empty()) {
             // A shared .minecraft can hold mods for a different version.
-            loader = loader_from_mods_dir(home).unwrap_or(loader);
+            loader = loader_from_mods_dir(home).or(logged_loader).unwrap_or(loader);
         }
     }
     Some(FoundInstance { name: id, version, loader, path: home.to_string_lossy().into_owned(), source: source.into(), movable: false })
@@ -1555,6 +1572,57 @@ mod tests {
         }
         assert!(!dst.join("Pack.json").exists(), "описание версии чужого лаунчера в сборку не едет");
         assert!(!dst.join("config/foreign.toml").exists(), "конфиги общей папки принадлежат другой сборке");
+    }
+
+    #[test]
+    fn a_version_folder_whose_json_hides_the_game_version_reads_its_own_files() {
+        let root = tmp("tl-unnamed");
+        let by_mods = root.join("versions").join("create33");
+        put(&by_mods, "config/create-common.toml");
+        put(&by_mods, "defaultconfigs/create-server.toml");
+        for jar in ["create-1.20.1-0.5.1.f.jar", "createbigcannons-5.8.2-mc.1.20.1-forge.jar", "jei-1.20.1-forge-15.3.0.4.jar"] {
+            put(&by_mods, &format!("mods/{jar}"));
+        }
+        std::fs::write(by_mods.join("create33.json"), br#"{"id":"create33","mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher"}"#).unwrap();
+
+        let forge_log = "[20Dec2026 20:15:01.123] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher running: args [--username, Player, --version, Pack2, --launchTarget, forgeclient, --fml.forgeVersion, 47.2.0, --fml.mcVersion, 1.20.1, --fml.forgeGroup, net.minecraftforge, --fml.mcpVersion, 20230612.114412]\n";
+        let by_log = root.join("versions").join("Pack2");
+        put(&by_log, "config/jei.toml");
+        put(&by_log, "logs/latest.log");
+        std::fs::write(by_log.join("logs/latest.log"), forge_log).unwrap();
+        std::fs::write(by_log.join("Pack2.json"), br#"{"id":"Pack2"}"#).unwrap();
+
+        let shared = root.join("versions").join("Mystery");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("Mystery.json"), br#"{"id":"Mystery"}"#).unwrap();
+
+        let direct = scan_import_dir(&by_mods);
+        assert_eq!(direct.len(), 1, "папка версии TLauncher со своими модами — сборка, даже если json не называет версию игры");
+        assert_eq!((&direct[0].name[..], &direct[0].version[..], &direct[0].loader[..]), ("create33", "1.20.1", "forge"));
+        assert_eq!(Path::new(&direct[0].path), by_mods);
+
+        let found = walk_roots(vec![("t".to_string(), root.clone())], vec![]);
+        let of = |name: &str| found.iter().find(|f| f.name == name).map(|f| (f.version.clone(), f.loader.clone()));
+        assert_eq!(of("create33"), Some(("1.20.1".to_string(), "forge".to_string())), "автопоиск видит ту же сборку, что и выбор папки");
+        assert_eq!(of("Pack2"), Some(("1.20.1".to_string(), "forge".to_string())), "без модов версию и загрузчик называет latest.log");
+        assert_eq!(of("Mystery"), None, "папка версии без своих файлов не угадывается по чужой общей папке");
+    }
+
+    #[test]
+    fn a_modlauncher_log_names_the_game_version_and_loader() {
+        #[allow(clippy::type_complexity)]
+        let cases: [(&str, &str, Option<(&str, &str)>, &str); 3] = [
+            ("forge", "ModLauncher running: args [--fml.forgeVersion, 47.2.0, --fml.mcVersion, 1.20.1, --fml.forgeGroup, net.minecraftforge]", Some(("1.20.1", "forge")), "Forge пишет версию игры только в аргументах ModLauncher"),
+            ("neo", "ModLauncher running: args [--fml.neoForgeVersion, 21.1.77, --fml.fmlVersion, 4.0.31, --fml.mcVersion, 1.21.1]", Some(("1.21.1", "neoforge")), "NeoForge отличается от Forge своим аргументом версии"),
+            ("bad", "ModLauncher running: args [--fml.mcVersion, ${version_name}]", None, "подстановка, а не версия, не принимается"),
+        ];
+        for (name, line, want, why) in cases {
+            let dir = tmp(&format!("modlauncher-log-{name}"));
+            put(&dir, "logs/latest.log");
+            std::fs::write(dir.join("logs/latest.log"), format!("{line}\n")).unwrap();
+            let got = detect_from_game_dir(&dir);
+            assert_eq!(got.as_ref().map(|(v, l)| (v.as_str(), l.as_str())), want, "{name}: {why}");
+        }
     }
 
     /// Профиль официального лаунчера со своей папкой игры и папка home/ у

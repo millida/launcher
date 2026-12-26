@@ -177,11 +177,12 @@ pub async fn repair_profile_files(app: AppHandle, profile: String) -> Result<Rep
     let loader_version = known.as_ref().and_then(|p| p.loader_version.clone());
 
     let _deep = DeepVerify::hold();
+    take_restored();
     emit(&app, "files", 2.0, "Сверяем файлы игры…");
     let java_pick = resolve_profile_java(&app, &profile).await?;
     install_loader_with_java(&app, &version, &loader, loader_version.as_deref(), java_pick).await?;
 
-    let mut report = RepairReport::default();
+    let mut report = RepairReport { restored: take_restored(), ..Default::default() };
     if known.is_some() {
         emit(&app, "content", 88.0, "Проверяем моды…");
         repair_content(&app, &profile, &mut report).await;

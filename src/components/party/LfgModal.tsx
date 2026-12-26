@@ -3,6 +3,7 @@ import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { api } from '../../lib/api'
 import { apiErrorText } from '../../lib/apiError'
+import { backdropClose } from '../../lib/dismiss'
 import { AGE_BRACKETS, lfgTagLabels, type LfgCard, type LfgTags } from '../../lib/party'
 import { showToast } from '../../state/ui'
 import { loadParty, setAgeBracket, usePartyStore } from '../../state/party'
@@ -51,6 +52,33 @@ export function AgeGate() {
       <p className="faint-note">{t('Напарников подбираем только из твоего возраста')}</p>
       {current ? <p className="faint-note">{t('Менять возраст можно раз в 30 дней')}</p> : null}
     </>
+  )
+}
+
+export function AgeModal({ close }: { close: () => void }) {
+  const t = useT()
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [close])
+
+  return (
+    <div className="room-modal-back" {...backdropClose(close)}>
+      <div className="room-modal party-modal lfg" data-private data-section="age">
+        <div className="room-modal-head">
+          <span className="room-ava">
+            <Icon id="i-users" />
+          </span>
+          <b>{t('Возраст')}</b>
+          <button className="tb-btn" aria-label={t('Закрыть')} onClick={close}>
+            <Icon id="i-x" />
+          </button>
+        </div>
+        <AgeGate />
+      </div>
+    </div>
   )
 }
 

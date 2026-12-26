@@ -162,6 +162,14 @@ export function pickFile(files: CatalogFile[] | null | undefined, build: { versi
   return { file: byLoader[0] || sorted[0]!, fits: false, versions }
 }
 
+/** The newest file of the same build besides the one that did not download. */
+export function previousFile(files: CatalogFile[] | null | undefined, failed: string, build: { version: string; loader: string } | null, kind: string): CatalogFile | null {
+  const list = Array.isArray(files) ? files : []
+  const bad = list.find((f) => f?.id === failed)
+  const pick = pickFile(list.filter((f) => f?.id !== failed && f?.version !== bad?.version && !(bad && time(f) > time(bad))), build, kind)
+  return pick?.fits ? pick.file : null
+}
+
 /* ── Покупки: /catalog/purchases/me ── */
 
 export interface Purchase {

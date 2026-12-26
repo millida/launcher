@@ -156,6 +156,19 @@ fn read_settings(pdir: &Path) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
+/// The options.txt the author shipped, before the game or the player touched it.
+pub(super) fn shipped_options(pdir: &Path) -> Option<String> {
+    read_settings(pdir).remove("options.txt")
+}
+
+/// File names of the resource pack archives the version brought.
+pub(super) fn shipped_resource_packs(pdir: &Path) -> Vec<String> {
+    let mut names: Vec<String> =
+        read_shipped(pdir).unwrap_or_default().iter().filter_map(|n| n.strip_prefix("resourcepacks/")).map(str::to_string).collect();
+    names.sort_unstable();
+    names
+}
+
 /// Entries whose files are judged one by one on an update: settings and
 /// progress the pack ships. Worlds and screenshots move whole, resource packs
 /// entry by entry, and the paid content never leaves with the player.

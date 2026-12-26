@@ -482,7 +482,7 @@ export function RoomsBrowser({
                 <button className="btn md primary" data-track="rooms_join" disabled={!r || busy === r?.id || waiting} onClick={() => r && open(r)}>
                   {!r ? t('Войти') : waiting ? t('В очереди') : roomFull(r) ? t('Ждать место') : r.private ? t('По коду') : t('Войти')}
                 </button>
-                <button className="btn md secondary" data-track="rooms_chat" disabled={!r || r.private} onClick={() => r && setChat(r)}>
+                <button className="btn md secondary" data-track="rooms_chat" disabled={!r || r.private || r.source !== 'hosting'} onClick={() => r && setChat(r)}>
                   <Icon id="i-msg" />
                   {t('Чат комнаты')}
                 </button>

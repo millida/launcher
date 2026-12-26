@@ -30,6 +30,10 @@ pub(crate) struct Bisect {
     pub verified: bool,
     #[serde(default)]
     pub titles: BTreeMap<String, String>,
+    /// Suspects of the crash itself: tried first and together, which ends the search in one launch
+    /// when the guess is right and costs one when it is not.
+    #[serde(default)]
+    pub first: Vec<String>,
 }
 
 /// What the search does next.
@@ -70,6 +74,13 @@ pub(crate) fn plan(b: &Bisect, locals: &[LocalMeta], runs: &[String]) -> Next {
         1 => return Next::Found(b.suspects[0].clone()),
         _ => {}
     }
+    let first: Vec<String> = b.first.iter().filter(|f| b.suspects.contains(f)).cloned().collect();
+    if !first.is_empty() && first.len() < b.suspects.len() {
+        let off = removable(locals, &b.crashing, runs, &first);
+        if !off.is_empty() {
+            return Next::Test(off);
+        }
+    }
     let mid = b.suspects.len().div_ceil(2);
     let (first, second) = b.suspects.split_at(mid);
     for half in [first, second] {
@@ -88,6 +99,7 @@ pub(crate) fn answer(b: &mut Bisect, crashed: bool) {
         return;
     }
     b.step += 1;
+    b.first.clear();
     if crashed {
         // Without these files it still crashes: they are not the cause and stay off.
         b.crashing.retain(|f| !tested.contains(f));
@@ -202,7 +214,7 @@ pub fn bisect_status(profile: &str) -> Option<BisectView> {
     Some(view(profile, &b, &next))
 }
 
-pub fn bisect_start(profile: &str) -> Result<BisectView, String> {
+pub fn bisect_start(profile: &str, first: Vec<String>) -> Result<BisectView, String> {
     if let Some(v) = bisect_status(profile) {
         return Ok(v);
     }
@@ -218,7 +230,7 @@ pub fn bisect_start(profile: &str) -> Result<BisectView, String> {
         return Err("В сборке меньше двух включённых модов — искать не из чего".into());
     }
     let titles = locals.iter().filter(|m| !m.title.is_empty()).map(|m| (m.file_name.clone(), m.title.clone())).collect();
-    let mut b = Bisect { crashing: snapshot.clone(), snapshot, suspects, titles, ..Default::default() };
+    let mut b = Bisect { crashing: snapshot.clone(), snapshot, suspects, titles, first, ..Default::default() };
     advance(profile, &mut b)
 }
 
@@ -321,6 +333,31 @@ mod tests {
             let (next, steps, _) = run(&locals, &files, |on| on.contains(culprit.as_str()));
             assert_eq!(next, Next::Found(culprit.clone()), "culprit {culprit}");
             assert!(steps <= 6, "{culprit} took {steps} launches");
+        }
+    }
+
+    /// The crash log's own suspect goes first: right, it is found in one launch; wrong, the search
+    /// is one launch longer and still names the real one.
+    #[test]
+    fn the_suspect_of_the_crash_is_tried_first() {
+        let files: Vec<String> = (0..40).map(jar).collect();
+        let locals: Vec<LocalMeta> = files.iter().map(|f| meta(f, &[])).collect();
+        let runs = ["fabric".to_string()];
+        for (guess, max) in [(17, 1), (3, 7)] {
+            let culprit = jar(17);
+            let mut b = Bisect { first: vec![jar(guess), "gone.jar".into()], ..start(&files) };
+            let found = loop {
+                match plan(&b, &locals, &runs) {
+                    Next::Test(off) => {
+                        b.testing = off;
+                        let crashed = b.crashing.contains(&culprit) && !b.testing.contains(&culprit);
+                        answer(&mut b, crashed);
+                    }
+                    other => break other,
+                }
+            };
+            assert_eq!(found, Next::Found(culprit));
+            assert!(b.step <= max, "guess {guess}: {} launches", b.step);
         }
     }
 

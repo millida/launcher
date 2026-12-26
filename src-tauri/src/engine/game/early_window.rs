@@ -21,7 +21,8 @@ const LOADER_OWN: &str = "fmlearlywindow";
 /// Mods that register a provider only to run early and throw when they are made the loading screen.
 /// FakeDate is one: named in `fml.toml` as the build's only provider, it stopped every start with
 /// «fakedate is not meant to be used as an ImmediateWindowProvider» (48 players a day, 11.12.2026).
-const NOT_A_SCREEN: [&str; 1] = ["fakedate"];
+/// AsyncLogger is by the same author and does the same (193 players in the week to 24.12.2026).
+const NOT_A_SCREEN: [&str; 2] = ["fakedate", "asynclogger"];
 
 const DRAWS_OFF_THE_MAIN_THREAD: [&str; 1] = ["drippy_early_window"];
 

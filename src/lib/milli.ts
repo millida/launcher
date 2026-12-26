@@ -274,6 +274,15 @@ export const MILLI_SIZE_ASK = 'Сколько модов взять?'
 export const isMilliSizeAsk = (m: Pick<MilliMessage, 'role' | 'text' | 'pack' | 'ask'>) =>
   m.role === 'assistant' && !m.pack && (m.ask === 'size' || m.text.startsWith(MILLI_SIZE_ASK))
 
+export function milliOpenPlan<M extends Pick<MilliMessage, 'pack' | 'plan'>>(messages: readonly M[]): M | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (!m || m.pack) return null
+    if (m.plan) return m
+  }
+  return null
+}
+
 export interface MilliReview {
   added: { title: string }[]
   removed: { title: string; reason: string }[]

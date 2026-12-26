@@ -12,6 +12,7 @@ import { onRenderGate, renderLive } from './renderGate'
  */
 export function liveInterval(fn: () => void, ms: number): () => void {
   let id = 0
+  let dead = false
   const start = () => {
     if (!id) id = window.setInterval(fn, ms)
   }
@@ -25,9 +26,12 @@ export function liveInterval(fn: () => void, ms: number): () => void {
     if (!renderLive()) return stop()
     if (id) return
     fn()
-    start()
+    // fn сама могла отменить таймер: дело кончилось, пока окно спало. Без проверки он заводился
+    // заново, уже без хозяина, и не останавливался никогда (24.12.2026: память окна до 3 ГБ).
+    if (!dead) start()
   })
   return () => {
+    dead = true
     stop()
     off()
   }

@@ -31,6 +31,8 @@ function qrPath(text: string): { size: number; d: string } {
  * оплату (watchPay), или крестиком. Покупка при этом не теряется: оплата дойдёт и позже.
  */
 export function PayQrHost() {
+  const wallet = usePayQr((s) => s.wallet)
+  const closeWallet = usePayQr((s) => s.closeWallet)
   const spec = usePayQr((s) => s.spec)
   const close = usePayQr((s) => s.close)
   const t = useT()
@@ -43,6 +45,20 @@ export function PayQrHost() {
     return () => window.removeEventListener('keydown', key)
   }, [spec, close])
 
+  if (wallet)
+    return createPortal(
+      <div className="modal-bg open vis bs-bg pq-bg" onClick={closeWallet}>
+        <div className="modal bs pq" role="dialog" aria-modal="true" aria-label={t('Деньги на кошельке')} onClick={(e) => e.stopPropagation()}>
+          <ModalX onClick={closeWallet} />
+          <b className="pq-sum">{t('Деньги на кошельке')}</b>
+          <span className="pq-line">{t('{sum} ждут на балансе Millida — пакет уже недоступен', { sum: formatMoney(wallet.amountKopecks, 'RUB') })}</span>
+          <button className="btn primary" data-track="pay_wallet_ok" onClick={closeWallet}>
+            {t('Понятно')}
+          </button>
+        </div>
+      </div>,
+      document.body,
+    )
   if (!spec || !qr) return null
   const sum = formatMoney(spec.amountKopecks, 'RUB')
   const code = (

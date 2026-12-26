@@ -19,13 +19,20 @@ export function isModCrash(kind: string | null | undefined): boolean {
   return MOD_KINDS.includes(kind ?? '')
 }
 
-export function crashWhy(info: Pick<CrashInfo, 'kind' | 'culprits'>): string | null {
+/** Зависшую игру закрыла Windows: ничего не «вылетело», и причины в логе нет. */
+export const isHang = (kind: string | null | undefined) => kind === 'hang'
+
+export const crashTitle = (kind: string | null | undefined) => (isHang(kind) ? t('Игра зависла') : t('Игра вылетела'))
+
+export function crashWhy(info: Pick<CrashInfo, 'kind' | 'culprits' | 'loaderNamed' | 'driverAgain'>): string | null {
   const kind = info.kind ?? ''
-  const mod = info.culprits?.[0]
+  // Имя — только если мод назвал сам загрузчик: подозреваемый по стеку чаще ни при чём (24.12.2026).
+  const mod = info.loaderNamed ? info.culprits?.[0] : undefined
   if (isModCrash(kind))
     return mod
       ? t('Мод «{mod}» не работает с этой сборкой. Это проблема мода, а не лаунчера.', { mod: modTitle(mod) })
       : t('Один из модов не работает с этой сборкой. Это проблема модов, а не лаунчера.')
+  if (info.driverAgain) return null
   if (kind === 'gpu' || kind === 'gpu_driver' || kind === 'amd_driver') return t('Сломался драйвер видеокарты, а не лаунчер. Обычно помогает обновить драйвер.')
   return null
 }

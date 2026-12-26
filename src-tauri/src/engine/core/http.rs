@@ -48,6 +48,59 @@ fn worth_another_round(err: &str) -> bool {
     err.contains(super::mirror::NO_LINK) || is_stall(err) || is_throttled(err) || err.contains("обрыв загрузки") || is_transient(err)
 }
 
+/// Two stops this close are one place, the file is damaged where it is stored: a damaged megabyte of a 131 MB mod cut every download at
+/// 70.17-70.23 MB (179 players, 25.12.2026).
+const SAME_PLACE: u64 = 256 * 1024;
+const PROBE_MAX: u64 = 1024 * 1024;
+
+/// Where the attempts on one file stopped, in bytes from its start.
+#[derive(Default)]
+struct Stops(Vec<u64>);
+
+impl Stops {
+    /// Remembers the stop; true when the attempt before it ended at the same place. A dead or silent
+    /// line is not a stop: it says nothing about the file.
+    fn repeats(&mut self, err: &str, have: u64) -> bool {
+        if have < SAME_PLACE * 2 || !(err.contains("обрыв загрузки") || err.contains(" → 5")) {
+            return false;
+        }
+        let same = self.0.last().is_some_and(|at| have.abs_diff(*at) <= SAME_PLACE);
+        self.0.push(have);
+        same
+    }
+
+    fn report(&self, url: &str, err: &str, size: Option<u64>) -> String {
+        let stops = self.0.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
+        let answer = err.split_once(" → ").map_or("200", |(_, code)| code.get(..3).unwrap_or(code));
+        // The page reads the numbers out of this text (lib/downloadFail.ts).
+        format!("{}: файл обрывается на одном месте ({} из {}, ответ {})", shown_url(url), stops, size.unwrap_or(0), answer)
+    }
+}
+
+/// Right now the start of the file comes in one go and the place where it stopped does not: the line
+/// and the server are fine, and the file is damaged. A server back on its feet gives both.
+async fn damaged_at(url: &str, at: u64) -> bool {
+    comes(url, 0, PROBE_MAX.min(at / 2)).await && !comes(url, at, SAME_PLACE).await
+}
+
+async fn comes(url: &str, from: u64, want: u64) -> bool {
+    let ask = async {
+        let resp = client().get(url).header("Range", format!("bytes={}-{}", from, from + want - 1)).send().await.ok()?;
+        if !resp.status().is_success() || (from > 0 && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT) {
+            return None;
+        }
+        // The last piece of a file may be shorter than asked.
+        let want = resp.content_length().map_or(want, |n| n.min(want));
+        let mut body = resp.bytes_stream();
+        let mut got = 0u64;
+        while got < want {
+            got += body.next().await?.ok()?.len() as u64;
+        }
+        Some(())
+    };
+    matches!(tokio::time::timeout(stall_limit(), ask).await, Ok(Some(())))
+}
+
 const MIRROR_PATH: &str = "/launcher/dl?url=";
 
 /// An error that names our mirror reads as a bare address (the report code was the address itself, ~105
@@ -201,6 +254,18 @@ impl Drop for DeepVerify {
 
 pub(crate) fn deep_verify() -> bool {
     DEEP_VERIFY.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+static RESTORED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn note_restored() {
+    if deep_verify() {
+        RESTORED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+pub(crate) fn take_restored() -> u32 {
+    RESTORED.swap(0, std::sync::atomic::Ordering::SeqCst)
 }
 
 /// The bundled webpki roots alone are not enough: HTTPS-inspecting antivirus and
@@ -1254,6 +1319,7 @@ async fn fetch_via(
     let _cleanup = PartGuard(part.clone());
     let mut last = String::new();
     let mut resume_from: u64 = 0;
+    let mut stops = Stops::default();
     let flight = InFlight::begin(url, "route");
     let mut routes = super::mirror::routes(url).await;
     if via.swap && routes.len() > 1 {
@@ -1309,6 +1375,10 @@ async fn fetch_via(
                     // next to this download to slow down (pace.rs).
                     if is_throttled(&e) || e.contains(super::mirror::NO_LINK) || is_stall(&e) {
                         super::pace::pressure();
+                    }
+                    if stops.repeats(&e, have) && !cancelled(cancel) && damaged_at(route, have).await {
+                        last = stops.report(route, &e, size);
+                        break;
                     }
                     last = e;
                 }
@@ -1666,7 +1736,9 @@ pub(crate) async fn download_checked_cancellable(
     if already_intact(dest, sum, size).await {
         return Ok(());
     }
-    fetch_cancellable(url, dest, sum, size, cancel, None).await
+    fetch_cancellable(url, dest, sum, size, cancel, None).await?;
+    note_restored();
+    Ok(())
 }
 
 /// True when the destination already holds the wanted file; a copy that fails the check is removed.
@@ -1714,7 +1786,9 @@ async fn download_hedged_after(
     let started = std::time::Instant::now();
     let primary = fetch_via(url, dest, sum, size, None, None, Via::default());
     let backup = fetch_via(url, dest, sum, size, None, None, Via { spare: true, swap: true });
-    super::hedge::first_ok(primary, tail.due(started, after), backup).await
+    super::hedge::first_ok(primary, tail.due(started, after), backup).await?;
+    note_restored();
+    Ok(())
 }
 
 /// A digest that can cross into `spawn_blocking`.
@@ -2124,6 +2198,7 @@ pub(crate) async fn download_verify(
 ) -> Result<(), String> {
     if let Some(sha1) = sha1.filter(|s| !s.is_empty()) {
         if !dest.exists() && super::dedup::link_from_store(sha1, dest, size) {
+            note_restored();
             return Ok(());
         }
         download_checked(url, dest, Some(Sum::Sha1(sha1)), size).await?;
@@ -2143,6 +2218,7 @@ pub(crate) async fn download_verify_hedged(
 ) -> Result<(), String> {
     if let Some(sha1) = sha1.filter(|s| !s.is_empty()) {
         if !dest.exists() && super::dedup::link_from_store(sha1, dest, size) {
+            note_restored();
             return Ok(());
         }
         download_checked_hedged(url, dest, Some(Sum::Sha1(sha1)), size, tail).await?;
@@ -2612,7 +2688,7 @@ PK"),
     }
 
     /// Up to 10 s: on a loaded CI runner the late answer lands well after the
-    /// 900 ms delay (3 s was not enough on the shared Linux runner, 29.09.2026).
+    /// server's delay (3 s was not enough on the shared Linux runner, 29.09.2026).
     /// Only the time before failing grows; a copy that never updates still fails.
     async fn cache_becomes(cache: &Path, want: &str) -> bool {
         for _ in 0..200 {
@@ -2629,14 +2705,16 @@ PK"),
     /// answer still refreshes the copy for the next launch.
     #[tokio::test]
     async fn a_launch_waits_for_fresh_metadata_only_within_the_budget() {
-        let budget = Duration::from_millis(300);
+        // Seconds, not milliseconds: on a busy runner a local answer took 764 ms (23.12.2026).
+        let budget = Duration::from_secs(2);
+        let late = Duration::from_secs(5);
         // The first client() loads the system certificate store — over a
         // second on the shared Linux runner — and that is not what this
         // test times.
         let _ = client();
         let cases: [(&str, Duration, &str, &str); 2] = [
             ("fast", Duration::ZERO, "new", "сеть успела — запуск получает свежие данные"),
-            ("slow", Duration::from_millis(900), "old", "сеть не успела — запуск идёт на копии и не ждёт"),
+            ("slow", late, "old", "сеть не успела — запуск идёт на копии и не ждёт"),
         ];
         for (name, delay, want, why) in cases {
             let url = serve_once(delay, r#"{"v":"new"}"#).await;
@@ -2646,8 +2724,8 @@ PK"),
             let v = revalidated_within(&url, &cache, budget).await.expect("копия на диске - ошибки быть не может");
             assert_eq!(v["v"], want, "{}: {}", name, why);
             assert!(
-                started.elapsed() < budget + Duration::from_millis(250),
-                "{}: запуск ждал {:?} при бюджете {:?}",
+                started.elapsed() < late,
+                "{}: запуск ждал ответа {:?} при бюджете {:?}",
                 name,
                 started.elapsed(),
                 budget
@@ -2689,6 +2767,21 @@ PK"),
         std::fs::write(&g, b"012").unwrap();
         let r2 = download_checked(DEAD, &g, None, Some(10)).await;
         assert!(r2.is_err(), "размер не сошёлся — файл должен качаться заново");
+
+        take_restored();
+        let h = dir.join("plain.jar");
+        let url = serve_once(Duration::ZERO, "0123456789").await;
+        download_checked(&url, &h, None, Some(10)).await.expect("обычная загрузка");
+        assert_eq!(take_restored(), 0, "вне починки загрузки не считаются");
+
+        let repair = DeepVerify::hold();
+        std::fs::write(&h, b"012").unwrap();
+        let url = serve_once(Duration::ZERO, "0123456789").await;
+        let fixed = download_checked(&url, &h, None, Some(10)).await;
+        let restored = take_restored();
+        drop(repair);
+        fixed.expect("починка перекачала битый файл");
+        assert!(restored >= 1, "починка, вернувшая файл игры, не должна отвечать «файлы в порядке»");
     }
 
     /// вход -> вердикт. Индекс сборки Better MC обещает Structory в 1286460 байт,
@@ -2713,6 +2806,8 @@ PK"),
         Honest,
         IgnoresRange,
         CutsEveryAnswerAfter(usize),
+        /// The byte at this place is unreadable: an answer that reaches it is cut, one that starts there is a 500.
+        DamagedAt(usize),
     }
 
     async fn serve_ranges(body: Vec<u8>, mode: RangeMode) -> String {
@@ -2749,8 +2844,14 @@ PK"),
                             body[a..=b].to_vec(),
                         ),
                     };
+                    let from = range.map_or(0, |(a, _)| a);
+                    let (head, slice) = match mode {
+                        RangeMode::DamagedAt(at) if from >= at => ("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(), Vec::new()),
+                        _ => (head, slice),
+                    };
                     let slice = match mode {
                         RangeMode::CutsEveryAnswerAfter(cut) => slice[..slice.len().min(cut)].to_vec(),
+                        RangeMode::DamagedAt(at) => slice[..slice.len().min(at.saturating_sub(from))].to_vec(),
                         _ => slice,
                     };
                     let _ = sock.write_all(head.as_bytes()).await;
@@ -2760,6 +2861,56 @@ PK"),
             }
         });
         url
+    }
+
+    /// (what the server does to the body) -> how the download ends. A file damaged in the storage is
+    /// named so after the second stop at one place; a line that drops now and then still gets there.
+    #[tokio::test]
+    async fn a_file_damaged_on_the_server_is_not_downloaded_a_third_time() {
+        let body: Vec<u8> = (0..4_000_003u32).map(|i| (i % 251) as u8).collect();
+        let size = body.len() as u64;
+        let cases: [(RangeMode, Option<&str>, &str); 3] = [
+            (RangeMode::DamagedAt(3_000_000), Some("(3000000, 3000000 из 4000003, ответ 500)"), "resumed from the stop, the server refuses that byte"),
+            (RangeMode::DamagedAt(1_500_000), Some("(1500000, 1500000 из 4000003, ответ 200)"), "too little to resume, started over and cut at the same byte"),
+            (RangeMode::CutsEveryAnswerAfter(2_500_000), None, "a cut that moves on is an ordinary bad line"),
+        ];
+        for (i, (mode, broken, why)) in cases.into_iter().enumerate() {
+            let url = serve_ranges(body.clone(), mode).await;
+            let dest = tmp(&format!("damaged-{}", i)).join("mod.jar");
+            let r = download_checked(&url, &dest, None, Some(size)).await;
+            match broken {
+                Some(tail) => {
+                    let e = r.expect_err(why);
+                    assert!(e.contains("файл обрывается на одном месте") && e.ends_with(tail), "{}: {}", why, e);
+                    assert!(!worth_another_round(&e), "{}: another round would download the same bytes again", why);
+                    assert!(!dest.exists(), "{}: half a mod must not land in the build", why);
+                }
+                None => {
+                    r.unwrap_or_else(|e| panic!("{}: {}", why, e));
+                    assert_eq!(std::fs::read(&dest).unwrap(), body, "{}", why);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_stop_inside_the_file_counts_as_its_damage() {
+        let mb = 1024 * 1024;
+        let cut = "https://x/m.jar: обрыв загрузки (reset)";
+        type Steps<'a> = &'a [(&'a str, u64)];
+        let table: [(Steps, bool, &str); 6] = [
+            (&[(cut, 70 * mb), (cut, 70 * mb + 60_000)], true, "the same place within the tolerance"),
+            (&[(cut, 70 * mb), ("https://x/m.jar → 500 Internal Server Error", 70 * mb)], true, "refused to go on from there"),
+            (&[(cut, 5 * mb), (cut, 9 * mb)], false, "the second attempt went on: a bad line"),
+            (&[(cut, 5 * mb), ("https://x/m.jar: нет связи (dns)", 5 * mb)], false, "the line is dead, the file is unknown"),
+            (&[(cut, 5 * mb), ("https://x/m.jar: timed out — no data for 10 s", 5 * mb)], false, "a silent line is not a damaged file"),
+            (&[(cut, 16 * 1024), (cut, 16 * 1024)], false, "a filter that drops a host after 16 KB"),
+        ];
+        for (steps, want, why) in table {
+            let mut stops = Stops::default();
+            let got = steps.iter().fold(false, |_, (e, have)| stops.repeats(e, *have));
+            assert_eq!(got, want, "{}", why);
+        }
     }
 
     /// вход (как сервер отвечает на Range) -> вердикт. Архив сборки идёт в
@@ -3152,7 +3303,8 @@ mod launch_speed_tests {
         let got = crate::engine::api_verdict_at(&url, true).await;
         let took = started.elapsed();
         assert_eq!(got, crate::engine::ApiVerdict::Down, "headers followed by silence are no answer, and the internet answered");
-        assert!(took < Duration::from_millis(8_700), "three probes end by the eight-second deadline, took {took:?}");
+        // The deadline is eight seconds; the rest is the wait of a busy runner for a free core (9.2 s in run 51458873311).
+        assert!(took < Duration::from_secs(12), "three probes end by the eight-second deadline, took {took:?}");
         assert!(seen.load(Ordering::Relaxed) >= 3, "every one of the three probes reached the server");
     }
 
@@ -3218,7 +3370,12 @@ mod launch_speed_tests {
         );
         assert!(!dest.exists(), "nothing half-written is left under the final name");
         assert!(started.elapsed() < Duration::from_secs(8), "nine quarter-second tries, not minutes");
-        assert_eq!(seen.load(Ordering::Relaxed), TRIES as usize * (EXTRA_ROUNDS + 1), "the same route is retried in every round while it is the only one");
+        // On a busy runner a quarter of a second can pass before a try reaches the server, so one or two may go uncounted.
+        let (tried, full) = (seen.load(Ordering::Relaxed), TRIES as usize * (EXTRA_ROUNDS + 1));
+        assert!(
+            tried > TRIES as usize * EXTRA_ROUNDS && tried <= full,
+            "the same route is retried in every round while it is the only one: {tried} of {full}"
+        );
     }
 
     /// A byte every 40 ms, as long as anyone listens.
@@ -3252,7 +3409,8 @@ mod launch_speed_tests {
             .await
             .expect_err("a hundred thousand bytes at 25 a second are not a download");
         assert!(is_stall(&err), "the next route gets its try: {err}");
-        assert!(started.elapsed() < Duration::from_secs(15), "the window ends each try, not the 4000 seconds of the body");
+        // Nine windows of 1.2 s and the pauses between tries: 11 s when idle, over 15 s on a busy runner.
+        assert!(started.elapsed() < Duration::from_secs(60), "the window ends each try, not the 4000 seconds of the body");
     }
 
     #[test]

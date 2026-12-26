@@ -3,12 +3,14 @@ import { loadCosmeticCatalog, loadCosmeticOwned, type CosmeticItem } from '../..
 import { CardRail, catalogCards, type TodayActs } from './Today'
 import { DayClock } from './SetsV2'
 import { collectionMembers, loadCollections, type ShopCollection } from './collectionData'
+import { useShopSale } from '../../state/shopSale'
 import { useT } from '../../i18n'
 
 const MIN_ITEMS = 3
 
 export function CollectionsSection({ acts }: { acts: TodayActs }) {
   const t = useT()
+  const sale = useShopSale()
   const [collections, setCollections] = useState<ShopCollection[]>([])
   const [catalog, setCatalog] = useState<CosmeticItem[]>([])
   const [owned, setOwned] = useState<ReadonlySet<string>>(new Set())
@@ -24,7 +26,7 @@ export function CollectionsSection({ acts }: { acts: TodayActs }) {
     return () => {
       alive = false
     }
-  }, [])
+  }, [sale])
   useEffect(() => {
     if (acts.busy || !collections.length) return
     let alive = true
