@@ -480,7 +480,7 @@ const GPU_DRIVER_FRAMES: [(&str, &[&str]); 4] = [
 
 /// Vendor of the video driver the JVM died in, `Some("")` when only the graphics
 /// API layer is named. `None` — the crash is not in a video driver.
-fn gpu_driver_vendor(frame: &str) -> Option<&'static str> {
+pub(super) fn gpu_driver_vendor(frame: &str) -> Option<&'static str> {
     let low = frame.to_lowercase();
     GPU_DRIVER_FRAMES
         .iter()
@@ -774,6 +774,8 @@ fn app_control_blocked(low: &str) -> bool {
     })
 }
 
+pub(crate) const MOD_OFFLINE_REASON: &str = "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.";
+
 const HEAP_EXHAUSTION_MARKERS: [&str; 3] = ["outofmemoryerror", "java heap space", "gc overhead limit exceeded"];
 
 fn java_heap_exhausted(low: &str) -> bool {
@@ -1017,6 +1019,8 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         return verdict(format!("В папке mods лежит мод для другого загрузчика: {}. Поставь версию под загрузчик сборки или убери его.", file), "wrong_loader");
     } else if let Some((a, b)) = package_clash {
         return verdict(format!("Моды «{}» и «{}» не могут стоять вместе: в них одна и та же часть.", a, b), "conflict");
+    } else if super::crashcause::mod_lost_the_network(text) {
+        (MOD_OFFLINE_REASON, "network")
     } else if low.contains("duplicate mod")
         || low.contains("incompatible mods found")
         || low.contains("incompatible mod set")
@@ -1072,7 +1076,7 @@ const FREQUENT_CAUSES: [(&[&str], &str, &str); 8] = [
     ),
     (
         &["installed intel graphics driver is not compatible"],
-        "Драйвер видеокарты Intel слишком старый для мода Sodium. Обнови драйвер.",
+        super::driveradvice::INTEL_DRIVER_REASON,
         "gpu_driver",
     ),
     (
@@ -1908,7 +1912,7 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
     let logs = game_dir.join("logs");
     std::fs::create_dir_all(&logs).ok();
     let log_path = logs.join("launcher-latest.log");
-    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()]);
+    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()], java_major);
     /*
      * Сборка со своим classpath не влезает в командную строку Windows: четыреста
      * jar дают 80 000 символов при пределе в 32 767, и процесс не стартует
@@ -2218,6 +2222,8 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                     None => (reason, kind) = (super::winfault::reason(fault), "native"),
                 }
             }
+            // What the launcher has just done with the card by itself.
+            let mut moved_card: Option<&str> = None;
             let java_damaged = (corrupted_class_library(&log_text) || runtime_data_missing(&log_text)) && java_replaceable(&early_java);
             if java_damaged {
                 let (repair_app, bin) = (app2.clone(), early_java.clone());
@@ -2268,6 +2274,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(true));
                 merge_settings(&pname, patch);
                 (kind, reason) = gpu_retry_verdict(kind, &reason, "gpu_fallback", DISCRETE_FALLBACK_REASON);
+                moved_card = Some(DISCRETE_FALLBACK_REASON);
             }
             else if gpu_fallback == Some(true) && gpu == GpuPref::Integrated && died_bringing_up_graphics(kind, &verdict.cause, &log_text) {
                 let mut patch = serde_json::Map::new();
@@ -2275,6 +2282,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(false));
                 merge_settings(&pname, patch);
                 (kind, reason) = gpu_retry_verdict(kind, &reason, "gpu_fallback_undone", FALLBACK_UNDONE_REASON);
+                moved_card = Some(FALLBACK_UNDONE_REASON);
             }
             // The game died within seconds of starting. The page was told "started" before this
             // could be known, so the failure to start is told here, from the launcher's capture
@@ -2297,6 +2305,17 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                     kind = "early_exit";
                 }
             }
+            let driver_frame = hs_text.and_then(problematic_frame).or_else(|| fault.map(str::to_string)).or_else(|| problematic_frame(&log_text));
+            let driver_again = super::driveradvice::told_before(&reason, kind, driver_frame.as_deref()).then(|| {
+                // The launcher has just changed the card itself: that is this crash's answer, the rest waits for the next one.
+                let untouched = moved_card.is_none();
+                reason = moved_card.unwrap_or(super::driveradvice::AGAIN_REASON).to_string();
+                super::crashfix::DriverAgain {
+                    other_card: if untouched && gpu_fallback.is_none() { super::driveradvice::other_card(gpu, &super::gpu::adapter_names(), kind, driver_frame.as_deref()) } else { None },
+                    on_vulkan: untouched && log_text.to_lowercase().contains("using graphics backend vulkan"),
+                    latest_mods: untouched,
+                }
+            });
             let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
             // Nothing in the log explains a hang or a death outside Java: neither the statistics nor the fixes may take a line of it for the cause.
             let blamed_log = if matches!(kind, "hang" | "native") { "" } else { log_text.as_str() };
@@ -2323,7 +2342,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             crate::background::emit_main(
                 &app2,
                 "game-crash",
-                diagnose(&pname, &reason, &tail, blamed_log).classified(kind, cause).with_stack(stack).with_log_file(log_file)
+                diagnose(&pname, &reason, &tail, blamed_log).with_driver_again(driver_again).classified(kind, cause).with_stack(stack).with_log_file(log_file)
                     .with_mod_jar(&own_mod_jar)
                     .with_freeze(freeze)
                     .with_blame(if own_blamed { super::crashcause::scrub_cause(&own_told, home.as_deref(), &crash_nick) } else { String::new() })
@@ -2500,7 +2519,7 @@ mod tests {
         // On the way to the process the list passes the chosen Java's filter and the path fixer.
         let mut fitted = args.clone();
         fit_jvm_args(&mut fitted, Some(25));
-        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")]);
+        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")], Some(25));
         assert_eq!(own(&fitted), args, "on Java 25 nothing the manifest lists is lost, reordered or rewritten");
 
         // The older line asks for the flag 26.1 removed: kept on a Java that knows it, taken out on one that does not.
@@ -3034,6 +3053,15 @@ java.lang.IllegalStateException: true
                 assert_eq!(v.reason == API_MISMATCH_GAME_REASON, game, "{why}: reason {:?}", v.reason);
             }
         }
+    }
+
+    #[test]
+    fn a_mod_that_lost_the_connection_is_not_offered_for_an_update() {
+        let log = "[main/ERROR]: Mod loading has failed\n---- Minecraft Crash Report ----\nDescription: Initializing game\n\njavax.net.ssl.SSLHandshakeException: Remote host terminated the handshake\n\tat TRANSFORMER/gml@4.0.11/org.groovymc.gml.mappings.MappingsProvider.checkAndUpdateMCPConfigFile(MappingsProvider.java:90)\nCaused by: java.net.SocketException: Connection reset\n\tat java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:328)";
+        let v = crash_verdict(log);
+        assert_eq!((v.kind, v.reason.as_str()), ("network", MOD_OFFLINE_REASON));
+        let kinds: Vec<String> = super::super::crashfix::diagnose("Test-no-such-profile", &v.reason, "", log).actions.into_iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, ["repair", "share-log"], "no button changes the mods of the build");
     }
 
     /// Частые вылеты 30.11.2026 получают свой класс вместо «unknown», а сетевой шум не становится причиной.

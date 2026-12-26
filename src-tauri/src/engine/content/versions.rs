@@ -156,6 +156,7 @@ struct NewFile<'a> {
     sum: Sum<'a>,
     sha1: &'a str,
     size: Option<u64>,
+    print: Option<u32>,
 }
 
 /// Puts the new file in place of the old one. The download goes to a hidden
@@ -172,16 +173,19 @@ async fn swap_file(profile: &str, kind: &str, old: &str, new: NewFile<'_>) -> Re
     let target = safe_child(&dir, &if was_disabled { format!("{}.disabled", name) } else { name.clone() })?;
     let stage = Staged(safe_child(&dir, &format!(".{}.millida-new", name))?);
     let _ = std::fs::remove_file(&stage.0);
-    let linked = !new.sha1.is_empty() && link_from_store(new.sha1, &stage.0, new.size);
+    let linked = !new.sha1.is_empty() && link_from_store(new.sha1, &stage.0, new.size) && print_checked(new.print, &stage.0).await.is_ok();
     if !linked {
         let mut last = String::from("у файла нет ссылки на загрузку");
         let mut done = false;
         for u in &new.urls {
             match download_checked_cancellable(u, &stage.0, Some(new.sum), new.size, None).await {
-                Ok(()) => {
-                    done = true;
-                    break;
-                }
+                Ok(()) => match print_checked(new.print, &stage.0).await {
+                    Ok(()) => {
+                        done = true;
+                        break;
+                    }
+                    Err(e) => last = e,
+                },
                 Err(e) => last = e,
             }
         }
@@ -207,8 +211,8 @@ async fn swap_file(profile: &str, kind: &str, old: &str, new: NewFile<'_>) -> Re
 }
 
 async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &Candidate) -> Result<String, String> {
-    let v = &c.raw;
     if cf_id(&entry.project_id).is_some() {
+        let v = &cf_with_digest(&c.raw).await;
         let name = safe_file_name(v["fileName"].as_str().ok_or("нет имени файла")?)?;
         let sha1 = cf_sha1(v);
         if sha1.is_empty() {
@@ -216,7 +220,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
         }
         let urls = cf_file_urls(v, &name);
         let size = cf_file_length(v);
-        let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls, sum: Sum::Sha1(&sha1), sha1: &sha1, size }).await?;
+        let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls, sum: Sum::Sha1(&sha1), sha1: &sha1, size, print: cf_print(v) }).await?;
         record(profile, kind, entry, &installed, ContentEntry {
             version_id: c.choice.id.clone(),
             version_number: c.choice.number.clone(),
@@ -228,6 +232,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
         });
         return Ok(installed);
     }
+    let v = &c.raw;
     let file = v["files"]
         .as_array()
         .and_then(|fs| fs.iter().find(|f| f["primary"] == true).or_else(|| fs.first()))
@@ -244,7 +249,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
     };
     let url = file["url"].as_str().unwrap_or("").to_string();
     let size = file["size"].as_u64();
-    let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls: vec![url.clone()], sum, sha1, size }).await?;
+    let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls: vec![url.clone()], sum, sha1, size, print: None }).await?;
     record(profile, kind, entry, &installed, ContentEntry {
         version_id: c.choice.id.clone(),
         version_number: c.choice.number.clone(),

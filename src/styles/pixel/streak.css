@@ -250,3 +250,17 @@
   .sp-head { grid-template-columns: minmax(0, 1fr); padding-right: 44px; }
   .sp-cta { grid-column: 1; grid-row: 3; flex-wrap: wrap; }
 }
+
+/* 26.12 (владелец): в окне всегда целые карточки — ширина клетки делит окно ряда поровну, лента встаёт на начало клетки. */
+.sp-view { container-type: inline-size; }
+.sp-track { --sp-n: 6; padding: 0 2px; }
+.sp-col { width: calc((100cqw - 4px - 8px * (var(--sp-n) - 1)) / var(--sp-n)); scroll-snap-align: start; }
+.sp-scroll { scroll-snap-type: x mandatory; scroll-padding-inline: 2px; }
+@container (min-width: 1040px) { .sp-track { --sp-n: 7; } }
+@container (max-width: 800px) { .sp-track { --sp-n: 5; } }
+@container (max-width: 650px) { .sp-track { --sp-n: 4; } }
+@container (max-width: 500px) { .sp-track { --sp-n: 3; } }
+/* Стрелка — на линии огоньков, а не на углу карточки. */
+.sp-view > .bp-arrow.bp-arrow { top: calc(30px + var(--sp-free-h) + 30px); }
+/* Ряд PLUS: вещь крупно и посередине карточки, а не у подписи. */
+.sp-card.plus .sp-art-box { place-items: center; }

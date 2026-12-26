@@ -45,9 +45,7 @@ import { playHoursLabel, playTier } from '../lib/playTiers'
 import { isDayZero } from '../lib/retention'
 import { LobbyChips } from '../components/lobby/LobbyChips'
 import { PlayChest } from '../components/lobby/PlayChest'
-import { DailyPassModal } from '../components/daily/DailyPassModal'
-import { useDailyModalHost } from '../components/daily/DailyChest'
-import { useDaily } from '../state/daily'
+import { BonusTile } from '../components/lobby/BonusTile'
 import { usePromo } from '../state/promo'
 import { ANARCHY, anarchyMode, anarchyServer } from '../lib/ownServer'
 import { useFirstHourChest } from '../lib/firstHourChest'
@@ -146,8 +144,6 @@ export function Play({ on }: { on: boolean }) {
   const updates = useModUpdates()
   const playStats = usePlayStats((s) => s.stats)
   const statsLoaded = usePlayStats((s) => s.loaded)
-  const passOpen = useDaily((s) => s.modal)
-  const modalHost = useDailyModalHost()
   const anarchyLobby = usePromo((s) => s.promo.lobby === ANARCHY.mode)
   const anarchyPromo = useMarketOffers('partners') && anarchyLobby
   const running = useGame((s) => s.list)
@@ -336,8 +332,7 @@ export function Play({ on }: { on: boolean }) {
       {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : <Recommend on={on} />}
       {/* Левый край — как в Brawl Stars: крупный сундук и под ним разделы.
           Боковой полосы на главной нет (владелец 23.09.2026). */}
-      {/* Ежедневный бонус живёт в магазине (правка владельца 21:43): плитки
-          бонуса нет, у «Магазина» «!», пока бонус не забран. */}
+      {/* Бонус дня не забран — последней плиткой «Забери бонус», она ведёт в магазин (владелец 26.12.2026). */}
       {/* Плитки остаются и в пати (владелец 12.10.2026: «не убирай элементы, вместо баннера — виджет пати»). */}
       <div className="lobby-left">
         <nav className="lobby-nav" aria-label={t('Разделы')}>
@@ -345,6 +340,7 @@ export function Play({ on }: { on: boolean }) {
           <HubTile kind="wardrobe" />
           <HubTile kind="server" />
           <ServersTile on={!!on} />
+          <BonusTile />
         </nav>
       </div>
       {/* Кнопки пати стоят над «Играть» всегда: «Найти пати» на том же месте становится «Отменой». */}
@@ -654,7 +650,6 @@ export function Play({ on }: { on: boolean }) {
         </div>
       </div>
 
-      {modalHost ? <DailyPassModal open={passOpen} onClose={() => useDaily.getState().setModal(false)} /> : null}
     </section>
   )
 }

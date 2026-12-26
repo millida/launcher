@@ -97,6 +97,7 @@ import { ShopFeed, ShopOverlays, useShop } from '../components/shop/ShopKit'
 import '../styles/pixel/shop2.css'
 import '../styles/pixel/sets.css'
 import { buyCosmetic, buySet, FRAGMENTS_CHANGED, quoteWardrobe, loadBalance, loadEconomyProgress, loadInventory, loadSets, tierPct, type FragmentCard, type SetColorwayView, type SetView } from '../lib/rubies'
+import { cheapest, loadShelves, quoteFitting, type Offer } from '../lib/shelfPrice'
 import { useFragmentCards } from '../lib/fragmentCards'
 import { refreshMoney } from '../lib/useMoney'
 import { topUpFragments, topUpPaysOff } from '../components/shop/topUp'
@@ -106,6 +107,8 @@ import { onRealtime } from '../lib/realtime'
 import { useVariantPreview } from '../lib/variantArt'
 import { uiConfirm } from '../state/confirm'
 import { watchPlusPurchase } from '../state/plusWatch'
+import { priceCut } from '../lib/shopSale'
+import { useShopSale } from '../state/shopSale'
 import { PlusCelebration } from '../components/PlusCelebration'
 import { useWearIntent, wearNow, type SetOffer } from '../state/wearIntent'
 import { SectionBar } from '../components/character/Sections'
@@ -180,7 +183,7 @@ const onSale = (c: CosmeticItem) => c.access === 'PURCHASE' && (c.priceRubies ??
 
 /**
  * Цена на плитке и в итоге «Сета»: подписчику со скидкой. Только для показа — покупка берёт
- * цену у службы (quoteWardrobe), потому что фрагменты и купленные расцветки здесь не видны.
+ * цену у службы (quoteFitting), потому что фрагменты и купленные расцветки здесь не видны.
  */
 const priceFor = (c: CosmeticItem, pct: number) => {
   const base = c.priceRubies ?? 0
@@ -1029,6 +1032,12 @@ export function Skins({ on }: { on: boolean }) {
 
   /// Каталог косметики и права на неё. Каталог открыт всем, права — только
   /// вошедшему, поэтому отказ по правам не должен прятать сам каталог.
+  // Скидка магазина началась или кончилась при открытом экране: цены на карточках меняются сами.
+  const sale = useShopSale()
+  useEffect(() => {
+    if (!catalogIn.current) return
+    void loadCosmeticCatalog().then((c) => setCosmetics(withoutProfileSlots(c.items || [])), () => {})
+  }, [sale])
   const refreshCosmetics = async () => {
     setCosmeticsFailed(false)
     try {
@@ -1251,7 +1260,23 @@ export function Skins({ on }: { on: boolean }) {
       live = false
     }
   }, [startedFitting, fragCards, shopTier, cosmeticOwned])
-  const wholePriceOf = (c: CosmeticItem) => (wholePrices.has(c.id) ? wholePrices.get(c.id) : priceFor(c, tierPct(shopTier)))
+  // Вещь дня в примерке стоит столько же, сколько на своей карточке в магазине.
+  const [shelves, setShelves] = useState<ReadonlyMap<string, Offer>>(new Map())
+  const shopping = fitting.some((c) => cosmeticLocked(c) && onSale(c)) && hasMillidaAccount()
+  useEffect(() => {
+    if (!shopping) return
+    let live = true
+    loadShelves()
+      .then((got) => live && setShelves(got))
+      .catch((e) => console.warn('[wardrobe] shelves', e))
+    return () => {
+      live = false
+    }
+  }, [shopping, shopTier, cosmeticOwned])
+  const wholePriceOf = (c: CosmeticItem) => {
+    const price = wholePrices.has(c.id) ? wholePrices.get(c.id) : priceFor(c, tierPct(shopTier))
+    return cheapest(shelves, c.id, price)?.price ?? price
+  }
   const topUpOf = (c: CosmeticItem): (FragmentCard & { topUp: number }) | undefined => {
     if (!cosmeticLocked(c) || c.caseOnly || c.calendar) return undefined
     const f = fragCards.get(c.id)
@@ -1266,13 +1291,13 @@ export function Skins({ on }: { on: boolean }) {
     setCosmeticBusy('fitting')
     try {
       if (onSale(item)) {
-        const quoted = await quoteWardrobe([id]).catch(() => null)
+        const quoted = await quoteFitting([id]).catch(() => null)
         if (!quoted) {
           showToast(t('Не удалось узнать цену, попробуй ещё раз'), 'error')
           return
         }
-        if (!topUpPaysOff(f.topUp, quoted.get(id))) {
-          setWholePrices((now) => new Map([...now, ...quoted]))
+        if (!topUpPaysOff(f.topUp, quoted.get(id)?.price)) {
+          setWholePrices((now) => new Map([...now, ...[...quoted].map(([code, offer]) => [code, offer?.price ?? null] as const)]))
           await buyFitting([item])
           return
         }
@@ -1307,14 +1332,14 @@ export function Skins({ on }: { on: boolean }) {
     // Цена каждой вещи — от службы (shop/quote): ровно её она примет в expect. Скидки PLUS,
     // фрагменты и уже купленную расцветку считает она; формула priceFor здесь разошлась бы.
     setCosmeticBusy('fitting')
-    const quoted = await quoteWardrobe(wanted.map((c) => c.id)).catch(() => null)
+    const quoted = await quoteFitting(wanted.map((c) => c.id)).catch(() => null)
     setCosmeticBusy('')
     if (!quoted) {
       showToast(t('Не удалось узнать цену, попробуй ещё раз'), 'error')
       return
     }
     const bill = wanted.filter((c) => quoted.get(c.id) != null)
-    const priceOf = (c: CosmeticItem) => quoted.get(c.id) ?? 0
+    const priceOf = (c: CosmeticItem) => quoted.get(c.id)?.price ?? 0
     if (bill.length < wanted.length) {
       const gone = wanted.filter((c) => !bill.includes(c)).map((c) => '«' + c.name + '»').join(', ')
       showToast(t('Уже твои или сняты с продажи: {items}', { items: gone }), 'error')
@@ -1336,7 +1361,7 @@ export function Skins({ on }: { on: boolean }) {
     for (const item of bill) {
       try {
         // Цена, что была в подтверждении: изменилась — служба откажет, а не спишет другую сумму.
-        await buyCosmetic(item.id, priceOf(item))
+        await buyCosmetic(item.id, priceOf(item), quoted.get(item.id)?.source)
         bought.push(item)
       } catch (e) {
         failed.push(item.name + (e ? ' (' + apiErrorText(e, t('отказ')) + ')' : ''))
@@ -3441,7 +3466,7 @@ export function Skins({ on }: { on: boolean }) {
         locked={locked}
         plus={locked && c.access === 'PLUS'}
         priceRubies={shown}
-        priceWas={base && shown !== base ? base : undefined}
+        priceWas={base ? (priceCut(c)?.was ?? (shown !== base ? base : undefined)) : undefined}
         topUp={topUpOf(c)?.topUp}
         note={locked ? earnedNote(c, achSources) : giftLabels[c.id] ?? (c.baseId ? giftLabels[c.baseId] : undefined)}
         on={worn.some((w) => w.id === c.id)}
@@ -3789,7 +3814,7 @@ export function Skins({ on }: { on: boolean }) {
                 id: item.id,
                 name: item.name,
                 art: <CosmeticArt item={item} height={54} />,
-                price: locked && onSale(item) ? wholePrices.get(item.id) ?? item.priceRubies : undefined,
+                price: locked && onSale(item) ? wholePriceOf(item) ?? item.priceRubies : undefined,
                 topUp: topUpOf(item)?.topUp,
                 note: locked ? earnedNote(item, achSources) : undefined,
                 plus: locked && item.access === 'PLUS',

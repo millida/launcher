@@ -1678,9 +1678,61 @@ pub(crate) fn frame_culprits(text: &str) -> Vec<FrameCulprit> {
     out
 }
 
+const LOST_CONNECTION: [&str; 8] = [
+    "javax.net.ssl.ssl",
+    "java.net.socketexception",
+    "java.net.sockettimeoutexception",
+    "java.net.connectexception",
+    "java.net.unknownhostexception",
+    "java.net.noroutetohostexception",
+    "java.net.http.httptimeoutexception",
+    "java.net.http.httpconnecttimeoutexception",
+];
+
+pub(crate) fn mod_lost_the_network(text: &str) -> bool {
+    if frame_culprits(text).is_empty() {
+        return false;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(start) = fatal_start(&lines, &with_levels(text), text) else { return false };
+    for (i, line) in lines.iter().enumerate().skip(start) {
+        let t = line.trim_start();
+        let low = t.to_lowercase();
+        if i > start && (t.starts_with('[') || CRASH_REPORT_END.iter().any(|m| low.starts_with(m))) {
+            return false;
+        }
+        if frame_method(line).is_some() || !is_exception_line(line) {
+            continue;
+        }
+        let thrown = message_of(t).trim_start_matches("Caused by:").trim().to_lowercase();
+        let class = thrown.split(": ").next().unwrap_or_default();
+        if LOST_CONNECTION.iter().any(|m| class.contains(m)) {
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_connection_is_told_from_a_fault_of_the_mod() {
+        let gml = "\tat TRANSFORMER/gml@4.0.11/org.groovymc.gml.mappings.MappingsProvider.downloadFile(MappingsProvider.java:120)";
+        let report = |chain: &str| format!("---- Minecraft Crash Report ----\nDescription: Initializing game\n\n{chain}\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\njava.net.SocketException: later");
+        let cases = [
+            (report(&format!("javax.net.ssl.SSLHandshakeException: Remote host terminated the handshake\n\tat java.base/sun.security.ssl.SSLSocketImpl.handleEOF(SSLSocketImpl.java:1709)\n{gml}\nCaused by: java.net.SocketException: Connection reset\n\tat java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:328)")), true, "GML could not fetch MCPConfig"),
+            (report(&format!("java.lang.RuntimeException: mappings\n{gml}\nCaused by: java.net.UnknownHostException: maven.minecraftforge.net\n\tat java.base/java.net.InetAddress.getAllByName(InetAddress.java:1)")), true, "the cause below a wrapper decides"),
+            (report(&format!("java.lang.NullPointerException: java.net.SocketException: in the text\n{gml}")), false, "the words in a message are not the exception"),
+            (report(&format!("java.lang.NullPointerException: boom\n{gml}")), false, "a real fault of the mod is still its fault, whatever the report prints later"),
+            (report("java.net.SocketException: Connection reset\n\tat net.minecraft.client.main.Main.main(Main.java:1)"), false, "no mod in the stack: nothing is said about a mod"),
+            (format!("[main/WARN]: Update check failed\njava.net.SocketException: Connection reset\n{gml}"), false, "a caught failure is not the crash"),
+        ];
+        for (log, want, why) in cases {
+            assert_eq!(mod_lost_the_network(&log), want, "{why}");
+        }
+    }
 
     /// Crash report -> the mod it names. Without these the crash of a foreign
     /// mod ended with no culprit and «Починить» had nothing to switch off.

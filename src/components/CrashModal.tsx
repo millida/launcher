@@ -130,7 +130,7 @@ export function CrashModal() {
 
         {addedMods.length ? (
           <div className="crash-plan">
-            <span>{t('Добавлены после последнего удачного запуска:')}</span>
+            <span>{info.driverAgain ? t('Последние моды:') : t('Добавлены после последнего удачного запуска:')}</span>
             <ul>
               {addedMods.map((f) => (
                 <li key={f}>{f}</li>
@@ -212,7 +212,7 @@ export function CrashModal() {
                         manual(info, a.kind, a.arg, true)
                         done(msg, undoDisable(info.profile, a.kind, a.arg))
                         // The main fix is one action for one button: applied, the game starts again by itself.
-                        if (!main) return
+                        if (!main && !info.driverAgain) return
                         markFixApplied(info.profile, 'crash:' + a.kind)
                         close()
                         void import('../lib/autoHeal').then((h) => h.relaunchAfterFix(info.profile))

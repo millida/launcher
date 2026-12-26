@@ -485,10 +485,10 @@ export function openChest(id: string, clientSeed: string) {
  * дня (без источника отвечала «Этой вещи сейчас нет на витрине»). Служба до
  * этой правки источник не знает («Неизвестная витрина») — тогда прежний запрос.
  */
-export const buyCosmetic = (code: string, expect?: number) =>
+export const buyCosmetic = (code: string, expect?: number, source: ShopSource = 'wardrobe') =>
   api<{ balance: number; granted?: ItemRef[] }>('/rubies/shop/buy', {
     method: 'POST',
-    body: JSON.stringify(expect && expect > 0 ? { code, source: 'wardrobe', expect } : { code, source: 'wardrobe' }),
+    body: JSON.stringify(expect && expect > 0 ? { code, source, expect } : { code, source }),
   }).catch((e) => {
     if (!/неизвестная витрина/i.test(String((e as { message?: string } | null)?.message ?? e))) throw e
     return api<{ balance: number; granted?: ItemRef[] }>('/rubies/shop/buy', { method: 'POST', body: JSON.stringify({ code }) })
@@ -1091,6 +1091,9 @@ export const buySet = (setId: string, colorway: string, expect: number) =>
   api<{ balance: number; price: number; granted: ItemRef[] }>('/rubies/sets/buy', post({ setId, colorway, expect }))
 export const loadCases = () => api<{ cases: CaseView[]; drops?: CaseDrop[]; refreshAt?: string; ofDayPct?: number }>('/rubies/cases')
 export const loadCaseContents = (id: string) => api<CaseContents>('/rubies/cases/' + encodeURIComponent(id))
+/** Служба не продала вещь или эффект: цена уже другая (скидка началась или кончилась). Ничего не списано. */
+export const movedItemPrice = (e: unknown): boolean => /Цена (вещи|эффекта) изменилась/.test(String((e as { message?: string } | null)?.message ?? e ?? ''))
+
 /**
  * `requestId` — новый на каждое открытие: повтор запроса не спишет рубины дважды.
  * `count: 10` — десять ящиков одним списанием; `free` — бесплатный первый ящик.

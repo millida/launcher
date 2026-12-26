@@ -20,6 +20,8 @@ mod packdrop;
 mod display;
 mod window_state;
 mod webview_health;
+#[cfg(any(target_os = "windows", test))]
+mod window_carry;
 mod uiwatch;
 mod navguard;
 mod cli;
@@ -680,6 +682,7 @@ pub fn run() {
             commands::launch::pin_server_dat,
             commands::launch::unpin_server_dat,
             commands::launch::unpin_paid_server_dat,
+            commands::launch::forget_auto_servers,
             commands::launch::write_visuals_preset,
             commands::launch::quick_play,
             commands::profiles::set_profile_icon,
@@ -785,6 +788,7 @@ pub fn run() {
             commands::system::update_stable_return_stage,
             commands::system::show_after_update,
             commands::system::frontend_ready,
+            commands::system::window_carry_put,
             commands::system::tray_available,
             commands::system::hide_to_tray,
             commands::system::main_window_visible,

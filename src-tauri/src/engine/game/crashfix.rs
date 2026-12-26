@@ -11,7 +11,7 @@
 use serde::Serialize;
 
 use crate::engine::*;
-use super::launch::{APP_CONTROL_REASON, OLD_MODLAUNCHER_JAVA8_REASON, SYSTEM_MEMORY_REASON, VIDEO_MEMORY_REASON};
+use super::launch::{APP_CONTROL_REASON, MOD_OFFLINE_REASON, OLD_MODLAUNCHER_JAVA8_REASON, SYSTEM_MEMORY_REASON, VIDEO_MEMORY_REASON};
 use super::crashcause::{crash_cause, frame_culprits, is_platform_id, is_platform_module, loader_findings, FrameCulprit, LoaderFinding, ModRef};
 
 /// One button under the crash message. `kind` is a closed set the core knows
@@ -101,6 +101,17 @@ pub struct CrashDiag {
     /// was taken out of the build for: the cause of the crash does not say it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// The advice to update the driver was given for this crash before (`driveradvice`): every button of
+    /// the window does its work and starts the game again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub driver_again: bool,
+}
+
+/// What is left to try when the driver advice has not helped.
+pub(crate) struct DriverAgain {
+    pub other_card: Option<GpuPref>,
+    pub on_vulkan: bool,
+    pub latest_mods: bool,
 }
 
 impl CrashDiag {
@@ -111,6 +122,33 @@ impl CrashDiag {
             self.stack = f.stack;
             self.detail = f.detail;
         }
+        self
+    }
+
+    /// The buttons that stand in place of the advice already given, the likeliest first.
+    pub(crate) fn with_driver_again(mut self, again: Option<DriverAgain>) -> Self {
+        let Some(again) = again else { return self };
+        self.driver_again = true;
+        let mut ways = vec![];
+        if let Some(card) = again.other_card {
+            ways.push(CrashAction::new("switch-gpu", "Другая видеокарта".into(), card.as_str().into(), "Падение произошло внутри драйвера"));
+        }
+        if again.on_vulkan {
+            self.actions.retain(|a| a.kind != "use-opengl");
+            ways.push(CrashAction::new("use-opengl", "Перейти на OpenGL".into(), String::new(), "Vulkan не справился с этой видеокартой"));
+        }
+        if let Some(mods) = again.latest_mods.then(|| latest_mods_to_switch_off(&self.profile)).flatten() {
+            if let Ok(arg) = serde_json::to_string(&mods) {
+                let mut off = CrashAction::new("disable-added", format!("Выключить последние моды ({})", mods.len()), arg, "Падение произошло внутри драйвера");
+                off.steps = mods;
+                ways.push(off);
+            }
+        }
+        let bare = ways.is_empty() && !self.actions.iter().any(|a| a.kind == "use-opengl");
+        if bare && self.reason == super::driveradvice::AGAIN_REASON {
+            self.reason = super::driveradvice::AGAIN_BARE_REASON.to_string();
+        }
+        self.actions.splice(0..0, ways);
         self
     }
 
@@ -943,10 +981,12 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         &|file: &str| metas.get(file).map(|m| m.version.clone()).filter(|v| !v.is_empty()),
     );
     let windows_blocked = reason == APP_CONTROL_REASON;
-    let mut found = if windows_blocked { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
+    let offline = reason == MOD_OFFLINE_REASON;
+    let mut found = if windows_blocked || offline { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
     let loader_named = !found.is_empty() && named_by_loader(&findings);
     let java_verdict = low.contains("java") && (low.contains("верси") || low.contains("нужна"));
-    let elsewhere = findings.contains(&LoaderFinding::MissingMinecraft)
+    let elsewhere = offline
+        || findings.contains(&LoaderFinding::MissingMinecraft)
         || low.contains("оператив")
         || low.contains("памяти")
         || low.contains("драйвер")
@@ -1144,6 +1184,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         loader_named,
         row: 0,
         detail: String::new(),
+        driver_again: false,
     }
 }
 
@@ -1152,6 +1193,13 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
 fn added_mods_to_switch_off(profile: &str) -> Option<Vec<String>> {
     let added = super::goodrun::mods_added_since_good_run(profile)?;
     Some(not_needed_by_others(profile, &added)).filter(|left| !left.is_empty())
+}
+
+/// The same for a crash that says nothing about mods: a build that ran for minutes has no mods newer
+/// than its good launch, so the last ones added to it count.
+fn latest_mods_to_switch_off(profile: &str) -> Option<Vec<String>> {
+    let latest = super::goodrun::latest_mods(profile)?;
+    Some(not_needed_by_others(profile, &latest)).filter(|left| !left.is_empty())
 }
 
 /// Performs one offered action. The webview names the kind and passes the arg
@@ -1271,8 +1319,8 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
         }
         "disable-added" => {
             let asked: Vec<String> = serde_json::from_str(&arg).map_err(|_| "Некорректный список модов".to_string())?;
-            // Only what the core itself still counts as added since the good launch.
-            let added = super::goodrun::mods_added_since_good_run(&profile).unwrap_or_default();
+            // Only what the core itself still counts as added last.
+            let added = super::goodrun::latest_mods(&profile).unwrap_or_default();
             let files: Vec<String> = asked.into_iter().filter(|f| added.contains(f)).collect();
             if files.is_empty() {
                 return Err("Новые моды уже выключены или удалены — запусти игру ещё раз".into());
@@ -1405,6 +1453,19 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
             patch.insert("javaPath".into(), serde_json::json!(""));
             merge_settings(&profile, patch);
             Ok(format!("Java {} готова", version))
+        }
+        "switch-gpu" => {
+            let card = GpuPref::parse(&arg);
+            if card == GpuPref::Auto || !super::gpu::gpu_switch_supported() {
+                return Err("Это действие лаунчер не выполняет".into());
+            }
+            let mut patch = serde_json::Map::new();
+            patch.insert("gpu".into(), serde_json::json!(card.as_str()));
+            // The mark the launcher leaves when it moves the build by itself: a crash at the start on
+            // the integrated card gives the build its own card back, and the button is not offered twice.
+            patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(card == GpuPref::Integrated));
+            merge_settings(&profile, patch);
+            Ok("Видеокарта переключена".into())
         }
         _ => Err("Это действие лаунчер не выполняет".into()),
     }
@@ -1787,6 +1848,23 @@ mod tests {
     fn a_driver_verdict_without_vendor_still_gets_a_driver_page() {
         let diag = diagnose("Test", "Видеокарта не справилась с кадром. Обнови драйвер видеокарты до последней версии.", "", "");
         assert!(diag.actions.iter().any(|a| a.kind == "open-url" && a.arg.starts_with("https://")));
+    }
+
+    #[test]
+    fn advice_already_given_turns_into_buttons() {
+        use super::super::driveradvice::{AGAIN_BARE_REASON, AGAIN_REASON};
+        let kinds = |d: &CrashDiag| d.actions.iter().map(|a| a.kind.clone()).collect::<Vec<_>>();
+        let window = |again: DriverAgain| diagnose("Test-no-such-profile", AGAIN_REASON, "", "").with_driver_again(Some(again));
+
+        let d = window(DriverAgain { other_card: Some(GpuPref::Integrated), on_vulkan: true, latest_mods: true });
+        assert_eq!(kinds(&d), ["switch-gpu", "use-opengl", "repair", "share-log"], "the driver page is not offered again");
+        assert_eq!((d.actions[0].arg.as_str(), d.reason.as_str(), d.driver_again), ("integrated", AGAIN_REASON, true));
+
+        let d = window(DriverAgain { other_card: None, on_vulkan: false, latest_mods: true });
+        assert_eq!((kinds(&d), d.reason.as_str()), (vec!["repair".to_string(), "share-log".to_string()], AGAIN_BARE_REASON), "nothing to press: the words say what to do by hand");
+
+        let first = diagnose("Test-no-such-profile", "Игра упала внутри драйвера видеокарты NVIDIA — сама игра тут ни при чём.", "", "").with_driver_again(None);
+        assert!(!first.driver_again && kinds(&first).contains(&"open-url".to_string()), "the first crash keeps the link to the driver");
     }
 
     #[test]

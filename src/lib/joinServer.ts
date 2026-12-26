@@ -11,7 +11,7 @@ import { uiChoice, uiConfirm } from '../state/confirm'
 import { joinStarted, joinWithAuth, showLaunchError } from './launch'
 import { openModal, setScreen, showToast } from '../state/ui'
 import { pingVersions, serverVersions } from './mcVersion'
-import { joinPlan } from './joinPlan'
+import { joinPlan, loaderBuild } from './joinPlan'
 import { pickBuildForJoin } from '../state/buildPicker'
 import { track } from './telemetry'
 import { launchAttribution } from './uiTrack'
@@ -187,6 +187,20 @@ async function millidaSmpBuild(wanted: string[]): Promise<string | null> {
   return made
 }
 
+async function serverOwnBuild(ip: string, name: string): Promise<string | null | typeof SKIP_JOIN> {
+  const pack = await serverPackBuild(ip, name)
+  if (pack === SKIP_JOIN) return pack
+  const mods = await import('./serverMods')
+  return pack ? mods.serverModsTopUp(ip, name, pack) : mods.serverModsBuild(ip, name)
+}
+
+export async function buildForHostedServer(join: JoinIntent, wanted: string[], core: string): Promise<string | null> {
+  const own = await serverOwnBuild(join.ip, join.name)
+  if (own === SKIP_JOIN) return null
+  const { selected, profiles } = useProfiles.getState()
+  return own ?? loaderBuild(profiles, selected ?? '', wanted, core) ?? buildForServer(join, wanted)
+}
+
 /** `ratedSlug` — the caller already knows the rating card (the website rating screen lists servers the local page has not loaded). */
 export async function quickJoin(ip: string, name: string, licensed?: boolean, versions?: string[], ratedSlug?: string, stillWanted?: () => boolean): Promise<void> {
   if (!hasTauri()) {
@@ -202,10 +216,7 @@ export async function quickJoin(ip: string, name: string, licensed?: boolean, ve
     ...(rated ? { addr: ip.slice(0, 64), name: name.slice(0, 64), slug: rated.slug.slice(0, 80) } : { rated: false }),
     ...launchAttribution('other'),
   })
-  const pack = await serverPackBuild(ip, name)
-  if (pack === SKIP_JOIN) return
-  const mods = await import('./serverMods')
-  const own = pack ? await mods.serverModsTopUp(ip, name, pack) : await mods.serverModsBuild(ip, name)
+  const own = await serverOwnBuild(ip, name)
   if (own === SKIP_JOIN) return
   let wanted = versions && versions.length ? serverVersions(versions) : versionsForAddr(ip)
   if (!wanted.length && !own) wanted = await versionsFromPing(ip)

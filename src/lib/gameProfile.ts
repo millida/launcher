@@ -1,3 +1,4 @@
+import { saleNow, saleOver, settleSale, type ShopSale } from './shopSale'
 import { splitVariantCode, variantCode, variantTitles } from './variantNames'
 import { idbGet, idbSet } from './idbCache'
 import { api, hasMillidaAccount } from './api'
@@ -234,13 +235,16 @@ export interface CosmeticItem {
   staffOnly?: boolean
   /// Цена в рубинах. Пусто у бесплатных и у тех, что открывает подписка.
   priceRubies?: number
+  /// Скидка магазина (lib/shopSale): прежняя цена и до какого часа действует новая. Служба не прислала — вид прежний.
+  priceWas?: number
+  sale?: ShopSale
   preview?: string
   /// Имя клипа, который показывает вещь: у многих их несколько.
   animation?: string
   /// Цвета вещи. У половины каталога их несколько, и первый не всегда тот,
   /// который человек считает основным: у ангельских крыльев это чёрные.
   /// v3.1: служба дописывает к расцветке её код, имя, ранг и цену.
-  variants?: { name: string; color?: string; texture?: string; emissive?: string; preview?: string; code?: string; title?: string; rarity?: string; price?: number }[]
+  variants?: { name: string; color?: string; texture?: string; emissive?: string; preview?: string; code?: string; title?: string; rarity?: string; price?: number; priceWas?: number }[]
   /// Ранг вещи (у вещи-расцветки — ранг расцветки).
   rarity?: string
   /// Метки подборок каталога: `TREND` — эмоции из трендов (чип гардероба и раздел магазина).
@@ -293,6 +297,7 @@ export function expandCatalog(items: CosmeticItem[]): CosmeticItem[] {
         variants: [v],
         rarity: v.rarity || item.rarity,
         priceRubies: v.price === undefined ? item.priceRubies : v.price > 0 ? v.price : undefined,
+        ...(item.sale ? { priceWas: v.price === undefined ? item.priceWas : v.priceWas } : null),
         baseId: item.id,
         // Hue tinting cannot turn a black or multi-coloured base into another palette, so an own render always wins.
         ...(v.preview ? { preview: v.preview } : i > 0 && v.color ? { tint: v.color, tintFrom: list[0]!.color } : {}),
@@ -341,7 +346,7 @@ const CATALOG_FRESH_MS = 60 * 60_000
 /** Обновление после показа экрана: разбор ответа не должен попасть в первые кадры лобби. */
 const CATALOG_REFRESH_DELAY_MS = 8000
 
-type Catalog = { items: CosmeticItem[] }
+type Catalog = { items: CosmeticItem[]; /** Скидка магазина, которая идёт сейчас. */ sale?: ShopSale }
 let catalogAsk: { at: number; locale: string; p: Promise<Catalog> } | null = null
 let catalogRefresh: { locale: string; p: Promise<Catalog> } | null = null
 let catalogRefreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -357,7 +362,18 @@ async function fetchCatalogRaw(locale: string): Promise<Catalog> {
   return r
 }
 
-const expanded = (r: Catalog) => ({ ...r, items: expandCatalog(r.items || []) })
+const settled = (r: Catalog): Catalog => {
+  if (!r.items.some((i) => i.sale)) return r
+  const now = saleNow()
+  const items = r.items.map((i) => settleSale(i, now))
+  return { ...r, items, sale: items.find((i) => i.sale)?.sale }
+}
+const expanded = (r: Catalog): Catalog => {
+  const c = settled({ ...r, items: r.items || [] })
+  return { ...c, items: expandCatalog(c.items) }
+}
+/** Скидка кончилась, пока каталог лежал в памяти: прежние цены возвращаются без нового ответа службы. */
+const asOfNow = (r: Catalog): Catalog => (saleOver(r.sale, saleNow()) ? settled(r) : r)
 
 /** Свежий каталог из сети подменяет ответ для следующих запросов; параллельные просьбы ждут один запрос. */
 export function refreshCosmeticCatalog(): Promise<Catalog> {
@@ -414,7 +430,7 @@ export function loadCosmeticCatalog(): Promise<Catalog> {
   const locale = getLocale()
   if (catalogAsk && catalogAsk.locale === locale) {
     if (Date.now() - catalogAsk.at >= CATALOG_FRESH_MS) refreshCatalogLater()
-    return catalogAsk.p
+    return catalogAsk.p.then(asOfNow)
   }
   const mine: { at: number; locale: string; p: Promise<Catalog> } = { at: Date.now(), locale, p: Promise.resolve({ items: [] }) }
   mine.p = fetchCatalog(locale).then((r) => {

@@ -322,6 +322,31 @@ export function readyCells(cols: PassCol[]): { day: number; row: Row }[] {
   return out
 }
 
+/** The cell the player asked for is already theirs; for «everything», nothing is left to claim. */
+export function claimedIn(status: DailyView | null, target: ClaimTarget): boolean {
+  if (!status) return false
+  if (!seasonal(status)) return status.claimedToday
+  const cols = passCols(status, !!status.plus)
+  if (target === 'all') return !readyCells(cols).length
+  const col = cols[target.day - 1]
+  return (target.row === 'free' ? col?.freeState : col?.plusState) === 'claimed'
+}
+
+/**
+ * The service may hand out a status kept from before the claim: a cell already claimed on screen is offered again,
+ * and the next press gets «already claimed» (24.12.2026: 630 computers in two days).
+ */
+export function behindClaim(shown: DailyView | null, got: DailyView): boolean {
+  if (!shown || seasonal(shown) !== seasonal(got)) return false
+  if (!seasonal(shown)) return shown.cycleDay === got.cycleDay && shown.claimedToday && !got.claimedToday
+  if (seasonOf(shown).id !== seasonOf(got).id) return false
+  const before = passCols(shown, !!shown.plus)
+  return readyCells(passCols(got, !!got.plus)).some((c) => {
+    const col = before[c.day - 1]
+    return (c.row === 'free' ? col?.freeState : col?.plusState) === 'claimed'
+  })
+}
+
 /** Награды, которые принесёт «Забрать» по цели (для вида сундука и «С PLUS было бы»). */
 export function targetRewards(cols: PassCol[], target: ClaimTarget | null, legacy: boolean) {
   const cells =

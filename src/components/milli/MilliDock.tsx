@@ -256,14 +256,14 @@ function Composer() {
   return (
     <>
       <form
-        className="mlc"
+        className="ml-ask"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
         {preset && !hasMessages ? (
-          <span className="mlc-preset">
+          <span className="ml-ask-preset">
             {preset.mcVersion ? <span className="mpk-plate">{preset.mcVersion}</span> : null}
             {preset.loader ? <span className="mpk-plate">{LOADER_LABEL[preset.loader]}</span> : null}
             <button type="button" className="mpk-x" aria-label={t('Убрать версию')} onClick={() => useMilli.setState({ preset: null })}>
@@ -271,8 +271,8 @@ function Composer() {
             </button>
           </span>
         ) : null}
-        <span className="mlc-row">
-          <label className="input mlc-input">
+        <span className="ml-ask-row">
+          <label className="input ml-ask-input">
             <textarea
               ref={ref}
               rows={1}
@@ -292,11 +292,11 @@ function Composer() {
           <MilliSafe
             fallback={
               pending ? (
-                <button type="button" className="btn md danger mlc-send" aria-label={t('Остановить')} data-track="milli_cancel" onClick={cancelMilli}>
+                <button type="button" className="btn md danger ml-ask-send" aria-label={t('Остановить')} data-track="milli_cancel" onClick={cancelMilli}>
                   <PxIcon name="x" size={18} />
                 </button>
               ) : (
-                <button type="submit" className="btn md primary mlc-send" aria-label={t('Отправить')} data-track="milli_send" disabled={!text.trim() || out}>
+                <button type="submit" className="btn md primary ml-ask-send" aria-label={t('Отправить')} data-track="milli_send" disabled={!text.trim() || out}>
                   <PxIcon name="send" size={18} />
                 </button>
               )

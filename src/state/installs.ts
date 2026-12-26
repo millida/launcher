@@ -3,6 +3,7 @@ import { activeInstalls, cancelInstall, pauseInstall } from '../ipc/commands'
 import { listenInstallProgress } from '../ipc/events'
 import { hasTauri } from '../ipc/tauri'
 import { reportInstallFailure } from '../lib/crash'
+import { brokenFileFields } from '../lib/downloadFail'
 import { installTarget } from '../lib/errorReport'
 import { trackFailure } from '../lib/telemetry'
 import { buildTag } from '../lib/telemetryPrivacy'
@@ -44,6 +45,7 @@ export function trackInstallFailure(key: string, err: unknown) {
     job: t.kind.slice(0, 24),
     build: buildTag(t.profile, t.catalogPack),
     pack: t.catalogPack,
+    ...brokenFileFields(text),
   })
 }
 

@@ -29,6 +29,10 @@ fn common_dir() -> PathBuf {
     game_root().join("common")
 }
 
+pub(crate) fn common_servers_file() -> PathBuf {
+    common_dir().join(SERVERS)
+}
+
 /// The launcher's switch «Синхронизировать настройки между версиями», on until the player turns it off.
 const SYNC_PREF: &str = "m-sync-options";
 

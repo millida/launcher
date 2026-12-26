@@ -21,7 +21,12 @@ export function useRail(focus: unknown, step: number, focusSel?: string) {
   useLayoutEffect(() => {
     const el = ref.current
     const now = focusSel ? el?.querySelector<HTMLElement>(focusSel) : null
-    if (el && now) el.scrollLeft = now.offsetLeft + now.offsetWidth / 2 - el.clientWidth / 2
+    if (el && now) {
+      const to = now.offsetLeft + now.offsetWidth / 2 - el.clientWidth / 2
+      // Ряд встаёт на целую клетку: обрезанный край читается как ошибка (владелец 26.12.2026).
+      const starts = [...(now.parentElement?.children ?? [])].map((c) => (c as HTMLElement).offsetLeft - (now.parentElement!.firstElementChild as HTMLElement).offsetLeft)
+      el.scrollLeft = starts.reduce((a, b) => (Math.abs(b - to) < Math.abs(a - to) ? b : a), 0)
+    }
     sync()
   }, [focus])
 

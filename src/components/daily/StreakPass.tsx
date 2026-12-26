@@ -113,7 +113,7 @@ function StepCard({
   const inner = (
     <>
       <span className="sp-art-box">
-        <Art list={list} size={row === 'plus' ? 62 : 56} />
+        <Art list={list} size={row === 'plus' ? (list.length > 1 ? 66 : 84) : 56} />
         {shut ? (
           <span className="sp-lock" aria-hidden="true">
             <Icon id="i-lock" />

@@ -290,6 +290,9 @@ function ModArt({ src, icon, sm }: { src?: string; icon: string; sm?: boolean })
 
 /** Главная кнопка вкладки «Контент»: что именно добавляем (владелец 07.10.2026: «Скачать» непонятно). */
 const addLabel = (): Record<string, string> => ({ mod: t('Добавить моды'), resourcepack: t('Добавить ресурс-паки'), shader: t('Добавить шейдеры'), datapack: t('Добавить дата-паки') })
+
+const ON_WINDOWS = typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent)
+
 export function InstancePage() {
   const t = useT()
   const modal = useUi((s) => s.modals.bsModal)
@@ -2852,17 +2855,20 @@ export function InstancePage() {
                   onChange={(v) => pickGpu(v as GpuPref)}
                 />
               </div>
-              <div className="set-row">
-                <span className="lab">{t('Быстрый старт Java')}</span>
-                <span
-                  className={'tgl' + (cds ? ' on' : '')}
-                  data-cds={cds ? 'on' : 'off'}
-                  role="switch"
-                  aria-checked={cds}
-                  aria-label={t('Быстрый старт Java')}
-                  onClick={pickCds}
-                ></span>
-              </div>
+              {/* На Windows с архивом классов игра молчала минутами и не открывалась: ядро его там не включает (cds.rs). */}
+              {ON_WINDOWS ? null : (
+                <div className="set-row">
+                  <span className="lab">{t('Быстрый старт Java')}</span>
+                  <span
+                    className={'tgl' + (cds ? ' on' : '')}
+                    data-cds={cds ? 'on' : 'off'}
+                    role="switch"
+                    aria-checked={cds}
+                    aria-label={t('Быстрый старт Java')}
+                    onClick={pickCds}
+                  ></span>
+                </div>
+              )}
               {gpuOk && gpu === 'integrated' && hasDiscrete ? (
                 <p className="faint-note">
                   {t('Сборка запускается на встроенной видеокарте, поэтому FPS ниже. Лаунчер мог выбрать её сам, когда игра вылетела при открытии окна.')}{' '}

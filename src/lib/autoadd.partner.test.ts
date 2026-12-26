@@ -23,6 +23,7 @@ mock.module('../ipc/commands', () => ({
   pinServerDat: async (...args: unknown[]) => void calls.push({ cmd: 'pin', args }),
   unpinServerDat: async (...args: unknown[]) => void calls.push({ cmd: 'unpin', args }),
   unpinPaidServerDat: async (...args: unknown[]) => void calls.push({ cmd: 'unpinPaid', args }),
+  forgetAutoServers: async () => [],
 }))
 let apiFails = false
 mock.module('./api', () => ({

@@ -1189,12 +1189,21 @@ export const readLog = (profile: string, name: string) => invoke<string>('read_l
 export const removeServer = (profile: string, ip: string) =>
   invoke<ServerEntry[]>('remove_server', { profile, ip })
 
+/** `true` — the player had this address in the list before the launcher: the entry is theirs. */
 export const pinServerDat = (profile: string, name: string, ip: string, autoAdd = false, replaces: ServerEntry[] = []) =>
-  invoke<void>('pin_server_dat', { profile, name, ip, autoAdd, replaces })
+  invoke<boolean>('pin_server_dat', { profile, name, ip, autoAdd, replaces })
 export const unpinServerDat = (profile: string, expired: ServerEntry[]) =>
   invoke<void>('unpin_server_dat', { profile, expired })
 export const unpinPaidServerDat = (profile: string, paid: ServerEntry[]) =>
   invoke<void>('unpin_paid_server_dat', { profile, paid })
+/** Which servers left which build; an empty profile is the list the builds share. */
+export interface ForgottenServer {
+  profile: string
+  ip: string
+}
+/** `written` — entries on record as the launcher's own; the core touches no untagged entry that is not among them. */
+export const forgetAutoServers = (written: ServerEntry[], listed: ServerEntry[]) =>
+  invoke<ForgottenServer[]>('forget_auto_servers', { written, listed })
 /** Набор визуалов для мода Millida: ядро кладёт `config/millida-preset.json` в папку сборки (lib/visualsPreset.ts). */
 export const writeVisualsPreset = (profile: string, preset: 'pvp189' | 'crystals' | 'anarchy') =>
   invoke<void>('write_visuals_preset', { profile, preset })

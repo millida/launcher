@@ -2086,6 +2086,21 @@ export function demoCrashInfo(kind: string): CrashInfo | null {
         ...fallback,
       ],
     }
+  if (kind === 'driver') {
+    const latest = ['iris-fabric-1.8.13+mc1.21.4.jar', 'distanthorizons-2.3.6-b.jar']
+    return {
+      ...common,
+      kind: 'gpu_driver',
+      driverAgain: true,
+      reason: 'Игра снова упала в драйвере видеокарты. Совет обновить его не помог, попробуй кнопки ниже.',
+      actions: [
+        { kind: 'switch-gpu', label: 'Другая видеокарта', arg: 'integrated', hint: 'Падение произошло внутри драйвера' },
+        { kind: 'use-opengl', label: 'Перейти на OpenGL', hint: 'Vulkan не справился с этой видеокартой' },
+        { kind: 'disable-added', label: `Выключить последние моды (${latest.length})`, arg: JSON.stringify(latest), hint: 'Падение произошло внутри драйвера', steps: latest },
+        ...fallback,
+      ],
+    }
+  }
   if (kind === 'culprit')
     return {
       ...common,

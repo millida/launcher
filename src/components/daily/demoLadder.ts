@@ -249,17 +249,3 @@ function keepArt(fresh: DailyStatus, prev: DailyStatus) {
   }
   fresh.track = fresh.track?.map((d) => ({ ...d, free: fix(d.free), plus: fix(d.plus) }))
 }
-
-// Стенд: с адресом `?nyfire=…` окно календаря открывается само, когда лобби готово.
-if (import.meta.env.DEV && ladderScenario()) {
-  let tries = 0
-  const timer = setInterval(() => {
-    tries += 1
-    void import('../../state/daily').then(async (m) => {
-      const st = m.useDaily.getState()
-      if (st.modal || tries > 60) return clearInterval(timer)
-      if (!st.status) await st.load()
-      m.useDaily.getState().setModal(true)
-    })
-  }, 2000)
-}

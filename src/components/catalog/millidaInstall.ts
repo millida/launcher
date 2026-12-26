@@ -5,6 +5,7 @@ import { catalogInstallTracker, resolveTargetBuild } from '../../lib/install'
 import { keyContent } from '../../lib/installKeys'
 import { LOADER_NAME, loaderId } from '../../lib/format'
 import { apiErrorText } from '../../lib/apiError'
+import { fileNotCame, offerAfterFailedDownload } from '../../lib/downloadFail'
 import { trackTimed } from '../../lib/telemetry'
 import { runInstall } from '../../state/installs'
 import { useMods } from '../../state/mods'
@@ -14,7 +15,7 @@ import { openExt } from '../../lib/api'
 import { authorPageUrl, isAuthorOnly } from './authorPage'
 import { showToast } from '../../state/ui'
 import { loadItem } from './site'
-import { paidVerdict, pickFile, verdictText } from './paid'
+import { paidVerdict, pickFile, previousFile, verdictText } from './paid'
 import { requireMillida, usePaid } from './paidStore'
 import { t } from '../../i18n'
 import { joinWithAuth, showLaunchError } from '../../lib/launch'
@@ -161,41 +162,55 @@ export async function installMillidaItem(o: { slug: string; title: string; kind:
     if (!ok) return false
   }
   const done = catalogInstallTracker(o.kind, o.slug)
-  const startedAt = performance.now()
-  return runInstall<ContentInstall>({
-    key: millidaKey(prof, o.kind, o.slug),
-    title: o.title,
-    running: t('Скачивание…'),
-    run: () => installCatalogFile(prof, o.kind, o.slug, pick.file.id, o.title, pick.file.sha1),
-    onDone: (r) => {
-      trackTimed('content_install', startedAt, { name: o.title, kind: o.kind, mc: build?.version || '', loader: build?.loader || '', source: 'millida' })
-      done()
-      void useMods.getState().refreshInstalled()
-      if (o.kind === 'world') rememberWorld(prof, o.slug, r.file)
-      if (o.kind === 'world' && o.play) {
-        playWorld(prof, r.file)
-        return
-      }
-      showToast(
-        o.kind === 'world'
-          ? t('Карта «{map}» → «{pack}»: заходи в одиночную игру', { map: r.file, pack: prof })
-          : t('{kind} → «{pack}»: {file}', { kind: RU[o.kind] || t('Файл'), pack: prof, file: r.file }),
-        'ok',
-        'install',
-      )
-    },
-    onError: (e) => {
-      if (isAuthorOnly(e)) {
-        void offerAuthorPage(prof, o.kind, o.title, authorPageUrl(item))
-        return
-      }
-      const v = paidVerdict(e)
-      if (v.kind === 'no-access') usePaid.setState((s) => ({ access: { ...s.access, [o.slug]: 'locked' } }))
-      if (v.kind === 'login') {
-        void requireMillida()
-        return
-      }
-      showToast(verdictText(v) || apiErrorText(e, t('Не удалось поставить')), 'error')
-    },
-  })
+  const start = (file: typeof pick.file): boolean => {
+    const startedAt = performance.now()
+    return runInstall<ContentInstall>({
+      key: millidaKey(prof, o.kind, o.slug),
+      title: o.title,
+      running: t('Скачивание…'),
+      run: () => installCatalogFile(prof, o.kind, o.slug, file.id, o.title, file.sha1),
+      onDone: (r) => {
+        trackTimed('content_install', startedAt, { name: o.title, kind: o.kind, mc: build?.version || '', loader: build?.loader || '', source: 'millida' })
+        done()
+        void useMods.getState().refreshInstalled()
+        if (o.kind === 'world') rememberWorld(prof, o.slug, r.file)
+        if (o.kind === 'world' && o.play) {
+          playWorld(prof, r.file)
+          return
+        }
+        showToast(
+          o.kind === 'world'
+            ? t('Карта «{map}» → «{pack}»: заходи в одиночную игру', { map: r.file, pack: prof })
+            : t('{kind} → «{pack}»: {file}', { kind: RU[o.kind] || t('Файл'), pack: prof, file: r.file }),
+          'ok',
+          'install',
+        )
+      },
+      onError: (e) => {
+        if (isAuthorOnly(e)) {
+          void offerAuthorPage(prof, o.kind, o.title, authorPageUrl(item))
+          return
+        }
+        const v = paidVerdict(e)
+        if (v.kind === 'no-access') usePaid.setState((s) => ({ access: { ...s.access, [o.slug]: 'locked' } }))
+        if (v.kind === 'login') {
+          void requireMillida()
+          return
+        }
+        if (fileNotCame(e)) {
+          const older = previousFile(files, file.id, build, o.kind)
+          void offerAfterFailedDownload(e, {
+            kind: o.kind,
+            title: o.title,
+            retry: () => start(file),
+            previous: older && { version: older.version, install: () => start(older) },
+            play: o.kind === 'world' ? null : prof,
+          })
+          return
+        }
+        showToast(verdictText(v) || apiErrorText(e, t('Не удалось поставить')), 'error')
+      },
+    })
+  }
+  return start(pick.file)
 }

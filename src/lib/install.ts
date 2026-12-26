@@ -15,6 +15,7 @@ import { keyContent } from './installKeys'
 import { LOADER_NAME } from './format'
 import { actionSource } from './uiTrack'
 import { errorCode } from './telemetryPrivacy'
+import { fileNotCame, offerAfterFailedDownload } from './downloadFail'
 import { t } from '../i18n'
 
 const ruKind = (): Record<string, string> => ({
@@ -211,7 +212,11 @@ export async function installContentFlow(src: Source, kind: string, title?: stri
           false,
         )
         // Событие error шлёт сам runInstall (trackFailure, where=content_install).
-        showToast('' + err, 'error')
+        if (!fileNotCame(err)) {
+          showToast('' + err, 'error')
+          return
+        }
+        void offerAfterFailedDownload(err, { kind, title: label, retry: () => start(allowMismatch), play: kind === 'world' ? null : prof })
       },
     })
   }

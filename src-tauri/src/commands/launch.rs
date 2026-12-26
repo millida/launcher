@@ -132,7 +132,7 @@ pub fn pin_server_dat(
     ip: String,
     auto_add: Option<bool>,
     replaces: Option<Vec<engine::ServerEntry>>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     engine::pin_server_dat(&profile, &name, &ip, auto_add.unwrap_or(false), &replaces.unwrap_or_default())
 }
 
@@ -144,6 +144,15 @@ pub fn unpin_server_dat(profile: String, expired: Vec<engine::ServerEntry>) -> R
 #[tauri::command(async)]
 pub fn unpin_paid_server_dat(profile: String, paid: Vec<engine::ServerEntry>) -> Result<(), String> {
     engine::unpin_paid_server_dat(&profile, &paid)
+}
+
+/// «Добавлять серверы в список игры» is off: the servers the launcher added leave every build.
+#[tauri::command(async)]
+pub fn forget_auto_servers(
+    written: Vec<engine::ServerEntry>,
+    listed: Vec<engine::ServerEntry>,
+) -> Result<Vec<engine::ForgottenServer>, String> {
+    engine::forget_auto_servers(&written, &listed)
 }
 
 /// The visuals set the player picked for this build: the Millida mod applies it on the next start.

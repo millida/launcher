@@ -52,6 +52,7 @@ import { showReward, type RewardEntry } from '../reward/RewardReveal'
 import { showLogin } from '../../lib/session'
 import { Ruby } from '../Ruby'
 import { Guard } from '../Guard'
+import { cheapest, shelfOffers } from '../../lib/shelfPrice'
 import { MonthOfferBlock, PackArt, PackCount, Packs } from './Packs'
 import { SECOND_ART } from './packMath'
 import { claimWeeklyStep, loadWeeklyAny, type WeeklyPath } from './weekly'
@@ -85,7 +86,7 @@ import { wearNow } from '../../state/wearIntent'
 import { questsToShow } from './packQuests'
 import { SocialTasks } from './SocialTasks'
 import { claimFailure, type TaskFailure, type TaskKind } from './taskRules'
-import { SetsSection, type SetActs } from './SetsV2'
+import { OffBadge, SetsSection, type SetActs } from './SetsV2'
 import { wornOf } from './setFit'
 import { ShopStage } from './ShopStage'
 import { CaseArt, CaseOpening, CasesSection, caseHex, casePriceOf, type CaseMode, type CaseRun } from './Cases'
@@ -123,7 +124,8 @@ function keepSame<T>(was: T, next: T): T {
   return JSON.stringify(was) === JSON.stringify(next) ? was : next
 }
 
-import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, payablePrice, type Workshop } from '../../lib/rubies'
+import { craftItem, FRAGMENTS_CHANGED, loadWorkshop, movedItemPrice, payablePrice, type Workshop } from '../../lib/rubies'
+import { quoteCut } from '../../lib/shopSale'
 import { SHARDS_CHANGED } from '../feedbackStatus'
 import { accountCurrency, affords, openTopup, plusPrice, refreshMoney, rubPerUsd, rubyPackPrice, rubyQuote, shortfallFor, useMoney } from '../../lib/useMoney'
 import { itemPayKopecks, packFor, payAmount, payItem, payPack, startPay, watchPay } from '../../lib/nyPay'
@@ -452,15 +454,17 @@ export function useShop(on: boolean) {
     const others = ways.filter((w) => w.id !== shown.item.code).map((w) => w.id)
     const ask = source === 'wardrobe' ? [shown.item.code, ...others] : others
     const answer = ask.length ? await quoteWardrobeWhy(ask).catch(() => null) : { prices: new Map<string, number | null>(), why: new Map<string, QuoteWhy>() }
-    const quoted = answer?.prices ?? null
+    const shelves = shelfOffers(day)
+    const offers = answer ? new Map([...answer.prices].map(([code, price]) => [code, cheapest(shelves, code, price)] as const)) : null
     let card = shown
+    let from = source
     if (source === 'wardrobe') {
-      if (!quoted) {
+      if (!offers) {
         showToast(t('Не удалось узнать цену, попробуй ещё раз'), 'error')
         return
       }
-      const price = quoted.get(shown.item.code)
-      if (price == null) {
+      const best = offers.get(shown.item.code)
+      if (!best) {
         const reason = answer?.why.get(shown.item.code)
         showToast(
           reason === 'owned' ? t('Уже есть у тебя') : reason === 'calendar' ? t('Только в календаре') : reason === 'off' ? t('Снята с продажи') : t('Эта вещь уже твоя или снята с продажи'),
@@ -469,7 +473,8 @@ export function useShop(on: boolean) {
         void reloadShop()
         return
       }
-      card = { ...shown, price }
+      card = { ...shown, price: best.price }
+      from = best.source
     }
     if (!payablePrice(card.price)) {
       showToast(t('Цена этой вещи ещё не пришла — обновляю магазин'), 'error')
@@ -479,7 +484,10 @@ export function useShop(on: boolean) {
     const result = purchaseFlow('item', card.item.code, card.price, 'rubies')
     // Не хватает рубинов — «Купить · 149 ₽»: одна оплата, служба докупает пакет и сразу покупает вещь (06.12.2026).
     // Пакет на кнопке — тот же, что возьмёт служба; не рубли или старая служба — прежнее окно пакетов.
+    // Скидка магазина: прежнюю цену знает каталог. Число покупки сюда не входит, его называет служба.
+    const list = (await loadCosmeticCatalog().catch(() => null))?.items ?? []
     const view = (item: ItemRef, price: number, from: ShopSource) => {
+      const cut = quoteCut(list.find((x) => x.id === item.code), price)
       const pack = price > balanceRef.current && accountCurrency() === 'RUB' ? packFor(day?.packs ?? [], price - balanceRef.current) : null
       // На кнопке — та же сумма, что в QR: недостающее до пакета, не меньше минимального пополнения.
       const packQuote = pack ? rubyQuote(pack.code) : null
@@ -490,10 +498,10 @@ export function useShop(on: boolean) {
       art: (
         <>
           <ItemStage item={item} />
-          <PriceRiseTag rise={item.priceRise} corner />
+          {cut ? <span className="sv-corner"><OffBadge pct={cut.pct} /></span> : <PriceRiseTag rise={item.priceRise} corner />}
         </>
       ),
-      confirm: pack && packSum ? t('Купить · {sum}', { sum: packSum }) : <BuyLabel price={price} />,
+      confirm: pack && packSum ? t('Купить · {sum}', { sum: packSum }) : <BuyLabel price={price} was={cut?.was} />,
       gift: () => doGift(item, from),
       run: async () => {
         if (price > balanceRef.current) {
@@ -547,6 +555,8 @@ export function useShop(on: boolean) {
         } catch (e) {
           result(false, 'error', e)
           showToast(apiErrorText(e, err()), 'error')
+          // Скидка кончилась при открытом окне: ничего не списано, витрина приезжает с новыми ценами.
+          if (movedItemPrice(e)) void reloadShop()
           throw e
         } finally {
           setBusy('')
@@ -560,16 +570,16 @@ export function useShop(on: boolean) {
     const { tones, toneAt } = itemTones(
       ways,
       card.item.code,
-      (w) => quoted?.get(w.id),
+      (w) => offers?.get(w.id)?.price ?? null,
       (w, price) => {
-        if (price === null) return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(card.item, card.price, source) }
+        if (price === null) return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(card.item, card.price, from) }
         const item = { ...card.item, code: w.id, name: w.name, rarity: (w.rarity as ItemRef['rarity'] | undefined) ?? card.item.rarity, preview: w.preview ?? card.item.preview }
-        return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(item, price, 'wardrobe') }
+        return { color: w.variants?.[0]?.color ?? null, title: w.name, view: () => view(item, price, offers?.get(w.id)?.source ?? 'wardrobe') }
       },
     )
     openSheet({
       kind: 'item',
-      ...view(card.item, card.price, source),
+      ...view(card.item, card.price, from),
       onCancel: () => result(false, 'cancel'),
       tones,
       toneAt,

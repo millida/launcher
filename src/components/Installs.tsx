@@ -6,6 +6,7 @@ import { useUi } from '../state/ui'
 import { tx, useT } from '../i18n'
 import { initDownloadSpeed, speedText, useDownloadSpeed } from '../lib/downloadSpeed'
 import { etaText } from '../lib/eta'
+import { fileNotCame } from '../lib/downloadFail'
 
 export function Installs({ inLobby = false }: { inLobby?: boolean }) {
   const t = useT()
@@ -23,7 +24,7 @@ export function Installs({ inLobby = false }: { inLobby?: boolean }) {
           <div className="inst-body">
             <div className="inst-name">{task.title || t('Установка')}</div>
             <div className="inst-msg">
-              {task.state === 'error' ? tx(task.msg) : task.state === 'done' ? t('Готово') : runningMsg(task, tx(task.msg) || t('Готовим…'))}
+              {task.state === 'error' ? (fileNotCame(task.msg) ? t('Загрузка оборвалась') : tx(task.msg)) : task.state === 'done' ? t('Готово') : runningMsg(task, tx(task.msg) || t('Готовим…'))}
               {task.state === 'run' && !task.paused && speed ? <span className="inst-speed"> · {speed}</span> : null}
               {task.state === 'run' && !task.paused && task.eta ? <span className="inst-eta"> · {etaText(task.eta)}</span> : null}
             </div>

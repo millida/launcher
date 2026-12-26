@@ -107,6 +107,7 @@ import {
 import { StudioAtmosphere, STUDIO_CLEAR_COLOR } from "./studio-atmosphere";
 import { StudioPostFx } from "./studio-postfx";
 import { currentDeviceTier, currentSceneFpsCap, maxCanvasPixelRatio, noteWebviewGpu } from "../../../lib/deviceTier";
+import { trackSharedParts } from "./shared-parts";
 import {
   DEFAULT_SKIN_DEBUG_OPTIONS,
   SkinModelType,
@@ -333,6 +334,8 @@ export class SkinViewEngine {
   private _resizeObserver: ResizeObserver | null = null;
   private _zoom: number;
   private _fov: number;
+  /** Общие части three больше не держат контекст этой сцены. */
+  private _releaseShared: () => void = () => {};
   private _disposed = false;
   private readonly _uvInsetTexels: number;
   private readonly _outerUvInsetTexels: number;
@@ -413,6 +416,7 @@ export class SkinViewEngine {
       premultipliedAlpha: options.premultipliedAlpha === true,
       powerPreference: "high-performance",
     });
+    this._releaseShared = trackSharedParts(this.renderer);
     // Имя видеокарты нужно до выбора плотности и частоты кадров: по нему
     // встроенная графика получает облегчённую сцену с первого же кадра.
     this._readGpuInfo();
@@ -1586,7 +1590,6 @@ export class SkinViewEngine {
     if (this._disposed) return;
     this._disposed = true;
     this.stop();
-    this._releaseSharedLut();
     this._nudgeUnbind?.();
     this._nudgeUnbind = null;
     this._disposeDebugOverlays();
@@ -1607,33 +1610,7 @@ export class SkinViewEngine {
     this.capeTexture?.dispose();
     this._envMap?.dispose();
     this.renderer.dispose();
-  }
-
-  /**
-   * three r182 держит одну DFG-таблицу (DataTexture 'DFG_LUT') на весь модуль
-   * для всех PBR-материалов. Каждый WebGLRenderer вешает на неё слушатель
-   * 'dispose' со своим контекстом WebGL, а renderer.dispose() его не снимает:
-   * таблица в памяти модуля навсегда держит контекст, холст и оторванный экран
-   * вокруг (аудит 24.09.2026, UI-6). dispose() таблицы вызывает все эти
-   * слушатели и снимает их; живые сцены при следующем кадре просто загрузят её
-   * заново (16×16 пикселей). Искать нужно до того, как материалы освобождены.
-   */
-  private _releaseSharedLut(): void {
-    const luts = new Set<Texture>();
-    try {
-      this.scene.traverse((node) => {
-        const material = (node as Mesh).material as Material | Material[] | undefined;
-        if (!material) return;
-        for (const m of Array.isArray(material) ? material : [material]) {
-          const props = this.renderer.properties.get(m) as { uniforms?: Record<string, { value?: unknown }> };
-          const lut = props?.uniforms?.dfgLUT?.value as Texture | undefined;
-          if (lut && typeof lut.dispose === "function") luts.add(lut);
-        }
-      });
-    } catch {
-      // Не нашли — утечка останется, но сцену всё равно освобождаем.
-    }
-    for (const lut of luts) lut.dispose();
+    this._releaseShared();
   }
 
   /**

@@ -28,6 +28,9 @@ pub(crate) const ADDED_OFFER_MAX: usize = 40;
 struct GoodRun {
     at: u64,
     mods: Vec<String>,
+    /// Mods the last change brought: they stay known after the build has run well with them.
+    #[serde(default)]
+    last_added: Vec<String>,
     /// Crashes in a row since then.
     #[serde(default)]
     crashes: u32,
@@ -141,7 +144,7 @@ fn build_of(profile: &str) -> Option<Profile> {
     load_profiles().into_iter().find(|p| p.name == profile)
 }
 
-fn now_secs() -> u64 {
+pub(super) fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -166,7 +169,8 @@ pub(crate) fn record_good_run(profile: &str, mods: &[String]) {
             Err(e) => eprintln!("[good-run] {}: {}", profile, e),
         }
     }
-    write_good_run(profile, &GoodRun { at: now_secs(), mods: mods.to_vec(), crashes: 0, kept, ran_on: before.ran_on });
+    let last_added = last_batch(before.at > 0, &before.mods, mods, before.last_added);
+    write_good_run(profile, &GoodRun { at: now_secs(), mods: mods.to_vec(), last_added, crashes: 0, kept, ran_on: before.ran_on });
 }
 
 /// Another crash after `ran` seconds; returns how many there were in a row.
@@ -271,6 +275,22 @@ pub(crate) fn mods_added_since_good_run(profile: &str) -> Option<Vec<String>> {
     (!added.is_empty() && added.len() <= ADDED_OFFER_MAX).then_some(added)
 }
 
+/// The first good launch of a build says nothing about which mods came last.
+fn last_batch(ran_before: bool, then: &[String], now: &[String], known: Vec<String>) -> Vec<String> {
+    let fresh = if ran_before { added_since(then, now) } else { vec![] };
+    if fresh.is_empty() { known } else { fresh }
+}
+
+/// The mods added last: since the good launch, or, when the build has run well with everything it has,
+/// the last ones added before it.
+pub(crate) fn latest_mods(profile: &str) -> Option<Vec<String>> {
+    mods_added_since_good_run(profile).or_else(|| {
+        let enabled = enabled_mod_files(profile);
+        let last: Vec<String> = read_good_run(profile)?.last_added.into_iter().filter(|f| enabled.contains(f)).collect();
+        (!last.is_empty() && last.len() <= ADDED_OFFER_MAX).then_some(last)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +313,17 @@ mod tests {
         for (before, now, want, why) in cases {
             assert_eq!(added_since(&v(before), &v(now)), v(want), "{why}");
         }
+    }
+
+    #[test]
+    fn the_last_batch_outlives_the_good_launches_after_it() {
+        let batch = last_batch(false, &[], &v(&["a.jar", "b.jar"]), vec![]);
+        assert!(batch.is_empty(), "a new build: every mod is new, none is the last");
+        let batch = last_batch(true, &v(&["a.jar", "b.jar"]), &v(&["a.jar", "b.jar", "c.jar"]), batch);
+        assert_eq!(batch, v(&["c.jar"]));
+        let batch = last_batch(true, &v(&["a.jar", "b.jar", "c.jar"]), &v(&["a.jar", "b.jar", "c.jar"]), batch);
+        assert_eq!(batch, v(&["c.jar"]), "the build ran well again with the same mods");
+        assert_eq!(last_batch(true, &v(&["a.jar", "c.jar"]), &v(&["a.jar", "c.jar", "d.jar"]), batch), v(&["d.jar"]));
     }
 
     #[test]

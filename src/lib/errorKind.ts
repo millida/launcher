@@ -13,6 +13,7 @@ export type ErrorKind =
   | 'loader_not_found'
   | 'version_not_found'
   | 'jvm_early_exit'
+  | 'broken_file'
   | 'network_dns'
   | 'network_timeout'
   | 'network_reset'
@@ -39,6 +40,8 @@ const RULES: Array<[ErrorKind, RegExp]> = [
   ['loader_not_found', /(?:neo)?forge[^\n]{0,40}не найден|(?:fabric|quilt|neoforge|forge)[^\n]{0,40}(?:не найден|not found)|версия (?:neo)?forge|такого билда нет|инсталлер отработал, но профиль|loader[^\n]{0,20}not found/i],
   ['version_not_found', /версия [^\n]{1,160} не найдена|version [^\n]{1,80} not found/i],
   ['jvm_early_exit', /игра не запустилась \(код|unrecognized option|could not create the java virtual machine|error opening zip file|must be enabled via -XX|FindException|could not find or load main class|boot layer|0xC0000005|exit code -?\d+/i],
+  // One and the same byte on every try: the file is damaged where it is stored, not the player's line.
+  ['broken_file', /файл обрывается на одном месте/i],
   ['network_dns', /os error (?:11001|11004|-2|8)\b|хост неизвестен|dns error|failed to lookup address|no such host|name or service not known|nodename nor servname|getaddrinfo|не удается разрешить/i],
   ['network_timeout', /timed? ?out|время ожидания|os error (?:10060|60|110)\b|deadline has elapsed|не ответил вовремя/i],
   ['network_reset', /connection reset|os error (?:10054|10053|10061|54|104|111)\b|разорвал|connection (?:refused|closed|aborted)|broken pipe|unexpected eof|обрыв загрузки|error decoding response body|ответ оборвался|\bssl\b|\btls\b|certificate|сертификат/i],

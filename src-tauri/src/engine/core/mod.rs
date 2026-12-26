@@ -56,6 +56,8 @@ pub use jobs::*;
 pub(crate) use proc::*;
 pub use selfupdate::*;
 pub(crate) use selfupdate::beta_channel;
+#[cfg(any(target_os = "windows", test))]
+pub(crate) use selfupdate::is_newer;
 pub(crate) use rollout::{computer_seed, place, share_of};
 pub use selfdelta::{clean_leftovers, relaunch_after_exit, wait_for_parent};
 #[cfg(windows)]

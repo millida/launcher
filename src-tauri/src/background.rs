@@ -410,12 +410,35 @@ pub fn first_window_ready(app: &AppHandle) {
     send_perf(app, vec![serde_json::json!({ "data": { "what": "window_early_show" }, "ok": true })]);
 }
 
+/// The first window may run on a rescue profile (webview_health.rs); the next one takes the same folder and switches.
+/// What a profile that was left has to give comes in before the page reads its storage (window_carry.rs).
+#[cfg(target_os = "windows")]
+fn same_profile(builder: MainBuilder<'_>) -> MainBuilder<'_> {
+    let builder = match crate::webview_health::carried_values() {
+        Some(script) => builder.initialization_script(script),
+        None => builder,
+    };
+    let Some((folder, args)) = crate::webview_health::kept_profile() else { return builder };
+    let builder = builder.data_directory(folder);
+    match args {
+        Some(args) => builder.additional_browser_args(&args),
+        None => builder,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn same_profile(builder: MainBuilder<'_>) -> MainBuilder<'_> {
+    builder
+}
+
+type MainBuilder<'a> = tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>;
+
 fn build_main(app: &AppHandle) -> bool {
     if crate::exiting() {
         return false;
     }
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == MAIN).cloned() else { return false };
-    let window = match tauri::WebviewWindowBuilder::from_config(app, &config).and_then(|b| b.build()) {
+    let window = match tauri::WebviewWindowBuilder::from_config(app, &config).map(same_profile).and_then(|b| b.build()) {
         Ok(w) => w,
         Err(e) => {
             eprintln!("[background] main window was not rebuilt: {e}");
