@@ -97,3 +97,6 @@
 .mdl-chk-gap { width: 18px; flex: none; }
 .mdl-count { flex: none; align-self: center; font: 700 12px/1 var(--m-font); color: var(--m-fg-subtle); white-space: nowrap; }
 .mdl-bar .mdl-all { flex: none; white-space: nowrap; }
+
+.mdl-src-btn:focus-visible { background: var(--m-surface-2); color: var(--m-fg); outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.mdl-row:focus-visible { background: var(--m-surface-2); outline: 2px solid var(--m-accent); outline-offset: -2px; }

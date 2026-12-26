@@ -8,6 +8,7 @@ import { loaderName, type ServerMod } from '../lib/serverModsPlan'
 import { blockArt } from './playhub/data'
 import { useT } from '../i18n'
 import '../styles/pixel/server-mods.css'
+import { surfaceClick } from '../lib/a11yActions'
 
 const SOURCE: Record<ServerMod['source'], string> = { modrinth: 'Modrinth', curseforge: 'CurseForge', custom: '' }
 
@@ -32,8 +33,9 @@ function ModRow({ m, on, onToggle }: { m: ServerMod; on?: boolean; onToggle?: ()
         : m.scan === 'unchecked'
           ? { cls: '', text: t('Не проверен') }
           : null
+  const clickProps = onToggle ? surfaceClick(onToggle) : {}
   return (
-    <div className={'smd-row' + (m.source === 'custom' ? ' own' : '') + (onToggle ? ' pick' : '') + (onToggle && !on ? ' off' : '')} onClick={onToggle}>
+    <div className={'smd-row' + (m.source === 'custom' ? ' own' : '') + (onToggle ? ' pick' : '') + (onToggle && !on ? ' off' : '')} {...clickProps}>
       {onToggle ? <Check on={!!on} onToggle={onToggle} label={m.name} /> : null}
       <span className="smd-art">{m.iconUrl ? <img src={mirrorAsset(m.iconUrl)} alt="" loading="lazy" draggable={false} /> : <Icon id="i-chest" />}</span>
       <span className="smd-txt">
@@ -143,7 +145,7 @@ export function ServerModsModal() {
                     <ModRow key={m.sha512} m={m} on={custom.has(m.sha512)} onToggle={() => flip(custom, m.sha512, setCustom)} />
                   ))}
                   {custom.size ? (
-                    <div className={'smd-trust' + (trust ? ' on' : ' need')} onClick={() => setTrust(!trust)}>
+                    <div className={'smd-trust' + (trust ? ' on' : ' need')} {...surfaceClick(() => setTrust(!trust))}>
                       <Check on={trust} onToggle={() => setTrust(!trust)} label={t('Ставлю на свой риск')} />
                       <span>{t('Ставлю на свой риск: Millida не проверяла эти файлы и за них не отвечает')}</span>
                     </div>

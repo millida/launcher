@@ -163,7 +163,7 @@
   border-radius: 0;
   --px-n: 4px; clip-path: var(--px-4);
 }
-:root:root .ava.is-plus { outline: 0; box-shadow: inset 0 0 0 2px var(--m-accent); --px-ol: var(--m-accent); --px-ol-w: 2px; --px-ft: transparent; --px-fb: transparent; --px-fl: transparent; --px-fr: transparent; }
+:root:root .ava.is-plus { box-shadow: inset 0 0 0 2px var(--m-accent); --px-ol: var(--m-accent); --px-ol-w: 2px; --px-ft: transparent; --px-fb: transparent; --px-fl: transparent; --px-fr: transparent; }
 :root:root .acc-item.on,
 :root:root .acc-item.on:hover {
   box-shadow: inset 3px 0 0 var(--m-accent); --px-ol: transparent; --px-ft: transparent; --px-fb: transparent; --px-fl: var(--m-accent); --px-fl-w: 3px; --px-fr: transparent;
@@ -278,3 +278,9 @@
    если новый ещё не готов, — нажатие видно сразу, а быстрые переходы не мигают. */
 :root .content.nav-pending { cursor: progress; }
 :root .content.nav-pending > .screen { opacity: 0.55; transition: opacity 140ms linear 80ms; pointer-events: none; }
+
+.acc-item:focus-visible,
+.acc-add-btn:focus-visible,
+.hero-cta .btn.secondary:focus-visible,
+.acc-logout-btn:focus-visible,
+.launch-toast-x:focus-visible { outline: var(--m-focus); outline-offset: -2px; }

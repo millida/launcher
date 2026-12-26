@@ -64,6 +64,7 @@ function ApplyCode({ initial, onApplied }: { initial: string; onApplied: (next: 
         <div className="input sm inv-apply-input">
           <Icon id="i-key" />
           <input
+            aria-label={t('Код друга')}
             placeholder={t('Код друга')}
             value={code}
             maxLength={16}

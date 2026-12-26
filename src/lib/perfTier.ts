@@ -25,6 +25,14 @@ const HIGH = /rtx\s*(30[6-9]0|40[6-9]0|50\d0)|rx\s*(6[6-9]\d0|7\d{3}|9\d{3})|app
 const MID = /gtx\s*(10[5-8]0|16\d0)|rtx\s*(20\d0|30[0-5]0|40[0-5]0)|rx\s*(5[6-9]0|5[5-7]00|6[45]00|6600)|arc a[35]\d0|apple m\d\b/i
 const WEAK = /\bgt\s*\d{3,4}\b|gtx\s*(6|7|9)\d\d|\bmx\s*\d{3}|radeon (r[579]|hd)|rx\s*(4\d0|5[0-5]0)\b/i
 
+/**
+ * WebKit masks the real adapter with this name on macOS and WebKitGTK Linux,
+ * so it says nothing about the hardware and must not unlock a quality tier.
+ */
+export function isMaskedGpuName(gpu: string | undefined): boolean {
+  return /^apple gpu$/i.test((gpu || '').trim())
+}
+
 export function gpuClass(gpu: string | undefined): GpuClass {
   const g = (gpu || '').trim()
   if (!g) return 'unknown'

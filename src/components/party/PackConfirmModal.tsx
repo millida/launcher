@@ -6,6 +6,8 @@ import { packPreview, type PackPreview } from '../../ipc/commands'
 import type { PackConfirmAnswer, PackConfirmAsk } from '../../state/party'
 import { OwnJarsConsent, approvedOwnJars, needsOwnJarsConsent } from '../OwnJarsConsent'
 import { t, useT } from '../../i18n'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 const SOURCE: Record<string, string> = {
   modrinth: 'Modrinth',
@@ -47,8 +49,8 @@ export function PackConfirmModal({ ask, close: answer }: { ask: PackConfirmAsk; 
   const unknown = mods.filter((m) => m.source === 'unknown').length
 
   return (
-    <div className="room-modal-back" onClick={() => close(false)}>
-      <div className="room-modal party-modal" data-section="party-pack" onClick={(e) => e.stopPropagation()}>
+    <div className="room-modal-back" {...backdropClose(() => close(false))}>
+      <div className="room-modal party-modal" data-section="party-pack" {...stopClick()}>
         <div className="room-modal-head">
           <span className="room-ava">
             <Icon id="i-download" />

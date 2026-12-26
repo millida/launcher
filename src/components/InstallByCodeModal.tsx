@@ -90,6 +90,7 @@ export function InstallByCodeModal({ onClose, initialCode = '' }: Props) {
           <div className="input sm" style={{ flex: 1 }}>
             <input
               autoFocus
+              aria-label={t('Код')}
               placeholder="AB23-CD45"
               value={code}
               maxLength={64}

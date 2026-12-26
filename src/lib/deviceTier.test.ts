@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { currentDeviceTier, deviceTier, liteVerdict, weakVerdict, type HardwareHint, maxCanvasPixelRatio, fieldPixelRatio, FIELD_MAX_PIXELS, perfOverride, sceneFpsCap, tierWithGpu } from './deviceTier'
+import { currentDeviceTier, deviceTier, liteVerdict, usableWebviewGpu, weakVerdict, type HardwareHint, maxCanvasPixelRatio, fieldPixelRatio, FIELD_MAX_PIXELS, perfOverride, sceneFpsCap, tierWithGpu } from './deviceTier'
 
 // Вход → вердикт. Тир решает, резать ли плотность рендера: ошибка в одну
 // сторону мылит картинку на мощной машине, в другую — не спасает слабую.
 describe('deviceTier', () => {
-  const cases: { name: string; mem?: number; cores?: number; want: 'low' | 'mid' | 'high' }[] = [
+  const cases: { name: string; mem?: number; cores?: number; physicalCores?: number; want: 'low' | 'mid' | 'high' }[] = [
     { name: '4 ГБ ОЗУ = слабая, даже с 8 ядрами', mem: 4, cores: 8, want: 'low' },
     { name: '4 ядра = слабая, даже с 16 ГБ', mem: 16, cores: 4, want: 'low' },
+    { name: '4 физических ядра при 8 потоках — слабая: старый 4-ядерник не считаем мощным', mem: 16, cores: 8, physicalCores: 4, want: 'low' },
+    { name: '6 физических ядер при 12 потоках — средняя', mem: 16, cores: 12, physicalCores: 6, want: 'mid' },
+    { name: '8 физических ядер — мощная', mem: 16, cores: 8, physicalCores: 8, want: 'high' },
     { name: '2 ГБ и 2 ядра — слабая', mem: 2, cores: 2, want: 'low' },
     { name: '6 ГБ и 6 ядер — средняя', mem: 6, cores: 6, want: 'mid' },
     { name: '16 ГБ, но 6 ядер — средняя', mem: 16, cores: 6, want: 'mid' },
@@ -17,7 +20,7 @@ describe('deviceTier', () => {
   ]
   for (const c of cases) {
     it(c.name, () => {
-      expect(deviceTier({ deviceMemory: c.mem, hardwareConcurrency: c.cores })).toBe(c.want)
+      expect(deviceTier({ deviceMemory: c.mem, hardwareConcurrency: c.cores, physicalCores: c.physicalCores })).toBe(c.want)
     })
   }
 })
@@ -90,6 +93,13 @@ describe('tierWithGpu и sceneFpsCap', () => {
     expect(tierWithGpu('high', 'Google SwiftShader')).toBe('low')
   })
 
+  it('скрытая WebKit строка "Apple GPU" не считается именем видеокарты', () => {
+    expect(usableWebviewGpu('Apple GPU')).toBe('')
+    expect(usableWebviewGpu('  apple gpu  ')).toBe('')
+    expect(usableWebviewGpu(undefined)).toBe('')
+    expect(usableWebviewGpu('NVIDIA GeForce RTX 2060')).toBe('NVIDIA GeForce RTX 2060')
+  })
+
   it('сцене хватает 60 кадров, слабой машине и встроенной графике — 30', () => {
     expect(sceneFpsCap('high', rtx, null)).toBe(60)
     expect(sceneFpsCap('high', '', null)).toBe(60)
@@ -120,6 +130,11 @@ describe('liteVerdict', () => {
     { name: 'Windows 10 и 8 ГБ (≈7,8 по ядру) — лёгкий даже с RTX 3060', in: { ...base, hw: hw({ gpus: ['NVIDIA GeForce RTX 3060'], ramMb: 7_800, osVersion: '10 (19045)' }) }, want: true },
     { name: 'Windows 10 и 16 ГБ — полный', in: { ...base, hw: hw({ gpus: ['NVIDIA GeForce RTX 3060'], ramMb: 16_000, osVersion: '10 (19045)' }) }, want: false },
     { name: 'Windows 11 и 8 ГБ с RTX — полный', in: { ...base, hw: hw({ gpus: ['NVIDIA GeForce RTX 3060'], ramMb: 7_800 }) }, want: false },
+    // Linux/WebKitGTK: карта скрыта за «Apple GPU», композитинг идёт через CPU, 4 физических ядра уже тормозят
+    { name: 'Linux/WebKitGTK, 4 физ. ядра / 8 потоков, 16 ГБ — лёгкий', in: { ...base, hw: hw({ os: 'linux', osVersion: 'rolling', cores: 4, threads: 8, gpus: [] }) }, want: true },
+    { name: 'Linux/WebKitGTK, 4 физ. ядра даже с картой в списке — лёгкий', in: { ...base, hw: hw({ os: 'linux', osVersion: 'rolling', cores: 4, threads: 8, gpus: ['NVIDIA GeForce RTX 2060 SUPER'] }) }, want: true },
+    { name: 'Linux/WebKitGTK, 8 физ. ядер / 16 потоков — полный', in: { ...base, hw: hw({ os: 'linux', osVersion: 'rolling', cores: 8, threads: 16, gpus: [] }) }, want: false },
+    { name: 'Linux/WebKitGTK, старое ядро без числа ядер, 4 потока — лёгкий', in: { ...base, hw: hw({ os: 'linux', osVersion: 'rolling', cores: 0, threads: 4, gpus: [] }) }, want: true },
     // память и ядра
     { name: '4 ГБ по подсказке вебвью — лёгкий', in: { ...base, deviceMemory: 4, hardwareConcurrency: 8 }, want: true },
     { name: '4 ГБ по ядру (3,9 ГБ) — лёгкий', in: { ...base, hw: hw({ gpus: ['NVIDIA GeForce RTX 3060'], ramMb: 3_900 }) }, want: true },

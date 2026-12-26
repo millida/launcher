@@ -10,6 +10,7 @@ import { FragBar, RarityFx, RarityPlate } from './shop/rarityUi'
 import { rarityProps } from './shop/rarity'
 import { useT } from '../i18n'
 import { lazyHost } from '../lib/lateMount'
+import { surfaceClick } from '../lib/a11yActions'
 
 const RewardMilli = lazyHost(() => import('./ogonek/MilliSays').then((m) => ({ default: m.RewardMilli })), () => true)
 
@@ -142,7 +143,7 @@ export function Welcome() {
   const nick = (acc && isMillidaKind(acc.kind) && gameName) || acc?.nick || ''
 
   return (
-    <div className={'welcome is-' + phase} onClick={() => setPhase('out')} role="presentation">
+    <div className={'welcome is-' + phase} {...surfaceClick(() => setPhase('out'))} role="presentation">
       <canvas ref={canvas} className="welcome-cells" aria-hidden="true" />
       {/* Первый вход — миг награды: лучи за логотипом, взрыв пикселей, конфетти. */}
       {first && phase === 'in' ? (

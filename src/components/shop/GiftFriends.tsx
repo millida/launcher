@@ -9,6 +9,8 @@ import { useGiftPick } from './giftPick'
 import { setScreen } from '../../state/ui'
 import { useT } from '../../i18n'
 import '../../styles/pixel/shop2.css'
+import { backdropClose } from '../../lib/dismiss'
+import { stopClick } from '../../lib/a11yActions'
 
 export function GiftPickerHost() {
   const t = useT()
@@ -43,8 +45,8 @@ export function GiftPickerHost() {
   const none = friends.length === 0
 
   return createPortal(
-    <div className="modal-bg open vis pp-bg gfp-bg" onClick={close}>
-      <div className="modal pp gfp" role="dialog" aria-label={t('Кому подарить')} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-bg open vis pp-bg gfp-bg" {...backdropClose(close)}>
+      <div className="modal pp gfp" role="dialog" aria-label={t('Кому подарить')} {...stopClick()}>
         <ModalX onClick={close} />
         <div className="pp-head">
           <b className="pp-title">{t('Кому подарить')}</b>

@@ -1,4 +1,5 @@
 import { noteContextCreated } from './gpuLite'
+import { isMaskedGpuName } from './perfTier'
 import { t } from '../i18n'
 
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render|generic renderer/i
@@ -32,7 +33,9 @@ function unwrapAngle(raw: string): string {
 export function normalizeGpu(raw: string): string | undefined {
   if (!raw) return undefined
   if (SOFTWARE.test(raw)) return t('Программный рендер')
-  const name = stripNoise(unwrapAngle(raw.trim()))
+  const unwrapped = unwrapAngle(raw.trim())
+  if (isMaskedGpuName(unwrapped)) return undefined
+  const name = stripNoise(unwrapped)
   if (!name || name.length < 3 || VENDOR_ONLY.test(name)) return undefined
   return name.slice(0, 96)
 }

@@ -81,6 +81,11 @@
   outline: none;
 }
 
+.arc-class:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .arc-card[data-lit] {
   border-color: color-mix(in srgb, var(--c) 70%, transparent);
   box-shadow:
@@ -332,4 +337,9 @@
 
 @media (max-width: 900px) {
   .arc-cast-row { gap: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-cast,
+  .arc-cast * { transition: none !important; animation: none !important; }
 }

@@ -469,3 +469,15 @@
   max-width: 63.5rem;
   margin: 1rem auto 0;
 }
+
+
+.abp-btn:focus-visible {
+  filter: brightness(1.08);
+  outline: 2px solid #fff6ec;
+  outline-offset: -4px;
+}
+.abp-social-card:focus-visible {
+  border-color: #dad4c652;
+  outline: 2px solid #fff6ec;
+  outline-offset: 3px;
+}

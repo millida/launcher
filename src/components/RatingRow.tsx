@@ -6,6 +6,7 @@ import { openServerDetail } from '../state/serverDetail'
 import type { SnapshotServer } from '../lib/snapshot'
 import { useT } from '../i18n'
 import '../styles/pixel/rating-rows.css'
+import { activateOnKey } from '../lib/a11yActions'
 
 /** Честный онлайн, как на millida.net/rating: заявленное зачёркнуто, рядом оценка; проверенный — с галочкой. */
 export function HonestOnline({ sv }: { sv: SnapshotServer }) {
@@ -44,10 +45,13 @@ export function RatingRow({ sv, place, src = 'rating' }: { sv: SnapshotServer; p
       data-pos={place - 1}
       data-src={src}
       data-track="server_open"
+      role="button"
+      tabIndex={0}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button')) return
         openServerDetail(sv)
       }}
+      onKeyDown={activateOnKey(() => openServerDetail(sv))}
     >
       <span className={'rt-place' + (place <= 3 ? ' top' : '')}>{place}</span>
       <Logo sv={sv} />

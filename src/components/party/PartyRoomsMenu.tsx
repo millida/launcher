@@ -334,7 +334,7 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
                 </div>
                 <div className="input sm prm-search">
                   <Icon id="i-search" />
-                  <input placeholder={t('Сервер, сборка, версия')} value={q} onChange={(e) => setQ(e.target.value)} />
+                  <input aria-label={t('Сервер, сборка, версия')} placeholder={t('Сервер, сборка, версия')} value={q} onChange={(e) => setQ(e.target.value)} />
                 </div>
               </div>
               <div className="prm-grid">
@@ -361,7 +361,7 @@ export function PartyRoomsMenu({ start, close }: { start: 'join' | 'friends'; cl
                     </button>
                   ))}
                   <div className={'input sm prm-addr' + (srv === 'addr' ? ' on' : '')}>
-                    <input placeholder={t('Адрес сервера')} maxLength={80} value={addr} onFocus={() => setSrv('addr')} onChange={(e) => { setAddr(e.target.value); setSrv('addr') }} />
+                    <input aria-label={t('Адрес сервера')} placeholder={t('Адрес сервера')} maxLength={80} value={addr} onFocus={() => setSrv('addr')} onChange={(e) => { setAddr(e.target.value); setSrv('addr') }} />
                   </div>
                   <button
                     className="pty-chip hot"

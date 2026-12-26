@@ -120,6 +120,7 @@ export function TabAccess({ serverId }: { serverId: string }) {
         <div className="host-ask">
           <div className="input sm" style={{ flex: 1 }}>
             <input
+              aria-label={t('Почта аккаунта Millida')}
               placeholder={t('Почта аккаунта Millida')}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -184,6 +185,7 @@ export function TabAccess({ serverId }: { serverId: string }) {
         <div className="host-ask">
           <div className="input sm" style={{ flex: 1 }}>
             <input
+              aria-label={t('Название, например «бот Discord»')}
               placeholder={t('Название, например «бот Discord»')}
               value={keyName}
               onChange={(e) => setKeyName(e.target.value)}

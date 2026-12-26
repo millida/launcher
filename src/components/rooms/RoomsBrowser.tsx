@@ -384,7 +384,7 @@ export function RoomsBrowser({
         </label>
       </div>
 
-      <div className="rooms-table" role="table" aria-label={t('Комнаты')}>
+      <div className="rooms-table" role="listbox" aria-label={t('Комнаты')}>
         <div className="rooms-tbody rt-list">
           {rooms === null ? (
             [0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="srv-row rooms-skel" aria-hidden="true" />)
@@ -395,7 +395,7 @@ export function RoomsBrowser({
               return (
                 <div
                   key={r.id}
-                  role="row"
+                  role="option"
                   tabIndex={0}
                   aria-selected={sel === r.id}
                   className={'vrow' + (sel === r.id ? ' sel' : '') + (full ? ' full' : '')}

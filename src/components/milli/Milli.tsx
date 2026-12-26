@@ -67,6 +67,7 @@ import {
   type MilliState,
   type MilliStep,
 } from './milliMascot'
+import { surfaceClick } from '../../lib/a11yActions'
 import {
   ART_ARROW,
   ART_BLUSH,
@@ -1303,7 +1304,7 @@ export const MilliCube = memo(function MilliCube({ mode = 'idle', size = 60, cla
       className={'milli milli-' + m + ' mm-s-' + state + (flipped ? ' mm-flipped' : '') + (className ? ' ' + className : '')}
       style={{ width: size, height: size, ...(onClick ? { cursor: 'pointer' } : null) }}
       aria-hidden="true"
-      onClick={onClick}
+      {...(onClick ? surfaceClick(onClick) : {})}
       onDoubleClick={
         live
           ? () => {

@@ -3,6 +3,7 @@ import { Icon } from '../Icon'
 import { fmt } from '../../lib/format'
 import { mirrorAsset } from '../../lib/api'
 import { useT } from '../../i18n'
+import { activateOnKey } from '../../lib/a11yActions'
 
 /*
  * Строка Millida Каталога. Одна на весь лаунчер: и клиентский каталог, и
@@ -47,15 +48,18 @@ export function CatalogRow({
   action?: CatalogAction
   /** Плашка статуса или второстепенная кнопка справа от главной. */
   aside?: ReactNode
-  onOpen?: (e: React.MouseEvent<HTMLDivElement>) => void
+  onOpen?: (e?: React.MouseEvent<HTMLDivElement>) => void
   attrs?: Record<string, string | undefined>
   buttonClass?: string
   buttonAttrs?: Record<string, string | number | undefined>
 }) {
   const t = useT()
   const word = downloadsLabel || t('скачиваний')
+  const rowProps = onOpen
+    ? { role: 'button' as const, tabIndex: 0, onClick: onOpen, onKeyDown: activateOnKey(() => onOpen()) }
+    : {}
   return (
-    <div className={'mod-row' + (onOpen ? ' cat2-open' : '')} onClick={onOpen} {...attrs}>
+    <div className={'mod-row' + (onOpen ? ' cat2-open' : '')} {...attrs} {...rowProps}>
       <span className="mod-icon">
         {icon ? (
           <img src={mirrorAsset(icon)} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />

@@ -177,7 +177,7 @@ export function PartyInviteList({ close }: { close: () => void }) {
         {friends.length > 6 ? (
           <div className="input sm pim-search">
             <Icon id="i-search" />
-            <input placeholder={t('Ник друга')} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input aria-label={t('Ник друга')} placeholder={t('Ник друга')} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
         ) : null}
 
@@ -241,7 +241,7 @@ export function PartyInviteList({ close }: { close: () => void }) {
 
         <div className="pim-foot">
           <div className="input sm pim-join">
-            <input placeholder={t('Код от друга')} maxLength={64} value={entry} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void join()} />
+            <input aria-label={t('Код от друга')} placeholder={t('Код от друга')} maxLength={64} value={entry} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void join()} />
           </div>
           <button className="btn sm secondary" disabled={busy === 'join' || !entry.trim()} onClick={() => void join()}>
             {t('Войти')}

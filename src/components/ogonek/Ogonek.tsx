@@ -5,6 +5,7 @@ import { reducedMotion } from '../milli/motion/reduced'
 import { PxIcon } from '../PxIcon'
 import '../../styles/pixel/ogonek.css'
 import { FRAME_MS, ogonekCell, ogonekFrames, type OgonekState } from './ogonekArt'
+import { surfaceClick } from '../../lib/a11yActions'
 
 export interface OgonekProps {
   state?: OgonekState
@@ -73,8 +74,9 @@ export const Ogonek = memo(function Ogonek({ state = 'stand', size = 68, classNa
       </svg>
     )
 
+  const clickProps = onClick ? surfaceClick(onClick) : {}
   return (
-    <span className={'ogk ogk-say-' + sayAt + (walking ? ' ogk-enter' : '') + (className ? ' ' + className : '')} style={style} data-state={pose} onClick={onClick}>
+    <span className={'ogk ogk-say-' + sayAt + (walking ? ' ogk-enter' : '') + (className ? ' ' + className : '')} style={style} data-state={pose} {...clickProps}>
       {body}
       {say && cell >= 1 && !walking ? <OgonekSay text={say} /> : null}
     </span>

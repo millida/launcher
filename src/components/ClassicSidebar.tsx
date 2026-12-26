@@ -19,6 +19,7 @@ import { usePlus } from '../state/plus'
 import { PL_STAGES, cancelPrelaunch } from '../lib/launch'
 import { preloadScreen } from '../screens/registry'
 import { t, tx, useT } from '../i18n'
+import { activateOnKey } from '../lib/a11yActions'
 
 /** hub: раздел «Во что играем» — false «Мои сборки» (сборки и рекомендации), true «Каталог». */
 const NAV: { id: ScreenId; icon: string; label: string; pill?: string; hub?: boolean }[] = [
@@ -231,7 +232,12 @@ export function ClassicSidebar({ onNav }: { onNav: (s: ScreenId) => void }) {
         title={t('Аккаунты')}
         data-tip={inGameNick || t('Гость')}
         ref={chipRef}
+        role="button"
+        tabIndex={0}
+        aria-label={t('Аккаунты')}
+        aria-expanded={menuOpen}
         onClick={() => setMenuOpen((v) => !v)}
+        onKeyDown={activateOnKey(() => setMenuOpen((v) => !v))}
       >
         <span className={'ava' + (plusActive ? ' is-plus' : '')}>
           <Head

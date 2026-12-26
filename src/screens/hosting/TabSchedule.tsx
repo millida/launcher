@@ -97,7 +97,7 @@ export function TabSchedule({ serverId }: { serverId: string }) {
           {list.map((s) => (
             <div className="host-sched" key={s.id}>
               <div className="host-sched-top">
-                <Toggle on={s.enabled} onChange={(v) => patch(s.id, { enabled: v })} />
+                <Toggle on={s.enabled} label={t('Расписание')} onChange={(v) => patch(s.id, { enabled: v })} />
                 <Select
                   value={s.kind}
                   options={KINDS().map(([v, l]) => ({ value: v, label: l }))}
@@ -107,6 +107,7 @@ export function TabSchedule({ serverId }: { serverId: string }) {
                 <div className="input sm" style={{ width: '92px' }}>
                   <input
                     defaultValue={hhmm(s.minute)}
+                    aria-label={t('Расписание')}
                     placeholder="05:00"
                     onBlur={(e) => {
                       const minute = parseTime(e.target.value, s.minute)
@@ -141,6 +142,7 @@ export function TabSchedule({ serverId }: { serverId: string }) {
                 <div className="input sm" style={{ marginTop: '8px' }}>
                   <span style={{ color: 'var(--m-fg-faint)', fontWeight: 700 }}>/</span>
                   <input
+                    aria-label={t('Команда')}
                     placeholder={t('say сервер перезагрузится через 5 минут')}
                     defaultValue={s.command || ''}
                     onBlur={(e) => patch(s.id, { command: e.target.value })}

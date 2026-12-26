@@ -140,6 +140,7 @@ export function Messages({ on }: { on: boolean }) {
           <div className="input sm msgs-q">
             <Icon id="i-search" />
             <input
+              aria-label={t('Поиск')}
               placeholder={t('Поиск')}
               value={q}
               spellCheck={false}

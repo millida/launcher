@@ -8,6 +8,8 @@ import { STILL_LOOK_EVENT, readLobbyStill, stageGeom, stillPlacement, type Lobby
 import { hostEl, keep, notify, subscribe } from './lobbyKeep'
 import { noted } from '../../lib/noted'
 import { loadMine3d } from '../../lib/mine3d'
+import { activateOnKey } from '../../lib/a11yActions'
+import { useT } from '../../i18n'
 
 /*
  * Персонаж лобби без заморозки на входе (26.10.2026). 3D-сцена тянет three.js и mine3d
@@ -30,6 +32,7 @@ import { loadMine3d } from '../../lib/mine3d'
 const HANDOFF_MS = 320
 
 export function LobbyFigure() {
+  const t = useT()
   const signedIn = useHasMillida()
   // Сессия поднимается после первого кадра: без подписки снимок искался бы у гостя.
   const activeId = useAccounts((s) => s.active)
@@ -154,7 +157,15 @@ export function LobbyFigure() {
     <>
       {/* Заглушка — снимок сцены. Уходит под проявившимся 3D: картинка та же, просвета нет. */}
       {!live && still ? (
-        <div ref={box} className={'lobby-char lobby-char-still shown' + (leaving ? ' leaving' : '')} onClick={goSkins}>
+        <div
+          ref={box}
+          className={'lobby-char lobby-char-still shown' + (leaving ? ' leaving' : '')}
+          role="button"
+          tabIndex={0}
+          aria-label={t('Мой скин')}
+          onClick={goSkins}
+          onKeyDown={activateOnKey(goSkins)}
+        >
           {stillOn ? (
             <img src={still!.url} alt="" draggable={false} style={{ left: place!.left, top: place!.top, width: place!.width, height: place!.height }} />
           ) : null}

@@ -42,6 +42,17 @@ export function TunePanel({ profile, manualGb }: Props) {
 
   if (!tuning) return null
   const overridden = manualGb > 0
+  const toggleAuto = () => {
+    if (!globalOn) return
+    const next = !on
+    setOn(next)
+    setAutoTune(profile, next)
+      .then(load)
+      .catch((err) => {
+        setOn(!next)
+        showToast(apiErrorText(err, t('Не сохранилось')), 'error')
+      })
+  }
   return (
     <div className="set-row" style={{ alignItems: 'flex-start' }}>
       <span className="lab">
@@ -60,18 +71,18 @@ export function TunePanel({ profile, manualGb }: Props) {
         <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span
             className={'tgl' + (on && globalOn ? ' on' : '')}
+            role="switch"
+            aria-checked={on && globalOn}
             aria-disabled={!globalOn}
+            aria-label={t('Авто-подбор памяти')}
+            tabIndex={0}
             style={globalOn ? undefined : { opacity: 0.5, pointerEvents: 'none' }}
-            onClick={() => {
-              if (!globalOn) return
-              const next = !on
-              setOn(next)
-              setAutoTune(profile, next)
-                .then(load)
-                .catch((err) => {
-                  setOn(!next)
-                  showToast(apiErrorText(err, t('Не сохранилось')), 'error')
-                })
+            onClick={toggleAuto}
+            onKeyDown={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault()
+                toggleAuto()
+              }
             }}
           ></span>
         </span>

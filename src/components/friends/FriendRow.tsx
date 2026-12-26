@@ -15,6 +15,7 @@ import { useFriendStreaks } from '../../state/friendStreaks'
 import { StreakFire } from './StreakFire'
 import { friendServer, statusText } from '../../lib/friendStatus'
 import { t, useT } from '../../i18n'
+import { stopClick } from '../../lib/a11yActions'
 
 export { friendServer, statusText } from '../../lib/friendStatus'
 
@@ -181,7 +182,7 @@ export function FriendRow({
               data-private
               data-section="friend_menu"
               style={{ position: 'fixed', right: at.right, top: at.top ?? 'auto', bottom: at.bottom ?? 'auto', width: MENU_W }}
-              onClick={(e) => e.stopPropagation()}
+              {...stopClick()}
             >
               {canJoin ? (
                 <button data-track="invite" onClick={pick(invite)}>

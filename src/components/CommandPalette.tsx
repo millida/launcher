@@ -125,6 +125,7 @@ export function CommandPalette() {
           aria-expanded="true"
           aria-controls="cmdkList"
           aria-activedescendant={shown[active] ? 'cmdk-' + active : undefined}
+          aria-label={t('Сборка, раздел, друг или настройка')}
           placeholder={t('Сборка, раздел, друг или настройка')}
           spellCheck={false}
           autoComplete="off"

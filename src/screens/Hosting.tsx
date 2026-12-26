@@ -39,6 +39,7 @@ import { hostingPlanPrice, useMoney } from '../lib/useMoney'
 import { RemoteScreen } from '../components/RemoteScreen'
 import { remoteUiEnabled } from '../lib/remoteUi'
 import { makeRemoteBridge } from '../lib/remoteUiBridge'
+import { stopClick } from '../lib/a11yActions'
 
 export interface HostServer {
   id: string
@@ -331,7 +332,7 @@ export function Hosting({ on }: { on: boolean }) {
                   <Icon id="i-users" /> {t('Позвать')}
                 </button>
                 {inviteFor === s.id ? (
-                  <div className="host-invite-pop" onClick={(e) => e.stopPropagation()}>
+                  <div className="host-invite-pop" {...stopClick()}>
                     <div className="host-invite-cap">{t('Кого позвать')}</div>
                     {friends.length ? (
                       friends.map((f) => (

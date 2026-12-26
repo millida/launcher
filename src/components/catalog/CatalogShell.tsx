@@ -44,6 +44,7 @@ export function CatalogSearch({
     <div className="input sm cat2-search" style={width ? { width: width + 'px' } : undefined}>
       <Icon id="i-search" />
       <input
+        aria-label={t('Поиск')}
         placeholder={t('Поиск')}
         value={value}
         onChange={(e) => {

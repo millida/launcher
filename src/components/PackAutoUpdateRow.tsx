@@ -62,7 +62,14 @@ export function PackAutoUpdateRow({ profile, revision }: { profile: string; revi
         aria-checked={state.on}
         aria-disabled={state.forced || undefined}
         aria-label={t('Автообновление сборки')}
+        tabIndex={0}
         onClick={toggle}
+        onKeyDown={(e) => {
+          if (e.key === ' ' || e.key === 'Enter') {
+            e.preventDefault()
+            toggle()
+          }
+        }}
       ></span>
     </div>
   )

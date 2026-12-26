@@ -8,6 +8,7 @@
 .rooms-search { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background-color: rgba(0, 0, 0, 0.35); clip-path: var(--px-5); color: var(--m-fg-muted); }
 .rooms-search svg { width: 15px; height: 15px; flex: none; }
 .rooms-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--m-fg); font: 700 15px/1 var(--m-font); }
+.rooms-search input:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 .rooms-search input::placeholder { color: var(--m-fg-subtle); }
 .rooms-kinds { display: flex; gap: 6px; }
 .rooms-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; flex: 1 1 0; scrollbar-width: thin; }
@@ -49,6 +50,7 @@
 .rooms-field { display: flex; flex-direction: column; gap: 5px; }
 .rooms-field > span { font: 800 12px/1 var(--m-font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--m-fg-muted); }
 .rooms-field input { height: 38px; padding: 0 12px; border: 0; outline: 0; color: var(--m-fg); font: 700 15px/1 var(--m-font); background-color: rgba(0, 0, 0, 0.35); clip-path: var(--px-5); }
+.rooms-field input:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 .rooms-field.bad input { background-color: rgba(255, 90, 90, 0.18); }
 .rooms-field > i { font: 700 12px/1.2 var(--m-font); font-style: normal; color: var(--m-danger); }
 .rooms-fact { flex-direction: row; align-items: baseline; gap: 8px; }
@@ -74,6 +76,7 @@
 :root .rooms-big svg { width: 18px; height: 18px; }
 .rooms-code { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 14px; color: var(--m-fg-muted); background-color: rgba(0, 0, 0, 0.35); clip-path: var(--px-5); transition: background-color var(--m-t-fast); }
 .rooms-code input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--m-fg); font: 900 17px/1 var(--m-font); letter-spacing: 0.12em; }
+.rooms-code input:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 .rooms-code input::placeholder { letter-spacing: 0; font-weight: 700; color: var(--m-fg-subtle); }
 :root .rooms-code .btn { height: 32px; padding: 0 16px; font-size: 15px; }
 :root .rooms-small { height: 40px; padding: 0 14px; gap: 8px; font-size: 15px; white-space: nowrap; }
@@ -86,6 +89,7 @@
 .rooms-filters .rooms-search input { font-size: 14px; }
 .rooms-select { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; font: 800 13px/1 var(--m-font); color: var(--m-fg-muted); background-color: var(--m-surface-2); clip-path: var(--px-4); }
 .rooms-select select { height: 26px; border: 0; outline: 0; color: var(--m-fg); font: 800 13px/1 var(--m-font); background-color: transparent; cursor: pointer; }
+.rooms-select select:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 .rooms-select option { background-color: var(--m-raised); }
 .rooms-flag { display: inline-flex; align-items: center; gap: 6px; font: 800 13px/1 var(--m-font); }
 .rooms-flag-code { font: 800 13px/1 var(--m-font); color: var(--m-fg-muted); }
@@ -100,7 +104,7 @@
 .rooms-tbody > .rooms-tr:nth-child(even) { background-color: rgba(255, 255, 255, 0.035); }
 .rooms-tbody > .rooms-tr.ours { background-color: rgba(89, 217, 107, 0.07); }
 .rooms-tbody > .rooms-tr.full { color: var(--m-fg-muted); }
-.rooms-tbody > .rooms-tr:focus-visible { outline: 0; background-color: rgba(89, 217, 107, 0.16); }
+.rooms-tbody > .rooms-tr:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; background-color: rgba(89, 217, 107, 0.16); }
 @media (hover: hover) and (pointer: fine) { .rooms-tbody > .rooms-tr:hover { background-color: rgba(255, 255, 255, 0.08); } }
 .rooms-tbody > .rooms-skel { cursor: default; margin: 3px 0; clip-path: none; }
 .rooms-td-name { display: flex; align-items: center; gap: 8px; min-width: 0; }

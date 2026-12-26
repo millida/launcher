@@ -14,6 +14,7 @@ import { showToast } from '../../state/ui'
 import { useT } from '../../i18n'
 import '../../styles/pixel/reward.css'
 import './gift-open.css'
+import { stopClick, surfaceClick } from '../../lib/a11yActions'
 
 type Phase = 'idle' | 'shake' | 'open'
 
@@ -99,11 +100,11 @@ export function GiftOpen() {
       role="dialog"
       aria-modal="true"
       aria-label={t('Подарок от {nick}', { nick: from })}
-      onClick={() => {
+      {...surfaceClick(() => {
         if (phase !== 'open') useGifts.getState().hideGift()
-      }}
+      })}
     >
-      <div style={{ display: 'contents' }} onClick={(e) => e.stopPropagation()}>
+      <div style={{ display: 'contents' }} {...stopClick()}>
         <ModalX
           onClick={() => {
             if (phase !== 'open') useGifts.getState().hideGift()
@@ -140,7 +141,7 @@ export function GiftOpen() {
         <b className="rw-title">{t('Тебе подарок!')}</b>
         <span className="rw-sub">{t('Нажми на коробку, чтобы открыть')}</span>
       </div>
-      <div className="rw-acts" onClick={(e) => e.stopPropagation()}>
+      <div className="rw-acts" {...stopClick()}>
         <button
           className="btn md secondary"
           disabled={phase === 'open'}

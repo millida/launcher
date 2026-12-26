@@ -1,5 +1,5 @@
-import type { CSSProperties } from 'react'
-import { pxRects, pxSize, PX_NAMES } from './pxArt'
+import { memo, type CSSProperties } from 'react'
+import { pxPaths, pxSize, PX_NAMES } from './pxArt'
 import { Icon } from './Icon'
 import { volFor } from './px3d/px3d'
 
@@ -50,8 +50,8 @@ export function PxIcon({
 function PxBody({ name }: { name: string }) {
   return (
     <g stroke="none">
-      {pxRects(name).map((r, i) => (
-        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} fillOpacity={r.op} />
+      {pxPaths(name).map((p) => (
+        <path key={p.fill + '|' + (p.op ?? 1)} d={p.d} fill={p.fill} fillOpacity={p.op} />
       ))}
     </g>
   )
@@ -60,9 +60,9 @@ function PxBody({ name }: { name: string }) {
 /**
  * Символы для спрайта: `#i-<имя>` на каждый рисунок. Общий `Icon` ссылается на
  * них через <use>, поэтому все старые места `Icon id="i-…"` стали пиксельными
- * без правки разметки.
+ * без правки разметки. Memo keeps App re-renders from diffing the sprite again.
  */
-export function PxSymbols() {
+export const PxSymbols = memo(function PxSymbols() {
   return (
     <>
       {PX_NAMES.map((n) => {
@@ -75,4 +75,4 @@ export function PxSymbols() {
       })}
     </>
   )
-}
+})

@@ -137,3 +137,9 @@
 .pim-in-win .pim-dot { outline-color: var(--m-raised); }
 /* «Найти компанию» с числом — одной строкой (было «Комнаты», короче). */
 .prm-nav { white-space: nowrap; }
+
+.pim-x:focus-visible { color: #fff; outline: 2px solid var(--m-fg); outline-offset: -2px; }
+.prm-nav:not(.on):focus-visible { color: #fff; background-color: rgba(255, 255, 255, 0.08); outline: 2px solid var(--m-fg); outline-offset: -2px; }
+.prm-nav.on:focus-visible,
+.prm-tile.on:focus-visible { outline: 2px solid var(--m-fg); outline-offset: -2px; }
+.prm-tile:not(.on):focus-visible { background-color: rgba(255, 255, 255, 0.11); outline: 2px solid var(--m-fg); outline-offset: -2px; }

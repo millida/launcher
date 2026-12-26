@@ -6,6 +6,7 @@ import { useLiteMode } from '../../lib/liteMode'
 import { liveInterval } from '../../lib/liveInterval'
 import { drawScene, makeScene, stepScene, type Scene } from '../../lib/seasonParticles'
 import { festiveActive, useFestive } from '../../lib/festiveStore'
+import { useLiteMode } from '../../lib/liteMode'
 
 const CLOCK_TICK_MS = 60_000
 const PIXEL = 2
@@ -84,7 +85,7 @@ export function LobbyAmbience({ on }: { on: boolean }) {
   // Новогодняя тема рисует снег во всём окне (components/festive): второй слой в лобби задвоил бы его.
   const festive = useFestive((s) => festiveActive(s) !== null)
   const lite = useLiteMode()
-  const animate = on && bgAnim && !lite && !reducedMotion() && !festive
+  const animate = on && bgAnim && perf !== 'low' && !reducedMotion() && !festive && !lite
   return (
     <>
       {daytime && !festive ? <div className={'lobby-daylight ' + phase} aria-hidden="true" /> : null}

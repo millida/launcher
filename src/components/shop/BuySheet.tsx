@@ -206,14 +206,14 @@ export function BuySheetHost() {
     </button>
   )
   return createPortal(
-    <div className="modal-bg open vis bs-bg" onClick={() => phase !== 'busy' && close()}>
+    <div className="modal-bg open vis bs-bg" {...backdropClose(() => { if (phase !== 'busy') close() })}>
       <div
         className={'modal bs' + (isDone ? ' is-done' : '') + (spec.choices ? ' is-choice' : '')}
         role="dialog"
         aria-label={spec.name || t('Покупка')}
         data-kind={'sheet_' + spec.kind}
         style={spec.tone ? { ['--sh-tone' as string]: spec.tone } : undefined}
-        onClick={(e) => e.stopPropagation()}
+        {...stopClick()}
         onPointerEnter={() => (hold.current = true)}
         onPointerLeave={() => (hold.current = false)}
       >

@@ -25,6 +25,7 @@ import {
   setDefaultJava,
   setGameDir,
 } from '../ipc/commands'
+import { surfaceClick } from '../lib/a11yActions'
 import { useMcVersionList } from '../state/mcVersionList'
 import { refreshProfiles, useProfiles } from '../state/profiles'
 import { openBuildSettings } from '../state/instance'
@@ -1320,22 +1321,20 @@ export function Settings({ on }: { on: boolean }) {
     </>
   )
 
+  // Developer tap gesture: production keeps a plain decorative image.
+  const devLogoTap = import.meta.env.DEV
+    ? surfaceClick<HTMLImageElement>((e) => {
+        if (e.detail !== 7) return
+        if (labOn) setSec('newyear')
+        else setPinAsk(true)
+      })
+    : {}
   const about = (
     <>
       <Block keys="версия обновление обновить проверить">
         <div className="s2-hero">
           {/* Раздел тестировщиков: семь быстрых нажатий на логотип — поле пина (lib/nyLab). */}
-          <img
-            src="/millida-logo.svg"
-            alt=""
-            width={48}
-            height={48}
-            onClick={(e) => {
-              if (!import.meta.env.DEV || e.detail !== 7) return
-              if (labOn) setSec('newyear')
-              else setPinAsk(true)
-            }}
-          />
+          <img src="/millida-logo.svg" alt="" width={48} height={48} {...devLogoTap} />
           <span className="s2-hero-txt">
             <b>Millida Launcher</b>
             <small>

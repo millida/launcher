@@ -12,6 +12,7 @@ import { openModal, setScreen, showToast } from '../state/ui'
 import { uiConfirm } from '../state/confirm'
 import { signOut } from '../lib/session'
 import { useT } from '../i18n'
+import { activateOnKey } from '../lib/a11yActions'
 
 /** Ширина меню (.acc-menu): по ней меню прижимается к правому краю окна. */
 const ACC_MENU_W = 330
@@ -134,12 +135,59 @@ export function AccountMenu({
                     // вышел из него — на экран входа, игровые аккаунты остаются в списке.
                     if (isMillidaKind(a.kind) && !getMillidaAccount()) signOut()
                   }
-                }}
+                  showToast(t('Вход по лицензии слетел — подтверди аккаунт Microsoft заново'), 'error')
+                  void startMsLogin()
+                })
+                return
+              }
+              showToast(t('Активный аккаунт: {nick}', { nick: a.nick }))
+            }
+            return (
+              <div
+                key={a.id}
+                className={'acc-item' + (a.id === active ? ' on' : '')}
+                role="button"
+                tabIndex={0}
+                aria-current={a.id === active ? 'true' : undefined}
+                onClick={select}
+                onKeyDown={activateOnKey(select)}
               >
-                <Icon id="i-trash" />
-              </button>
-            </div>
-          ))
+                <Head
+                  nick={a.nick}
+                  kind={a.kind}
+                  src={a.avatar}
+                  size={40}
+                  style={{ flex: 'none', objectFit: 'cover' }}
+                />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <b className="acc-item-nick">{a.nick}</b>
+                  <span className={'acc-item-kind' + (lost(a) ? ' lost' : '')}>
+                    {lost(a) ? t('Войти заново') : accKindLabel(a.kind)}
+                  </span>
+                </span>
+                {a.id === active ? <Icon id="i-check" style={{ color: 'var(--m-accent)', flex: 'none' }} /> : null}
+                <button
+                  className="acc-item-del"
+                  aria-label={t('Выйти из аккаунта')}
+                  data-track="account_remove"
+                  title={t('Выйти из аккаунта')}
+                  onClick={async (e) => {
+                    e.stopPropagation()
+                    // Убрать аккаунт = выйти из него (правка владельца 23.09.2026:
+                    // отдельной «Выйти из Millida» больше нет).
+                    if (await uiConfirm(t('Выйти из аккаунта «{nick}»?', { nick: a.nick }), { confirmLabel: t('Выйти') })) {
+                      remove(a.id)
+                      // Без аккаунта Millida лаунчер не работает (владелец 27.10.2026):
+                      // вышел из него — на экран входа, игровые аккаунты остаются в списке.
+                      if (!getMillidaAccount()) signOut()
+                    }
+                  }}
+                >
+                  <Icon id="i-trash" />
+                </button>
+              </div>
+            )
+          })
         ) : (
           <div className="acc-menu-empty">{t('Пока нет аккаунтов')}</div>
         )}

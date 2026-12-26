@@ -114,6 +114,7 @@ export function MigrateBuildModal() {
             <div className="input">
               <input
                 id="mgName"
+                aria-label={t('Название новой сборки')}
                 placeholder={plan ? plan.suggested_name : profile + ' ' + version}
                 maxLength={BUILD_NAME_MAX}
                 value={name}

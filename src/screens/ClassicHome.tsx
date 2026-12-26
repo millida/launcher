@@ -20,6 +20,7 @@ import { useHubTab } from '../components/playhub/hubTab'
 import { realLaunch, startPrelaunch } from '../lib/launch'
 import { stopRunningGame, useGame } from '../state/game'
 import { tx, useT } from '../i18n'
+import { activateOnKey } from '../lib/a11yActions'
 
 /**
  * Home of the old layout: the screen the launcher had before 2.0 — a hero with the last build and
@@ -93,6 +94,18 @@ export function ClassicHome({ on }: { on: boolean }) {
   const openHub = (all: boolean) => {
     useHubTab.getState().setAll(all)
     setScreen('playhub')
+  }
+
+  const addWallpaper = () => {
+    if (!hasTauri()) {
+      showToast(t('Загрузка своего фона доступна в приложении'), 'error')
+      return
+    }
+    void pickWallpaper()
+      .then((w) => {
+        if (w) wp.addCustom({ kind: w.kind, path: w.path, name: w.name })
+      })
+      .catch((e) => showToast(t('Не удалось загрузить фон: {error}', { error: tx(e) }), 'error'))
   }
 
   const sel = profiles.find((p) => p.name === selected) || profiles[0]
@@ -228,7 +241,15 @@ export function ClassicHome({ on }: { on: boolean }) {
           <div className="cap">{t('Живые обои')}</div>
           <div className="wp-grid" id="wpGrid">
             {VIDEOS.map((v) => (
-              <div key={v.id} className={'wp-item' + (v.id === wp.wpCur ? ' on' : '')} data-id={v.id} onClick={() => wp.pick(v.id, v.name)}>
+              <div
+                key={v.id}
+                className={'wp-item' + (v.id === wp.wpCur ? ' on' : '')}
+                role="button"
+                tabIndex={0}
+                data-id={v.id}
+                onClick={() => wp.pick(v.id, v.name)}
+                onKeyDown={activateOnKey(() => wp.pick(v.id, v.name))}
+              >
                 <img src={v.poster} alt="" style={fill} />
                 <span>{v.name}</span>
               </div>
@@ -241,7 +262,10 @@ export function ClassicHome({ on }: { on: boolean }) {
                 key={c.path}
                 className={'wp-item' + (wp.wpCur === 'custom' && wp.custom && wp.custom.path === c.path ? ' on' : '')}
                 title={c.name || t('Свой фон')}
+                role="button"
+                tabIndex={0}
                 onClick={() => wp.setCustom(c)}
+                onKeyDown={activateOnKey(() => wp.setCustom(c))}
               >
                 {c.kind === 'video' ? (
                   <span className="wp-item-ph">
@@ -266,17 +290,10 @@ export function ClassicHome({ on }: { on: boolean }) {
             <div
               className="wp-item wp-item-add"
               title={t('Загрузить свой фон')}
-              onClick={() => {
-                if (!hasTauri()) {
-                  showToast(t('Загрузка своего фона доступна в приложении'), 'error')
-                  return
-                }
-                void pickWallpaper()
-                  .then((w) => {
-                    if (w) wp.addCustom({ kind: w.kind, path: w.path, name: w.name })
-                  })
-                  .catch((e) => showToast(t('Не удалось загрузить фон: {error}', { error: tx(e) }), 'error'))
-              }}
+              role="button"
+              tabIndex={0}
+              onClick={addWallpaper}
+              onKeyDown={activateOnKey(addWallpaper)}
             >
               <span className="wp-item-ph">
                 <Icon id="i-upload" />
@@ -289,7 +306,17 @@ export function ClassicHome({ on }: { on: boolean }) {
             <span
               className={'tgl' + (wp.wpAnimOn ? ' on' : '')}
               id="wpAnim"
+              role="switch"
+              aria-checked={wp.wpAnimOn}
+              aria-label={t('Анимация')}
+              tabIndex={0}
               onClick={(e) => {
+                e.stopPropagation()
+                wp.toggleAnim()
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== ' ' && e.key !== 'Enter') return
+                e.preventDefault()
                 e.stopPropagation()
                 wp.toggleAnim()
               }}

@@ -37,20 +37,34 @@ export function ScreenshotsOverlay() {
             }}
           >
             {paths.map((p) => (
-              <img
+              <button
                 key={p}
-                loading="lazy"
-                src={convertFileSrc(p)}
-                style={{
-                  width: '100%',
-                  aspectRatio: '16/9',
-                  objectFit: 'cover',
-                  borderRadius: '8px',
-                  cursor: 'zoom-in',
-                  background: 'var(--m-inset)',
-                }}
+                type="button"
+                aria-label={t('Изображение')}
                 onClick={() => openImage(convertFileSrc(p), { path: p })}
-              />
+                style={{
+                  display: 'block',
+                  padding: 0,
+                  border: 0,
+                  borderRadius: '8px',
+                  overflow: 'hidden',
+                  cursor: 'zoom-in',
+                  background: 'none',
+                }}
+              >
+                <img
+                  loading="lazy"
+                  src={convertFileSrc(p)}
+                  alt=""
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    aspectRatio: '16/9',
+                    objectFit: 'cover',
+                    background: 'var(--m-inset)',
+                  }}
+                />
+              </button>
             ))}
           </div>
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'space-between' }}>

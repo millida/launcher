@@ -254,3 +254,8 @@
 @media (max-width: 900px) {
   .arc-rel { grid-template-columns: 1fr; gap: 20px; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-rel,
+  .arc-rel * { transition: none !important; animation: none !important; }
+}

@@ -142,7 +142,7 @@
   border-radius: 0;
   outline: none;
 }
-#pjModal .pjt-ta:focus { border-color: rgba(150, 100, 255, 0.7); }
+#pjModal .pjt-ta:focus-visible { border-color: rgba(150, 100, 255, 0.7); box-shadow: 0 0 0 2px rgba(150, 100, 255, 0.28); }
 #pjModal .pjt-orig summary { width: max-content; cursor: pointer; font: 650 11.5px/1.4 var(--m-font); color: var(--m-fg-faint); }
 #pjModal .pjt-orig summary:hover { color: var(--m-fg-subtle); }
 #pjModal .pjt-orig-t {

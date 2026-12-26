@@ -458,6 +458,7 @@
   border: 0;
   outline: none;
 }
+.ch-look-input:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 
 /* Плитка-действие: «Сохранить образ», «Открыть с PLUS», «Заказать скин». */
 .ch-tile.action .ch-tile-name { color: var(--m-fg) }

@@ -89,6 +89,7 @@ function OfflineEntryBlock() {
           ))}
           <div className="input">
             <input
+              aria-label={t('Ник в игре (латиница, 3–16)')}
               placeholder={t('Ник в игре (латиница, 3–16)')}
               maxLength={16}
               autoFocus={!entry.licences.length}

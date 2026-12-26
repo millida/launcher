@@ -48,6 +48,7 @@ import { ItemPage } from './ItemPage'
 import { dropItem, openItem, scroller, useItem } from './itemStore'
 import '../../styles/pixel/catalog2.css'
 import { intlTag, useLocale, useT } from '../../i18n'
+import { activateOnKey } from '../../lib/a11yActions'
 
 /*
  * Каталог Millida в лаунчере — страница раздела millida.net один в один
@@ -1005,7 +1006,17 @@ function SkinCard({ k, pos }: { k: SkinTile; pos: number }) {
   const t = useT()
   const name = skinName(k.title)
   return (
-    <article className="card mr-skin" data-track="row_open" data-kind="skin" data-id={k.id} data-pos={pos} onClick={() => openItem({ kind: 'skin', skin: k })}>
+    <article
+      className="card mr-skin"
+      role="button"
+      tabIndex={0}
+      data-track="row_open"
+      data-kind="skin"
+      data-id={k.id}
+      data-pos={pos}
+      onClick={() => openItem({ kind: 'skin', skin: k })}
+      onKeyDown={activateOnKey(() => openItem({ kind: 'skin', skin: k }))}
+    >
       <span className="mr-skin-art" aria-hidden="true">
         <img src={k.renderUrl} alt="" loading={pos < 8 ? 'eager' : 'lazy'} draggable={false} />
         {k.wearers > 0 ? (

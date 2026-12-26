@@ -365,6 +365,7 @@ export function ImportModal() {
             <div className="input sm" style={{ flex: 1 }}>
               <input
                 autoFocus
+                aria-label={t('Ссылка')}
                 value={link}
                 spellCheck={false}
                 placeholder="https://…/pack.toml"

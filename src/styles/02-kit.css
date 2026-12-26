@@ -478,7 +478,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .account:hover{background:var(--m-surface-2)}
 .ava{width:36px;height:36px;border-radius:8px;background:var(--m-inset);display:grid;place-items:center;overflow:hidden;flex-shrink:0}
 .ava canvas{width:32px;height:32px;image-rendering:pixelated}
-.ava.is-plus{border-radius:50%;outline:2px solid var(--m-accent);outline-offset:2px}
+.ava.is-plus{border-radius:50%;outline:var(--m-focus);outline-offset:2px}
 .acc-meta{min-width:0;flex:1;max-width:170px;overflow:hidden;display:flex;flex-direction:column;gap:1px;transition:opacity .18s var(--m-ease-move) 60ms,max-width var(--m-side-t) var(--m-ease-move)}
 .acc-nick{display:block;font-size:13.5px;font-weight:650;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acc-kind{display:block;font-size:11.5px;color:var(--m-fg-subtle);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -562,6 +562,8 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .field label{display:block;font-size:13.5px;font-weight:600;margin-bottom:7px}
 .input{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px;border-radius:var(--m-r-md);background:var(--m-inset);transition:box-shadow var(--m-t-fast)}
 .input:focus-within{box-shadow:0 0 0 2px var(--m-accent)}
+.input:has(input:focus-visible){box-shadow:none}
+.input input:focus-visible{outline:var(--m-focus);outline-offset:-2px}
 .input input{flex:1;background:none;border:0;outline:0;font-size:14px;min-width:0}
 .input input::placeholder{color:var(--m-fg-faint)}
 .input svg{width:16px;height:16px;color:var(--m-fg-subtle)}
@@ -589,6 +591,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .seg svg{width:14px;height:14px}
 .segsel{background:none;border:0;outline:0;color:inherit;font:inherit;font-weight:600;cursor:pointer;padding:0 2px}
 .segsel option{background:var(--m-raised);color:var(--m-fg)}
+.segsel:focus-visible{outline:var(--m-focus);outline-offset:2px}
 
 /* ============ Cards ============ */
 .card{background:var(--m-surface);border-radius:var(--m-r-card);padding:20px}
@@ -820,6 +823,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .m-select-search{position:sticky;top:-6px;z-index:1;display:flex;align-items:center;gap:7px;margin:-6px -6px 6px;padding:9px 10px;background:var(--m-surface-2);border-bottom:1px solid var(--m-border)}
 .m-select-search svg{width:14px;height:14px;flex:none;color:var(--m-fg-faint)}
 .m-select-search input{flex:1;min-width:0;border:0;background:none;color:var(--m-fg);font-size:12.5px;font-weight:600;outline:none}
+.m-select-search input:focus-visible{outline:var(--m-focus);outline-offset:-2px}
 .m-select-empty{padding:10px;font-size:12px;color:var(--m-fg-subtle)}
 .nb-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
 .nb-icon{position:relative;width:76px;height:76px;flex:none;border-radius:16px;overflow:hidden;background:var(--m-inset);display:grid;place-items:center;cursor:pointer;border:1px solid var(--m-border);transition:border-color var(--m-t-fast),transform var(--m-t-fast)}
@@ -831,7 +835,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 
 /* Custom slider replacing native input[type=range] */
 .m-slider{display:flex;align-items:center;height:22px;cursor:pointer;touch-action:none;user-select:none}
-.m-slider:focus-visible{outline:none}
+.m-slider:focus-visible{outline:var(--m-focus);outline-offset:2px}
 .m-slider-track{position:relative;width:100%;height:6px;border-radius:var(--m-r-pill);background:var(--m-inset)}
 .m-slider-fill{position:absolute;left:0;top:0;height:100%;border-radius:var(--m-r-pill);background:var(--m-grad)}
 .m-slider-thumb{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:var(--m-accent-fg);border:2px solid var(--m-accent);transform:translate(-50%,-50%);box-shadow:var(--m-shadow-sm,0 1px 3px rgba(0,0,0,.3));transition:transform var(--m-t-fast)}
@@ -860,6 +864,7 @@ svg.msg-tick.read{color:var(--m-tick-read,#4C9FFE);opacity:1}
 .slider{-webkit-appearance:none;width:190px;height:6px;border-radius:var(--m-r-pill);background:linear-gradient(90deg,var(--m-accent) 0%,var(--m-accent) var(--p,38%),var(--m-inset) var(--p,38%));outline:none}
 .slider::-webkit-slider-thumb{-webkit-appearance:none;width:19px;height:19px;border-radius:50%;background:var(--m-accent-fg);border:2px solid var(--m-accent);cursor:pointer;transition:transform var(--m-t-fast)}
 .slider::-webkit-slider-thumb:hover{transform:scale(1.12)}
+.slider:focus-visible{outline:var(--m-focus);outline-offset:2px}
 .cover-ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--m-fg-faint)}
 .cover-ph svg{width:34px;height:34px}
 /* The group name is typed by the user and can also arrive from the groups file
