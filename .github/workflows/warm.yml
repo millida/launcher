@@ -16,13 +16,34 @@ permissions:
   contents: read
 
 jobs:
-  warm:
+  # Once a day is enough: the state of a day ago still saves most of the compilation.
+  due:
     if: >-
       ${{ github.repository == 'millida/launcher'
       && github.event.workflow_run.path == '.github/workflows/release.yml'
       && github.event.workflow_run.event == 'push'
       && github.event.workflow_run.conclusion == 'success'
       && startsWith(github.event.workflow_run.head_branch, 'v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.age.outputs.run }}
+    steps:
+      - name: Is the saved state older than a day
+        id: age
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          last=$(gh cache list -R "$GITHUB_REPOSITORY" --key release-v1-incremental- --ref refs/heads/main --sort created_at --order desc --limit 1 --json createdAt --jq '.[0].createdAt // "1970-01-01T00:00:00Z"')
+          hours=$(( ($(date +%s) - $(date -d "$last" +%s)) / 3600 ))
+          echo "The newest state is $hours h old"
+          if [ "$hours" -ge 20 ]; then echo "run=true"; else echo "run=false"; fi >> "$GITHUB_OUTPUT"
+
+  warm:
+    needs: due
+    if: needs.due.outputs.run == 'true'
     # A called job cannot hold more than the caller grants, so this is the union of
     # what release.yml declares; its tag-only jobs stay skipped on main.
     permissions:
