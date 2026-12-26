@@ -27,4 +27,6 @@ test('главная кнопка одна', () => {
   expect(main({ noCause: true, mainFix: false, again: true })).toEqual(['bisect'])
   // главная — «Вернуть, как работало» или другое исправление ядра
   expect(main({ noCause: true, mainFix: true, again: true })).toEqual([])
+  expect(main({ noCause: false, mainFix: true, again: false })).toEqual([])
+  expect(main({ noCause: false, mainFix: false, again: false })).toEqual(['repair'])
 })

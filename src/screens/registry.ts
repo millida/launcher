@@ -17,10 +17,13 @@ const loaders = {
   servers: () => import('./Servers'),
   mods: () => import('./Mods'),
   skins: () => import('./Skins'),
-  rubies: () => import('./Rubies'),
+  // Картинки вещей едут вместе с экраном: к открытию магазина они уже в памяти (lib/itemPack).
+  rubies: () => {
+    void import('../lib/itemPack').then((m) => m.loadItemPack(), () => undefined)
+    return import('./Rubies')
+  },
   friends: () => import('./Friends'),
   top: () => import('./Top'),
-  chat: () => import('./Messages'),
   hosting: () => import('./Hosting'),
   playhub: () => import('./PlayHub'),
   settings: () => import('../modals/Settings'),
@@ -49,7 +52,6 @@ export const Skins = lazy(() => open('skins').then((m) => ({ default: m.Skins })
 export const Rubies = lazy(() => open('rubies').then((m) => ({ default: m.Rubies })))
 export const Friends = lazy(() => open('friends').then((m) => ({ default: m.Friends })))
 export const Top = lazy(() => open('top').then((m) => ({ default: m.Top })))
-export const Messages = lazy(() => open('chat').then((m) => ({ default: m.Messages })))
 export const Hosting = lazy(() => open('hosting').then((m) => ({ default: m.Hosting })))
 export const PlayHub = lazy(() => open('playhub').then((m) => ({ default: m.PlayHub })))
 export const Settings = lazy(() => open('settings').then((m) => ({ default: m.Settings })))
@@ -70,7 +72,6 @@ export const PRELOAD_ORDER: readonly ScreenId[] = [
   'skins',
   'friends',
   'settings',
-  'chat',
   'hosting',
   'top',
   'servers',

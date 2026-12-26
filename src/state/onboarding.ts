@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { hydratePrefs, readPref, writePref } from '../lib/prefs'
 import { startTour } from './tour'
+import { hasPlayedOnce } from '../components/daily/playedOnce'
+import { finishFirstSteps, openFirstSteps } from './firstSteps'
 import { GRAPHICS_PRESETS_PUBLIC } from '../lib/graphicsRelease'
 
 const DONE = 'm-onb-done'
@@ -32,11 +34,16 @@ export function markMillidaEver() {
 export const onboardingDone = (): boolean => readPref(DONE, '') === '1'
 
 /// The flag lives in the durable prefs file, which boot reads asynchronously —
-/// deciding before it lands would show the wizard to someone who already ran it.
+/// deciding before it lands would show the first steps to someone who already took them.
+/// The first run is the lobby itself (state/firstSteps); the old wizard no longer opens by itself.
 export async function maybeStartOnboarding() {
   await hydratePrefs()
   if (onboardingDone() || useOnboarding.getState().open) return
-  useOnboarding.setState({ open: true, step: 0 })
+  // Уже играл: мастер прошлых версий бросали на середине, метки «пройден» нет, а новичком человек давно не является.
+  if (hasPlayedOnce()) return finishFirstSteps()
+  openFirstSteps()
+  // Поставил лаунчер по ссылке друга — зовём к другу сразу, не заставляя искать ссылку снова.
+  void import('../lib/heldInvite').then((m) => m.askHeldInvite()).catch(() => {})
 }
 
 export const onboardingNext = (skipInviter = false) =>

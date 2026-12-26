@@ -92,5 +92,9 @@ export const anarchyMode = (): LobbyMode => {
 export const isAnarchyAddr = (addr: string | null | undefined): boolean =>
   !!addr && !!addr.trim() && canonAddr(addr) === canonAddr(anarchyServer().addr)
 
+/** Наши серверы пускают аккаунт Millida, что бы ни говорила карточка или комната: лицензию там не спрашиваем (владелец 26.12.2026). */
+export const takesMillidaAccount = (addr: string | null | undefined): boolean =>
+  serverNeedsMillidaAuth(addr) || isOwnServerAddr(addr) || isAnarchyAddr(addr) || (!!addr && !!addr.trim() && canonAddr(addr) === canonAddr(ANARCHY.addr))
+
 export const targetsAnarchy = (m: LobbyMode | null | undefined): boolean =>
   !!m && m.kind === 'server' && (m.slug === ANARCHY.slug || isAnarchyAddr(m.ip))

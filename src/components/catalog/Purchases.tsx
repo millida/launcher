@@ -58,7 +58,7 @@ export function PurchasesPane({ onOpenPack }: { onOpenPack?: (slug: string) => b
     )
   if (rows === null)
     return (
-      <div className="mr-galgrid">
+      <div className="mr-galgrid is-big is-dense">
         <RowSkeleton gallery n={3} />
       </div>
     )
@@ -68,7 +68,7 @@ export function PurchasesPane({ onOpenPack }: { onOpenPack?: (slug: string) => b
       <header className="mr-head">
         <h1 className="mr-h1">{t('Мои покупки')}</h1>
       </header>
-      <div className="mr-galgrid">
+      <div className="mr-galgrid is-big is-dense">
         {rows.map((p, i) => {
           const section = sectionOfType(p.type)!
           return <SiteGalleryCard key={p.slug} card={cardOf(p, section)} sec={sectionBySlug(section)} pos={i} onOpenPack={onOpenPack} />

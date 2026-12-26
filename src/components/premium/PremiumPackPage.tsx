@@ -242,11 +242,6 @@ export function PremiumPackPage(m: PremiumPackModel) {
   const slug = m.pack.slug || ''
   const [tab, setTab] = useState<PageTab>('desc')
   const side = useRef<HTMLElement>(null)
-  // Вход в премиум-сборку — золотая пиксельная волна, как зелёная при смене вкладок.
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent('millida:wave'))
-  }, [m.pack.id])
-
   // Липкая колонка доступа: короткая карточка липнет сверху, высокая — низом,
   // когда её край дошёл до низа окна. Иначе низ карточки (правовая строка,
   // хостинг) на 760 px не увидеть до конца страницы.
@@ -371,7 +366,6 @@ export function PremiumPackPage(m: PremiumPackModel) {
         // из-под обложки и золотые акценты, без мигающих рамок и искр (владелец 06.10.2026).
         className="ppx-ci-hero"
         cover={art ? <img src={art} alt="" draggable={false} /> : null}
-        glow={iconSrc}
         icon={iconSrc ? <img src={iconSrc} alt="" draggable={false} /> : <Icon id="i-crown" />}
         title={full.title}
         by={by}

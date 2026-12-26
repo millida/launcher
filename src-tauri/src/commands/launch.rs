@@ -31,6 +31,12 @@ pub fn raise_running(profile: String) -> Option<String> {
     engine::bring_running_forward(&profile, false)
 }
 
+/// The build of the game a millida://chest link came from: the way back into it goes through `raise_running`.
+#[tauri::command(async)]
+pub fn running_profile(pid: Option<u32>) -> Option<String> {
+    engine::running_profile(pid)
+}
+
 #[tauri::command(async)]
 pub fn list_logs(profile: String) -> Vec<String> { engine::list_logs(&profile) }
 
@@ -256,6 +262,12 @@ pub fn game_notice(profile: String, title: String, detail: String) -> bool {
 #[tauri::command]
 pub fn game_log_snapshot() -> engine::LiveLogSnapshot {
     engine::live_log_snapshot()
+}
+
+/// Project numbers of the build's mods and their fingerprint, for the statistics.
+#[tauri::command]
+pub async fn mods_set(profile: String) -> Result<engine::ModsSet, String> {
+    super::blocking(move || engine::mods_set(&profile)).await
 }
 
 /// Memory facts checked before a launch: is the heap enough for the build.

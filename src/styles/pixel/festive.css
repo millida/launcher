@@ -20,9 +20,12 @@ html[data-festive] {
 .fx-layer { position: fixed; inset: 0; z-index: 300; pointer-events: none; overflow: hidden; animation: fx-appear 700ms ease-out both; }
 @keyframes fx-appear { from { opacity: 0; } }
 .fx-snow { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
-.fx-flakes { position: fixed; z-index: 2; pointer-events: none; }
+.fx-flakes, .fx-drift { position: fixed; z-index: 2; pointer-events: none; }
 /* В лобби общий `.hero-live canvas` гасит холст (opacity 0, z 0): хлопья — поверх фона, под плитками. */
 .lobby .hero-live canvas.fx-flakes { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; opacity: 1; pointer-events: none; }
+
+/* Сугроб рисуется в точках окна и лежит от края до края: экран лобби уже окна на поля .content. */
+.lobby-wrap > canvas.fx-drift { position: absolute; left: -16px; bottom: -12px; width: 100vw; height: 100vh; z-index: 1; }
 
 /* ---------- Гирлянда шапки (lib/garland) ----------
    Два холста в клетку 2 px (ширину и высоту ставит слой): под веткой — тёплый ореол ламп,
@@ -37,10 +40,9 @@ html[data-festive] {
   color: var(--fx-on-red);
 }
 :root:root[data-festive] :is(.btn.primary, .tb-back) svg { color: var(--fx-on-red); }
+/* Сундук на полке открывают той же красной кнопкой, что в его окне и на призе: один цвет на весь путь. */
+:root[data-festive] .rp-case .rp-buy:not(.is-calm, .is-wait) { background-color: var(--fx-red); color: var(--fx-on-red); }
 /* «Играть» в лобби: часы и полоса под надписью — светлые на красном (были тёмно-зелёные под акцент). */
-:root:root[data-festive] .lobby-row #playBtn .play-hours { color: rgba(255, 255, 255, 0.88); }
-:root:root[data-festive] .play-hours-bar { background: rgba(255, 255, 255, 0.22); }
-:root:root[data-festive] .play-hours-bar > span { background: rgba(255, 255, 255, 0.85); }
 
 :root[data-festive] .bp-bar > i:is(.got, .now) { background: var(--fx-red); animation: fx-bar-chase 1.6s steps(1, end) infinite; }
 :root[data-festive] .bp-bar > i:is(.got, .now):nth-child(even) { background: var(--fx-snow); animation-delay: -0.8s; }
@@ -50,8 +52,8 @@ html[data-festive] {
   100% { background: var(--fx-red); }
 }
 
-/* ---------- Окна: снежная кромка сверху ---------- */
-:root:root[data-festive] .modal { --px-ft: var(--fx-snow); --px-ft-w: 3px; }
+/* ---------- Окна: снежная рамка. Одна кромка сверху читалась как порванная рамка (приёмка 24.12.2026) ---------- */
+:root:root[data-festive] .modal { --px-ol: color-mix(in srgb, var(--fx-snow) 45%, var(--m-surface-2)); --px-ol-w: 3px; }
 
 /* ---------- Пропуск и открытие сундука — та же ночь ----------
    Закатная сцена пропуска уходит в синюю ночь с тёплым горизонтом (тот же янтарь, что у ламп);
@@ -60,10 +62,3 @@ html[data-festive] {
 :root[data-festive] .bp-l { filter: hue-rotate(-42deg) saturate(0.85) brightness(0.78); }
 :root[data-festive] .rv2 { background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--box) 24%, #0b1230) 0, #050919 62%); }
 
-/* ---------- Заставка запуска: праздничный фон и хлопья за карточкой и текстом ---------- */
-:root[data-festive] .welcome:not(.is-out) { background: #12050c; }
-.welcome > canvas.pixel-field { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; }
-.welcome > canvas.pixel-fx { z-index: 1; pointer-events: none; image-rendering: pixelated; }
-.welcome > canvas.fx-flakes { z-index: 1; }
-:root[data-festive] .welcome-body { z-index: 2; }
-:root[data-festive] .welcome-cells { z-index: 3; }

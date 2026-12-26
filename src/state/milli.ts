@@ -26,6 +26,7 @@ import { emotionFor, milliEmote, milliHear } from '../components/milli/milliEmot
 import { hasMillidaAccount } from '../lib/api'
 import { newRequestId } from '../lib/rubies'
 import { track } from '../lib/telemetry'
+import { searchQ } from '../lib/searchQuery'
 
 /*
  * Чат с Милли: одно состояние на весь лаунчер — кнопка в каталоге и панель
@@ -303,7 +304,7 @@ export async function sendMilli(raw: string, opts: SendMilliOpts = {}) {
   // Милли откликается на тон игрока (спасибо → сердечки, «вылетает» → сочувствие), потом думает.
   milliHear(text)
   // Только длина — сам текст не уходит.
-  track('catalog_search', { section: 'milli', len: text.length, first: first ? 1 : 0 })
+  track('catalog_search', { section: 'milli', ...searchQ(text), len: text.length, first: first ? 1 : 0 })
   const sid = st.sessionId
   const turn = ++turnSeq
   const requestId = opts.requestId ?? newRequestId()

@@ -9,7 +9,7 @@ const statusCases: Array<[string, Parameters<typeof friendStatusText>[0], string
   ['rejected friend never shows the fraud reason', { status: 'rejected', wait: null, playSeconds: 0 }, 'Не засчитан'],
   ['friend without a confirmed email is told what blocks him', { status: 'pending', wait: 'email', playSeconds: TWO_HOURS }, 'Ждёт подтверждения почты'],
   ['daily cap reads as a delay, not a refusal', { status: 'pending', wait: 'queue', playSeconds: TWO_HOURS }, 'Засчитаем в ближайшие сутки'],
-  ['playing friend shows progress to the threshold', { status: 'pending', wait: 'play', playSeconds: 45 * 60 }, 'Играет 0:45 из 2:00'],
+  ['playing friend shows progress to the threshold', { status: 'pending', wait: 'play', playSeconds: 45 * 60 }, '45 минут из 120'],
 ]
 for (const [why, friend, text] of statusCases) test(why, () => expect(friendStatusText(friend, TWO_HOURS)).toBe(text))
 

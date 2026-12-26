@@ -2,8 +2,8 @@
    Сцена, стрелки, кнопки «Забрать» и PLUS — из pass.css. Рамки со срезом — общий слой
    «Слои рамки» из 12-pixel.css (.sp-card, .sp-node b, .sp-take, .sp-late, .sp-out-box, .sp-diamond, .sp-diamond-btn, .sp-flag). */
 
-.sp { --sp-w: 150px; --sp-free-h: 182px; --sp-plus-h: 192px; --sp-fire: #ff8a2a; --sp-gem: #7fd8ff; }
-.sp.compact { --sp-w: 140px; }
+.sp { --sp-w: 136px; --sp-free-h: 128px; --sp-plus-h: 206px; --sp-fire: #ff8a2a; --sp-gem: #7fd8ff; }
+.sp.compact { --sp-w: 130px; }
 .sp-main { grid-column: 1; grid-row: 1; display: grid; gap: 10px; min-width: 0; }
 
 /* Иконка рядом с текстом (огонёк в подписях). */
@@ -14,7 +14,7 @@
 /* ---------- Шапка: огонёк крупно, легенда, действие ---------- */
 .sp-head {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto;
-  column-gap: 16px; row-gap: 8px; align-items: center; padding: 0 48px 0 4px;
+  column-gap: 16px; row-gap: 8px; align-items: center; padding: 0 4px;
 }
 .sp-fire { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sp-flame { display: grid; place-items: center; width: 52px; height: 52px; filter: drop-shadow(0 0 12px rgba(255, 138, 42, 0.55)); }
@@ -134,7 +134,7 @@
 .sp-card.missed .sp-art { opacity: 0.4; filter: grayscale(1); }
 .sp-card.missed .sp-name, .sp-card.missed .sp-price { opacity: 0.5; }
 /* Закрыто: картинка затемнена, сверху крупный замок. */
-.sp-card.shut .sp-art { opacity: 0.38; filter: brightness(0.55) saturate(0.5); }
+.sp-card.shut .sp-art { opacity: 0.82; filter: brightness(0.82) saturate(0.85); }
 .sp-card.shut .sp-name { color: var(--m-fg-muted); }
 .sp-card.plus.shut .sp-name { color: #e0c88a; }
 /* Следующая веха: рамка по ступенькам пульсирует. */
@@ -156,8 +156,11 @@
 .sp-art-box { position: relative; display: grid; place-items: end center; min-height: 0; }
 .sp-art { display: flex; align-items: flex-end; justify-content: center; gap: 2px; min-height: 0; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.35)); }
 .sp-card.plus:not(.shut) .sp-art { filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.35)) drop-shadow(0 0 10px rgba(255, 210, 110, 0.4)); }
-.sp-lock { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.6)); }
-.sp-lock > svg.icon { width: 34px; height: 34px; }
+.sp-lock {
+  position: absolute; top: -4px; right: -8px; display: grid; place-items: center; width: 24px; height: 24px;
+  background: rgba(0, 0, 0, 0.72); color: #fff; clip-path: var(--px-4);
+}
+.sp-lock > svg.icon { width: 14px; height: 14px; }
 .sp-got {
   position: absolute; top: -4px; right: -8px; display: grid; place-items: center; width: 24px; height: 24px;
   background: var(--m-accent); color: var(--px-on-accent); clip-path: var(--px-4);
@@ -247,11 +250,41 @@
   .sp-diamond-sub { display: none; }
 }
 @media (max-width: 760px) {
-  .sp-head { grid-template-columns: minmax(0, 1fr); padding-right: 44px; }
+  .sp-head { grid-template-columns: minmax(0, 1fr); }
   .sp-cta { grid-column: 1; grid-row: 3; flex-wrap: wrap; }
 }
 
+/* ---------- 20.12 (владелец): короче и яснее ----------
+   Бесплатная строка ниже платной, замок в углу картинки, «нужно N подряд» — огонёк и число,
+   будущие награды видны. Одна кнопка «Открыть всё» вместо «Открыть PLUS» + полосы Diamond. */
+.sp-card.free { padding: 8px 6px; gap: 3px; }
+.sp-card.free .sp-name { font-size: 12px; -webkit-line-clamp: 1; }
+.sp-card.free .sp-price { font-size: 11px; }
+.sp-card.plus .sp-name { font-size: 14px; }
+.sp-card.free .sp-lock { top: -6px; right: -12px; }
+.sp-tag.need { white-space: nowrap; font-size: 13px; padding: 4px 9px 5px; }
+.sp-sub:empty { display: none; }
+.sp-cta .sp-open {
+  position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px 0 16px;
+  background-color: #ffc933; color: #3a2400; border: 0; cursor: pointer; font: 900 18px/1 var(--m-font); letter-spacing: .01em;
+  --px-n: 5px; clip-path: var(--px-5); --px-ol: transparent; --px-ft: #ffe79a; --px-ft-w: 3px; --px-fb: #a8770f; --px-fb-w: 5px;
+}
+.sp-cta .sp-open > svg.icon { width: 26px; height: 26px; grid-row: auto; }
+.sp-cta .sp-open > span { font-size: 18px; }
+.sp-cta .sp-open:hover { background-color: #ffd65a; }
+.sp-cta .sp-open:active { transform: translateY(2px); --px-ft-w: 5px; --px-fb-w: 3px; }
+.sp-open-glint { position: absolute; top: 0; bottom: 0; left: -30%; width: 14px; background: rgb(255 255 255 / .45); transform: skewX(-20deg); pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.m-lite) .sp-open-glint { animation: sp-glint 3.2s steps(16) infinite; }
+}
+@keyframes sp-glint { 0%, 60% { left: -30%; } 100% { left: 130%; } }
+/* Цель — второй строкой под «N подряд», а не обрезанной строкой рядом с кнопками. */
+.sp-fire-t { display: grid; gap: 2px; font-size: 22px; }
+.sp-fire-t > i { display: none; }
+.sp-fire-t .sp-goal { font-size: 15px; white-space: nowrap; }
+
 /* 26.12 (владелец): в окне всегда целые карточки — ширина клетки делит окно ряда поровну, лента встаёт на начало клетки. */
+.sp-rail { gap: 12px; }
 .sp-view { container-type: inline-size; }
 .sp-track { --sp-n: 6; padding: 0 2px; }
 .sp-col { width: calc((100cqw - 4px - 8px * (var(--sp-n) - 1)) / var(--sp-n)); scroll-snap-align: start; }
@@ -264,3 +297,5 @@
 .sp-view > .bp-arrow.bp-arrow { top: calc(30px + var(--sp-free-h) + 30px); }
 /* Ряд PLUS: вещь крупно и посередине карточки, а не у подписи. */
 .sp-card.plus .sp-art-box { place-items: center; }
+/* Заголовок «Пропуск» стоит над лентой так же, как у остальных разделов: без лишней подложки сверху. */
+#shop-pass .tk3-card { padding: 0; }

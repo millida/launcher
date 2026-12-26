@@ -184,8 +184,18 @@ export interface ListingFilters {
  * перечислил их в ответе (`sorts`).
  */
 export type CatalogSortId = 'relevance' | 'recommended' | 'popular' | 'follows' | 'new' | 'updated'
+/**
+ * Версия Java-издания? У Bedrock после 26 года номера идут десятками (26.10 … 26.70), у Java — единицами (26.1 … 26.4.1).
+ * Сервер считает версии обоих изданий вместе, а в лаунчере ставится только Java.
+ */
+export function isJavaVersion(v: string): boolean {
+  const m = /^(\d+)\.(\d+)/.exec(v)
+  return !m || Number(m[1]) < 26 || Number(m[2]) < 10
+}
+
 export function listingQuery(section: SectionSlug, f: ListingFilters): string {
-  const sp = new URLSearchParams({ section })
+  // Только Java: иначе число в разделе включало Bedrock, а страницы приходили с дырами (карты: 9 из 24, 24.12.2026).
+  const sp = new URLSearchParams({ section, edition: 'java' })
   if (f.version) sp.set('version', f.version)
   if (f.loader) sp.set('loader', f.loader)
   if (f.category) sp.set('category', f.category)

@@ -9,7 +9,8 @@
    чипов, 4px у мелких плашек (docs/PIXEL-LANGUAGE.md).
    ============================================================ */
 
-#s-skins { --ch-h: calc(100dvh - 128px); }
+#s-skins { --ch-h: calc(100dvh - 176px); }
+#s-skins > .v8-head { margin-bottom: 10px; }
 
 .ch-grid {
   display: grid;
@@ -226,7 +227,7 @@
 .ch-slot-art img,
 .ch-slot-art canvas,
 .ch-slot-art .skin-body3d { max-width: 100%; max-height: 100%; image-rendering: pixelated }
-.ch-slot-name { font-size: 13px; font-weight: 700; line-height: 1.1; white-space: nowrap }
+.ch-slot-name { font-size: 12.5px; letter-spacing: -.01em; font-weight: 700; line-height: 1.1; white-space: nowrap }
 .ch-slot-alert {
   position: absolute;
   right: 0;
@@ -248,7 +249,6 @@
 }
 .ch-tools { display: flex; align-items: center; gap: 8px; margin-inline-start: auto }
 .ch-own { flex: none; gap: 4px }
-.ch-add { display: flex; gap: 6px; margin-inline-start: auto }
 .ch-search { width: 220px; max-width: 100% }
 .ch-bar > .ch-search { width: 100% }
 .ch-search-x { display: grid; place-items: center; width: 22px; height: 22px; color: var(--m-fg-faint) }
@@ -625,4 +625,32 @@
 .cs3-open { margin-inline-end: 4px }
 #ch-feed-cases .cs3-foot { flex-direction: column }
 #ch-feed-cases .cs3-foot > .btn { justify-content: center }
+#ch-feed-cases .cs3-free { min-width: 0; max-width: 100% }
+#ch-feed-cases .cs3-free > .btn { min-width: 0; padding: 0 6px; gap: 6px; font-size: 13px; white-space: nowrap; overflow: hidden }
+#ch-feed-cases .cs3-free svg.icon { flex: none; width: 16px; height: 16px }
 #ch-feed-cases .cs2-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) }
+
+/* «Загрузить скин»: плотная плашка со срезом угла 10px без рамки; превью фигуры перед добавлением */
+.ch-add { display: flex; flex-direction: column; gap: 10px; padding: 14px; margin-bottom: 12px; background: var(--m-surface-2); --px-n: 10px; clip-path: var(--px-10); }
+.ch-add-title { margin: 0; font-size: 18px; font-weight: 900; }
+.ch-add-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ch-add-row .input { flex: 1; min-width: 180px; }
+.ch-add-prev { display: flex; gap: 16px; align-items: center; }
+.ch-add-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ch-add-name { font-size: 16px; overflow-wrap: anywhere; }
+.ch-add-acts { display: flex; gap: 8px; }
+
+/* Экран «Скины» в стиле нового магазина (владелец 16.12.2026, 99.0.4): без чёрной полосы под разделами
+   и серой плиты загрузки — фоном одна волна, загрузка и «Снять» — кнопками в ряду «Скины». */
+:root:root .ch-sticky { position: static; background: transparent; }
+:root:root .ch-panel { overflow: hidden; }
+.ch-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; scrollbar-gutter: stable; padding-right: 2px; }
+.ch-scroll > * { flex: none }
+@media (max-width: 899px) { :root:root .ch-panel { overflow: visible; } .ch-scroll { overflow: visible; } }
+:root:root .ch-add { padding: 0; background: none; clip-path: none; margin-bottom: 10px; }
+:root:root .ch-add-title { display: none; }
+:root:root .ch-add-row > .btn.primary[data-track='skin_upload_pick'] { display: none; }
+.ch-feed-sec .ch-tools { display: flex; gap: 8px; margin-inline-start: auto; }
+/* Разделы больше не перекрыты полосой вкладок: раздел встаёт к верху своей ленты. */
+:root:root .ch-scroll .ch-feed-sec { scroll-margin-top: 0; }
+@media (max-width: 899px) { :root:root .ch-scroll .ch-feed-sec { scroll-margin-top: 250px; } }

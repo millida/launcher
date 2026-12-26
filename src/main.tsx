@@ -34,15 +34,18 @@ import { initPremiumTheme } from './lib/premiumTheme'
 import './styles/pixel/premium-theme.css'
 import './styles/pixel/brand-lockup.css'
 import './styles/classic.css'
+import './styles/pixel/layers.css'
 // Последним: лёгкий режим и «меньше движения» бьют остальные правила (lib/liteMode.ts).
 import './styles/13-lite.css'
 import { openExt } from './lib/api'
-import { initRenderGate } from './lib/renderGate'
+import { initRenderGate } from './lib/renderGateInit'
+import { initAnimGate } from './lib/animGateInit'
 import { initLiteMode } from './lib/liteMode'
 import { initJankWatch } from './lib/jank'
 import { webviewFailure } from './lib/webviewHealth'
 import { installAspectRatioFallback } from './lib/aspectRatioFallback'
 import { installBrokenImageGuard } from './lib/brokenImages'
+import { Guard } from './components/Guard'
 
 if (!import.meta.env.DEV) {
   document.addEventListener('contextmenu', (e) => {
@@ -62,6 +65,9 @@ document.addEventListener('click', (e) => {
   openExt(a.href)
 })
 
+// До первого движения: на macOS и Linux браузер сам их не отпускает.
+initAnimGate()
+
 // The overlay is the same bundle under a hash route: a second entry point
 // would double the build and drift from the main one.
 const isOverlay = location.hash.replace('#', '').split('?')[0] === 'overlay'
@@ -79,6 +85,9 @@ if (isOverlay) {
   void import('./lib/festive').then((m) => m.initFestive())
   // Лёгкий режим по железу — класс на <html> до первого кадра.
   initLiteMode()
+  // Движение (рамка выбора, раскрытие плиток, смена разделов, фон) и курсор Милли — отдельными чанками со своим CSS: стартовый набор не растёт.
+  void import('./motion').then((m) => m.initMotion())
+  void import('./lib/milliCursor').then((m) => m.initMilliFromUrl())
   // Окно лаунчера замирает, пока не видно или поверх идёт игра.
   initRenderGate()
   initJankWatch()
@@ -92,4 +101,9 @@ installBrokenImageGuard()
 const root = createRoot(document.getElementById('root')!)
 // Оверлей игры — тот же бандл по якорю, но его код (карточки поверх игры) основному окну не нужен.
 if (isOverlay) void import('./screens/Overlay').then(({ Overlay }) => root.render(<Overlay />))
-else root.render(<App />)
+else
+  root.render(
+    <Guard what="Лаунчер">
+      <App />
+    </Guard>,
+  )

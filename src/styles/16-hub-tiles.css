@@ -1,0 +1,43 @@
+/*
+ * Плитки сервера и поиск «Сборок» (15.12.2026). Квадратная плитка — как у сборок и рекомендаций: чистая обложка,
+ * подпись одна на ряд (под лентой). Срез угла 5px у кнопок и 10px у подложек, плотный акцент, без градиентов.
+ * Обводок нет: рамка фокуса плитки — слой ступенек из 15-ps-focus.css.
+ */
+
+/* ---------- плитка сервера ---------- */
+.srv-tile { cursor: pointer; }
+.srv-tile .ph-card-art { position: relative; overflow: hidden; background: var(--m-inset); }
+.srv-tile .ph-card-art > img { object-fit: cover; }
+.srv-tile-fallback { position: absolute; inset: 0; display: grid; place-items: center; }
+.srv-tile-fallback img { position: static; width: 46%; height: 46%; object-fit: contain; image-rendering: pixelated; }
+.srv-tile-on { display: none !important; }
+.srv-tile-on-x {
+  position: absolute; z-index: 2; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 5px;
+  height: 22px; padding: 0 8px; font: 800 12px/1 var(--m-font); color: #fff; background: #07140a; clip-path: var(--px-5);
+}
+.srv-tile-on i { width: 7px; height: 7px; background: var(--m-accent); }
+.srv-tile-on.off i { background: rgba(255, 255, 255, .4); }
+.srv-tile-on.off { color: rgba(255, 255, 255, .7); }
+.srv-tile-go {
+  position: absolute; z-index: 3; left: 50%; bottom: 10px; translate: -50% 0; display: inline-flex; align-items: center; justify-content: center;
+  height: 32px; padding: 0 18px; font: 800 14px/1 var(--m-font); color: #06200e; background: var(--m-accent); clip-path: var(--px-5);
+  opacity: 0; transition: opacity 120ms linear; pointer-events: none;
+}
+.srv-tile[data-ps='focus'] .srv-tile-go, .srv-tile:focus-visible .srv-tile-go { opacity: 1; }
+@media (hover: none) { .srv-tile-go { opacity: 1; } }
+:root:root .hub-pane .srv-add .fy-more-ic { color: var(--m-accent); }
+/* На зелёном квадрате плюс тёмный: акцент на акценте сливался в пустую плашку (владелец 23.12). */
+:root:root .hub-pane .srv-add:is(:hover, :focus-visible, [data-ps='focus']) .fy-more-ic { color: #06200e; background: var(--m-accent); }
+:root:root #s-playhub .hub-grid:is(.sv-grid, .mb-grid, .fy-grid, .pt-grid) > .fy-more { padding: 12px; text-align: center; }
+:root:root #s-playhub .hub-grid:is(.sv-grid, .mb-grid, .fy-grid, .pt-grid) > .fy-more b { font: 750 15px/1.2 var(--m-font); }
+
+/* ---------- «Мои сборки» ---------- */
+:root:root #s-playhub .mb-grid > .ph-mine .ph-mine-edit { display: none; }
+:root:root #s-playhub .mb-grid > .ph-mine .ph-card-art .bi { transform: scale(1.4); }
+
+/* ---------- поиск: слой на весь экран ---------- */
+.tb-search svg { width: 20px; height: 20px; }
+
+/* ---------- «Все серверы»: добавить и раскрутить — в конце строки поиска ---------- */
+.srv2-own { display: inline-flex; gap: 8px; flex: none; }
+

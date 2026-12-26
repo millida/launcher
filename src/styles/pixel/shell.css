@@ -8,50 +8,6 @@
    где разметка потеряла инлайн-стили: меню аккаунтов и плашка обновления.
    ============================================================ */
 
-/* ---------- Меню аккаунтов (раньше — инлайн-стили в AccountMenu.tsx) ---------- */
-.acc-menu {
-  position: fixed;
-  z-index: 140;
-  width: 284px;
-  background: var(--m-surface-2);
-  border: 1px solid var(--m-border);
-  border-radius: 14px;
-  box-shadow: var(--m-shadow-lg);
-  padding: 12px;
-}
-.acc-menu-cap {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--m-fg-subtle);
-  padding: 2px 6px 10px;
-}
-.acc-item {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 9px 10px;
-  margin-bottom: 2px;
-  border-radius: 11px;
-  cursor: pointer;
-}
-.acc-item img,
-.acc-item canvas { border-radius: 8px; }
-.acc-item.on,
-.acc-item.on:hover { background: var(--m-accent-soft); }
-.acc-item-nick {
-  display: block;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.acc-item-kind { font-size: 11px; color: var(--m-fg-subtle); }
-.acc-item-kind.lost { color: var(--m-danger); font-weight: 700; }
-.acc-menu-empty { padding: 8px; color: var(--m-fg-faint); font-size: 12.5px; }
-.acc-menu-sep { height: 1px; background: var(--m-border); margin: 8px 4px; }
-
 /* ---------- Плашка обновления ---------- */
 /* Баннер справа под верхним рядом кнопок, а не по центру сверху: центральная
    пилюля наезжала на аккаунт и кнопки лобби (владелец 25.09.2026). Стиль —
@@ -147,15 +103,7 @@
   box-shadow: var(--px-plate); --px-ol: transparent; --px-ft: var(--px-plate-t); --px-ft-w: 2px; --px-fb: var(--px-plate-b); --px-fb-w: 3px; --px-fl: transparent; --px-fr: transparent;
 }
 
-/* Меню аккаунтов и его строки. */
-:root:root .acc-menu {
-  border: 0;
-  border-radius: 0;
-  --px-n: 10px; clip-path: var(--px-10);
-  box-shadow: var(--px-plate); --px-ol: transparent; --px-ft: var(--px-plate-t); --px-ft-w: 2px; --px-fb: var(--px-plate-b); --px-fb-w: 3px; --px-fl: transparent; --px-fr: transparent;
-  background: var(--m-raised);
-}
-:root:root :is(.acc-item, .acc-add-btn, .acc-item-del, .acc-opt, .acc-code, .side-collapse, .sec-link, .mus-btn, .mus-item, #musPop .icon-btn, .wp-item-del, .login-code) {
+:root:root :is(.acc-opt, .acc-code, .side-collapse, .sec-link, .mus-btn, .mus-item, #musPop .icon-btn, .wp-item-del, .login-code) {
   border-radius: 0;
   --px-n: 5px; clip-path: var(--px-5);
 }
@@ -276,5 +224,6 @@
 
 /* Переход на другой экран рисуется в фоне (state/ui.setScreen): старый экран тускнеет через 80 мс,
    если новый ещё не готов, — нажатие видно сразу, а быстрые переходы не мигают. */
-:root .content.nav-pending { cursor: progress; }
-:root .content.nav-pending > .screen { opacity: 0.55; transition: opacity 140ms linear 80ms; pointer-events: none; }
+
+/* Меню аккаунтов на ките (v8): строки — ListRow, выбранный — плотная заливка без inset-тени */
+:root:root .acc-menu .acc-item.on, :root:root .acc-menu .acc-item.on:hover { box-shadow: none; background: var(--m-accent-soft); }

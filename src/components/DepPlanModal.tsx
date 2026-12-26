@@ -1,8 +1,7 @@
-import { ModalX } from './ModalX'
+import { Overlay } from './v8/Overlay'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { useDepPlan } from '../state/depPlan'
-import { backdropClose } from '../lib/dismiss'
 import { autoItems, depSummary, fmtBytes, planItem } from '../lib/deps'
 import type { DepNode } from '../ipc/commands'
 import { mirrorAsset } from '../lib/api'
@@ -61,22 +60,13 @@ export function DepPlanModal() {
     if (open) setPicked(new Set())
   }, [open, plan])
 
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && decide({ go: false, extras: [] })
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, decide])
-
   if (!open || !plan) return null
 
   const extras = plan.optional.filter((o) => picked.has(o.project_id)).map(planItem)
   const total = autoItems(plan).length + extras.length
 
   return (
-    <div className="modal-bg open vis" style={{ zIndex: 470 }} {...backdropClose(() => decide({ go: false, extras: [] }))}>
-      <div className="modal mw-sm">
-        <ModalX onClick={() => decide({ go: false, extras: [] })} />
+    <Overlay center size={480} z={470} backdrop onClose={() => decide({ go: false, extras: [] })}>
         <h3>{t('«{title}» — что поставим', { title: plan.title })}</h3>
         {depSummary(plan) ? <div className="sub">{depSummary(plan)}</div> : null}
 
@@ -163,7 +153,6 @@ export function DepPlanModal() {
             {t('Отмена')}
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   )
 }

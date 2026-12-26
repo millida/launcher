@@ -1,6 +1,6 @@
 // Which window profile a PC with two of them goes on with, and the choices carried from the one it leaves. Windows only.
 // Files: webview-carry.json in the launcher's data folder; the profile that is left stays on disk for a month.
-//! Until 2.28.1 a rescue profile (webview_health.rs) served only the first window of a start: the one opened from the
+//! Until 2.29.5 a rescue profile (webview_health.rs) served only the first window of a start: the one opened from the
 //! tray came up on the usual profile. A person had two launchers in turn, each with its own favourites, outfits and chosen
 //! mode, and counted as two installs (2 119 PCs on 25.12.2026). Sign-in, settings and builds are on disk and were the same.
 //!
@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 /// Rescues written by older versions are looked at once; from this one on a rescue profile serves every window.
-const SETTLED_SINCE: &str = "2.28.1";
+const SETTLED_SINCE: &str = "2.29.5";
 /// Opened within this long of each other: both are in use, and the window from the tray is the one people see.
 const BOTH_IN_USE: Duration = Duration::from_secs(3 * 86_400);
 /// How long the profile that was left stays on disk.
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn only_rescues_of_older_versions_are_looked_at() {
-        assert!(from_before("2.12.0") && from_before("2.28.0"));
+        assert!(from_before("2.12.0") && from_before("2.29.4"));
         assert!(!from_before(SETTLED_SINCE), "a rescue of this version is right already");
     }
 

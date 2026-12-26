@@ -155,9 +155,11 @@ export function tierProgress(qualified: number, tiers: Pick<InviteTier, 'friends
   return Math.max(0, Math.min(1, (qualified - prev) / (next.friends - prev)))
 }
 
-const clock = (seconds: number) => {
-  const m = Math.floor(Math.max(0, seconds) / 60)
-  return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0')
+/** «50 минут из 60»: «0:50 из 1:00» читали как время на часах (владелец 26.12.2026). */
+function playedText(seconds: number, needSeconds: number): string {
+  const n = Math.floor(Math.max(0, seconds) / 60)
+  const m = Math.round(needSeconds / 60)
+  return plural(n, t('{n} минута из {m}', { n, m }), t('{n} минуты из {m}', { n, m }), t('{n} минут из {m}', { n, m }))
 }
 
 export function friendStatusText(f: Pick<InviteFriend, 'status' | 'wait' | 'playSeconds'>, needSeconds: number): string {
@@ -165,5 +167,5 @@ export function friendStatusText(f: Pick<InviteFriend, 'status' | 'wait' | 'play
   if (f.status === 'rejected') return t('Не засчитан')
   if (f.wait === 'email') return t('Ждёт подтверждения почты')
   if (f.wait === 'queue') return t('Засчитаем в ближайшие сутки')
-  return t('Играет {played} из {need}', { played: clock(f.playSeconds), need: clock(needSeconds) })
+  return playedText(f.playSeconds, needSeconds)
 }

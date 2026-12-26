@@ -26,6 +26,7 @@ const failures: string[] = []
 
 mock.module('../lib/rubies', () => ({
   loadDaily: async () => served,
+  loadShopDay: async () => null,
   loadChests: async () => ({ pending: [], opened: [] }),
   claimDaily: () => answer(),
   claimAllDaily: () => answer(),

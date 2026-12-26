@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
 })
 
-const { launchAuthKind, lookOwner, pinnedOfflineNick, retireElyby, useAccounts } = await import('./accounts')
+const { launchAuthKind, lookOwner, ownNick, pinnedOfflineNick, retireElyby, useAccounts } = await import('./accounts')
 
 const acc = (kind: string) => ({ id: 'a1', nick: 'Steve', kind })
 
@@ -260,4 +260,13 @@ describe('guest rows from earlier versions', () => {
     expect(state.list.map((a) => a.kind), 'guest mode is gone: without a Millida sign-in nobody gets into the launcher').toEqual(['offline'])
     expect(JSON.parse(store.get('m-accounts') || '[]').length, 'the migration is written back so it runs once').toBe(1)
   })
+})
+
+test('my profile is signed with the Millida account, not with the nick chosen for the game', () => {
+  const before = useAccounts.getState()
+  useAccounts.setState({ list: [{ id: 'o', nick: 'sixseven67', kind: 'offline' }, { id: 'm', nick: 'chief01', kind: 'millida' }], active: 'o' })
+  expect(ownNick(true)).toBe('chief01')
+  expect(ownNick(true, 'chief_new')).toBe('chief_new')
+  expect(ownNick(false)).toBe('sixseven67')
+  useAccounts.setState({ list: before.list, active: before.active })
 })

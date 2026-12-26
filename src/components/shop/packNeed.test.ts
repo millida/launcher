@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ShopCard, ShopDay } from '../../lib/rubies'
-import { nextUnaffordable, nowAffordable, recommendPack, shortfallItem, type PickOption } from './packNeed'
+import { nextUnaffordable, nowAffordable, pickOptions, recommendPack, shortfallItem, type PickOption } from './packNeed'
 
 const opt = (code: string, rubies: number, kopecks: number): PickOption => ({ code, title: code, rubies, kopecks, art: '', pack: { code, title: code, rubies, kopecks } })
 
@@ -38,6 +38,28 @@ describe('recommendPack — вход → рекомендация', () => {
   for (const [why, held, target, code] of cases) {
     test(why, () => expect(recommendPack(OPTS, held, target)?.code).toBe(code))
   }
+})
+
+describe('стартовый набор в окне нехватки', () => {
+  const pack = (code: string, rubies: number, kopecks: number, oneTime = false) => ({ code, title: code, rubies, kopecks, oneTime })
+  const usual = [pack('handful', 650, 9900), pack('bag', 1375, 19900), pack('chest', 3700, 49900)]
+  const withPacks = (packs: object[]) => ({ ...day(0, [], []), packs }) as unknown as ShopDay
+
+  test('доступен — первый и советуемый: за те же 99 ₽ рубинов больше', () => {
+    const options = pickOptions(withPacks([...usual, pack('starter', 1490, 9900, true)]))
+    expect(options[0].code).toBe('starter')
+    expect(options[0].oneTime).toBe(true)
+    expect(recommendPack(options, 0, 600)?.code).toBe('starter')
+  })
+  test('куплен — его нет', () => {
+    const options = pickOptions(withPacks(usual))
+    expect(options.map((o) => o.code)).toEqual(['handful', 'bag', 'chest'])
+    expect(recommendPack(options, 0, 600)?.code).toBe('handful')
+  })
+  test('цель больше 1 490 — советуется другой', () => {
+    const options = pickOptions(withPacks([pack('starter', 1490, 9900, true), ...usual]))
+    expect(recommendPack(options, 0, 2000)?.code).toBe('chest')
+  })
 })
 
 describe('shortfallItem — что предложить при нехватке', () => {

@@ -1,6 +1,7 @@
 import {
   BufferGeometry,
   CatmullRomCurve3,
+  Euler,
   Float32BufferAttribute,
   Group,
   MeshLambertMaterial,
@@ -9,7 +10,6 @@ import {
   SRGBColorSpace,
   TextureLoader,
   Vector3,
-  type Material,
   type Texture,
 } from 'three'
 
@@ -42,6 +42,8 @@ export interface BbBone {
 
 export interface BbTexture {
   source: string
+  /** Что светится само (лава, глаз, камень): та же развёртка, чёрное — не светится. */
+  glow?: string
   uvWidth: number
   uvHeight: number
 }
@@ -237,29 +239,41 @@ export function cubeBox(c: BbCube): [Vec3, Vec3] {
   ]
 }
 
-function cubeGeometry(c: BbCube, textures: BbTexture[]): BufferGeometry | null {
-  const [a, b] = cubeBox(c)
+const DEG = Math.PI / 180
+
+/** Сетка из одного или нескольких кубиков одной кости; у нескольких места и повороты запекаются в вершины. */
+function cubeGeometry(list: BbCube[], textures: BbTexture[], from?: Vec3): BufferGeometry | null {
   const pos: number[] = []
   const uv: number[] = []
-  const index: number[] = []
-  const g = new BufferGeometry()
   const byTexture = new Map<number, number[]>()
-  for (const name of FACES) {
-    const f = c.faces[name]
-    if (!f) continue
-    const base = pos.length / 3
-    for (const p of faceCorners(name, a, b)) pos.push(...p)
-    for (const t of faceUv(f, textures[f.texture]!)) uv.push(...t)
-    const list = byTexture.get(f.texture) ?? []
-    list.push(base, base + 2, base + 1, base + 2, base + 3, base + 1)
-    byTexture.set(f.texture, list)
+  const p = new Vector3()
+  const turn = new Euler()
+  for (const c of list) {
+    const [a, b] = cubeBox(c)
+    turn.set(c.rotation[0] * DEG, c.rotation[1] * DEG, c.rotation[2] * DEG, 'ZYX')
+    for (const name of FACES) {
+      const f = c.faces[name]
+      if (!f) continue
+      const base = pos.length / 3
+      for (const v of faceCorners(name, a, b)) {
+        p.set(...v)
+        if (from) p.applyEuler(turn).add(new Vector3(c.origin[0] - from[0], c.origin[1] - from[1], c.origin[2] - from[2]))
+        pos.push(p.x, p.y, p.z)
+      }
+      for (const t of faceUv(f, textures[f.texture]!)) uv.push(...t)
+      const idx = byTexture.get(f.texture) ?? []
+      idx.push(base, base + 2, base + 1, base + 2, base + 3, base + 1)
+      byTexture.set(f.texture, idx)
+    }
   }
   if (!pos.length) return null
+  const g = new BufferGeometry()
+  const index: number[] = []
   let start = 0
-  for (const [texture, list] of byTexture) {
-    index.push(...list)
-    g.addGroup(start, list.length, texture)
-    start += list.length
+  for (const [texture, idx] of byTexture) {
+    index.push(...idx)
+    g.addGroup(start, idx.length, texture)
+    start += idx.length
   }
   g.setAttribute('position', new Float32BufferAttribute(pos, 3))
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
@@ -267,8 +281,6 @@ function cubeGeometry(c: BbCube, textures: BbTexture[]): BufferGeometry | null {
   g.computeVertexNormals()
   return g
 }
-
-const DEG = Math.PI / 180
 
 export interface RigCube {
   holder: Group
@@ -281,8 +293,23 @@ export interface BbRig {
   /** Крышка модели (кость chest_up): к ней добавляют приоткрытие поверх клипа. */
   lid: Group | null
   cubes: RigCube[]
+  bone(name: string): Group | null
+  /** Сила собственного свечения модели (лава, глаз): 1 — как нарисовано. */
+  glow(k: number): void
   pose(clip: BbClip | null, t: number): void
   dispose(): void
+}
+
+/** Почти белый цвет — иней (новогодний сундук): рисунок остаётся в узком светлом диапазоне, тени голубые. Как в игре. */
+function frostPixels(data: Uint8ClampedArray): void {
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]! === 0) continue
+    const l = rgbToHsl(data[i]!, data[i + 1]!, data[i + 2]!)[2]
+    const [r, g, b] = hslToRgb(0.57, 0.55, Math.min(0.97, 0.38 + l * 0.95))
+    data[i] = r
+    data[i + 1] = g
+    data[i + 2] = b
+  }
 }
 
 /**
@@ -293,7 +320,8 @@ export interface BbRig {
  */
 export function tintPixels(data: Uint8ClampedArray, tint: string): void {
   const n = parseInt(tint.replace('#', ''), 16)
-  const [th, ts] = rgbToHsl((n >> 16) & 255, (n >> 8) & 255, n & 255)
+  const [th, ts, tl] = rgbToHsl((n >> 16) & 255, (n >> 8) & 255, n & 255)
+  if (tl > 0.9) return frostPixels(data)
   const k = Math.min(1.4, ts / 0.7)
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3]! === 0) continue
@@ -334,8 +362,20 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)]
 }
 
-export function buildBbRig(model: BbModel, tint?: string): BbRig {
+export interface RigOptions {
+  /** Кубики каждой кости — одной сеткой: десятки деталей рисуются за несколько вызовов. Трещины (chestDamage) такой модели не положены. */
+  merge?: boolean
+}
+
+export function buildBbRig(model: BbModel, tint?: string, opts: RigOptions = {}): BbRig {
   const loader = new TextureLoader()
+  const flat = (map: Texture) => {
+    map.magFilter = NearestFilter
+    map.minFilter = NearestFilter
+    map.generateMipmaps = false
+    map.colorSpace = SRGBColorSpace
+    return map
+  }
   const maps: Texture[] = model.textures.map((t) => {
     const map = loader.load(t.source, (ready) => {
       if (!tint) return
@@ -343,7 +383,7 @@ export function buildBbRig(model: BbModel, tint?: string): BbRig {
       const c = document.createElement('canvas')
       c.width = img.width
       c.height = img.height
-      const g = c.getContext('2d')
+      const g = c.getContext('2d', { willReadFrequently: true })
       if (!g) return
       g.drawImage(img, 0, 0)
       const px = g.getImageData(0, 0, c.width, c.height)
@@ -352,17 +392,17 @@ export function buildBbRig(model: BbModel, tint?: string): BbRig {
       ;(ready as unknown as { image: unknown }).image = c
       ready.needsUpdate = true
     })
-    map.magFilter = NearestFilter
-    map.minFilter = NearestFilter
-    map.generateMipmaps = false
-    map.colorSpace = SRGBColorSpace
-    return map
+    return flat(map)
   })
-  const materials: Material[] = maps.map((map) => new MeshLambertMaterial({ map, alphaTest: 0.5 }))
+  const materials = maps.map((map, i) => {
+    const glow = model.textures[i]!.glow
+    return new MeshLambertMaterial({ map, alphaTest: 0.5, ...(glow ? { emissive: 0xffffff, emissiveMap: flat(loader.load(glow)) } : {}) })
+  })
   const geometries: BufferGeometry[] = []
   const rest = new Map<string, { obj: Group; position: Vec3; rotation: Vec3 }>()
   let lid: Group | null = null
   const cubes: RigCube[] = []
+  const bones = new Map<string, Group>()
 
   const place = (n: BbBone | BbCube, parentOrigin: Vec3, inLid: boolean): Group => {
     const obj = new Group()
@@ -374,9 +414,16 @@ export function buildBbRig(model: BbModel, tint?: string): BbRig {
       rest.set(n.uuid, { obj, position, rotation: n.rotation })
       const isLid = n.name === 'chest_up'
       if (isLid) lid = obj
-      for (const c of n.children) obj.add(place(c, n.origin, inLid || isLid))
+      bones.set(n.name, obj)
+      const own = opts.merge ? n.children.filter((c): c is BbCube => !isBone(c)) : []
+      const geo = own.length ? cubeGeometry(own, model.textures, n.origin) : null
+      if (geo) {
+        geometries.push(geo)
+        obj.add(new Mesh(geo, materials))
+      }
+      for (const c of n.children) if (!opts.merge || isBone(c)) obj.add(place(c, n.origin, inLid || isLid))
     } else {
-      const geo = cubeGeometry(n, model.textures)
+      const geo = cubeGeometry([n], model.textures)
       if (geo) {
         geometries.push(geo)
         obj.add(new Mesh(geo, materials))
@@ -388,14 +435,20 @@ export function buildBbRig(model: BbModel, tint?: string): BbRig {
 
   const root = new Group()
   for (const n of model.roots) root.add(place(n, [0, 0, 0], false))
+  const still = [...rest.values()]
 
   return {
     root,
     lid,
     cubes,
+    bone: (name) => bones.get(name) ?? null,
+    glow(k) {
+      for (const m of materials) if (m.emissiveMap) m.emissiveIntensity = k
+    },
     pose(clip, t) {
-      for (const { obj, position, rotation } of rest.values()) {
-        obj.position.set(...position)
+      for (let i = 0; i < still.length; i++) {
+        const { obj, position, rotation } = still[i]!
+        obj.position.set(position[0], position[1], position[2])
         obj.rotation.set(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG)
         obj.scale.set(1, 1, 1)
       }
@@ -413,7 +466,7 @@ export function buildBbRig(model: BbModel, tint?: string): BbRig {
     },
     dispose() {
       geometries.forEach((g) => g.dispose())
-      materials.forEach((m) => m.dispose())
+      materials.forEach((m) => (m.emissiveMap?.dispose(), m.dispose()))
       maps.forEach((m) => m.dispose())
     },
   }

@@ -3,11 +3,13 @@ import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { api, hasMillidaAccount } from '../../lib/api'
 import { hasTauri } from '../../ipc/tauri'
-import { cleanName, roomErrorCode, type Room } from '../../lib/rooms'
+import { roomErrorCode, type Room } from '../../lib/rooms'
 import { joinPartyVoice, leaveRoomVoice, setPeerVolume, toggleDeafen, toggleMute, useCall } from '../../state/call'
 import { effectiveNick } from '../../state/accounts'
 import { showToast } from '../../state/ui'
 import { useT } from '../../i18n'
+import '../../styles/pixel/rooms-v4.css'
+import './rooms-stage.css'
 
 /** Сообщение чата комнаты: из лаунчера или из игры (`GET /v2/rooms/:id/chat?after=`). */
 interface Msg {
@@ -143,7 +145,7 @@ function Call({ room }: { room: Room }) {
  * Чат комнаты до захода на сервер: то, что пишут в игре, видно здесь, и наоборот (служба шлёт tellraw через консоль хостинга).
  * Раз в 2 секунды читаем `?after=`; рядом — групповой звонок.
  */
-export function RoomChat({ room, close }: { room: Room; close: () => void }) {
+export function RoomChat({ room }: { room: Room }) {
   const t = useT()
   const base = '/rooms/' + encodeURIComponent(room.id) + '/chat'
   const [msgs, setMsgs] = useState<Msg[]>([])
@@ -195,16 +197,11 @@ export function RoomChat({ room, close }: { room: Room; close: () => void }) {
   const played = hours >= 60 ? t('{h} ч {m} мин', { h: Math.floor(hours / 60), m: hours % 60 }) : hours > 0 ? t('{n} мин', { n: hours }) : ''
 
   return (
-    <div className="rooms-sheet-back" onPointerDown={close}>
-      <div className="rooms-sheet rc-win" role="dialog" aria-modal="true" aria-label={t('Чат комнаты')} onPointerDown={(e) => e.stopPropagation()}>
-        <div className="rc-head">
-          <button className="btn secondary rc-back" data-track="rooms_chat_back" onClick={close}>
-            <Icon id="i-chev-l" />
-            {t('Назад')}
-          </button>
-          <b className="rooms-sheet-h">{cleanName(room.name)}</b>
+      <section className="rc-win" aria-label={t('Чат комнаты')}>
+        <h2 className="v8-sc-h">
+          {t('Чат комнаты')}
           {played ? <span className="rc-played">{t('Играют {time}', { time: played })}</span> : null}
-        </div>
+        </h2>
         <Call room={room} />
         <div className="rc-list" ref={box} aria-live="polite">
           {msgs.map((m) => (
@@ -222,9 +219,10 @@ export function RoomChat({ room, close }: { room: Room; close: () => void }) {
             void send()
           }}
         >
-          <input value={text} maxLength={256} autoFocus autoComplete="off" onChange={(e) => setText(e.target.value)} aria-label={t('Сообщение')} />
+          <span className="input">
+            <input value={text} maxLength={256} autoComplete="off" placeholder={t('Сообщение…')} onChange={(e) => setText(e.target.value)} aria-label={t('Сообщение')} />
+          </span>
         </form>
-      </div>
-    </div>
+      </section>
   )
 }

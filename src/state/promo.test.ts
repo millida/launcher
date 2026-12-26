@@ -14,6 +14,8 @@ describe('readPromo', () => {
     ['a broken version keeps the built-in one', { anarchy: { version: 'latest', name: 'Анархия' } }, { anarchy: { name: 'Анархия' } }],
     ['Arcania 2.0 is released only by an explicit true', { arcania2: true }, { arcania2: true }],
     ['a truthy non-boolean never releases Arcania 2.0 early', { arcania2: 'yes' }, { arcania2: false }],
+    ['the opening film goes away only on an explicit false', { intro: false }, { intro: false }],
+    ['an empty or odd answer leaves the opening film', { intro: 0 }, { intro: true }],
   ]
   for (const [why, raw, want] of cases)
     test(why, () => {

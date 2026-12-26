@@ -4,14 +4,21 @@ import { LAND, part, rng, stateAt } from './fxCore'
 import { killScene } from './fxKill'
 import { CAP, choosePlaying, type Candidate } from './fxPlayer'
 import { KNOWN_STYLES, sceneFor } from './fxScenes'
+import { killFilmed } from './KillFilm'
 
 describe('превью эффектов', () => {
-  it('у каждого вида из каталога службы своя сцена', () => {
+  it('у каждого вида из каталога службы своя сцена: рисунок или съёмка из игры', () => {
     for (const shelf of demoEffectShelves().shelves)
-      for (const item of shelf.items) expect(KNOWN_STYLES[shelf.kind], shelf.kind + ':' + item.style).toContain(item.style)
+      for (const item of shelf.items) {
+        // Сцены с версией игры сняты в самой игре: холст их не рисует, показывает ролик.
+        if ('note' in item) expect(killFilmed(item.style), item.style).toBe(true)
+        else expect(KNOWN_STYLES[shelf.kind], shelf.kind + ':' + item.style).toContain(item.style)
+      }
+    expect(killFilmed('lightning')).toBe(false)
   })
 
-  it('петля 1,5–2,5 с, кадр-заставка внутри петли; аура без петли', () => {
+  // Короткий удар (молния 0,6 с) держит петлю от 0,8 с — без пустых кадров (fix 6b005ec7b, 18.12.2026).
+  it('петля 1,5–2,5 с (короткий удар — от 0,8 с), кадр-заставка внутри петли; аура без петли', () => {
     for (const [kind, styles] of Object.entries(KNOWN_STYLES))
       for (const style of styles) {
         const sc = sceneFor(kind as keyof typeof KNOWN_STYLES, style)
@@ -19,7 +26,8 @@ describe('превью эффектов', () => {
           expect(sc.loop).toBe(0)
           continue
         }
-        expect(sc.loop, style).toBeGreaterThanOrEqual(1500)
+        const short = kind === 'kill_effect' && killScene(style, rng(1)).dur < 900
+        expect(sc.loop, style).toBeGreaterThanOrEqual(short ? 800 : 1500)
         expect(sc.loop, style).toBeLessThanOrEqual(2500)
         expect(sc.peak, style).toBeGreaterThan(0)
         expect(sc.peak, style).toBeLessThan(sc.loop)

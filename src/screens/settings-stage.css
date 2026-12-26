@@ -1,0 +1,18 @@
+/* «Настройки» одной страницей: сверху липкая панель разделов, разделы друг под другом, подсветка сама идёт за листанием.
+   Вид 18–24.12.2026, владелец вернул его 25.12 вместо плиток (Settings.tsx). Строки и плиты — styles/pixel/settings.css. */
+.c6-anchors-wrap { position: sticky; top: 8px; z-index: 20; display: flex; justify-content: center; margin: 0 0 14px; filter: drop-shadow(0 6px 0 rgb(0 0 0 / .45)); pointer-events: none; transition: top 160ms ease; }
+.c6-anchors { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 100%; padding: 5px; background: var(--m-surface-2); clip-path: var(--px-10); pointer-events: auto; }
+.c6-anchors > .mk-px-ring { --px-n: 10px; --px-fw: 2px; --px-f: color-mix(in srgb, var(--m-fg) 16%, transparent); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.c6-anchor { --px-n: 5px; display: inline-flex; align-items: center; border: 0; cursor: pointer; clip-path: var(--px-5); border-radius: 0; transition: background-color 120ms linear, color 120ms linear; }
+:root:root .c6-anchor { height: 40px; padding: 0 14px; gap: 9px; font: 700 14px/1 var(--m-font); color: var(--m-fg); background: var(--m-surface); }
+:root:root .c6-anchor.on, :root:root .c6-anchor:hover, :root:root .c6-anchor:focus-visible { color: #06200e; background: var(--m-accent); outline: 0; }
+.c6-anchor svg { width: 20px; height: 20px; }
+.c6-anchor.on svg { color: #06200e; }
+/* Во всю ширину колонки: иначе по бокам полосы торчат куски уехавших строк. */
+#s-settings .c6-anchors { width: 100%; flex-wrap: nowrap; }
+#s-settings .c6-anchor { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 8px; }
+.c6-sec { display: flex; flex-direction: column; gap: 22px; scroll-margin-top: 120px; }
+.c6-sec + .c6-sec { margin-top: 18px; }
+.c6-sec-h { margin: 0; font: 800 22px/1.15 var(--m-font); color: var(--m-fg); }
+#s-settings .s2-body { min-height: 0; }
+@media (prefers-reduced-motion: reduce) { .c6-anchor, .c6-anchors-wrap { transition: none; } }

@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useMemo, useRef, useState } from 'react'
+import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
@@ -14,16 +14,18 @@ import { HostPlanPicker } from '../HostPlanPicker'
 import { ONEBLOCK_ART } from './modeIcon'
 import { ONEBLOCK_PACK, exclusiveOrder, isExclusive, isOwnServerPack, ownServerTagline, pinnedPacks } from './data'
 import { ANARCHY, OWN_SERVER_MODE } from '../../lib/ownServer'
+import { useWideShot } from '../../lib/wideShot'
 import { AnarchyArt, anarchyOnlineShown } from './AnarchyTile'
 import { headCells, libraryShelf } from './placement'
 import { PRISON_SLUG, type FeaturedSpot } from './featured'
 import { useAnarchy } from '../../lib/anarchy'
 import { usePromo, type ForYouCard } from '../../state/promo'
 import type { HubPack } from './data'
-import { ArcaniaCard, PremiumSkinCard } from '../arcania/ArcaniaCard'
+import { ArcaniaCard, ArcaniaCover, PremiumSkinCard } from '../arcania/ArcaniaCard'
 import { isArcania2, useArcania2Live } from '../../lib/arcaniaRelease'
 import { PackTileArt } from './packArt'
-import { HostTile } from './HubHero'
+import { BannerCarousel } from '../v8/BannerCarousel'
+import type { BannerCarouselSlide } from '../v8/BannerCarousel'
 import { ABONENT_SLUG } from '../abonent/content'
 import { trackImpression } from '../../lib/uiTrack'
 import { track } from '../../lib/telemetry'
@@ -201,8 +203,12 @@ function ObArt() {
 
 type Pick = { key: string; why: FeedWhy | 'preview' | 'server'; node: ReactElement<CardProps> }
 
+let lastCols = 6
+const cellSpans = new Map<string, number>()
+
 export function ForYou({
   bare,
+  expanded,
   on,
   arcania,
   exclusives = [],
@@ -220,6 +226,8 @@ export function ForYou({
 }: {
   /** Без головы ряда (хостинг, анархия, OneBlock) — они в баннере библиотеки (HubHero). */
   bare?: boolean
+  /** «Рекомендации» раскрыты целиком (иначе две строки). */
+  expanded?: boolean
   /** «Ещё» — последняя клетка ряда: весь каталог во вкладке «Ресурсы». */
   onMore?: () => void
   on: boolean
@@ -254,16 +262,37 @@ export function ForYou({
   const [picker, setPicker] = useState<false | 'paid' | 'free'>(false)
   // Колонок в сетке сейчас: ряды «Рекомендаций» заполняются целиком вместе с «Ещё».
   const gridRef = useRef<HTMLDivElement>(null)
-  const [cols, setCols] = useState(6)
+  const [cols, setCols] = useState(() => lastCols)
   useEffect(() => {
     const el = gridRef.current
     if (!el || !bare) return
-    const read = () => setCols(Math.max(1, getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length))
-    read()
-    const ro = new ResizeObserver(read)
+    // Первый раз наблюдатель зовёт сам, до показа кадра и с готовой вёрсткой: отдельное чтение здесь считало бы её заново.
+    const ro = new ResizeObserver(() => setCols((lastCols = Math.max(1, getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length))))
     ro.observe(el)
     return () => ro.disconnect()
   }, [bare])
+  // «Рекомендации» — ровно две строки: лишние клетки прячем по факту (двойная «Свой сервер» считается за две, пустая — за ноль).
+  useLayoutEffect(() => {
+    const el = gridRef.current
+    if (!el || !bare) return
+    // Ширину клетки задаёт её класс, поэтому спрашиваем один раз на класс и раскладку: чтение стилей посреди вставки экрана стоило 5 мс на каждый возврат.
+    const cells = Array.from(el.children) as HTMLElement[]
+    const spans = cells.map((c) => {
+      const kind = cols + '|' + c.className
+      const was = cellSpans.get(kind)
+      if (was) return was
+      const span = Math.max(1, parseInt(getComputedStyle(c).gridColumnEnd.replace('span', '').trim(), 10) || 1)
+      cellSpans.set(kind, span)
+      return span
+    })
+    let used = 0
+    cells.forEach((c, i) => {
+      const fits = expanded || used + spans[i]! <= cols * 2
+      if (fits) used += spans[i]!
+      const display = fits ? '' : 'none'
+      if (c.style.display !== display) c.style.display = display
+    })
+  })
   const [cards, setCards] = useState<Record<string, SiteCard[]>>({})
   const load = async () => {
     if (!hasMillidaAccount()) {
@@ -333,24 +362,12 @@ export function ForYou({
     >
       <img className="fy-host-art" src="/lobby/duo@2x.webp" alt="" draggable={false} />
       <span className="fy-host-body">
-        <span className="ph-card-tag">{t('Хостинг Millida')}</span>
-        <b>{t('Играть по сети с другом')}</b>
-        <button type="button" className="btn md primary fy-host-cta" data-track="foryou_hosting_cta">
-          {nServers ? t('Мои серверы · {n}', { n: nServers }) : t('Выбрать тариф')}
-        </button>
-        {nServers ? null : (
-          <button
-            type="button"
-            className="btn sm ghost fy-host-free"
-            data-track="foryou_hosting_free"
-            onClick={(e) => {
-              e.stopPropagation()
-              setPicker('free')
-            }}
-          >
-            {t('Попробовать бесплатно')}
-          </button>
-        )}
+        <span className="fy-host-ic" aria-hidden="true">
+          <Icon id="i-server" />
+        </span>
+        <b>{nServers ? t('Мой сервер') : t('Создать сервер')}</b>
+        <span className="fy-host-line">{nServers ? t('Открыть и играть') : t('Бесплатно 4 часа в день')}</span>
+        <span className="btn md primary fy-host-cta">{nServers ? t('Открыть') : t('Создать')}</span>
       </span>
     </div>
   )
@@ -496,9 +513,10 @@ export function ForYou({
   // «Рекомендации» (bare, владелец 25.11.2026): «Свой сервер» на две клетки, Arcania, OneBlock, Абонент, PrisonRPG, дальше популярные сборки. Анархии здесь нет.
   const abonent = bare ? [...exclusives, ...packs].find((p) => (p.slug || p.id) === ABONENT_SLUG) || null : null
   const prison = bare && partners ? packs.find((p) => p.slug === PRISON_SLUG) || null : null
-  const lead = bare ? [arcania || premiumWait, partners && oneblock, abonent, prison].filter(Boolean).length + 2 : 0
+  // первые две клетки — баннер-карусель (Arcania, OneBlock, Абонент, хостинг), дальше по одной
+  const lead = bare ? (prison ? 3 : 2) : 0
   const tailLabs = bare ? head.filter((p) => p !== arcania && p !== abonent).map((p) => packNode(p, 0)) : []
-  const rest = bare ? cols * 3 - lead - tailLabs.length - 1 : SHOWN - headCells(fyHead) - 1 - labs.length
+  const rest = bare ? (expanded ? 60 : cols * 2) : SHOWN - headCells(fyHead) - 1 - labs.length
   // Без головы (библиотека): наши сборки по популярности подряд, без смесителя разделов — он резал ряд до двух.
   const plain = useMemo<Pick[]>(() => {
     if (!bare) return []
@@ -523,8 +541,13 @@ export function ForYou({
       }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bare, packs, headKey, abonent?.id])
-  const shown = (bare ? plain : rotated).slice(0, rest)
   const off = bare ? lead + tailLabs.length : fyHead.length + labs.length
+  const shownAll = (bare ? plain : rotated).slice(0, rest)
+  // Библиотека: только полные ряды — одинокая плитка в последнем ряду выглядит как дыра (владелец 15.12 22:03).
+  // баннер в Библиотеке занимает 2×2 клетки (16.12 02:03): в счёте клеток он на 2 больше, чем в `off`
+  const offCells = off + (bare && cols > 2 ? 2 : 0)
+  const fullCells = Math.floor((offCells + shownAll.length) / cols) * cols
+  const shown = bare && cols > 1 && fullCells > offCells ? shownAll.slice(0, fullCells - offCells) : shownAll
 
   // OneBlock — наш сервер, первым в ряду (владелец 30.09.2026, 21:04): он не
   // эксклюзив-сборка, у него своя зелёная метка.
@@ -551,6 +574,65 @@ export function ForYou({
           onClick={() => onMode('ONEBLOCK')}
         />
       )
+
+  const arcWide = useWideShot(arcania?.id)
+  const aboWide = useWideShot(abonent?.id)
+  const bannerSlides: BannerCarouselSlide[] = bare
+    ? ([
+        arcania && {
+          id: arcania.slug || arcania.id,
+          kind: 'premium',
+          title: arcania.title,
+          line: t('Огромная сборка на прохождение'),
+          cta: t('Открыть'),
+          tag: t('Премиум'),
+          side: 'left',
+          focus: '50% 20%',
+          ...(arcWide ? { image: arcWide } : isArcania2(arcania.slug || arcania.id, arc2) || !arcania.coverUrl ? { art: isArcania2(arcania.slug || arcania.id, arc2) ? <ArcaniaCover /> : packArt(arcania) } : { image: arcania.coverUrl }),
+          onClick: () => onPack(arcania),
+        },
+        partners &&
+          oneblock && {
+            id: 'ONEBLOCK',
+            kind: 'mode',
+            title: 'OneBlock',
+            line: t('Наш сервер: выживи на одном блоке'),
+            cta: t('Играть'),
+            tag: t('Наш сервер'),
+            side: 'left',
+            art: <ObArt />,
+            onClick: () => onMode('ONEBLOCK'),
+          },
+        abonent && {
+          id: abonent.slug || abonent.id,
+          kind: 'premium',
+          title: abonent.title,
+          line: t('Хоррор-сборка для Minecraft'),
+          cta: t('Открыть'),
+          tag: t('Премиум'),
+          side: 'left',
+          ...(aboWide ? { image: aboWide } : abonent.coverUrl ? { image: abonent.coverUrl } : { art: packArt(abonent) }),
+          onClick: () => onPack(abonent),
+        },
+        {
+          id: 'create_server',
+          kind: 'hosting',
+          title: t('Свой сервер за минуту'),
+          line: t('Играй с друзьями, карта в один клик'),
+          cta: nServers ? t('Открыть') : t('Создать'),
+          tag: t('Хостинг'),
+          // свой арт баннера: друзья на фоне зимнего мира, не та же картинка, что на плитке
+          art: (
+            <span className="bc-host-art">
+              <img src="/lobby/world.webp" alt="" draggable={false} decoding="async" />
+              <img className="bc-host-duo" src="/lobby/duo@2x.webp" alt="" draggable={false} decoding="async" />
+            </span>
+          ),
+          side: 'left',
+          onClick: () => openHosting('hub_spot_hosting'),
+        },
+      ] as Array<BannerCarouselSlide | false | null | undefined>).filter((x): x is BannerCarouselSlide => !!x)
+    : []
 
   const prisonNode = (p: HubPack) => (
     <Card
@@ -639,10 +721,7 @@ export function ForYou({
       <div ref={gridRef} className={'hub-grid fy-grid' + (bare ? ' fy-bare' : '')} data-section="foryou" onClickCapture={onClickCapture}>
         {bare ? (
           <>
-            <HostTile key="host" />
-            {arcania ? packNode(arcania, 0) : premiumWait ? <Skel key="arc" /> : null}
-            {partners && oneblock ? obNode : null}
-            {abonent ? packNode(abonent, 2) : null}
+            {bannerSlides.length ? <BannerCarousel key="banner" className="fy-banner" track="foryou" slides={bannerSlides} /> : premiumWait ? <Skel key="arc" /> : null}
             {prison ? prisonNode(prison) : null}
             {tailLabs}
           </>

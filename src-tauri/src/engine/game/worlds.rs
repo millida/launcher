@@ -118,6 +118,27 @@ pub fn pin_server_dat(profile: &str, name: &str, ip: &str, auto_add: bool, repla
     Ok(players)
 }
 
+/// When the build was played last: the game writes its log on every run. The time of servers.dat
+/// says nothing, the launcher rewrites it in every build at once.
+fn played_at(profile: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(profile_dir(profile).join("logs").join("latest.log")).and_then(|m| m.modified()).ok()
+}
+
+/// A new build takes the server list of the build played last. Packs whose author ships a list of
+/// their own are not a source. A failure costs only the list, never the build.
+pub fn carry_servers_into_new(profile: &str) {
+    let mut played: Vec<(std::time::SystemTime, String)> = load_profiles()
+        .into_iter()
+        .filter(|p| p.name != profile && fps_boost_applicable(&p.name))
+        .filter_map(|p| played_at(&p.name).map(|t| (t, p.name)))
+        .collect();
+    played.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
+    let sources: Vec<PathBuf> = played.iter().map(|(_, name)| profile_dir(name).join("servers.dat")).collect();
+    if let Err(e) = seed_server_file(&profile_dir(profile).join("servers.dat"), &sources) {
+        eprintln!("[servers] {}: {}", profile, e);
+    }
+}
+
 fn server_records(entries: &[ServerEntry]) -> Vec<ServerRecord> {
     entries.iter().map(|e| ServerRecord::new(&e.name, &e.ip)).collect()
 }

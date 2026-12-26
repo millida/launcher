@@ -92,16 +92,18 @@ export function Toggle({
       role="switch"
       aria-checked={on}
       aria-label={label}
-      tabIndex={0}
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : 0}
       id={id}
       className={'tgl' + (on ? ' on' : '') + (busy ? ' busy' : '')}
-      style={disabled ? { opacity: 0.45 } : undefined}
+      // недоступный переключатель не притворяется кнопкой: без руки-курсора, фокуса и реакции на клик (мёртвый клик, проверка C+D 16.12)
+      style={disabled ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
       onClick={(e) => {
         e.stopPropagation()
-        onChange()
+        if (!disabled) onChange()
       }}
       onKeyDown={(e) => {
-        if (e.key === ' ' || e.key === 'Enter') {
+        if (!disabled && (e.key === ' ' || e.key === 'Enter')) {
           e.preventDefault()
           onChange()
         }

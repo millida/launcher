@@ -54,7 +54,7 @@ export function PackConfirmModal({ ask, close: answer }: { ask: PackConfirmAsk; 
             <Icon id="i-download" />
           </span>
           <b>{t('Сборка лидера: {name}', { name: ask.title })}</b>
-          <button className="tb-btn" aria-label={t('Закрыть')} onClick={() => close(false)}>
+          <button className="btn sm secondary sq tb-btn" aria-label={t('Закрыть')} onClick={() => close(false)}>
             <Icon id="i-x" />
           </button>
         </div>

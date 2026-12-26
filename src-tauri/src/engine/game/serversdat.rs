@@ -92,8 +92,35 @@ pub(crate) fn forget_auto_records(
     });
 }
 
+/// What a new build takes from the build played before it: every server but the ones the launcher
+/// added by itself. Those have their own terms and come to the new build on their own.
+fn own_records(list: Vec<ServerRecord>) -> Vec<ServerRecord> {
+    list.into_iter().filter(|s| !matches_pin(s, true)).collect()
+}
+
+/// A build made for another game version is a separate folder, so its server list starts empty and
+/// the player reads it as «changing the version deletes my servers» (23.12.2026). `sources` go from
+/// the build played last; the first with servers of the player's own seeds the list. A list that
+/// already exists is never touched. Returns how many servers came over.
+pub(crate) fn seed_server_file(target: &Path, sources: &[PathBuf]) -> Result<usize, String> {
+    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if load_server_file(target)?.is_some() { return Ok(0); }
+    for source in sources {
+        // One unreadable list must not cost the player the readable one behind it.
+        let Ok(Some(list)) = load_server_file(source) else { continue };
+        let own = own_records(list);
+        if own.is_empty() { continue; }
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        crate::engine::write_bytes_atomic(target, &write_servers(&own)?)?;
+        return Ok(own.len());
+    }
+    Ok(0)
+}
+
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub(crate) static SERVER_FILE_LOCK: Mutex<()> = Mutex::new(());
@@ -510,6 +537,40 @@ mod tests {
         verdicts(&list, &cases);
         let kept = cases.iter().filter(|(_, kept, _)| *kept).map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
         assert_eq!(list, kept, "what stays keeps its order, its icon and its flags byte for byte");
+    }
+
+    #[test]
+    fn a_build_for_another_version_starts_with_the_players_servers() {
+        let dir = std::env::temp_dir().join(format!("millida-seed-servers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let list = |build: &str| dir.join(build).join("servers.dat");
+        let put = |build: &str, records: &[ServerRecord]| {
+            std::fs::create_dir_all(dir.join(build)).unwrap();
+            std::fs::write(list(build), write_servers(records).unwrap()).unwrap();
+        };
+        let ips = |build: &str| -> Vec<String> {
+            load_server_file(&list(build)).unwrap().unwrap_or_default().into_iter().map(|s| s.ip).collect()
+        };
+        let mine = ServerRecord { name: "Mine".into(), ip: "mine.example".into(), extra: vec![1, 0, 6, b'h', b'i', b'd', b'd', b'e', b'n', 0] };
+        put("only-ours", &[pinned("Offer", "offer.example", true)]);
+        put("played", &[pinned("Offer", "offer.example", true), mine.clone(), pinned("Room", "room.example", false)]);
+        put("older", &[ServerRecord::new("Old", "old.example")]);
+        std::fs::create_dir_all(dir.join("broken")).unwrap();
+        std::fs::write(list("broken"), b"not nbt").unwrap();
+        let sources = [list("missing"), list("broken"), list("only-ours"), list("played"), list("older")];
+
+        assert_eq!(seed_server_file(&list("new"), &sources).unwrap(), 2);
+        assert_eq!(ips("new"), ["mine.example", "room.example"], "the player's servers in their order, without what the launcher added");
+        assert_eq!(load_server_file(&list("new")).unwrap().unwrap()[0], mine, "the game's own tags come over too");
+        assert_eq!(ips("played").len(), 3, "the old build keeps its list");
+
+        put("has-list", &[]);
+        assert_eq!(seed_server_file(&list("has-list"), &sources).unwrap(), 0, "a list the player emptied stays empty");
+        assert!(ips("has-list").is_empty());
+
+        assert_eq!(seed_server_file(&list("alone"), &[list("only-ours")]).unwrap(), 0);
+        assert!(!list("alone").exists(), "nothing to bring, no file");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

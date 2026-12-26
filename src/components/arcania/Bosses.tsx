@@ -26,8 +26,7 @@ export function Bosses() {
     // data-snap: the silent jump between copies runs without transitions, otherwise frames flash and jump.
     <section ref={rootRef} className="arc-boss" data-snap={!animated || undefined}>
       <header className="arc-boss-head">
-        <span className="arc-eyebrow">{t('Боссы')}</span>
-        <h2>{t('Захватывающие боссы')}</h2>
+        <h2>{t('Боссы')}</h2>
       </header>
 
       <div
@@ -60,7 +59,6 @@ export function Bosses() {
                 }}
               >
                 <img src={art('boss-' + b.id + '.webp')} alt="" loading="lazy" decoding="async" draggable={false} />
-                <span className="arc-boss-shade" />
                 {on ? (
                   <span key={pos} className="arc-boss-caption">
                     {SPARKS.map(([x, dur, d, dx], i) => (

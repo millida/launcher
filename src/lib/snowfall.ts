@@ -77,8 +77,8 @@ export interface Snowfall {
   rnd: () => number
 }
 
-/** Сугроб у нижнего края не выше этого, клеток. */
-export const GROUND_MAX = 6
+/** Сугроб у нижнего края не выше этого, клеток: на 6 из-под края окна торчала рваная белая полоска (23.12.2026). */
+export const GROUND_MAX = 20
 /** Шапка на кнопке не выше этого, клеток. */
 export const CAP_MAX = 5
 /** Сколько клеток с краёв шапка сходит на нет: срез угла кнопки (5 px) плюс скругление сугроба. */
@@ -127,9 +127,11 @@ export function makeSnowfall(w: number, h: number, scale = 1, seed = 31): Snowfa
   })
   const a = s.rnd() * 6.28
   for (let x = 0; x < w; x++) {
-    const hill = 0.6 + 0.25 * Math.sin(x / 41 + a) + 0.15 * Math.sin(x / 13 + a * 2)
-    s.groundCap[x] = Math.max(2, GROUND_MAX * hill)
-    s.ground[x] = s.groundCap[x]! * 0.55
+    // К углам окна наметает выше: посередине сугроб закрыт доком.
+    const side = Math.abs((2 * x) / w - 1) ** 3
+    const hill = 0.52 + 0.18 * Math.sin(x / 47 + a) + 0.08 * Math.sin(x / 17 + a * 2) + 0.22 * side
+    s.groundCap[x] = Math.max(4, GROUND_MAX * hill)
+    s.ground[x] = s.groundCap[x]! * 0.86
   }
   return s
 }
@@ -230,14 +232,18 @@ export function drawDrifts(g: CanvasRenderingContext2D, s: Snowfall) {
   for (let x = 0; x < s.w; x++) {
     const top = Math.floor(s.ground[x]!)
     if (top <= 0) continue
+    // Слои наста: светлая кромка, тело, тень и низ. Границы слоёв рваные через клетку — читается пиксельный снег.
+    const jag = x % 3 === 0 ? 1 : 0
+    const shade = Math.round(top * 0.55) + jag
+    const deep = Math.round(top * 0.22) + (x % 4 === 1 ? 1 : 0)
     g.fillStyle = SNOW_TONES.body
     g.fillRect(x, s.h - top, 1, top)
     g.fillStyle = SNOW_TONES.hi
-    g.fillRect(x, s.h - top, 1, 1)
-    if (top > 3) {
-      g.fillStyle = SNOW_TONES.shade
-      g.fillRect(x, s.h - Math.ceil(top * 0.35), 1, Math.ceil(top * 0.35))
-    }
+    g.fillRect(x, s.h - top, 1, Math.min(top, 2))
+    g.fillStyle = SNOW_TONES.shade
+    g.fillRect(x, s.h - shade, 1, shade)
+    g.fillStyle = SNOW_TONES.deep
+    g.fillRect(x, s.h - deep, 1, deep)
   }
   for (const sf of s.surfaces) {
     for (let i = 0; i < sf.heights.length; i++) {

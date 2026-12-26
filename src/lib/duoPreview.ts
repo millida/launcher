@@ -1,12 +1,12 @@
 // A paired emote in a preview: the player's half, the other half on a default-skin partner, and where both stand.
 // Network: only the partner's skin picture, the same request as for any nick.
+import { partnerHero } from './guestHero'
 import type { SkinAnimation, SkinViewEngine } from '../vendor/mine3d'
 import type { AnimationClip } from './cosmeticAnimation'
 import { CosmeticEmote } from './cosmeticEmote'
 import { duoClipName, duoScene } from './duoScenes'
-import { DUO_PARTNER_NICK, duoStage, soloSequence, type DuoStage } from './duoStage'
+import { duoStage, soloSequence, type DuoStage } from './duoStage'
 import type { EmoteSequence } from './emoteSequence'
-import { nickSkinUrl } from './characterStage'
 import { textureSource } from './textureSource'
 
 export interface DuoPair {
@@ -36,11 +36,12 @@ export function duoPair(code: string | null | undefined, clips: Record<string, A
 /** Puts the second figure on the scene; `setPartner(null)` takes it off. */
 export async function showPartner(engine: SkinViewEngine, pair: DuoPair, alive: () => boolean): Promise<void> {
   if (!pair.partner || typeof engine.setPartner !== 'function') return
-  const skin = await textureSource(nickSkinUrl(DUO_PARTNER_NICK))
+  const mate = partnerHero()
+  const skin = await textureSource(mate.skin)
   if (!alive()) return
   await engine.setPartner({
     skin,
-    slim: false,
+    slim: mate.slim,
     animation: pair.partner as unknown as SkinAnimation,
     stage: () => {
       const at = pair.stage()

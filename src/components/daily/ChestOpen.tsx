@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { Icon } from '../Icon'
@@ -10,9 +10,8 @@ import { useDaily } from '../../state/daily'
 import { createOpenOnce } from './openOnce'
 import { chestsToReplay, forgetUnseen, markUnseen, readUnseen } from './unseenChests'
 import { showToast } from '../../state/ui'
-import { CHEST_DROPS, TIER_ORDER, viewOf } from './chestDrops'
+import { TIER_ORDER, viewOf } from './chestDrops'
 import { CHEST_NAME } from './rewards'
-import { CaseReveal } from '../chest/CaseReveal'
 import '../../styles/pixel/chestopen.css'
 import { topUpFragments } from '../shop/topUp'
 import { wearNow } from '../../state/wearIntent'
@@ -21,21 +20,8 @@ import { loadCosmeticOwned, bumpLook } from '../../lib/gameProfile'
 import { missingGrantedCodes, grantedCodes } from './rewardOwnership'
 
 /*
- * Открытие сундука как в Brawl Stars (жалоба владельца 24.09.2026, 16:48:
- * «открытие как в Brawl Stars — нажимать много раз»).
- *
- *   удары   сундук крупно по центру; каждое нажатие — тряска, трещина со
- *           светом, нота на ступень выше; свет в щелях разгорается до цвета
- *           лучшей вещи внутри (тизер, как у Starr Drop). Ударов 3–5 по уровню.
- *   взрыв   на последнем — вспышка, лучи, крышка вверх, аккорд.
- *   карты   награды по одной: осколки, потом вещи. Эпическая и легендарная
- *           сначала показывают рубашку своего цвета и дрожат (пауза-тизер),
- *           потом раскрываются с конфетти. «Дальше» — клик в любом месте.
- *   итог    всё выпавшее сеткой; «Надеть», если пришло новое; следующий
- *           сундук, если открывали несколько.
- *
- * Запрос к службе уходит сразу при открытии окна — к последнему удару ответ
- * уже есть.
+ * Очередь и запрос открытия сундуков бонуса, пропуска, за игру и подарков. Само открытие — chest/ChestFilm,
+ * одно на весь лаунчер. Запрос к службе уходит сразу при показе.
  */
 
 
@@ -43,7 +29,9 @@ interface Flow {
   queue: PendingChest[]
   /** Смонтированные окна (бонус в магазине и окно бонуса): рисует последнее. */
   hosts: number[]
-  start: (list: PendingChest[]) => void
+  /** Первый в очереди ещё не открывают: на экране окно «что внутри» с одной кнопкой. */
+  look: boolean
+  start: (list: PendingChest[], look?: boolean) => void
   next: () => void
   close: () => void
 }
@@ -52,15 +40,20 @@ interface Flow {
 export const useChestOpen = create<Flow>((set, get) => ({
   queue: [],
   hosts: [],
-  start: (list) => {
+  look: false,
+  start: (list, look = false) => {
     if (!list.length || get().queue.length) return
-    set({ queue: list.slice() })
+    set({ queue: list.slice(), look })
   },
-  next: () => set({ queue: get().queue.slice(1) }),
-  close: () => set({ queue: [] }),
+  next: () => set({ queue: get().queue.slice(1), look: false }),
+  close: () => set({ queue: [], look: false }),
 }))
 
-export const openChestFlow = (list: PendingChest[]) => useChestOpen.getState().start(list)
+/**
+ * Один путь для всех сундуков (владелец 25.12.2026): нажал на сундук — окно «что внутри», нажал в нём кнопку — ролик идёт с первого кадра.
+ * `look` — этого окна человек ещё не видел (пропуск, задание, подарок, свои сундуки). Закрыл его — сундук остаётся в своих.
+ */
+export const openChestFlow = (list: PendingChest[], look = false) => useChestOpen.getState().start(list, look)
 
 /** Один запрос на сундук, даже если окно смонтируется дважды. */
 const openOnce = createOpenOnce((id) => useDaily.getState().openOne(id))
@@ -81,7 +74,7 @@ useDaily.subscribe((s, prev) => {
   if (s.pending !== prev.pending) replayUnseen(s.pending)
 })
 
-/** Выпадение сундука → награда общего открытия (CaseReveal). */
+/** Выпадение сундука → награда общего открытия (chest/ChestFilm). */
 export function dropReward(d: ChestDrop): CaseReward {
   if (d.kind === 'SHARDS') return { kind: 'shards', amount: d.amount }
   if (d.kind === 'RUBIES') return { kind: 'rubies', amount: d.amount }
@@ -101,13 +94,14 @@ export function dropReward(d: ChestDrop): CaseReward {
   if (d.kind === 'FRAGMENTS') {
     // Все вещи редкости уже есть — фрагменты ушли осколками.
     if (!item) return { kind: 'shards', amount: d.shards }
-    return { kind: 'fragments', item, amount: d.amount, frag: { have: d.have, need: d.need } }
+    return { kind: 'fragments', item, amount: d.amount, frag: { have: d.have, need: d.need, done: d.completed || d.have >= d.need } }
   }
   if (!item) return { kind: 'shards', amount: d.shards }
   return d.duplicate ? { kind: 'item', item, dup: true, amount: d.rubies || d.shards } : { kind: 'item', item }
 }
 
-const winterTint = (chest: PendingChest): string | undefined => (chest.theme === 'newyear' && chest.tier === 'COMMON' ? '#e9eeff' : undefined)
+/** Ролик сундука — по его уровню; новогодний сундучок открывается в новогодней деревне. */
+export const filmKeyOf = (chest: Pick<PendingChest, 'theme' | 'tier'>): string => (chest.theme === 'newyear' && chest.tier === 'COMMON' ? 'newyear' : chest.tier)
 
 /** Цвет сундука до ударов — его уровень. */
 const TIER_TONE: Record<ChestTier, string> = {
@@ -118,24 +112,25 @@ const TIER_TONE: Record<ChestTier, string> = {
 }
 
 /**
- * Одно открытие сундука бонуса, пропуска, за игру и т.п. — тем же общим
- * открытием, что ящики магазина (CaseReveal): огромный 3D-сундук, удары,
- * взрыв, награды по одной, итог. Фрагменты в итоге можно докупить.
+ * Одно открытие сундука бонуса, пропуска, за игру и т.п. — такое же,
+ * как у ящиков магазина (chest/ChestFilm). Фрагменты в итоге можно докупить.
  */
+/** Одно открытие на весь лаунчер: то же, что у ящиков магазина (грузится лениво вместе со стилями). */
+const ChestFilm = lazy(() => import('../chest/ChestFilm'))
+const OwnChestWindow = lazy(() => import('../shop/OwnChestWindow'))
+
 function Opening({ chest, left, onDone, onNext }: { chest: PendingChest; left: number; onDone: () => void; onNext: () => void }) {
   const t = useT()
   const tier = chest.tier
   const [drops, setDrops] = useState<ChestDrop[]>([])
   const [bought, setBought] = useState<Set<number>>(() => new Set())
   const [buying, setBuying] = useState(-1)
-  const [need, setNeed] = useState(CHEST_DROPS[tier].hits)
   const request = (attempt: number) => {
     markUnseen(chest)
     return openOnce(chest.id, attempt > 0).then((a) => {
       if (!('ok' in a)) throw new Error(a.error)
       const view = viewOf(a.ok)
       setDrops(view.drops)
-      setNeed(view.hits)
       if (grantedCodes(view.drops).length) {
         void (async () => {
           // The ownership read may briefly lag the committed chest response.
@@ -166,12 +161,11 @@ function Opening({ chest, left, onDone, onNext }: { chest: PendingChest; left: n
     )
   }
   return (
-    <CaseReveal
+    <Suspense fallback={null}>
+    <ChestFilm
+      chest={filmKeyOf(chest)}
       title={t('{tier} сундук', { tier: CHEST_NAME[tier] })}
-      tier={tier}
-      tint={winterTint(chest)}
       color={TIER_TONE[tier]}
-      hits={need}
       request={request}
       onFail={(e) => {
         playSound('error')
@@ -181,33 +175,38 @@ function Opening({ chest, left, onDone, onNext }: { chest: PendingChest; left: n
       onDone={(shown) => shown && forgetUnseen(chest.id)}
       onClose={onDone}
       onWear={() => wear()}
-      again={left > 0 ? { primary: true, onClick: onNext, node: <>{t('Следующий · ещё {n}', { n: left })}</> } : undefined}
+      again={left > 0 ? { primary: true, onClick: onNext, node: <>{t('Открыть ещё (осталось {n})', { n: left })}</> } : undefined}
       extra={(_r, i) => {
         const d = drops[i]
         const topUp = d && d.kind === 'FRAGMENTS' && d.item && !d.completed && d.topUp ? d.topUp : 0
         if (!d || d.kind !== 'FRAGMENTS' || !topUp) return null
+        // «Докупить» — только у фрагментов, с объяснением одной строкой: остаток за рубины, и вещь твоя сразу (владелец 20.12).
         return bought.has(i) ? (
           <span className="co-topup-done">
-            <Icon id="i-check" /> {t('Твоя')}
+            <Icon id="i-check" /> {t('Твоё')}
           </span>
         ) : (
-          <button
-            type="button"
-            className="btn sm secondary co-topup"
-            disabled={buying === i}
-            data-track="chest_topup"
-            onClick={async () => {
-              setBuying(i)
-              const res = await topUpFragments(dropReward(d).item!, topUp)
-              setBuying(-1)
-              if (res) setBought((was) => new Set(was).add(i))
-            }}
-          >
-            {t('Докупить')} <Ruby size={14} /> {topUp.toLocaleString(intlTag())}
-          </button>
+          <span className="co-topup-row">
+            <small>{t('Остаток сразу — вещь твоя')}</small>
+            <button
+              type="button"
+              className="btn sm secondary co-topup"
+              disabled={buying === i}
+              data-track="chest_topup"
+              onClick={async () => {
+                setBuying(i)
+                const res = await topUpFragments(dropReward(d).item!, topUp)
+                setBuying(-1)
+                if (res) setBought((was) => new Set(was).add(i))
+              }}
+            >
+              {t('Докупить')} <Ruby size={14} /> {topUp.toLocaleString(intlTag())}
+            </button>
+          </span>
         )
       }}
     />
+    </Suspense>
   )
 }
 
@@ -222,6 +221,7 @@ export function ChestOpenHost() {
     useChestOpen.setState((s) => ({ hosts: [...s.hosts, me] }))
     return () => useChestOpen.setState((s) => ({ hosts: s.hosts.filter((h) => h !== me) }))
   }, [me])
+  const look = useChestOpen((s) => s.look)
   const chest = last === me ? queue[0] : undefined
   useEffect(() => {
     if (!chest) return
@@ -232,6 +232,12 @@ export function ChestOpenHost() {
     }
   }, [!!chest])
   if (!chest) return null
+  if (look)
+    return (
+      <Suspense fallback={null}>
+        <OwnChestWindow chest={chest} count={queue.length} onOpen={() => useChestOpen.setState({ look: false })} onClose={() => useChestOpen.getState().close()} />
+      </Suspense>
+    )
   return createPortal(
     <Opening
       key={chest.id}

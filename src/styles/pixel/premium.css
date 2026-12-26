@@ -72,7 +72,9 @@
 }
 
 /* Главная кнопка зоны крупнее строчной: её видно с первого взгляда. */
+.pm-actions > .pab-prem-wrap { width: auto; }
 .pm-actions > .btn,
+.pm-actions > .pab-prem-wrap > .btn,
 .pm-buy .btn.primary {
   min-height: 38px;
   padding-left: 18px;

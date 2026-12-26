@@ -1,5 +1,7 @@
 import type { ChestTier } from '../../lib/rubies'
 import { parseBbModel, sampleTrack, type BbClip, type BbModel } from './bbModel'
+import { skinModel } from './chestSkins'
+import type { Theme } from './chestThemes'
 import copper from './chests/copper.bbmodel?raw'
 import diamond from './chests/diamond.bbmodel?raw'
 import netherite from './chests/netherite.bbmodel?raw'
@@ -52,5 +54,21 @@ export function chestModel(tier: ChestTier): ChestModel | null {
     }
   }
   cache.set(tier, entry)
+  return entry
+}
+
+const themed = new Map<Theme, ChestModel | null>()
+
+/** Свой сундук ящика: скелет незеритового, материал и детали темы. */
+export function themeModel(theme: Theme): ChestModel | null {
+  if (themed.has(theme)) return themed.get(theme)!
+  const base = chestModel('LEGEND')
+  let entry: ChestModel | null = null
+  try {
+    entry = base && { ...base, model: skinModel(base.model, theme) }
+  } catch (e) {
+    console.error('chest skin ' + theme + ' is broken, falling back to the tier chest', e)
+  }
+  themed.set(theme, entry)
   return entry
 }

@@ -416,5 +416,5 @@ export const host = {
   kill: (id: string) => api(P(id) + '/kill', { method: 'POST' }),
 
   crash: (id: string) =>
-    api<{ reason: string | null; hint: { title: string; advice: string } | null; lines: string[] }>(P(id) + '/crash'),
+    api<{ reason: string | null; hint: { title: string; advice: string; upgradeTo?: string } | null; lines: string[] }>(P(id) + '/crash'),
 }

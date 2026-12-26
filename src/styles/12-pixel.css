@@ -148,7 +148,7 @@
    своя картинка элемента. */
 :root:root :is(
   /* кит */
-  .btn, .wp-btn, .hero-gear, .seg, .mk-pill, .set-tab, .tgl, .nav-item, .build-new,
+  .btn, .wp-btn, .hero-gear, .seg, .mk-pill, .set-tab, .nav-item, .build-new,
   .input, .m-select-btn, .login-code, .px-tip,
   .card, .sidebar, .modal, .srv-row, .mod-row, .plan-card, .kpi, .fr-row,
   .host-cat-card, .srv-feature, .shot-card, .wm-card, .toast, .toast-act, .mk-menu, .tour-card, .wp-pop,
@@ -175,7 +175,7 @@
   /* hosting-settings.css */
   :is(.hs-pitch, .hs-state), .hs-fact, .hs-banner,
   /* lobby.css */
-  .shsn-cloud, .lobby-mode-card, .lobby-who .btn.lobby-wardrobe, .lobby-mate, .lobby-mate-act, .lobby-invite, .ht-gift, .lg2-card, .lb-btn, .lobby-row, .lb-me, .lobby-promo, .lobby-rec,
+  .shsn-cloud, .lobby-mode-card, .lobby-notes .btn.lobby-wardrobe, .lobby-mate, .lobby-mate-act, .lobby-invite, .ht-gift, .lg2-card, .lb-btn, .lobby-row, .lb-me, .lobby-promo, .lobby-rec,
   /* party.css */
   .party-slot-empty, .party-plate, .party-invite, .party-card, .party-menu, .pty, .pty-offer, .pty-send, .pty-chip, .lobby-row .play-col .party-leave,
   /* retention.css */
@@ -197,15 +197,15 @@
   .ph-card, .pp-play, .pp-fact, .pp-buy, .pp-buy.gold, .hi-srv.on, .ph-mine-menu,
   .ph-chip, .ip, .ip-color, .ip-color.on, .ip-block, .ip-block.on, .nb2-lt, .nb2-lt.on, .nb2-ver, .nb2-ver.on,
   /* premium.css */
-  .pm-card, .pm-card.is-active, .pm-tile, .pm-plan-card, .pm-buy,
+  .pm-card, .pm-card.is-active, .pm-tile, .pm-plan-card, .pm-buy, .pt-opt,
   /* rail.css */
   .rail-inner, .sidebar.rail .rail-inner, .tb-back, .tb-icon, .tb-rubies, .topbar .account,
   /* settings.css */
   .s2-plate, .s2-hero, .s2-sw, .s2-sw.on, .s2-sw.custom, .s2-dot, .s2-dot.on, .s2-kbd,
   /* shell.css */
-  .acc-menu, .ava.is-plus, .acc-item.on, .acc-add-btn, .acc-opt, .acc-code, .upd-banner, :is(.hero-cta .btn.glass, .hero-cta .btn.running, .hero-cta .btn.danger), .hero-cta .btn.glass.on, .hero-cta .btn.running, .hero-cta .btn.danger,
+  .ava.is-plus, .acc-opt, .acc-code, .upd-banner, :is(.hero-cta .btn.glass, .hero-cta .btn.running, .hero-cta .btn.danger), .hero-cta .btn.glass.on, .hero-cta .btn.running, .hero-cta .btn.danger,
   /* shop.css */
-  .sh-bal, .sh-tag, .sq-logo, .sq-total, .sh-art, .sh-work-how, .sh-src, .sh-wp-hero, .sh-owned, .sh-card, .sh-feat, .sh-deal, .sh-bundle-item, .sh-nc-back, .sh-nc-face, .sh-xray-stage, .sh-wish-item, .sh-meter-bar, .card.sh-weekly.is-ready, .sh-pick, .sh-pick.on, .sh-ach-row, .sh-prize, .card.sh-plus2, .sh-plus2-item, .sh-mig, .sh-pack, .sh-bar, .sh-chest,
+  .sh-bal, .sh-tag, .sq-logo, .sq-total, .sh-art, .sh-work-how, .sh-src, .sh-wp-hero, .sh-owned, .sh-card, .sh-feat, .sh-deal, .sh-bundle-item, .sh-nc-back, .sh-nc-face, .sh-xray-stage, .sh-wish-item, .sh-meter-bar, .card.sh-weekly.is-ready, .sh-pick, .sh-pick.on, .sh-ach-row, .sh-prize, .card.sh-plus2, .card.sh-elf, .sh-plus2-item, .sh-mig, .sh-pack, .sh-bar, .sh-chest,
   /* sets.css */
   .st-dot, .cs-cover, .cs-res,
   /* social.css */
@@ -274,7 +274,6 @@
    читалось как градиент. Здесь — элементы, чей переход задан в 02-kit. */
 :root:root :is(.wp-btn, .toast) { transition-property: transform, opacity, background-color, color, filter; }
 :root:root :is(.tgl, .chat-emoji-btn) { transition-property: background-color, color; }
-:root:root :is(.acc-add-btn) { transition-property: background-color, border-color; }
 :root:root .srv-row { transition-property: transform, background-color; }
 
 /* ============ Кнопки ============ */
@@ -296,6 +295,15 @@
   font-weight: 800;
 }
 :root:root .btn.primary svg { color: var(--px-on-accent); }
+/* «Надеть» — зелёная всегда, и в сезонной теме, где главные кнопки красные: по цвету видно, чем она отличается от «Снять». */
+:root:root:root:root .btn.wear-on:not(:disabled) { background-color: var(--m-accent); color: var(--px-on-accent); }
+:root:root:root:root .btn.wear-on:not(:disabled) svg { color: var(--px-on-accent); }
+/* Недоступная кнопка — не полупрозрачная (белый по красному 45% давал ~2:1), а плотная серая плита с читаемым текстом ≥ 4,5:1. */
+:root:root:root:root .btn:is(.primary, .secondary):is(:disabled, [disabled], .disabled) {
+  opacity: 1; background-color: #343941; color: #c9ced6;
+  --px-img: none; --px-ft: rgba(255, 255, 255, 0.06); --px-fb: rgba(0, 0, 0, 0.3);
+}
+:root:root:root:root .btn:is(.primary, .secondary):is(:disabled, [disabled], .disabled) svg { color: #c9ced6; }
 :root:root .btn.secondary {
   background-color: var(--m-surface-2);
   box-shadow: none;
@@ -378,19 +386,40 @@
   --px-fb: var(--m-accent);
 }
 
-/* Тумблер — квадратный, как рычаг в игре. */
+/* Тумблер: прямоугольник 38×22, срез 3px, квадратный бегунок 14×14 с тёмной подошвой.
+   ВКЛ — плотный акцент, бегунок тёмный справа; ВЫКЛ — тёмный фон, серый бегунок слева.
+   Размер — переменные: мелкие тумблеры меняют только --tw/--th/--tk. Рамка фокуса — слой ступенек (::before). */
 :root:root .tgl {
+  --tw: 38px; --th: 22px; --tk: 14px; --tp: 4px; --tn: 3px;
+  width: var(--tw); height: var(--th);
   border-radius: 0;
-  --px-n: 4px;
-  clip-path: var(--px-4);
+  background: var(--m-inset);
+  clip-path: polygon(var(--tn) 0, calc(100% - var(--tn)) 0, calc(100% - var(--tn)) var(--tn), 100% var(--tn), 100% calc(100% - var(--tn)), calc(100% - var(--tn)) calc(100% - var(--tn)), calc(100% - var(--tn)) 100%, var(--tn) 100%, var(--tn) calc(100% - var(--tn)), 0 calc(100% - var(--tn)), 0 var(--tn), var(--tn) var(--tn));
   box-shadow: none;
-  --px-ol: var(--px-well-ol); --px-ol-w: 1px; --px-ft: var(--px-well-t); --px-ft-w: 3px;
+  transition: background-color 120ms steps(3, end);
 }
-:root:root .tgl::after,
-:root:root .tgl::before {
+:root:root .tgl::after {
+  content: ""; position: absolute; box-sizing: border-box;
+  top: calc((var(--th) - var(--tk)) / 2); left: var(--tp);
+  width: var(--tk); height: var(--tk);
   border-radius: 0 !important;
+  background: var(--m-fg-subtle);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+  transition: transform 120ms var(--mo-soft), background-color 120ms steps(3, end);
 }
-:root:root .tgl.on { --px-ol: transparent; --px-ft: rgba(255, 255, 255, 0.24); --px-ft-w: 2px; --px-fb: rgba(0, 0, 0, 0.26); }
+:root:root .tgl.on { background: var(--m-accent); }
+:root:root .tgl.on::after { transform: translateX(calc(var(--tw) - var(--tk) - 2 * var(--tp))); left: var(--tp); background: var(--px-on-accent); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35); }
+:root:root .tgl::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: 0 !important;
+  background: transparent;
+  clip-path: var(--px-ring-5);
+}
+:root:root .tgl:focus-visible::before,
+:root:root :is(button, label, [role="button"]):focus-visible > .tgl::before { background: var(--m-fg); }
+:root:root .tgl:focus-visible { outline: none; }
+html.m-lite.m-lite .tgl, html.m-lite.m-lite .tgl::after { transition: none; }
+:root:root .tgl.sm { --tw: 38px; --th: 22px; }
+:root:root .tgl.mini { --tw: 28px; --th: 16px; --tk: 10px; --tp: 3px; --tn: 2px; }
 
 /* Мелкие плашки: срез 4px. Цветные бейджи категорий остаются круглыми. */
 :root:root :is(.nav-pill, .nav-badge, .nav-count, .pill, .mod-tag, .mod-ver, .mod-upd, .srv-rank, .srv-feature-badge, .host-perm) {
@@ -645,31 +674,6 @@ img[src$='/millida-logo.svg'] { border-radius: 0 !important; }
 .sec-trust-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; font-weight: 700; line-height: 1.3; }
 .sec-trust-txt small { font-size: 11px; font-weight: 500; color: #7a858f; }
 .sec-trust-logo { flex: none; }
-
-/* Скользящая подложка переключателей (lib/slidingSegs.ts, 07.10.2026). Выбранная
-   кнопка прозрачна — её фон рисует подложка, которая едет между вкладками. */
-.ms-box { position: relative; isolation: isolate; }
-.ms-box > .ms-ind {
-  position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none;
-  background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5);
-  box-shadow: inset 0 -3px 0 var(--m-accent);
-  transition: transform 240ms var(--m-ease-move), width 240ms var(--m-ease-move), height 240ms var(--m-ease-move), opacity 120ms linear;
-}
-.ms-box > :not(.ms-ind) { position: relative; z-index: 1; }
-:root:root .ms-box > .seg.on { background-color: transparent; background-image: none; box-shadow: none; }
-
-/* «Лаунчер летает» (07.10.2026): при открытии экрана карточки влетают лесенкой
-   за ~0,3 с — только transform/opacity, один раз на вход в экран. */
-.screen.on :is(.ph-card, .sh-card, .hs-tile, .tb-row, .mdl-row, .cs3, .sv-card) {
-  animation: fly-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(2) { animation-delay: 30ms; }
-.screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(3) { animation-delay: 60ms; }
-.screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(4) { animation-delay: 90ms; }
-.screen.on :is(.hub-grid, .hub-rail, .hs-row, .ph-row, .sv-rail, .stack, .pk-grid) > :nth-child(n+5) { animation-delay: 120ms; }
-.screen.on .sv-rail > .sv-card { animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
-@keyframes fly-in { from { opacity: 0; transform: translateY(14px); } }
-@media (prefers-reduced-motion: reduce) { .screen.on :is(.ph-card, .sh-card, .hs-tile, .tb-row, .mdl-row, .cs3, .sv-card) { animation: none; } }
 
 /* Загрузка в лобби (08.10.2026: «как кнопка Играть»): пиксельная плашка с полосой-заливкой, без скруглений. */
 :root:root .inst-dock.in-lobby .inst-card {

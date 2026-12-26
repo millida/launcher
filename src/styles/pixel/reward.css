@@ -1,7 +1,6 @@
 /* Миг награды — src/components/reward/RewardReveal.tsx.
-   Рецепт docs/DESIGN-JUICE.md: вещь «плюхается» (520 мс), на ударе вспышка,
-   пиксельный взрыв и лучи с ЖЁСТКИМИ стопами цвета редкости; свет только
-   в сцене. Плашки — плотная заливка, рамка двумя слоями со ступенькой 10 px
+   Большой миг — 3D-сцена, её стили в case-stage.css (.cst-gift, .rwd). Здесь лучи,
+   взрыв, конфетти и две карточки сверху: средняя и малая. Плашки — плотная заливка, рамка двумя слоями со ступенькой 10 px
    (внешний и внутренний срез равны — линия сплошная по всему силуэту).
    --rw-tone — цвет момента (редкость), --rw-it — цвет конкретной вещи. */
 
@@ -134,7 +133,6 @@
   transform: scale(0);
 }
 
-/* ── Большой: весь экран ───────────────────────────────────────────── */
 .rw {
   position: fixed;
   inset: 0;
@@ -199,132 +197,6 @@
   }
 }
 
-.rw-flash {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--rw-tone) 35%, #fff);
-  animation: rw-flash 0.45s var(--m-ease-smooth) both;
-}
-@keyframes rw-flash {
-  from {
-    opacity: 0.6;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-.rw-cards {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  --rw-c: clamp(104px, 11vw, 150px);
-}
-.rw-card {
-  position: relative;
-  display: block;
-  transform: translateY(var(--rw-lift, 0)) rotate(var(--rw-rot, 0deg));
-}
-.rw.many .rw-card {
-  margin: 0 -6px;
-}
-.rw-card-pop {
-  display: block;
-  /* The glow around the item stands at its final look from the start: animating the drop-shadow
-     radius recomputes the blur of every card on every frame, which stalls the reveal on a slow core.
-     The drop of the card moves only transform. */
-  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--rw-it, var(--rw-tone)) 70%, transparent));
-  animation: rw-plop 0.52s ease-out both;
-}
-@keyframes rw-plop {
-  0% {
-    transform: translateY(-46vh) scale(0.25) rotate(-14deg);
-    opacity: 0;
-  }
-  30% {
-    opacity: 1;
-  }
-  55% {
-    transform: translateY(14px) scale(1.16, 0.84);
-  }
-  72% {
-    transform: translateY(-12px) scale(0.94, 1.07);
-  }
-  87% {
-    transform: translateY(0) scale(1.03, 0.97);
-  }
-  100% {
-    transform: none;
-    opacity: 1;
-  }
-}
-.rw-card-bob {
-  display: block;
-  filter: drop-shadow(0 7px 0 rgba(0, 0, 0, 0.45));
-}
-.rw.done .rw-card-bob {
-  animation: rw-bob 2.4s ease-in-out infinite;
-  animation-delay: calc(var(--rw-i, 0) * -340ms);
-}
-@keyframes rw-bob {
-  50% {
-    transform: translateY(-8px);
-  }
-}
-
-.rw-card .rw-frame {
-  width: 236px;
-  height: 236px;
-}
-.rw.many .rw-card .rw-frame {
-  width: var(--rw-c);
-  height: calc(var(--rw-c) * 1.2);
-}
-.rw-card-art {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-}
-/* A single big card: the rarity word sits centred under the art instead of over its corner. */
-.rw:not(.many) .rw-card-art .rar-chip {
-  position: static;
-  margin-top: 10px;
-}
-.rw.many .rw-card-art .rw-art-img {
-  width: calc(var(--rw-c) * 0.66);
-  height: calc(var(--rw-c) * 0.66);
-}
-.rw-card-name {
-  position: relative;
-  z-index: 1;
-  max-width: 100%;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.15;
-  text-align: center;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.rw-card-more {
-  position: absolute;
-  z-index: 2;
-  top: 10px;
-  right: 10px;
-  padding: 3px 7px 4px;
-  background: var(--rw-it, var(--rw-tone));
-  color: var(--px-on-accent);
-  font-size: 12px;
-  font-weight: 900;
-  clip-path: var(--px-4);
-}
 .rw-card-flash {
   position: absolute;
   inset: 0;
@@ -340,79 +212,6 @@
   }
   to {
     opacity: 0;
-  }
-}
-
-/* Искорки-крестики вокруг вещи, когда она уже лежит. */
-.rw-tws {
-  position: absolute;
-  inset: -30px;
-  z-index: 3;
-  pointer-events: none;
-}
-.rw:not(.done) .rw-tws {
-  display: none;
-}
-.rw-tws > i {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  background: #fff;
-  opacity: 0;
-  clip-path: polygon(
-    33% 0,
-    67% 0,
-    67% 33%,
-    100% 33%,
-    100% 67%,
-    67% 67%,
-    67% 100%,
-    33% 100%,
-    33% 67%,
-    0 67%,
-    0 33%,
-    33% 33%
-  );
-  animation: rw-tw 1.8s var(--m-ease-smooth) infinite;
-}
-.rw-tws > i.t1 {
-  left: 0;
-  top: 20%;
-  animation-delay: 0.2s;
-}
-.rw-tws > i.t2 {
-  right: 6%;
-  top: 2%;
-  animation-delay: 0.7s;
-  width: 18px;
-  height: 18px;
-}
-.rw-tws > i.t3 {
-  right: 0;
-  bottom: 26%;
-  animation-delay: 1.1s;
-}
-.rw-tws > i.t4 {
-  left: 12%;
-  bottom: 0;
-  animation-delay: 1.5s;
-  width: 18px;
-  height: 18px;
-  background: var(--rw-tone);
-}
-@keyframes rw-tw {
-  0%,
-  100% {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-  35% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  65% {
-    opacity: 0.7;
-    transform: scale(0.6);
   }
 }
 
@@ -736,29 +535,7 @@ body:has(.dp-bg) .rw-small {
   left: 32px;
 }
 
-/* ── Первый вход: лучи и конфетти за логотипом (Welcome.tsx) ───────── */
-.welcome {
-  --rw-tone: #9dff7a;
-}
-.welcome .rw-rays {
-  z-index: 0;
-}
-.welcome .rw-confetti {
-  z-index: 1;
-}
-.welcome .rw-burst {
-  z-index: 1;
-}
-
 @media (max-height: 760px) {
-  .rw-card .rw-frame {
-    width: 200px;
-    height: 200px;
-  }
-  .rw-card .rw-art-img {
-    max-width: 150px;
-    max-height: 150px;
-  }
   .rw {
     gap: 12px;
   }
@@ -775,12 +552,7 @@ body:has(.dp-bg) .rw-small {
     transition: none !important;
   }
   .rw-burst,
-  .rw-confetti,
-  .rw-tws,
-  .rw-flash {
+  .rw-confetti{
     display: none !important;
-  }
-  .rw-card-pop {
-    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--rw-it, var(--rw-tone)) 70%, transparent));
   }
 }

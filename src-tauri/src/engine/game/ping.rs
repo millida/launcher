@@ -15,6 +15,17 @@ pub struct PingResult {
     pub version: String,
     pub favicon: Option<String>,
     pub ms: u64,
+    /// Who is on the server right now: the names the server itself shows in the game's server list.
+    pub sample: Vec<String>,
+}
+
+/// Servers also put advert lines into `players.sample`; only real player names pass.
+fn sample_names(players: &serde_json::Value) -> Vec<String> {
+    let is_name = |n: &str| (3..=16).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    players["sample"]
+        .as_array()
+        .map(|rows| rows.iter().filter_map(|p| p["name"].as_str()).filter(|n| is_name(n)).take(12).map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 fn write_varint(buf: &mut Vec<u8>, mut v: i32) {
@@ -191,6 +202,7 @@ pub fn ping(addr: &str) -> Result<PingResult, String> {
         motd: motd_text(&v["description"]),
         favicon: v["favicon"].as_str().map(|s| s.to_string()),
         ms,
+        sample: sample_names(&v["players"]),
     })
 }
 

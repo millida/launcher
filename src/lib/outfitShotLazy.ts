@@ -1,6 +1,6 @@
 import { idle3d } from './lazy3d'
 import { fullShotKey, storedShot, type OutfitShot } from './outfitShotStore'
-import { SHOT_H, SHOT_W, type ShotFocus } from './outfitShotMeta'
+import { SHOT_H, SHOT_W, loopHeight, type ShotFocus } from './outfitShotMeta'
 import { noted } from './noted'
 
 /*
@@ -33,7 +33,7 @@ export function outfitShot(
     idle3d()
       .then((ok) => (ok ? load().then((m) => m.outfitShot(skin, slim, codes, focus, aspect, el, onLoop)) : null))
       .catch(() => null)
-  return storedShot(fullShotKey(skin, slim, codes, focus, aspect))
+  return storedShot(fullShotKey(skin, slim, codes, focus, aspect, loopHeight(el)))
     .then((hit) => {
       if (!hit) return heavy()
       // A frame from disk with no loop yet: the shots module makes it once 3D is allowed.

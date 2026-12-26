@@ -1,25 +1,63 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
-import { Icon } from '../Icon'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Ruby } from '../Ruby'
+import { Icon } from '../Icon'
 import { ChestLive } from '../daily/ChestLive'
-import type { ChestTier, Rarity } from '../../lib/rubies'
-import { loadCaseContents, newRequestId, openCase, opensOf, type CaseContents, type CaseDrop, type CaseView, type ItemRef } from '../../lib/rubies'
-import { Head as SecHead, Shard, toneStyle } from './parts'
+import { themeOf, type Theme as ChestTheme } from '../daily/chestThemes'
+import type { ChestTier } from '../../lib/rubies'
+import { newRequestId, openCase, opensOf, type CaseContents, type CaseOpened, type CaseDrop, type CaseView, type ItemRef } from '../../lib/rubies'
+import { Shard, toneStyle } from './parts'
 import { Head } from '../Head'
 import { DayClock, OffBadge } from './SetsV2'
-import { PxThumb } from './Sets'
-import { RARITY_TONE, rarityRank } from './rarity'
-import { useVirtualRows } from './useVirtualRows'
-import { ItemShot } from './Today'
+import { ItemCardArt } from './ItemCardArt'
+import { ChestWindow } from './ChestWindow'
+import { AuthorCodeField } from './AuthorCodeField'
+import { beforePayment } from '../../lib/payGate'
+import { caseContents, contentsNow } from './caseContents'
+import type { Coin } from './CaseShowcase'
+import { rarityRank } from './rarity'
 import { ChestPop } from '../chest/ChestPop'
-import { CaseReveal, type RevealData } from '../chest/CaseReveal'
+import type { RevealData } from '../chest/revealData'
 import { caseOpenKeys } from '../chest/answerDeadline'
+import { forgetOpening, noteOpening, offerUnseen } from '../chest/unseenOpen'
 import { caseCoins, prizeRanges } from './casePrizes'
+import { whenIdle } from '../../lib/idle'
 import { useOffscreenPause } from './useOffscreen'
 import { intlTag, t, useT } from '../../i18n'
-import { LoadFail } from '../loadfail/LoadFail'
+import { Section as V8Section } from '../v8/Section'
+import '../../styles/pixel/ruby-packs.css'
 import { takeChestAsk, useChestAsk } from './chestOnly'
+import '../../styles/pixel/case-card.css'
+import { RARITY_PALETTE } from '../../lib/rarityPalette'
+import type { Rarity, ShopPack } from '../../lib/rubies'
+import { PlayChestCard } from './PlayChestCard'
+import { ShelfItems } from './ShelfItems'
+import { usePlayChests } from '../../state/playChests'
+import { caseShelf, rarestItems, shelfCols } from './wardrobeLayout'
+import { OwnChestCards, useOwnChests, type OwnGroup } from './OwnChestCards'
+import { caseCut, caseTheme, caseTopRarity } from './caseTheme'
+import { GapLabel } from './BuySheet'
+import { useGapSum } from './useGap'
+import { demoCase, demoDelay, demoOpens, demoRun } from './caseDemo'
+import { filmOf } from '../chest/filmGate'
+
+/** Окно открытия и витрина состава грузятся лениво вместе со своими стилями. */
+const filmCode = () => import('../chest/ChestFilm')
+const ChestFilm = lazy(filmCode)
+const warmFilm = (id: string, head = false) => void (filmOf(id) && (filmed = true) && filmCode().then((m) => m.warmFilm(id, head)).catch(() => {}))
+/** Плеер мог и не грузиться: тогда забывать нечего. */
+let filmed = false
+const coolFilms = () => void (filmed && filmCode().then((m) => m.coolFilms()).catch(() => {}))
+/** Мышь проехала по витрине мимо — ролик не нужен: он едет, когда рука на плитке задержалась. */
+const HAND_MS = 180
+let hand: ReturnType<typeof setTimeout> | undefined
+const onTile = (id: string) => ({
+  onPointerEnter: () => {
+    clearTimeout(hand)
+    hand = setTimeout(() => warmFilm(id, true), HAND_MS)
+  },
+  onPointerLeave: () => clearTimeout(hand),
+})
+const RelicBanner = lazy(() => import('./RelicBanner'))
 
 /**
  * Ящики (02.10.2026; в коде case*, в интерфейсе «Ящик» — слово владельца): тема из нескольких наборов, выпадает случайная вещь темы,
@@ -29,43 +67,39 @@ import { takeChestAsk, useChestAsk } from './chestOnly'
  */
 
 /**
- * Сундук ящика: одна из трёх моделей (медь, алмаз, обсидиан), перекрашенная в
- * цвет ящика прямо в текстуре (bbModel.tintPixels) — у всех восьми один
- * стиль. Без своего цвета — модель как есть.
+ * Сундук ящика. Свой материал и свой способ открыться даёт тема (daily/chestThemes); здесь — запасной вид
+ * для кода, которого лаунчер ещё не знает: модель уровня, перекрашенная в цвет ящика (bbModel.tintPixels).
  */
-// Сетка 4×2: соседи по ряду и по столбцу — разные модели (Д — алмаз, О — обсидиан, М — медь):
-// Пламя Д · Тьма О · Будущее Д · Уют М / Крылья М · Питомцы Д · Эмоции О · Мифический Д · Новогодний.
 const CHEST: Record<string, { tier: ChestTier; tint?: string }> = {
-  shards: { tier: 'COMMON', tint: '#e9eeff' },
+  // Осколочные — обсидиан с бирюзой, как в игре: иней, синий и обсидиан на витрине не спутать.
+  shards: { tier: 'EPIC', tint: '#3de0c8' },
+  shards_small: { tier: 'EPIC', tint: '#3de0c8' },
   flame: { tier: 'RARE', tint: '#ff6a1a' },
-  dark: { tier: 'EPIC' },
+  dark: { tier: 'EPIC', tint: '#8b46ff' },
   future: { tier: 'RARE' },
   cozy: { tier: 'COMMON' },
-  wings: { tier: 'COMMON', tint: '#e9eeff' },
+  wings: { tier: 'COMMON', tint: '#3d6aff' },
   pets: { tier: 'RARE', tint: '#ffc93d' },
   emotes: { tier: 'EPIC', tint: '#ff5fa8' },
   mythic: { tier: 'RARE', tint: '#ff2d55' },
+  capes: { tier: 'RARE' },
+  hats: { tier: 'COMMON' },
+  effects: { tier: 'EPIC', tint: '#ff5fa8' },
+  starter: { tier: 'COMMON' },
   // Новогодний (ТЗ нового года, 7.1): инеевый сундук.
   newyear: { tier: 'COMMON', tint: '#e9eeff' },
 }
-const chestOf = (id: string) => CHEST[id] ?? { tier: 'COMMON' as ChestTier }
+/** Витрина слева направо: ящик сезона, дальше по открытиям за рубины за 14 дней (26.12.2026); на сайте порядок тот же. Коды — как у службы, здесь все, что она продаёт. */
+const SHOWCASE = ['newyear', 'emotes', 'wings', 'starter', 'pets', 'mythic', 'capes', 'effects', 'hats', 'shards', 'shards_small']
+/** Свой сундук есть у каждого известного ящика; уровень и оттенок — запасной вид. */
+export const chestLookOf = (id: string): { tier: ChestTier; tint?: string; theme?: ChestTheme } => ({ ...(CHEST[id] ?? { tier: 'COMMON' as const }), theme: themeOf(id) })
 
-export const caseTitle = (c: CaseView) => t('Ящик «{title}»', { title: c.title })
+/** Служба присылает и «Мифический», и «Ящик крыльев»: слово «ящик» не повторяем. */
+export const caseTitle = (c: CaseView) => (/ящик/i.test(c.title) ? c.title : t('Ящик «{title}»', { title: c.title }))
 /** Цвет ящика для подложки и тона: RRGGBB от службы → #rrggbb. */
 export const caseHex = (c: CaseView) => '#' + (c.color || '8B8B8B').replace('#', '')
 const tint = (c: CaseView): CSSProperties => ({ ['--sh-tone' as string]: caseHex(c), ['--cs' as string]: caseHex(c) })
 
-
-/** Состав ящика: один запрос на ящик за сеанс, неудача не запоминается. */
-const contentsAsk = new Map<string, Promise<CaseContents>>()
-export function caseContents(id: string): Promise<CaseContents> {
-  const hit = contentsAsk.get(id)
-  if (hit) return hit
-  const p = loadCaseContents(id)
-  contentsAsk.set(id, p)
-  p.catch(() => contentsAsk.delete(id))
-  return p
-}
 
 /**
  * Разнообразие вместо расцветок: одна вещь — один раз (по базовому коду,
@@ -110,9 +144,9 @@ function usePool(view: CaseView): ItemRef[] {
  * карточки во времени.
  */
 export function CaseArt({ view, size = 150, pop, delay = 0 }: { view: CaseView; size?: number; pop?: boolean; delay?: number }) {
-  const c = chestOf(view.id)
+  const c = chestLookOf(view.id)
   const pool = usePool(view)
-  const chest = <ChestLive ready tier={c.tier} tint={c.tint} size={size} look="model" />
+  const chest = <ChestLive ready tier={c.tier} tint={c.tint} theme={c.theme} size={view.id === 'shards_small' ? Math.round(size * 0.75) : size} look="model" />
   return (
     <span className="cs3-art" style={tint(view)}>
       {pop ? (
@@ -126,90 +160,67 @@ export function CaseArt({ view, size = 150, pop, delay = 0 }: { view: CaseView; 
   )
 }
 
-/** Чья гарантия: «Гарант эпической 7/15» (как «Прогресс гаранта 7/20» у OneBlock). */
-const PITY_OF: Partial<Record<Rarity, string>> = {
-  get RARE() { return t('редкой') },
-  get EPIC() { return t('эпической') },
-  get LEGENDARY() { return t('легендарной') },
-  get MYTHIC() { return t('мифической') },
-}
-
-/**
- * Счётчик гарантии: подпись с числами и тонкая полоса по делениям — одно деление
- * на открытие. Заполнена — следующее открытие гарантированно `pityFrom` и выше.
- */
-function PityBar({ view }: { view: CaseView }) {
-  const t = useT()
-  if (view.pity <= 1) return null
-  const done = Math.max(0, Math.min(view.pity, view.pity - view.pityLeft))
-  const now = view.pityLeft <= 1
-  const on = now ? view.pity : done
-  return (
-    <span
-      className={'cs3-pity2' + (now ? ' is-now' : '')}
-      style={{ ['--pt' as string]: RARITY_TONE[view.pityFrom] }}
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={view.pity}
-      aria-valuenow={done}
-      aria-label={t('Гарант {rarity}', { rarity: PITY_OF[view.pityFrom] ?? '' })}
-    >
-      <span className="cs3-pity2-t">
-        <b>{now ? t('Гарант сейчас') : t('Гарант {rarity}', { rarity: PITY_OF[view.pityFrom] ?? '' })}</b>
-        <i>{(now ? view.pity : done) + '/' + view.pity}</i>
-      </span>
-      <span className="cs3-segs" style={{ ['--n' as string]: view.pity }}>
-        {Array.from({ length: view.pity }, (_, i) => (
-          <i key={i} className={i < on ? 'on' : ''} />
-        ))}
-      </span>
-    </span>
-  )
-}
-
-/** Гарантия в каждом ящике чипом цвета редкости: «Редкая+ в каждом». Старая служба не шлёт — чипа нет. */
-function GuaranteeChip({ view }: { view: CaseView }) {
-  const g = view.guarantee
-  if (!g || !g.label.trim() || g.label === view.title) return null
-  return (
-    <span className="cs3-guar" data-rar={g.minRarity} style={{ ['--g' as string]: RARITY_TONE[g.minRarity] }}>
-      {g.label.replace(/ ящике$/, '')}
-    </span>
-  )
-}
-
-/** Как открыть: один ящик, десять за девять цен или бесплатный первый. */
-export type CaseMode = 'one' | 'x10' | 'free'
+/** Как открыть: за цену или бесплатный первый. */
+export type CaseMode = 'one' | 'free' | 'pack'
+/** Не хватает рубинов: спросить в окне, сразу платить показанную сумму или выбрать пакет. */
+export type CaseHow = 'ask' | 'pay' | 'packs'
 /** Ящик в окне открытия: сам ящик и как его открыли. */
-export type CaseRun = CaseView & { mode?: CaseMode }
+export type CaseRun = CaseView & { mode?: CaseMode; /** Сундук уже куплен докупкой рубинов: первое открытие идёт с номером этой оплаты, служба отдаёт тот же приз. */ paidAs?: string }
 /** Цена открытия этим способом. */
-export const casePriceOf = (c: CaseView, mode: CaseMode = 'one') => (mode === 'free' ? 0 : mode === 'x10' && c.multi ? c.multi.price : c.price)
+export const casePriceOf = (c: CaseView, mode: CaseMode = 'one') => (mode === 'free' ? 0 : mode === 'pack' ? packOf(c)!.price : c.price)
+/** Сколько сундуков в пачке и её цена — от службы. Служба продаёт только по десять; нет пачки — null. */
+export const packOf = (c: CaseView): { count: 10; price: number } | null =>
+  c.multi?.count === 10 && c.multi.price > 0 ? { count: 10, price: c.multi.price } : null
+/** Сколько сундуков откроется этим способом. */
+export const caseCountOf = (mode: CaseMode = 'one'): 1 | 10 => (mode === 'pack' ? 10 : 1)
 
-/** ×10: «×10 ◆6 210 6 900» — цена за девять, десять цен зачёркнуто. */
-function MultiPrice({ view, balance, busy, onOpen }: { view: CaseView; balance: number; busy: boolean; onOpen: () => void }) {
-  const m = view.multi
-  if (!m) return null
+/** Зачёркнутая цена: прежняя на распродаже, у подписчика — цена без его скидки. 0 — зачёркивать нечего. */
+const wasOf = (c: CaseView, sub?: boolean): number => caseCut(c)?.was ?? (sub && c.basePrice > c.price ? c.basePrice : 0)
+
+/** Осколков не хватает: рубинами их не купить, поэтому вместо цены — сколько есть, а кнопка ведёт к заданиям. */
+const shardsShort = (c: CaseView, balance: number) => c.currency === 'shards' && c.price > balance
+function ShardsHave({ view, balance, size }: { view: CaseView; balance: number; size: number }) {
+  const t = useT()
   return (
-    <button className={'btn md ' + (m.price > balance ? 'secondary' : 'primary') + ' sv-pbtn cs3-x10'} disabled={busy || view.left <= 0} data-track="case_open_x10" onClick={onOpen}>
-      <b className="cs3-x10-n">×{m.count}</b>
-      <Ruby size={16} />
-      {m.price.toLocaleString(intlTag())}
-      {m.basePrice > m.price ? <s className="sv-was">{m.basePrice.toLocaleString(intlTag())}</s> : null}
-    </button>
+    <>
+      <Shard size={size} />
+      {t('{n} из {m}', { n: balance.toLocaleString(intlTag()), m: view.price.toLocaleString(intlTag()) })}
+    </>
   )
+}
+
+/** Все вещи ящика уже есть: куда идти дальше. */
+interface NextCase {
+  title: string
+  open: () => void
 }
 
 /** Карточка ящика: большой сундук своего цвета, имя, кнопка цены; шансы — (i) в углу. */
 /** Кнопка цены ящика; подписчику — зачёркнутая цена без скидки рядом. */
 function CasePrice({ view, balance, busy, sub, size = 'md', onOpen }: { view: CaseView; balance: number; busy: boolean; sub?: boolean; size?: 'md' | 'lg'; onOpen: () => void }) {
   const t = useT()
-  const done = view.left <= 0
+  if (shardsShort(view, balance))
+    return (
+      <button className={'btn ' + size + ' secondary sv-pbtn'} disabled={busy} data-track="case_tasks" onClick={onOpen}>
+        {t('Задания')}
+        <ShardsHave view={view} balance={balance} size={size === 'lg' ? 22 : 16} />
+      </button>
+    )
+  // Не хватает рубинов: кнопка говорит сколько и ведёт на пополнение, а не стоит серой с ценой (24.12.2026).
+  if (view.currency !== 'shards' && view.price > balance)
+    return (
+      <button className={'btn ' + size + ' primary sv-pbtn'} disabled={busy} data-track="case_topup" onClick={onOpen}>
+        <span className="cs3-open">{t('Не хватает')}</span>
+        <Ruby size={size === 'lg' ? 22 : 16} />
+        {(view.price - balance).toLocaleString(intlTag())}
+      </button>
+    )
   return (
-    <button className={'btn ' + size + ' ' + (view.price > balance ? 'secondary' : 'primary') + ' sv-pbtn'} disabled={busy || done} data-track="case_open" onClick={onOpen}>
-      {done ? <Icon id="i-check" /> : view.currency === 'shards' ? <Shard size={size === 'lg' ? 22 : 16} /> : <Ruby size={size === 'lg' ? 22 : 16} />}
-      {done ? null : <span className="cs3-open">{t('Открыть')}</span>}
-      {done ? null : view.price.toLocaleString(intlTag())}
-      {!done && sub && view.basePrice > view.price ? <s className="sv-was">{view.basePrice.toLocaleString(intlTag())}</s> : null}
+    <button className={'btn ' + size + ' ' + (view.price > balance ? 'secondary' : 'primary') + ' sv-pbtn'} disabled={busy} data-track="case_open" onClick={onOpen}>
+      <span className="cs3-open">{t('Открыть за')}</span>
+      {view.currency === 'shards' ? <Shard size={size === 'lg' ? 22 : 16} /> : <Ruby size={size === 'lg' ? 22 : 16} />}
+      {view.price.toLocaleString(intlTag())}
+      {wasOf(view, sub) ? <s className="sv-was">{wasOf(view, sub).toLocaleString(intlTag())}</s> : null}
     </button>
   )
 }
@@ -218,7 +229,7 @@ function CasePrice({ view, balance, busy, sub, size = 'md', onOpen }: { view: Ca
 export function HeroCase({ view, balance, busy, sub, refreshAt, ofDayPct, onOpen }: { view: CaseView; balance: number; busy: boolean; sub?: boolean; refreshAt?: string; ofDayPct: number; onOpen: () => void }) {
   const t = useT()
   return (
-    <div className="card cs3-hero" style={tint(view)} data-kind="case_day" data-id={view.id}>
+    <div className="card cs3-hero" style={tint(view)} data-kind="case_day" data-id={view.id} {...onTile(view.id)}>
       <button className="cs3-hero-stage" aria-label={caseTitle(view)} data-track="case_hero" disabled={busy} onClick={onOpen}>
         <span className="sv-scene cs3-scene" aria-hidden="true">
           <i className="sv-rays" />
@@ -239,20 +250,53 @@ export function HeroCase({ view, balance, busy, sub, refreshAt, ofDayPct, onOpen
   )
 }
 
+/** Подложка здесь — светлый tone, поэтому буквы тёмные у всех: белая «РЕЛИКВИЯ» на золоте не читалась. */
+const rarityVars = (r: Rarity): CSSProperties => ({ ['--rt' as string]: RARITY_PALETTE[r].tone, ['--ri' as string]: RARITY_PALETTE.COMMON.ink })
+
+/** Сцена ящика на карточке: пиксельное свечение цвета редкости, над сундуком сменяют друг друга вещи из него. */
+export function CaseStageArt({ view, size = 160 }: { view: CaseView; size?: number }) {
+  const r = caseTopRarity(view)
+  // Состав ящика: настоящие вещи, которые могут выпасть (по одной на базовый код); пока не пришёл — cover.
+  const [all, setAll] = useState<ItemRef[]>([])
+  useEffect(() => {
+    let live = true
+    caseContents(view.id)
+      .then((d) => live && setAll(rarestItems(d.items.map((w) => w.item), 12)))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [view.id])
+  const list = all.length ? all : view.cover ?? []
+  return (
+    <span className="rcs" style={{ ...rarityVars(r), ['--ct' as string]: caseTheme(view) } as CSSProperties}>
+      <span className="rcs-glow" aria-hidden="true">
+        {[0, 1, 2, 3].map((k) => (
+          <i key={k} style={{ ['--k' as string]: k } as CSSProperties} />
+        ))}
+      </span>
+      <ShelfItems list={list} />
+      <span className="rcs-chest">
+        <CaseArt view={view} size={size} />
+      </span>
+    </span>
+  )
+}
+
 function CaseCard({
   view,
-  at,
   balance,
   busy,
   sub,
   free,
-  refreshAt,
   ofDayPct,
   onOdds,
   onOpen,
+  own,
+  next,
 }: {
   view: CaseView
-  at: number
+  at?: number
   balance: number
   busy: boolean
   sub?: boolean
@@ -262,55 +306,123 @@ function CaseCard({
   ofDayPct: number
   onOdds: () => void
   onOpen: (mode?: CaseMode) => void
+  /** Свои неоткрытые сундуки этого вида: ×N на карточке и «Открыть (осталось N)». */
+  own?: { count: number; busy: boolean; open: () => void }
+  /** Все вещи ящика собраны: ящик, где вещи ещё есть. */
+  next?: NextCase
 }) {
   const t = useT()
-  const done = view.left <= 0
+  const short = shardsShort(view, balance)
+  const cut = caseCut(view)
   return (
-    <div className={'sh-card cs3' + (view.ofDay ? ' is-day' : '') + (free ? ' is-free' : '')} style={tint(view)} data-kind="case" data-id={view.id}>
-      <button className="cs3-stage" aria-label={caseTitle(view)} data-track="case_pick" disabled={busy || done} onClick={() => onOpen(free ? 'free' : 'one')}>
-        <CaseArt view={view} size={150} pop delay={(at * 325) % 1300} />
-      </button>
-      <button className="cs3-info is-left" aria-label={t('Что внутри')} data-track="case_contents" onClick={onOdds}>
-        <Icon id="i-eye" />
-      </button>
-      <span className="sv-corner">
-        {view.ofDay ? <OffBadge pct={ofDayPct} /> : null}
-        {view.ofDay && refreshAt ? <DayClock to={refreshAt} /> : view.endsAt ? <DayClock to={view.endsAt} /> : null}
-      </span>
-      <GuaranteeChip view={view} />
-      <b className="cs3-name">{view.title}</b>
-      <PityBar view={view} />
-      {free ? (
-        <span className="cs3-foot is-one">
-          <span className="cs3-free">
-            <button className="btn md primary" disabled={busy || done} data-track="case_free" onClick={() => onOpen('free')}>
-              <Icon id="i-gift" />
-              {t('Открыть бесплатно')}
-            </button>
+    <div
+      className={'rp rp-case' + (free ? ' is-best' : '')}
+      style={{ ...tint(view), ['--ct' as string]: caseTheme(view) } as CSSProperties}
+      data-kind="case"
+      data-id={view.id}
+      data-ofday={view.ofDay ? '' : undefined}
+      {...onTile(view.id)}
+      onClick={(e) => {
+        // Клик по карточке открывает окно ящика; кнопки цены (открыть, ×10) живут своей логикой.
+        if (!(e.target as HTMLElement).closest('button')) onOdds()
+      }}
+    >
+      <span className="mk-px-ring" />
+      <div className="rcs-top">
+        {own ? <span className="rcs-badge is-own">×{own.count}</span> : cut && !free && !view.ofDay ? <OffBadge pct={cut.pct} /> : null}
+        {view.ofDay || free || view.endsAt ? (
+          <span className={'rp-ribbon' + (free ? ' is-best' : '')}>
+            {free ? t('Подарок') : view.ofDay ? <>−{ofDayPct}%</> : view.endsAt ? <DayClock to={view.endsAt} /> : null}
           </span>
-        </span>
+        ) : null}
+      </div>
+      <button className="rp-art" aria-label={caseTitle(view)} data-notip data-track="case_contents" onClick={onOdds}>
+        <CaseStageArt view={view} />
+      </button>
+      <b className="rp-name">{view.title}</b>
+      {free ? (
+        <button className="rp-buy" disabled={busy} data-track="case_free" onClick={() => onOpen('free')}>
+          <span className="rb-l">{t('Открыть')}</span>
+        </button>
       ) : (
-        <span className={'cs3-foot' + (view.multi ? '' : ' is-one')}>
-          <CasePrice view={view} balance={balance} busy={busy} sub={sub} onOpen={() => onOpen('one')} />
-          <MultiPrice view={view} balance={balance} busy={busy} onOpen={() => onOpen('x10')} />
-        </span>
+        <>
+          {own ? (
+            <button className="rp-buy" disabled={own.busy} data-track="own_chest_open" onClick={onOdds}>
+              <span className="rb-l">{t('Открыть')}</span>
+              <span className="rb-s">{t('осталось {n}', { n: own.count })}</span>
+            </button>
+          ) : next ? (
+            <button className="rp-buy is-calm" data-track="case_next" onClick={next.open}>
+              <span className="rb-l">{t('Собрано')}</span>
+              <span className="rb-s">
+                {next.title}
+                <Icon id="i-arrow-r" />
+              </span>
+            </button>
+          ) : short ? (
+            <button className="rp-buy is-calm" disabled={busy} data-track="case_tasks" onClick={() => onOpen('one')}>
+              <span className="rb-l">{t('Задания')}</span>
+              <span className="rb-s">
+                <ShardsHave view={view} balance={balance} size={16} />
+              </span>
+            </button>
+          ) : (
+            // Сначала — что может выпасть, рубины спишет кнопка в самом окне (владелец 23.12.2026).
+            <button className="rp-buy" disabled={busy} data-track="case_open_look" onClick={onOdds}>
+              <span className="rb-l">{t('Открыть')}</span>
+              <span className="rb-s">
+                {view.currency === 'shards' ? <Shard size={16} /> : <Ruby size={16} />}
+                {view.price.toLocaleString(intlTag())}
+                {wasOf(view, sub) ? <s>{wasOf(view, sub).toLocaleString(intlTag())}</s> : null}
+              </span>
+            </button>
+          )}
+          <span className="rcs-sub">
+            {own && !next ? (
+              <button className="rcs-link" disabled={busy} data-track="case_open" onClick={() => onOpen('one')}>
+                {t('Купить за {n}', { n: view.price.toLocaleString(intlTag()) })}
+              </button>
+            ) : null}
+          </span>
+        </>
       )}
     </div>
   )
 }
 
-/** Лента последних выпадений: голова, ник, картинка вещи. Движется только transform. */
+/**
+ * Лента последних выпадений: стоит неподвижно, первая карточка — по левому краю сетки.
+ * Новое выпадение въезжает слева на место первой и сдвигает остальные вправо (transform, 240 мс);
+ * лишние уходят за правый край (overflow: hidden). При reduced-motion — без анимации.
+ */
 export function DropsTicker({ drops }: { drops: CaseDrop[] }) {
   const t = useT()
+  const first = useRef<string | null>(null)
+  const [relic, setRelic] = useState<CaseDrop | null>(null)
+  const keyOf = (d: CaseDrop) => d.nick + '|' + d.item.code + '|' + d.at
+  const head = drops[0] ? keyOf(drops[0]) : null
+  useEffect(() => {
+    if (first.current !== null && head !== null && head !== first.current && drops[0]?.item.rarity === 'RELIC') setRelic(drops[0])
+    first.current = head
+  }, [head])
+  // Только DEV: ?casedemo=relic показывает баннер Реликвии сразу.
+  useEffect(() => {
+    if (import.meta.env.DEV && new URLSearchParams(location.search).get('casedemo') === 'relic' && drops[0]) setRelic({ ...drops[0], nick: 'Player1', item: { ...drops[0].item, rarity: 'RELIC' } })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   if (!drops.length) return null
   const row = (k: string) =>
-    drops.map((d, i) => (
-      <span key={k + i} className="cs2-drop" style={toneStyle(d.item)}>
-        <Head nick={d.nick} size={28} className="cs3-drop-head" />
-        <b>{d.nick}</b>
+    drops.map((d) => (
+      <span key={k + keyOf(d)} className={'cs2-drop' + (rarityRank(d.item.rarity) >= rarityRank('EPIC') ? ' is-hot' : '')} style={{ ...toneStyle(d.item), ['--rt' as string]: RARITY_PALETTE[d.item.rarity].tone } as CSSProperties}>
+        <Head nick={d.nick} size={36} className="cs3-drop-head" />
         <span className="cs2-drop-art">
-          <PxThumb item={d.item} />
+          <ItemCardArt item={d.item} />
         </span>
+        <span className="cs2-drop-tx">
+          <b>{d.nick}</b>
+          <i>{d.item.name}</i>
+        </span>
+        {rarityRank(d.item.rarity) >= rarityRank('EPIC') ? <i className="mk-px-ring" aria-hidden="true" /> : null}
       </span>
     ))
   return (
@@ -321,6 +433,11 @@ export function DropsTicker({ drops }: { drops: CaseDrop[] }) {
           {row('b')}
         </span>
       </div>
+      {relic ? (
+        <Suspense fallback={null}>
+          <RelicBanner drop={relic} onEnd={() => setRelic(null)} />
+        </Suspense>
+      ) : null}
     </div>
   )
 }
@@ -332,24 +449,32 @@ export function CasesSection({
   refreshAt,
   ofDayPct,
   balance,
-  shards = 0,
+  shards = Infinity,
   busy,
   sub,
+  packs,
   onOpen,
+  short,
 }: {
   cases: CaseView[] | null
   drops: CaseDrop[]
   refreshAt?: string
   ofDayPct: number
   balance: number
-  /** Осколки: баланс для ящиков за осколки. */
+  /** Осколки: баланс для ящиков за осколки. Счёт ещё не пришёл — кнопка показывает обычную цену. */
   shards?: number
   busy: boolean
   sub?: boolean
-  onOpen: (c: CaseView, mode?: CaseMode) => void
+  packs: readonly ShopPack[]
+  onOpen: (c: CaseView, mode?: CaseMode, how?: CaseHow) => void
+  /** Верх магазина: плотная сетка без ленты выпадений. Видны все сундуки сразу (владелец 26.12.2026). */
+  short?: boolean
 }) {
   const t = useT()
   const [look, setLook] = useState<CaseView | null>(null)
+  // Ушёл из магазина — ролики, которые ехали впрок, не нужны.
+  useEffect(() => () => (clearTimeout(hand), coolFilms()), [])
+  useEffect(() => void offerUnseen(), [])
   // «Открыть сундук» у вещи только из ящиков (shop/chestOnly): окно её ящика, как по нажатию на карточку.
   const asked = useChestAsk((s) => s.code)
   useEffect(() => {
@@ -358,12 +483,73 @@ export function CasesSection({
     const c = code ? cases.find((x) => x.id === code) : undefined
     if (c) setLook(c)
   }, [asked, cases])
+  // Только DEV: ?casedemo=1 открывает окно открытия сразу, с выдуманными наградами (без входа и оплаты).
+  const [demo, setDemo] = useState(() => import.meta.env.DEV && demoRun())
   const paused = useOffscreenPause<HTMLElement>()
-  // Бесплатный первый ящик — на одной карточке: ящик дня, если подходит, иначе первый подходящий.
-  const freeId = cases ? (cases.find((c) => c.ofDay && c.freeAvailable) ?? cases.find((c) => c.freeAvailable))?.id : undefined
+  const shown = cases ? SHOWCASE.flatMap((id) => cases.filter((c) => c.id === id)) : cases
+  // Раздел показался — ролики его сундуков едут заранее, в простое.
+  const ids = shown?.map((c) => c.id).join(',') ?? ''
+  useEffect(() => {
+    const el = paused.current
+    if (!ids || !el) return
+    let cancel = () => {}
+    const io = new IntersectionObserver((seen) => {
+      if (!seen.some((e) => e.isIntersecting)) return
+      io.disconnect()
+      cancel = whenIdle(() => void ((filmed = true), filmCode().then((m) => m.warmShelf(ids.split(','))).catch(() => {})))
+    })
+    io.observe(el)
+    return () => (io.disconnect(), cancel())
+  }, [ids, paused])
+  // За игру — отдельная карточка только после получения статуса от службы.
+  const hasPlayChest = usePlayChests((s) => !!s.view)
+  // ×N на карточке ящика — только у купленного и не открытого ящика с тем же id; сундуки пропуска, наград и за игру — отдельные карточки.
+  const { groups: ownGroups, busy: ownBusy, open: ownOpenReal, demo: ownDemo } = useOwnChests()
+  // DEV `?casedemo=own`: свои сундуки открывают демо-сцену (в бою — openChestFlow, при сбое виден тост).
+  const [demoOwn, setDemoOwn] = useState<OwnGroup | null>(null)
+  const ownOpen = (g: OwnGroup, look?: boolean) => {
+    ownOpenReal(g, look)
+    if (ownDemo) {
+      setDemoOwn(g)
+      setDemo(true)
+    }
+  }
+  const ownOn = new Map<string, OwnGroup>()
+  for (const g of ownGroups) {
+    const c = g.caseId ? (shown ?? []).find((x) => x.id === g.caseId) : undefined
+    if (c) ownOn.set(c.id, g)
+  }
+  const standalone = ownGroups.filter((g) => ![...ownOn.values()].includes(g))
+  const ordered = caseShelf(shown ?? [], new Set(ownOn.keys()))
+  // Собранный ящик ведёт к первому на витрине, где вещи ещё есть.
+  const nextOf = (c: CaseView): NextCase | undefined => {
+    const to = c.left === 0 ? ordered.find((x) => x.left > 0) : undefined
+    return to && { title: caseTitle(to), open: () => setLook(to) }
+  }
+  // Верх магазина: сначала то, что продаётся, в конце первого ряда свой сундук и сундук за игру; ничего не свёрнуто (владелец 26.12.2026).
+  const [wide, setWide] = useState(0)
+  useEffect(() => {
+    const el = paused.current
+    if (!short || !el) return
+    const ro = new ResizeObserver(() => setWide(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [short, paused])
+  const total = ordered.length + standalone.length + Number(hasPlayChest)
+  const cols = shelfCols(wide, total)
+  const front = short ? Math.max(1, cols - Math.min(1, standalone.length) - Number(hasPlayChest)) : -1
+  const gifts = (
+    <Fragment key="gifts">
+      {short ? null : <PlayChestCard />}
+      <OwnChestCards groups={standalone} busy={ownBusy} open={ownOpen} />
+      {short ? <PlayChestCard /> : null}
+    </Fragment>
+  )
+  // Платный ящик не бывает «бесплатно» (владелец 18.12): бесплатный — только сундук за игру, отдельной карточкой.
+  const freeId: string | undefined = undefined
   return (
     <section id="shop-cases" className="sv-sec" data-section="cases" ref={paused}>
-      <SecHead title={t('Ящики')} />
+      <V8Section title={t('Сундуки')} track="cases_all">
       {!cases ? (
         <div className="cs2-grid" aria-hidden="true">
           {Array.from({ length: 8 }, (_, i) => (
@@ -372,8 +558,9 @@ export function CasesSection({
         </div>
       ) : (
         <>
-          <div className="cs2-grid">
-            {cases.map((c, i) => (
+          <div className={'cs2-grid' + (short ? ' is-short' : '')} style={short ? ({ '--cols': cols } as CSSProperties) : undefined}>
+            {short ? null : gifts}
+            {ordered.map((c, i) => [i === front ? gifts : null, (
               <CaseCard
                 key={c.id}
                 at={i}
@@ -386,174 +573,151 @@ export function CasesSection({
                 ofDayPct={ofDayPct}
                 onOdds={() => setLook(c)}
                 onOpen={(mode) => onOpen(c, mode)}
+                next={nextOf(c)}
+                own={ownOn.has(c.id) ? { count: ownOn.get(c.id)!.chests.length, busy: ownBusy, open: () => ownOpen(ownOn.get(c.id)!) } : undefined}
               />
-            ))}
+            )])}
+            {short && ordered.length <= front ? gifts : null}
           </div>
-          <DropsTicker drops={drops} />
+          {short ? null : <DropsTicker drops={drops} />}
         </>
       )}
-      {look ? <ContentsModal view={look} onClose={() => setLook(null)} /> : null}
+      </V8Section>
+      {look ? (
+        <ContentsModal
+          key={look.id}
+          view={look}
+          balance={look.currency === 'shards' ? shards : balance}
+          busy={busy}
+          sub={sub}
+          packs={packs}
+          onClose={() => setLook(null)}
+          onOpen={(mode, how) => {
+            setLook(null)
+            onOpen(look, mode, how)
+          }}
+          next={nextOf(look)}
+          own={ownOn.get(look.id) ? { count: ownOn.get(look.id)!.chests.length, busy: ownBusy, open: () => { const g = ownOn.get(look.id)!; setLook(null); ownOpen(g, false) } } : undefined}
+        />
+      ) : null}
+      {import.meta.env.DEV && demo ? (
+        <CaseOpening view={demoCase} demo balance={9999} own={demoOwn ? { left: ownGroups.find((x) => (x.caseId ?? x.tier) === (demoOwn.caseId ?? demoOwn.tier))?.chests.length ?? 0, next: () => ownOpenReal(demoOwn) } : undefined} onBalance={() => {}} onFail={() => setDemo(false)} onDone={() => {}} onClose={() => { setDemo(false); setDemoOwn(null) }} onWear={() => {}} />
+      ) : null}
     </section>
   )
 }
 
-type Way = CaseContents['items'][number]
-/** Вещь «Что внутри»: одна плитка на базовую вещь, расцветки — кружками. */
-interface Group {
-  base: string
-  ways: Way[]
-  rank: number
+/** «Мифический» → «Мифический сундук»: прилагательное без слова «сундук» в шапке окна повисало. Остальные названия — как есть. */
+const chestName = (view: CaseView): string => (/^[А-ЯЁ][а-яё]+(ый|ий|ой)$/.test(view.title) ? t('{name} сундук', { name: view.title }) : view.title)
+
+/** Каждое открытие даёт что-то одно, рубины или осколки (служба, `bonusFor`): две карточки «всегда» обещали бы оба. */
+function bonusCoin(ranges: Coin[]): Coin[] {
+  const [a, b] = [...ranges].filter((r) => r.max > 0).sort((x) => (x.kind === 'shards' ? -1 : 1))
+  return a ? [{ ...a, always: true, ...(b ? { or: b } : {}) }] : []
 }
 
-/** Группы по базовому коду, от самых редких; внутри — расцветки по порядку службы. */
-export function groupContents(items: Way[]): Group[] {
-  const map = new Map<string, Group>()
-  for (const w of items) {
-    const base = w.item.code.split('~')[0]!
-    const g = map.get(base) ?? { base, ways: [], rank: 0 }
-    g.ways.push(w)
-    g.rank = Math.max(g.rank, rarityRank(w.item.rarity))
-    map.set(base, g)
-  }
-  return [...map.values()].sort((x, y) => y.rank - x.rank || y.ways.length - x.ways.length)
-}
+/** Рубины и осколки ящика: то, что даёт каждое открытие, и то, что бывает вместо вещи. */
+const coinsOf = (view: CaseView, data: CaseContents | null): Coin[] => [
+  ...bonusCoin(prizeRanges(view.bonus ?? [])),
+  ...prizeRanges(data?.consolation ?? view.consolation ?? []),
+].filter((r) => r.max > 0)
 
-/** Кружков расцветок в плитке: дальше — «+N», плитки одной высоты (виртуальная сетка). */
-const DOTS = 6
-
-/** Плитка группы: картинка выбранной расцветки, слово редкости, имя, кружки расцветок. */
-function GroupTile({ g, big }: { g: Group; big?: boolean }) {
+/** «1 · 10» рядом с кнопкой: выбран один, цена на кнопке меняется (владелец 25.12.2026). */
+function CountPick({ many, count, onPick }: { many: boolean; count: number; onPick: (many: boolean) => void }) {
   const t = useT()
-  const [at, setAt] = useState(0)
-  const way = g.ways[at] ?? g.ways[0]!
-  const all = g.ways.every((w) => w.owned)
   return (
-    <div className={'cs4-tile' + (big ? ' is-big' : '') + (all ? ' is-owned' : '')} style={toneStyle(way.item)} data-rar={way.item.rarity}>
-      <span className="cs4-pic">
-        <ItemShot key={way.item.code} item={way.item} big={big} />
-      </span>
-      <b className="cs4-name">{way.item.name}</b>
-      {g.ways.length > 1 ? (
-        <span className="cs4-dots" role="radiogroup" aria-label={t('Расцветки')}>
-          {g.ways.slice(0, DOTS).map((w, i) => (
-            <button
-              key={w.item.code}
-              role="radio"
-              aria-checked={i === at}
-              aria-label={w.owned ? t('{name}, есть', { name: w.item.name }) : w.item.name}
-              className={'cs4-dot' + (i === at ? ' on' : '') + (w.owned ? ' is-own' : '')}
-              style={{ ['--dot' as string]: w.item.color ? '#' + w.item.color.replace('#', '') : RARITY_TONE[w.item.rarity] }}
-              onClick={() => setAt(i)}
-            >
-              {w.owned ? <Icon id="i-check" /> : null}
-            </button>
-          ))}
-          {g.ways.length > DOTS ? (
-            // Остальные расцветки — по кругу одной кнопкой: ряд кружков всегда в одну строку.
-            <button className="cs4-more" aria-label={t('Следующая расцветка')} onClick={() => setAt((i) => (i + 1 < DOTS ? DOTS : i + 1) % g.ways.length)}>
-              {at >= DOTS ? at + 1 + '/' + g.ways.length : '+' + (g.ways.length - DOTS)}
-            </button>
-          ) : null}
-        </span>
-      ) : big ? null : <span className="cs4-dots" aria-hidden="true" />}
-      {all ? (
-        <span className="cs4-own" aria-label={t('Есть')}>
-          <Icon id="i-check" />
-        </span>
-      ) : null}
-    </div>
-  )
-}
-
-/** Остальные вещи «Что внутри»: виртуальная сетка — в DOM только видимые ряды (у «Осколочного» сотни вещей). */
-function RestGrid({ groups }: { groups: Group[] }) {
-  const v = useVirtualRows(groups.length, { minCol: 160, gap: 10 })
-  return (
-    <div ref={v.ref} className="cs4-grid cs4-grid-virtual" style={{ paddingTop: v.padTop, paddingBottom: v.padBottom }}>
-      {groups.slice(v.from, v.to).map((g) => (
-        <GroupTile key={g.base} g={g} />
+    <span className="segs cw-count" role="radiogroup" aria-label={t('Сундуки')}>
+      {[false, true].map((on) => (
+        <button key={String(on)} type="button" role="radio" aria-checked={many === on} className={'seg' + (many === on ? ' on' : '')} data-track={on ? 'case_count_pack' : 'case_count_one'} onClick={() => onPick(on)}>
+          {on ? count : 1}
+        </button>
       ))}
-    </div>
+    </span>
   )
 }
 
-/**
- * «Что внутри» (владелец 06.10.2026): компактно — одна плитка на вещь, её
- * расцветки кружками (нажал — плитка показывает эту расцветку, свои отмечены),
- * плотная сетка одинаковых плиток, первый ряд чуть крупнее, от самых редких.
- * Сверху — что бывает вместо вещи: утешительный приз осколками или рубинами.
- */
-function ContentsModal({ view, onClose }: { view: CaseView; onClose: () => void }) {
+/** Окно ящика: что внутри и кнопка, которая спишет рубины. */
+function ContentsModal({ view, balance, busy, sub, packs, onOpen, onClose, own, next }: { view: CaseView; balance: number; busy: boolean; sub?: boolean; packs: readonly ShopPack[]; next?: NextCase; onOpen: (mode: CaseMode, how?: CaseHow) => void; onClose: () => void; own?: { count: number; busy: boolean; open: () => void } }) {
   const t = useT()
-  const [data, setData] = useState<CaseContents | null>(null)
+  const [data, setData] = useState<CaseContents | null>(() => contentsNow(view.id))
   const [failed, setFailed] = useState(false)
   const load = () => {
     setFailed(false)
-    caseContents(view.id).then(setData).catch(() => setFailed(true))
+    caseContents(view.id).then(setData, () => setFailed(true))
   }
-  useEffect(() => {
-    load()
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [view.id, onClose])
-  const groups = data ? groupContents(data.items) : []
-  const consolation = data?.consolation ?? view.consolation ?? []
-  return createPortal(
-    <div className="modal-bg open vis st-bg" onClick={onClose}>
-      <div className="modal mw-xl st-modal cs4" style={tint(view)} role="dialog" aria-label={caseTitle(view)} onClick={(e) => e.stopPropagation()}>
-        <button className="st-x btn sm ghost" aria-label={t('Закрыть')} data-track="case_close" onClick={onClose}>
-          <Icon id="i-x" />
-        </button>
-        <div className="cs4-head">
-          {/* Без вылета вещей: в шапке окна они обрезались о верхний край. */}
-          <CaseArt view={view} size={72} />
-          <h3>{view.title}</h3>
-        </div>
-        {consolation.length ? (
-          <span className="cs4-miss">
-            {t('Не повезло — всё равно')} {view.cheapItem || data?.items.length ? t('шмотка +') : ''}
-            {prizeRanges(consolation).map((c, i) => (
-              <span key={c.kind} className="cs4-miss-it">
-                {i ? <i>/</i> : null}
-                {c.kind === 'rubies' ? <Ruby size={18} /> : <Shard size={18} />}
-                {c.kind === 'rubies' ? t('рубины') : t('осколки')} {c.min === c.max ? c.min : c.min + '–' + c.max}
-              </span>
-            ))}
-          </span>
-        ) : null}
-        {failed ? (
-          <LoadFail shape="section" retryKey={'case:' + view.id} onRetry={load} />
-        ) : !data ? (
-          <div className="cs4-grid" aria-hidden="true">
-            {Array.from({ length: 12 }, (_, i) => (
-              <span key={i} className="skel cs4-skel" />
-            ))}
-          </div>
+  useEffect(load, [])
+  // Открыл карточку — ролик едет целиком: пока читает состав и платит, он уже здесь.
+  useEffect(() => warmFilm(view.id), [view.id])
+  const pack = own || next ? null : packOf(view)
+  const [many, setMany] = useState(false)
+  const mode: CaseMode = pack && many ? 'pack' : 'one'
+  const price = casePriceOf(view, mode)
+  const gap = useGapSum(own || next || view.currency === 'shards' ? null : { caseId: view.id, count: caseCountOf(mode) }, price, balance, packs)
+  // Код автора набрали и сразу нажали «Докупить»: окно закроется вместе с полем, поэтому код применяем до оплаты.
+  const [binding, setBinding] = useState(false)
+  const pay = () => {
+    setBinding(true)
+    void beforePayment().then(() => (setBinding(false), onOpen(mode, 'pay')))
+  }
+  return (
+    <ChestWindow
+      label={caseTitle(view)}
+      name={chestName(view)}
+      tone={caseTheme(view)}
+      rarity={caseTopRarity(view)}
+      chest={chestLookOf(view.id)}
+      size={view.id === 'shards_small' ? 143 : undefined}
+      cover={view.cover}
+      items={data?.items ?? null}
+      coins={coinsOf(view, data)}
+      failed={failed}
+      onRetry={load}
+      retryKey={'case:' + view.id}
+      onClose={onClose}
+      onWarm={() => warmFilm(view.id)}
+      count={pack ? <CountPick many={many} count={pack.count} onPick={setMany} /> : null}
+      foot={
+        own ? (
+          <>
+            <button className="btn lg primary sv-pbtn" disabled={own.busy} data-track="own_chest_open" onClick={own.open}>
+              {t('Открыть (осталось {n})', { n: own.count })}
+            </button>
+            {next ? null : (
+              <button className="rcs-link" disabled={busy} data-track="case_open" onClick={() => onOpen('one')}>
+                {t('Купить за {n}', { n: view.price.toLocaleString(intlTag()) })}
+              </button>
+            )}
+          </>
+        ) : next ? (
+          <button className="btn lg secondary sv-pbtn" data-track="case_next" onClick={next.open}>
+            {t('Собрано')}
+            <Icon id="i-arrow-r" />
+            {next.title}
+          </button>
+        ) : gap ? (
+          <>
+            <button className="btn lg primary sv-pbtn bs-gap" disabled={busy || binding} data-track="buy_gap_case" data-id={view.id} onClick={pay}>
+              <GapLabel short={gap.short} sum={gap.sum} />
+            </button>
+            <div className="cw-code">
+              <AuthorCodeField />
+            </div>
+            <button className="rcs-link" disabled={busy} data-track="buy_gap_packs" onClick={() => onOpen(mode, 'packs')}>
+              {t('Пакеты')}
+            </button>
+          </>
         ) : (
-          <div className="cs4-body">
-            <div className="cs4-top">{groups.slice(0, 4).map((g) => <GroupTile key={g.base} g={g} big />)}</div>
-            <RestGrid groups={groups.slice(4)} />
-          </div>
-        )}
-      </div>
-    </div>,
-    document.body,
+          <CasePrice view={mode === 'pack' ? { ...view, price, basePrice: view.multi!.basePrice, priceWas: view.multi!.priceWas } : view} balance={balance} busy={busy} sub={sub} size="lg" onOpen={() => onOpen(mode)} />
+        )
+      }
+    />
   )
 }
 
-/* ── Открытие: общий CaseReveal (components/chest) ──────────────────────── */
-
-/** Пол лестницы редкости: гарантия ящика; бесплатный первый — не ниже редкой (служба). */
-function floorOf(view: CaseView, mode: CaseMode): Rarity | undefined {
-  const g = view.guarantee?.minRarity
-  if (!g) return undefined
-  return mode === 'free' && rarityRank(g) < rarityRank('RARE') ? 'RARE' : g
-}
+/* ── Открытие: общее для всех сундуков (components/chest/ChestFilm) ─────── */
 
 /**
- * Открытие ящика: удары по огромному сундуку (свечение растёт от гарантии до
- * выпавшей редкости), взрыв, награды по одной и итог. ×10 — десять карт.
+ * Открытие ящика: ролик его сундука, живой герой в выпавшей вещи (components/chest/ChestFilm).
  * «Ещё раз» — новое открытие тем же способом (после бесплатного — обычное).
  */
 export function CaseOpening({
@@ -564,6 +728,9 @@ export function CaseOpening({
   onDone,
   onClose,
   onWear,
+  demo,
+  own,
+  bought,
 }: {
   view: CaseRun
   balance: number
@@ -573,50 +740,86 @@ export function CaseOpening({
   onDone: () => void
   onClose: () => void
   onWear: (item: ItemRef) => void
+  /** Только DEV (?casedemo=1): награды выдуманы, службу не зовём. */
+  demo?: boolean
+  /** Открывается свой сундук: «Открыть ещё» — только если свои остались, платный ящик в финале не предлагаем. */
+  own?: { left: number; next: () => void }
+  /** Куплен в игре: итог уже есть у службы, здесь его только показывают. `back` — «Вернуться в игру» в финале. */
+  bought?: { result: () => Promise<CaseOpened>; back?: () => void }
 }) {
   const t = useT()
   const [run, setRun] = useState(0)
   const openKey = useRef(caseOpenKeys(newRequestId))
   const [mode, setMode] = useState<CaseMode>(view.mode ?? 'one')
-  const c = chestOf(view.id)
   const shards = view.currency === 'shards'
   const nextMode: CaseMode = mode === 'free' ? 'one' : mode
   const nextPrice = casePriceOf(view, nextMode)
+  const asked = useRef<{ run: number; answer: Promise<RevealData> } | null>(null)
+  // Номер открытия ждёт на диске, пока приз не показан.
+  const paid = useRef<{ id: string; known: boolean } | null>(null)
+  const put = (): string => {
+    const id = run === 0 && view.paidAs ? view.paidAs : openKey.current.at(view, run)
+    paid.current = { id, known: false }
+    noteOpening(view.id, id)
+    return id
+  }
+  const settled = () => {
+    if (paid.current?.known) forgetOpening(paid.current.id)
+  }
+  useEffect(() => settled, [])
+  const ask = (): Promise<RevealData> =>
+    bought
+      ? bought.result().then((r) => ({ opens: opensOf(r) }))
+      : demo
+        ? new Promise((ok) => window.setTimeout(() => ok({ opens: demoOpens() }), demoDelay()))
+        : openCase(view.id, put(), { count: caseCountOf(mode), ...(mode === 'free' ? { free: true } : {}), expectedPrice: casePriceOf(view, mode) }).then(
+            (r) => {
+              if (paid.current) paid.current.known = true
+              onBalance(r.balance)
+              return { opens: opensOf(r) }
+            },
+            (e) => {
+              // Служба отказала — списания не было. Молчит — номер остаётся: сундук мог и открыться.
+              if (paid.current && /http 4\d\d/.test(String(e))) forgetOpening(paid.current.id)
+              throw e
+            },
+          )
+  const request = (attempt: number): Promise<RevealData> => {
+    if (attempt) return ask()
+    if (asked.current?.run !== run) asked.current = { run, answer: ask() }
+    return asked.current.answer
+  }
+  const again = bought
+    ? bought.back
+      ? { primary: true, onClick: bought.back, node: <><Icon id="i-play" flat /> {t('Вернуться в игру')}</> }
+      : undefined
+    : own
+      ? own.left > 0
+        ? { primary: true, onClick: () => { own.next(); setRun((n) => n + 1) }, node: <>{t('Открыть ещё (осталось {n})', { n: own.left })}</> }
+        : undefined
+      : {
+          primary: nextPrice <= balance,
+          onClick: () => {
+            if (nextPrice > balance && !demo) return onFail('insufficient')
+            setMode(nextMode)
+            setRun((n) => n + 1)
+          },
+          node: shardsShort(view, balance) ? (
+            <>
+              {t('Задания')}
+              <ShardsHave view={view} balance={balance} size={18} />
+            </>
+          ) : (
+            <>
+              {t('Открыть ещё за')}
+              {shards ? <Shard size={18} /> : <Ruby size={18} />}
+              {nextPrice.toLocaleString(intlTag())}
+            </>
+          ),
+        }
   return (
-    <CaseReveal
-      key={run}
-      title={view.title}
-      tier={c.tier}
-      tint={c.tint}
-      color={caseHex(view)}
-      floor={floorOf(view, mode)}
-      deal={mode === 'x10'}
-      early
-      request={(): Promise<RevealData> =>
-        openCase(view.id, openKey.current.at(view, run), mode === 'x10' ? { count: 10 } : mode === 'free' ? { free: true } : {}).then((r) => {
-          onBalance(r.balance)
-          return { opens: opensOf(r) }
-        })
-      }
-      again={{
-        primary: nextPrice <= balance,
-        onClick: () => {
-          if (nextPrice > balance) return onFail('insufficient')
-          setMode(nextMode)
-          setRun((n) => n + 1)
-        },
-        node: (
-          <>
-            {nextMode === 'x10' ? t('Ещё ×10') : t('Ещё раз')}
-            {shards ? <Shard size={18} /> : <Ruby size={18} />}
-            {nextPrice.toLocaleString(intlTag())}
-          </>
-        ),
-      }}
-      onFail={onFail}
-      onDone={onDone}
-      onClose={onClose}
-      onWear={onWear}
-    />
+    <Suspense fallback={null}>
+      <ChestFilm key={run} chest={view.id} title={view.title} color={caseHex(view)} again={again} request={request} onFail={onFail} onDone={onDone} onClose={onClose} onWear={onWear} />
+    </Suspense>
   )
 }

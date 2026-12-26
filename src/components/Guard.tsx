@@ -1,17 +1,31 @@
 import { Component, Suspense, type ReactNode } from 'react'
 import { track } from '../lib/telemetry'
 import { uiConfirm } from '../state/confirm'
-import { showToast } from '../state/ui'
 import { t } from '../i18n'
+import { useUi } from '../state/ui'
 
-/** Код куска не загрузился. Повтор не поможет — lazy() помнит отказ, нужна перезагрузка окна. */
 const lostCode = (error: unknown) => /dynamically imported module|importing a module script|unable to preload css/i.test(String(error))
 
-/** Окно открывается заново, только если сама страница отвечает: иначе вместо одного сломанного окна осталось бы белое. */
+/**
+ * Код куска не скачался: файлы сменились под открытым окном (обновление). Повтор не поможет — lazy() помнит отказ,
+ * поэтому окно перезагружается само, но не чаще раза в минуту.
+ */
+/** Окно открывается заново, только если сама страница отвечает: иначе вместо сломанного куска осталось бы белое окно. */
 async function reopen(): Promise<void> {
   const alive = await fetch(location.pathname, { cache: 'no-store' }).then((r) => r.ok, () => false)
   if (alive) location.reload()
-  else showToast(t('Не получилось — попробуй ещё раз'), 'error')
+}
+
+export function reloadOnLostCode(error: unknown, now = Date.now()): boolean {
+  if (!lostCode(error)) return false
+  try {
+    if (now - Number(sessionStorage.getItem('m-code-reload') || 0) < 60_000) return false
+    sessionStorage.setItem('m-code-reload', String(now))
+  } catch {
+    return false
+  }
+  void reopen()
+  return true
 }
 
 /**
@@ -46,20 +60,27 @@ export class Guard extends Component<
     try {
       track('error', { where: 'ui_block', block: this.props.what.slice(0, 40), code: String(error instanceof Error ? error.message : error).slice(0, 160) }, { ok: false })
     } catch {}
+    reloadOnLostCode(error)
   }
 
   render() {
     if (this.state.failed === null) return this.props.children
     // Блок внутри экрана: сломанный кусок просто пропадает, экран живёт.
     if (this.props.silent) return null
+    // Кусок не скачался: lazy() помнит отказ, поэтому «ещё раз» открывает окно заново.
     const lost = lostCode(this.state.failed)
     return (
       <div className="card" style={{ display: 'grid', gap: '10px' }}>
         <b>{t('{what} не открылся', { what: t(this.props.what) })}</b>
-        <span className="side-cap">{this.state.failed}</span>
-        <button className="btn sm secondary" onClick={() => (lost ? void reopen() : this.setState({ failed: null }))}>
-          {lost ? t('Обновить окно') : t('Попробовать снова')}
-        </button>
+        {lost ? null : <span className="side-cap">{this.state.failed}</span>}
+        <span style={{ display: 'flex', gap: '8px' }}>
+          <button className="btn sm primary" onClick={() => (lost ? void reopen() : this.setState({ failed: null }))}>
+            {lost ? t('Обновить окно') : t('Попробовать снова')}
+          </button>
+          <button className="btn sm secondary" onClick={() => useUi.getState().setScreen('play')}>
+            {t('Лобби')}
+          </button>
+        </span>
       </div>
     )
   }

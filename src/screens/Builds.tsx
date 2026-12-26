@@ -1,8 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { MilliSays } from '../components/ogonek/MilliSays'
+import { PageHeader } from '../components/v8/PageHeader'
+import { EmptyState } from '../components/v8/EmptyState'
 import { Icon } from '../components/Icon'
 import { tx, useT } from '../i18n'
-import { BuildCard } from '../components/BuildCard'
+import { MyBuildCard } from '../components/playhub/MyBuilds'
+import { TileGrid } from '../components/v8/TileGrid'
+import { useLobby } from '../state/lobbyMode'
+import { playMode } from '../lib/lobbyPlay'
+import { openBuildSettings } from '../state/instance'
 import { fmtPlaytime, plural, whenText } from '../lib/format'
 import { useProfiles } from '../state/profiles'
 import { useModUpdates } from '../state/modUpdates'
@@ -16,6 +21,7 @@ import { hasTauri } from '../ipc/tauri'
 import { setProfileGroup, setProfileIcon } from '../ipc/commands'
 import { groupTree, normalizeGroup } from '../lib/buildGroups'
 import '../styles/pixel/build-extras.css'
+import '../styles/pixel/toggles.css'
 
 /** Pointer travel before a press on a card becomes a drag rather than a click. */
 const DRAG_START_PX = 6
@@ -44,7 +50,6 @@ export function Builds({ on }: { on: boolean }) {
     if (on) void refreshPlayStats()
   }, [on])
 
-  const hoursOf = (name: string) => stats.builds.find((b) => b.key === name) || null
   const lastServerName = stats.last_server_name || stats.last_server
 
   const groupOf = (name: string) => normalizeGroup(groups[name] || '')
@@ -101,18 +106,24 @@ export function Builds({ on }: { on: boolean }) {
     }
   }, [groups])
 
-  const buildCard = (p: (typeof profiles)[number]) => (
-    <div
-      key={p.name}
-      className={'bx-drag' + (dragging === p.name ? ' on' : '')}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return
-        press.current = { name: p.name, x: e.clientX, y: e.clientY, active: false }
-      }}
-    >
-      <BuildCard p={p} hours={hoursOf(p.name)} withLast />
-    </div>
-  )
+  const pick = useLobby((s) => s.pick)
+  const current = useLobby((s) => s.picked)
+  const tiles = (list: typeof profiles) =>
+    list.map((p, i) => (
+      <MyBuildCard
+        key={p.name}
+        p={p}
+        pos={i}
+        on={!!current && current.kind === 'build' && current.name === p.name}
+        onPick={() => openBuildSettings(p.name, 'content')}
+        onPlay={() => {
+          const m = { kind: 'build', name: p.name } as const
+          pick(m)
+          setScreen('play')
+          void playMode(m, profiles)
+        }}
+      />
+    ))
 
   const skipIcons = () => {
     setIconsSkipped(true)
@@ -157,33 +168,27 @@ export function Builds({ on }: { on: boolean }) {
 
   return (
     <section className={'screen' + (on ? ' on' : '')} id="s-builds">
-      <div className="page-head">
-        <h1>{t('Сборки')}</h1>
-        {/* Пустой экран держит все входы в своей карточке: тулбар с теми же
-            кнопками над ней был дублем (аудит 22.09.2026). «По коду» живёт
-            в окне «Импорт» — это третий способ принести чужую сборку. */}
-        {profiles.length ? (
-          <div className="right">
-            {updates.count > 0 ? (
-              <button className="btn sm secondary" disabled={updates.updating} onClick={() => void updates.runAll()}>
-                <Icon id="i-restart" />
-                {updates.updating ? t('Обновляем…') : t('Обновить моды')}
-                <span className="nav-count" style={{ marginLeft: '4px' }}>
-                  {updates.count}
-                </span>
-              </button>
-            ) : null}
-            <button className="btn sm secondary" data-sound="open" onClick={() => openModal('impModal')}>
-              <Icon id="i-download" />
-              {t('Импорт')}
-            </button>
-            <button className="btn sm primary" data-sound="open" onClick={() => openModal('nbModal')}>
-              <Icon id="i-plus" />
-              {t('Новая сборка')}
-            </button>
-          </div>
+      <PageHeader title={t('Сборки')}>
+        {profiles.length && updates.count > 0 ? (
+          <button className="btn sm secondary" disabled={updates.updating} onClick={() => void updates.runAll()}>
+            <Icon id="i-restart" />
+            {updates.updating ? t('Обновляем…') : t('Обновить моды')}
+            <span className="nav-count" style={{ marginLeft: '4px' }}>
+              {updates.count}
+            </span>
+          </button>
         ) : null}
-      </div>
+        <button className="btn sm secondary" data-sound="open" onClick={() => openModal('impModal')}>
+          <Icon id="i-download" />
+          {t('Импорт')}
+        </button>
+        {profiles.length ? (
+          <button className="btn sm primary" data-sound="open" onClick={() => openModal('nbModal')}>
+            <Icon id="i-plus" />
+            {t('Новая сборка')}
+          </button>
+        ) : null}
+      </PageHeader>
 
       {stats.total_seconds ? (
         <div className="card play-stat">
@@ -244,18 +249,26 @@ export function Builds({ on }: { on: boolean }) {
             <b>{plural(iconless.length, t('Иконки для {n} сборки', { n: iconless.length }), t('Иконки для {n} сборок', { n: iconless.length }), t('Иконки для {n} сборок', { n: iconless.length }))}</b>
           </div>
           <div className="icon-nudge-acts">
-            <button className="btn sm ghost" disabled={iconsBusy} onClick={skipIcons}>
-              {t('Не надо')}
-            </button>
             <button className="btn sm primary" disabled={iconsBusy} onClick={() => void fillIcons()}>
               <Icon id="i-brush" />
               {iconsBusy ? t('Собираем…') : t('Раздать')}
+            </button>
+            <button className="btn sm ghost icon-only" disabled={iconsBusy} aria-label={t('Не надо')} title={t('Не надо')} onClick={skipIcons}>
+              <Icon id="i-x" />
             </button>
           </div>
         </div>
       ) : null}
 
-      <div className="build-grid" id="buildGrid">
+      <div
+        id="buildGrid"
+        className={dragging ? 'is-dragging' : undefined}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          const name = (e.target as HTMLElement).closest<HTMLElement>('.ph-mine[data-id]')?.dataset.id
+          if (name) press.current = { name, x: e.clientX, y: e.clientY, active: false }
+        }}
+      >
         {profiles.length ? (
           <>
             {dragging && groupRows.length ? (
@@ -263,7 +276,7 @@ export function Builds({ on }: { on: boolean }) {
                 {t('Без группы')}
               </div>
             ) : null}
-            {ungrouped.map(buildCard)}
+            <TileGrid items={tiles(ungrouped)} all />
             {groupRows.map((g) => (
               <Fragment key={g.path}>
                 <div
@@ -273,24 +286,16 @@ export function Builds({ on }: { on: boolean }) {
                 >
                   {g.label}
                 </div>
-                {profiles.filter((p) => groupOf(p.name) === g.path).map(buildCard)}
+                <TileGrid items={tiles(profiles.filter((p) => groupOf(p.name) === g.path))} all />
               </Fragment>
             ))}
           </>
         ) : (
-          <div className="card bx-empty">
-            <MilliSays state="wave" text={t('Соберём первую сборку?')}>
-              <button className="btn md primary" data-sound="open" onClick={() => openModal('nbModal')}>
-                <Icon id="i-plus" /> {t('Новая')}
-              </button>
-              <button className="btn md secondary" onClick={() => setScreen('mods')}>
-                <Icon id="i-blocks" /> {t('Готовые')}
-              </button>
-              <button className="btn md secondary" data-sound="open" onClick={() => openModal('impModal')}>
-                <Icon id="i-download" /> {t('Импорт')}
-              </button>
-            </MilliSays>
-          </div>
+          <EmptyState icon="i-box" title={t('Соберём первую сборку?')}>
+            <button className="btn md primary" data-sound="open" onClick={() => openModal('nbModal')}>
+              <Icon id="i-plus" /> {t('Новая сборка')}
+            </button>
+          </EmptyState>
         )}
       </div>
     </section>

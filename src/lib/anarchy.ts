@@ -8,7 +8,7 @@ import { useMemo } from 'react'
 import { anarchyServer, withAnarchyPromo, type AnarchyServer } from './ownServer'
 import { usePromo } from '../state/promo'
 import { t } from '../i18n'
-import { withLaunchPrep } from './launch'
+import { startPrelaunch, withLaunchPrep } from './launch'
 import { carryVisualsFrom } from './visualsPreset'
 
 /**
@@ -19,6 +19,8 @@ import { carryVisualsFrom } from './visualsPreset'
 export async function playAnarchy(): Promise<void> {
   const an = anarchyServer()
   if (!hasTauri()) {
+    // Показ в браузере: запуск проходит те же шаги по таймеру (в сборку для людей не попадает).
+    if (import.meta.env.DEV) return startPrelaunch('demo')
     showToast(t('Подключение к серверу доступно в приложении'), 'error')
     return
   }

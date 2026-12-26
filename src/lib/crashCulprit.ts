@@ -26,6 +26,6 @@ export type ButtonTone = 'primary' | 'secondary' | 'ghost'
  */
 export function crashTones(f: { noCause: boolean; mainFix: boolean; again: boolean }): { repair: ButtonTone; milli: ButtonTone; bisect: ButtonTone; support: ButtonTone } {
   if (f.again && !f.mainFix) return { repair: 'secondary', milli: 'ghost', bisect: 'primary', support: 'secondary' }
-  if (!f.noCause) return { repair: f.mainFix ? 'secondary' : 'primary', milli: 'primary', bisect: 'secondary', support: 'secondary' }
+  if (!f.noCause) return { repair: f.mainFix ? 'secondary' : 'primary', milli: 'secondary', bisect: 'secondary', support: 'secondary' }
   return { repair: 'ghost', milli: 'ghost', bisect: 'secondary', support: f.mainFix ? 'secondary' : 'primary' }
 }

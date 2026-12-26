@@ -702,7 +702,7 @@ function doLaunch(name: string) {
   let lastStage = 'prepare'
   listenLaunchProgress((p) => {
     if (p.stage) lastStage = String(p.stage).slice(0, 24)
-    setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage) } : {}) })
+    setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage), raw: String(p.stage) } : {}) })
   }).then((u) => {
     if (!u) return
     if (finished) u()
@@ -766,7 +766,7 @@ function doLaunch(name: string) {
         if (say) showToast(say)
         return
       }
-      void packInfo().then((pack) => trackTimed('game_launch', launchStartedAt, { ...launchInfo, ...pack }))
+      void withModsSet(prof, { ...launchInfo, loaderVersion: launched?.loader_version ?? '' }, packInfo()).then(([pack, lag]) => trackTimed('game_launch', launchStartedAt + lag, { ...launchInfo, ...pack }))
       useGame.getState().addRunning(prof || 'default')
       if (prof) rememberTrayBuild(prof)
       window.dispatchEvent(new Event('millida-game-started'))
@@ -790,8 +790,8 @@ function doLaunch(name: string) {
       ])
       // Ключи провала — первыми: старый сервер оставляет только первые 12.
       const failData = { code: fail.code, kind: fail.kind, stage: fail.stage }
-      void packInfo().then((pack) => {
-        trackTimed('game_launch', launchStartedAt, { ...failData, ...launchInfo, ...pack, ...(host ? { host } : {}) }, false)
+      void withModsSet(prof, { ...launchInfo, loaderVersion: launched?.loader_version ?? '' }, packInfo()).then(([pack, lag]) => {
+        trackTimed('game_launch', launchStartedAt + lag, { ...failData, ...launchInfo, ...pack, ...(host ? { host } : {}) }, false)
         trackFailure('launch', fail.text, {
           stage: fail.stage,
           detail: fail.detail,
@@ -838,7 +838,6 @@ function doLaunch(name: string) {
     })
 }
 
-let plTimer: ReturnType<typeof setInterval> | null = null
 
 /**
  * Opens the launch window on the press, before a preparation that can take long on a poor
@@ -861,7 +860,7 @@ export async function withLaunchPrep<T>(sub: string, work: (wanted: () => boolea
   }
   // A server join has no window of its own: when it runs inside the work, its progress shows here.
   listenLaunchProgress((p) => {
-    if (wanted()) setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage) } : {}) })
+    if (wanted()) setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage), raw: String(p.stage) } : {}) })
   }).then((u) => {
     if (!u) return
     if (finished) u()
@@ -883,33 +882,35 @@ export function startPrelaunch(name: string) {
   })
 }
 
+/** Без ядра (превью в браузере): те же этапы, что у настоящего запуска, по таймеру — launchDemoSim. */
 function runPrelaunch(name: string) {
-  const setPrelaunch = useUi.getState().setPrelaunch
-  let stage = 0
-  let prog = 0
-  setPrelaunch({ open: true, sub: name, stage, pct: prog, msg: null, mode: 'launch' })
-  if (plTimer) clearInterval(plTimer)
-  plTimer = setInterval(() => {
-    prog += Math.random() * 7 + 3
-    if (prog >= (stage + 1) * 25) stage = Math.min(stage + 1, 3)
-    if (prog >= 100) {
-      prog = 100
-      stage = 4
-      setPrelaunch({ stage, pct: prog })
-      if (plTimer) clearInterval(plTimer)
-      setTimeout(() => {
-        setPrelaunch({ open: false })
-        showToast(t('Игра запущена — лаунчер свернётся'))
-      }, 900)
-      return
+  useUi.getState().setPrelaunch({ open: true, sub: name, stage: 0, pct: 0, msg: null, mode: 'launch', raw: 'java' })
+  void import('./launchDemoSim').then((m) => m.simulateLaunch()).then(() => {
+    if (!useUi.getState().prelaunch.open) return
+    useUi.getState().setPrelaunch({ open: false })
+    showToast(t('Игра запущена — лаунчер свернётся'))
+    if (import.meta.env.DEV) {
+      localStorage.setItem('m-last-' + name, String(Date.now()))
+      window.dispatchEvent(new Event('mc-started'))
     }
-    setPrelaunch({ stage, pct: prog })
-  }, 260)
+  })
+}
+
+let shownAt = 0
+useUi.subscribe((s, was) => {
+  if (s.prelaunch.open && !was.prelaunch.open) shownAt = Date.now()
+})
+
+/**
+ * Отмена нажатием: крестик в углу «Играть» или вторая «Играть». Двойной щелчок запускал игру и тут же отменял её, поэтому
+ * первые мгновения не считаются. Свои отмены (другая цель, пати) идут прямо в cancelPrelaunch.
+ */
+export function pressCancel(guardMs = 500) {
+  if (Date.now() - shownAt >= guardMs) cancelPrelaunch()
 }
 
 export function cancelPrelaunch() {
   cancelEpoch++
-  if (plTimer) clearInterval(plTimer)
   const ui = useUi.getState()
   // A repair reports its own outcome once the core unwinds; announcing anything
   // here would race it with a second toast.
@@ -923,4 +924,16 @@ export function cancelPrelaunch() {
   ui.setPrelaunch({ open: false })
   setLaunching(false)
   showToast(t('Запуск отменён'))
+}
+
+/** Поля события с отпечатком набора модов; второе число — сколько заняла сама сборка полей, чтобы она не попала в длительность запуска. */
+async function withModsSet(prof: string | null | undefined, about: Record<string, string>, pack: Promise<Record<string, string>>): Promise<[Record<string, string>, number]> {
+  const from = performance.now()
+  const set = prof
+    ? await import('./modsSet')
+        .then((m) => m.reportModsSet(prof, { mc: about.mc, loader: about.loader, loaderVersion: about.loaderVersion }))
+        .catch(() => '')
+    : ''
+  const spent = performance.now() - from
+  return [{ ...(await pack), ...(set ? { set } : {}) }, spent]
 }

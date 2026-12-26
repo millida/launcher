@@ -362,6 +362,13 @@ pub fn run() {
         avoid_host_gio_modules_on_appimage();
         avoid_host_gtk_modules_on_appimage();
     }
+    let shown_after_update = engine::take_show_after_update();
+    // With the system the launcher starts in the tray, and the window is built when somebody opens it (background.rs).
+    let headless = background::starts_headless(&std::env::args().skip(1).collect::<Vec<_>>(), shown_after_update);
+    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    if headless {
+        context.config_mut().app.windows.iter_mut().for_each(|w| w.create = false);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             // This copy is closing and will not show a window again: the click must not vanish.
@@ -387,9 +394,11 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![commands::system::AUTOSTART_ARG]),
         ))
-        .setup(|app| {
+        .setup(move |app| {
             engine::note_build_version(app.package_info().version.major);
-            webview_health::recover_unopened(app.handle());
+            if !headless {
+                webview_health::recover_unopened(app.handle());
+            }
             #[cfg(debug_assertions)]
             app_icon::apply_from_env(app.handle());
             // Portable builds never run an installer, so the deep link scheme is
@@ -416,18 +425,23 @@ pub fn run() {
                 autostart_mac::migrate_legacy(&app.package_info().name);
             }
             // Запущен системой при входе: сразу в трей, окно не выскакивает.
-            let shown_after_update = engine::take_show_after_update();
             if commands::system::started_by_os() && !shown_after_update && tray::available() {
                 tray::hide_main(app.handle());
+            }
+            if headless {
+                background::begin_headless(app.handle());
             }
             // A second start while WebView2 was coming up asked for the window before Tauri listed it (background.rs).
             background::first_window_ready(app.handle());
             // An update that was downloaded and checked earlier goes in now, before the window is shown (update_start.rs).
             update_start::run(app.handle(), shown_after_update);
-            engine::arm_selfheal(app.handle());
+            if !headless {
+                engine::arm_selfheal(app.handle());
+            }
             engine::arm_mod_prefetch();
             engine::arm_dialogs(app.handle());
             engine::start_api_route();
+            engine::refresh_pack_heap();
             engine::start_captcha_solver(app.handle());
             background::mark_started();
             realtime_core::start();
@@ -495,6 +509,8 @@ pub fn run() {
             commands::content::lift_millida_mod_quarantine,
             commands::content::millida_mod_enabled,
             commands::content::set_millida_mod_enabled,
+            commands::content::game_menu,
+            commands::content::set_game_menu,
             commands::content::set_game_telemetry,
             commands::content::pvp_hud_default,
             commands::content::set_pvp_hud_default,
@@ -506,6 +522,7 @@ pub fn run() {
             commands::profiles::launch_profile,
             commands::profiles::warm_launch,
             commands::launch::raise_running,
+            commands::launch::running_profile,
             commands::profiles::install_modpack,
             commands::profiles::install_modpack_version,
             commands::profiles::migrate_plan,
@@ -840,6 +857,7 @@ pub fn run() {
             commands::launch::game_notice,
             commands::launch::game_log_snapshot,
             commands::launch::ram_check,
+            commands::launch::mods_set,
             commands::launch::seed_video_options,
             commands::launch::tune_profile,
             commands::launch::set_auto_tune,
@@ -874,7 +892,7 @@ pub fn run() {
             commands::party_voice::party_voice_audio,
             commands::party_voice::party_voice_volume
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|app, event| on_run_event(app, &event));
 }

@@ -32,6 +32,8 @@ permissions = [
   "allow-lift-millida-mod-quarantine",
   "allow-millida-mod-enabled",
   "allow-set-millida-mod-enabled",
+  "allow-game-menu",
+  "allow-set-game-menu",
   "allow-set-game-telemetry",
   "allow-pvp-hud-default",
   "allow-set-pvp-hud-default",

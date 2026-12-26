@@ -18,8 +18,17 @@ export async function keptLookSkin(nick: string): Promise<LookSkin | null> {
   }
 }
 
+/** Картинка из самой сборки (манекен) и показ в браузере идут мимо ядра: читаем сами, иначе запомненным остаётся прежний скин. */
+const dataOf = async (url: string): Promise<string> => {
+  const src = await textureSource(url)
+  if (isData(src) || /^https?:/i.test(src)) return src
+  const r = await fetch(src)
+  if (!r.ok) return src
+  return 'data:image/png;base64,' + btoa(Array.from(new Uint8Array(await r.arrayBuffer()), (b) => String.fromCharCode(b)).join(''))
+}
+
 export async function keepLookSkin(nick: string, look: LookSkin): Promise<void> {
-  const [skin, cape] = await Promise.all([textureSource(look.skin), look.cape ? textureSource(look.cape) : null])
+  const [skin, cape] = await Promise.all([look.skin, look.cape].map((u) => (u ? dataOf(u).catch(() => null) : null)))
   if (!isData(skin)) return
   await idbSet<LookSkin>(KEY + nick, { skin, slim: look.slim, cape: isData(cape) ? cape : null })
 }

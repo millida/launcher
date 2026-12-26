@@ -40,6 +40,14 @@ describe('lookCache', () => {
     })
   }
 
+  test('a skin from the build itself replaces the kept one: a stranger\'s old skin stood in the chest for good', async () => {
+    await keepLookSkin('Swap', { skin: 'https://ok/old', slim: false, cape: null })
+    const web = globalThis.fetch
+    globalThis.fetch = (async () => new Response('own')) as unknown as typeof fetch
+    await keepLookSkin('Swap', { skin: '/skins/own.png', slim: true, cape: null }).finally(() => (globalThis.fetch = web))
+    expect(await keptLookSkin('Swap')).toEqual({ skin: 'data:image/png;base64,b3du', slim: true, cape: null })
+  })
+
   test('one player never gets another player\'s kept skin after switching accounts', async () => {
     await keepLookSkin('Owner', { skin: 'https://ok/owner', slim: false, cape: null })
     expect(await keptLookSkin('Guest'), 'the kept look is per nick').toBeNull()

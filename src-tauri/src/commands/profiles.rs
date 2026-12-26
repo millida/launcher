@@ -407,6 +407,7 @@ pub fn create_profile(
     };
     all.insert(0, prof.clone());
     engine::save_profiles(&all)?;
+    engine::carry_servers_into_new(&prof.name);
     Ok(prof)
 }
 

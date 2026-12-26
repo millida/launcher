@@ -53,7 +53,14 @@ export function priceCut(item: { priceRubies?: number; priceWas?: number; sale?:
 
 const round10 = (n: number) => Math.round(n / 10) * 10
 /** Сколько стоило бы то же самое без скидки: служба называет цену уже со скидкой, фрагментами и подпиской вместе. */
-const beforeCut = (price: number, pct: number): number => round10((price * 100) / (100 - pct))
+export const beforeCut = (price: number, pct: number): number => round10((price * 100) / (100 - pct))
+
+/** Прежняя цена карточки витрины. У начатой вещи она тоже за недостающие фрагменты, а не за целую вещь. */
+export function cardCut(card: { price: number; basePrice: number; discountPct: number; fragments?: { have: number } | null }): { was: number; pct: number } | null {
+  if (!(card.discountPct > 0)) return null
+  const was = card.fragments?.have ? beforeCut(card.price, card.discountPct) : card.basePrice
+  return was > card.price ? { was, pct: card.discountPct } : null
+}
 
 /** Прежняя цена вещи каталога при цене, которую назвала служба: с подпиской или фрагментами она ниже цены на карточке. */
 export function quoteCut(item: { priceRubies?: number; priceWas?: number; sale?: ShopSale } | null | undefined, price: number): { was: number; pct: number } | null {
@@ -61,3 +68,7 @@ export function quoteCut(item: { priceRubies?: number; priceWas?: number; sale?:
   if (!cut || price >= cut.was) return null
   return price === item!.priceRubies ? cut : { was: beforeCut(price, cut.pct), pct: cut.pct }
 }
+
+/** Последний день скидки словами: «2 января». День московский: по нему скидку назначают, у всех он один. */
+export const saleLastDay = (sale: ShopSale, locale: string): string =>
+  new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }).format(Date.parse(sale.endsAt) - 1)

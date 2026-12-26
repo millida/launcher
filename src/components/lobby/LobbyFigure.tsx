@@ -1,9 +1,12 @@
+import { guestLook } from '../../lib/guestHero'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useHasMillida } from '../../state/auth'
 import { getAccount, useAccounts } from '../../state/accounts'
-import { setScreen } from '../../state/ui'
+import { heroToShop } from '../../lib/heroTap'
 import { MAX_WAIT_MS, lobby3dAllowed, mark3dLoaded, preloadQuietMs } from '../../lib/lazy3d'
 import { whenIdle } from '../../lib/idle'
+import { putShadow } from '../../lib/heroRoom'
+import { lobbyFigureBox } from '../../lib/lobbyFrame'
 import { STILL_LOOK_EVENT, readLobbyStill, stageGeom, stillPlacement, type LobbyStill, type StillPlace } from '../../lib/lobbyStill'
 import { hostEl, keep, notify, subscribe } from './lobbyKeep'
 import { noted } from '../../lib/noted'
@@ -14,7 +17,7 @@ import { loadMine3d } from '../../lib/mine3d'
  * (≈735 КБ) и собирает WebGL-контекст — по телеметрии это ≈190 тыс. долгих кадров в сутки
  * (293–412 мс). Теперь:
  *   1. первый кадр — снимок прошлой сцены, подогнанный под нынешний размер окна
- *      (lib/lobbyStill); если снимка нет, место пустует до 3D;
+ *      (lib/lobbyStill); если снимка нет — тёмный силуэт на том же месте (26.12.2026), а не пустота;
  *   2. 3D-сцена (LobbyCharacter, отдельные чанки) подгружается после простоя и проявляется
  *      поверх, когда фигура одета и показана; снимок уходит под ней;
  *   3. плоской 2D-фигурки больше нет (владелец, 10.11.2026): игроки принимали её за поломку.
@@ -29,6 +32,36 @@ import { loadMine3d } from '../../lib/mine3d'
 /** 3D выходит из прозрачности за 240 мс (.lobby-char): заглушку убираем после этого. */
 const HANDOFF_MS = 320
 
+/** Силуэт героя: ноги и рост те же, что встанут в 3D. Одним тоном — скин на нём не угадываем. */
+function HeroShade({ leaving }: { leaving: boolean }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ left: number; top: number; height: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const measure = () => {
+      const now = stageGeom(el)
+      const { feet, tall } = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k)
+      putShadow(el, feet, tall)
+      setAt({ left: now.w / 2 - tall / 4, top: feet - tall, height: tall })
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div ref={box} className={'lobby-char lobby-char-still lobby-shade shown' + (leaving ? ' leaving' : '')} aria-hidden="true">
+      {at ? (
+        <svg viewBox="0 0 16 32" style={{ left: at.left, top: at.top, width: at.height / 2, height: at.height }} shapeRendering="crispEdges">
+          <path d="M4 0h8v8h4v12h-4v12H4V20H0V8h4z" />
+        </svg>
+      ) : null}
+    </div>
+  )
+}
+
 export function LobbyFigure() {
   const signedIn = useHasMillida()
   // Сессия поднимается после первого кадра: без подписки снимок искался бы у гостя.
@@ -40,6 +73,8 @@ export function LobbyFigure() {
   const [still, setStill] = useState<(LobbyStill & { url: string }) | null>(null)
   // undefined — снимок ещё не померили (до первой отрисовки); null — на этот размер окна он не ляжет.
   const [place, setPlace] = useState<StillPlace | null | undefined>(undefined)
+  /** Снимка нет или он не подошёл окну: на его месте силуэт. */
+  const [bare, setBare] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const slot = useRef<HTMLSpanElement>(null)
@@ -98,7 +133,13 @@ export function LobbyFigure() {
     let url = ''
     void readLobbyStill().then((s) => {
       if (!alive) return
-      if (!s) return setStill(null)
+      // Гость каждый запуск видит другого героя: снимок с прошлым — уже не он.
+      const hero = guestLook(signedIn)
+      if (!s || (hero && !s.look.startsWith(hero.skin))) {
+        setStill(null)
+        return setBare(true)
+      }
+      setBare(false)
       url = URL.createObjectURL(s.blob)
       setStill({ ...s, url })
     })
@@ -113,7 +154,9 @@ export function LobbyFigure() {
   // удаляет сам lib/lobbyStill.
   useEffect(() => {
     const drop = () => {
-      if (!liveRef.current) setStill(null)
+      if (liveRef.current) return
+      setStill(null)
+      setBare(true)
     }
     window.addEventListener(STILL_LOOK_EVENT, drop)
     return () => window.removeEventListener(STILL_LOOK_EVENT, drop)
@@ -124,7 +167,12 @@ export function LobbyFigure() {
   useLayoutEffect(() => {
     const el = box.current
     if (!still || !el) return setPlace(undefined)
-    const measure = () => setPlace(stillPlacement(still, stageGeom(el)))
+    const measure = () => {
+      const now = stageGeom(el)
+      const at = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k && (still.k ?? now.k))
+      putShadow(el, at.feet, at.tall)
+      setPlace(stillPlacement(still, now))
+    }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
@@ -147,19 +195,20 @@ export function LobbyFigure() {
     }
   }, [])
 
-  const goSkins = () => setScreen('skins')
   const stillOn = !!still && !!place
+  const shade = !live && allowed && (still ? place === null : bare)
 
   return (
     <>
       {/* Заглушка — снимок сцены. Уходит под проявившимся 3D: картинка та же, просвета нет. */}
       {!live && still ? (
-        <div ref={box} className={'lobby-char lobby-char-still shown' + (leaving ? ' leaving' : '')} onClick={goSkins}>
+        <div ref={box} className={'lobby-char lobby-char-still shown' + (leaving ? ' leaving' : '')} onClick={heroToShop}>
           {stillOn ? (
             <img src={still!.url} alt="" draggable={false} style={{ left: place!.left, top: place!.top, width: place!.width, height: place!.height }} />
           ) : null}
         </div>
       ) : null}
+      {shade ? <HeroShade leaving={leaving} /> : null}
       {/* Место 3D-сцены (LobbyKeeper): после заглушки, чтобы проявляться поверх неё. */}
       <span ref={slot} style={{ display: 'contents' }} />
     </>

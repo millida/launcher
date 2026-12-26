@@ -1,6 +1,6 @@
 import type { DailyClaim, DailyLadder, DailyStatus, DailyTrackDay, GrantedReward, LadderStep, Rarity, Reward } from '../../lib/rubies'
 
-const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+const range = /*@__NO_SIDE_EFFECTS__*/ (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 /**
  * ТОЛЬКО DEV: ответ календаря v3 (огонёк и вехи) так, как его считает служба (ruby-daily.service.ts,
@@ -13,7 +13,7 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 type Row = 'free' | 'plus'
 type Def = { code: string; name: string; rarity: Rarity; slot: string; value: number; estimated?: boolean }
 
-const it = (code: string, name: string, slot: string, rarity: Rarity, value: number, estimated = false): Def => ({ code, name, slot, rarity, value, estimated })
+const it = /*@__NO_SIDE_EFFECTS__*/ (code: string, name: string, slot: string, rarity: Rarity, value: number, estimated = false): Def => ({ code, name, slot, rarity, value, estimated })
 const NEW = 11_200
 
 const LADDER: { at: number; free: Def[]; plus: Def[] }[] = [
@@ -30,7 +30,7 @@ const LADDER: { at: number; free: Def[]; plus: Def[] }[] = [
   { at: 12, free: [it('BABY_POLAR_BEAR', 'Белый медвежонок', 'PET', 'LEGENDARY', 2800)], plus: [it('AURORA_BOREALIS', 'Северное сияние', 'EFFECT', 'LEGENDARY', 2800)] },
   { at: 14, free: [it('NY26_GARLAND', 'Гирлянда', 'ACCESSORY', 'RELIC', NEW, true)], plus: [it('NY26_FROST_CLOAK', 'Плащ Снежной королевы', 'CAPE', 'RELIC', NEW, true)] },
   { at: 17, free: [it('NY26_BULLFINCH', 'Снегирь на плече', 'SHOULDERS', 'RELIC', NEW, true)], plus: [it('NY26_NUTCRACKER_SUIT', 'Костюм Щелкунчика', 'FULL_BODY', 'RELIC', NEW, true)] },
-  { at: 21, free: [it('NY26_ANGEL_WINGS', 'Крылья ангела', 'WINGS', 'RELIC', NEW, true)], plus: [it('NY26_FIREWORKS_AURA', 'Новогодний салют', 'EFFECT', 'RELIC', NEW, true)] },
+  { at: 21, free: [it('NY26_ANGEL_WINGS', 'Крылья снежного ангела', 'WINGS', 'RELIC', NEW, true)], plus: [it('NY26_FIREWORKS_AURA', 'Новогодний салют', 'EFFECT', 'RELIC', NEW, true)] },
 ]
 const FINAL = 21
 
@@ -121,7 +121,7 @@ export function ladderStatus(plus: boolean, fresh: LiveItems | null, diamond = f
   const reward = (d: Def): Reward => ({
     kind: 'ITEM',
     rarity: d.rarity,
-    item: { code: d.code, name: live?.get(d.code)?.name ?? d.name, slot: d.slot, rarity: d.rarity, preview: live?.get(d.code)?.preview ?? null },
+    item: { code: d.code, name: d.name, slot: d.slot, rarity: d.rarity, preview: live?.get(d.code)?.preview ?? null },
     exclusive: true,
     value: d.value,
     estimated: d.estimated,

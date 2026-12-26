@@ -1,0 +1,36 @@
+/* Новогодний календарь своим блоком во всю ширину, под PLUS и DIAMOND (components/shop/PassCard). */
+.v8-shop-panel:has(> .sh-flow > #shop-pass) { container-type: inline-size; }
+.pcd { position: relative; display: grid; grid-template-columns: 218px minmax(0, 1fr) 168px; align-items: center; gap: 18px; min-height: 148px; padding: 18px; color: #fff; background: #2b1a4d; clip-path: var(--px-10); cursor: pointer; }
+.pcd > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: #a56bff; position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.pcd:hover > .mk-px-ring { --px-f: #cfaeff; }
+.pcd-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pcd-h { display: flex; flex-direction: column; gap: 6px; }
+.pcd-h > b { font: 900 23px/1.05 var(--m-font); letter-spacing: -.01em; }
+.pcd-h > small { font: 700 13px/1 var(--m-font); color: rgb(255 255 255 / .74); }
+/* Дни, которым не хватило ширины, уходят во вторую строку, а её не видно: в ряду всегда целые плитки. */
+.pcd-next { display: grid; grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); grid-template-rows: 112px; grid-auto-rows: 0; column-gap: 8px; height: 112px; margin: 0; padding: 0; overflow: hidden; list-style: none; }
+.pcd-next > li { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px; min-height: 0; padding: 11px 4px 12px; overflow: hidden; background: #41286f; clip-path: var(--px-5); }
+.pcd-next > li > span:first-child { display: grid; place-items: center; height: 52px; }
+.pcd-next > li > .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: rgb(207 174 255 / .3); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-5); }
+.pcd-next b { font: 900 15px/1 var(--m-font); }
+.pcd-next small { font: 700 12.5px/1 var(--m-font); color: rgb(255 255 255 / .74); }
+.pcd-next > li[data-s='past'] > span:first-child, .pcd-next > li[data-s='past'] > b { opacity: .4; }
+.pcd-next > li[data-s='now'] { background: #6a45b0; }
+.pcd-next > li[data-s='now'] > .mk-px-ring { --px-f: #ffd25a; }
+.pcd-next > li[data-s='now'] > small { color: #fff; }
+.pcd-day { display: flex; align-items: center; gap: 10px; }
+.pcd-day > b { font: 900 25px/1 var(--m-font); font-variant-numeric: tabular-nums; }
+.pcd-day i { font: 800 15px/1 var(--m-font); font-style: normal; color: rgb(255 255 255 / .6); }
+.pcd-bar { position: relative; flex: 1; height: 12px; background: #170c2e; }
+.pcd-bar::before { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--k) * 100%); background: #a56bff; }
+.pcd-go { width: 100%; height: 48px; justify-content: center; }
+@container (max-width: 760px) {
+  .pcd { grid-template-columns: 170px minmax(0, 1fr) 116px; gap: 12px; padding: 16px; }
+  .pcd-h > b { font-size: 20px; }
+  .pcd-next { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); column-gap: 6px; }
+}
+@container (max-width: 520px) {
+  .pcd { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}
+/* Сундуки, тарифы и календарь — одна лента с ровным шагом. */
+.v8-shop-panel:has(> .sh-flow > :is(#shop-cases, #shop-plus, #shop-pass)) > .sh-flow { padding-bottom: 0; }

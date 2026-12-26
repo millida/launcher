@@ -10,6 +10,7 @@ export const CORE_CRASH_FIXES: readonly string[] = [
   'restore-good',
   'undo-restore-good',
   'use-opengl',
+  'page-file',
   'switch-gpu',
   'update-loader',
   'set-ram',

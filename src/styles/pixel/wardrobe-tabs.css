@@ -1,0 +1,26 @@
+/* Главный переключатель «Гардероба» в верхней полосе: крупные пиксельные кнопки со срезом угла и рамкой. */
+/* Стоят сразу за стрелкой «назад», отступ — общий шаг полосы (12 px); баланс и PLUS — справа. */
+.topbar .wt { display: flex; gap: 8px; pointer-events: auto; }
+.wt-b { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; min-width: 132px; padding: 0 22px; border: 0; cursor: pointer; background: var(--m-surface-2); color: var(--m-fg-muted); font: inherit; font-size: 17px; font-weight: 900; white-space: nowrap; --px-n: 5px; clip-path: var(--px-5); }
+.wt-b > .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: color-mix(in srgb, var(--m-fg) 22%, transparent); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-5); }
+.wt-b > svg { flex: none; width: 18px; height: 18px; }
+.wt-b:hover { color: var(--m-fg); background: var(--m-raised); }
+.wt-b.on { background: var(--m-accent); color: var(--px-on-accent); }
+.wt-b.on > .mk-px-ring { --px-f: color-mix(in srgb, #000 35%, var(--m-accent)); }
+.wt-b:focus-visible { outline: 2px solid var(--m-fg); outline-offset: 2px; }
+/* Узкое окно: кнопки уже. «Стать PLUS» — словом, а не значком «+» (владелец 20.12); где в строку не помещается — короткое «PLUS». */
+@media (max-width: 1239px) {
+  .wt-b { min-width: 0; padding: 0 14px; font-size: 15px; height: 40px; }
+  :root:root .app#scr-app[data-screen='rubies'] .tb-plus { gap: 6px; padding: 0 12px 0 8px; font-size: 14px; }
+}
+@media (max-width: 1080px) {
+  .app#scr-app[data-screen='rubies'] .tb-plus-t:has(+ .tb-plus-s) { display: none; }
+  .app#scr-app[data-screen='rubies'] .tb-plus-s { display: inline; }
+}
+@media (max-width: 1019px) {
+  .wt { gap: 4px; }
+  .wt-b { padding: 0 9px; font-size: 14px; }
+  :root:root .app#scr-app[data-screen='rubies'] .tb-plus { gap: 5px; padding: 0 9px 0 6px; font-size: 13px; letter-spacing: 0; }
+  .app#scr-app[data-screen='rubies'] :is(.tb-right, .lb-wallet) { gap: 6px; }
+  .app#scr-app[data-screen='rubies'] .tb-rubies-btn + .tb-plus { margin-inline-start: 6px; }
+}

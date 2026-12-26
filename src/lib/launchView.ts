@@ -21,6 +21,9 @@ export function prelaunchStageName(pl: Pick<PrelaunchView, 'stage' | 'mode' | 'l
   return stages[at]!
 }
 
+/** С числом файлов рядом полное имя этапа не влезало: у новичка на первой установке «Ассеты и библиоте… 1200/3577». */
+const COUNTED: Readonly<Record<string, string>> = { 'Ассеты и библиотеки': 'Файлы игры' }
+
 export const prelaunchPct = (pct: number): number => Math.max(0, Math.min(100, Math.round(Number.isFinite(pct) ? pct : 0)))
 
 export type PlayButtonState =
@@ -42,7 +45,8 @@ export interface PlayButtonInput {
 export function playButtonState({ modeKind, selected, running, prelaunch }: PlayButtonInput): PlayButtonState {
   if (prelaunch.open) {
     const count = prelaunchCounter(prelaunch.msg)
-    return { kind: 'installing', stage: prelaunchStageName(prelaunch), pct: prelaunchPct(prelaunch.pct), ...(count ? { count } : {}) }
+    const stage = prelaunchStageName(prelaunch)
+    return { kind: 'installing', stage: (count && COUNTED[stage]) || stage, pct: prelaunchPct(prelaunch.pct), ...(count ? { count } : {}) }
   }
   if (modeKind === 'build') return selected && running.includes(selected) ? { kind: 'stop', profile: selected } : { kind: 'play' }
   if (modeKind && running.length) return { kind: 'stop', profile: running[running.length - 1]! }

@@ -1,0 +1,43 @@
+/* Отзыв и поломки на сцене — Feedback.tsx. */
+.fbp { display: flex; flex-direction: column; gap: 14px; }
+.fbp h2 { margin: 14px 0 0; }
+.fbp-gift { color: #9fe3ff; }
+.fbp-rate { display: flex; align-items: center; gap: 18px; min-height: 60px; }
+.fbp-stars { display: flex; margin-inline-start: -6px; }
+.fbp-star { width: 60px; height: 60px; padding: 6px; display: grid; place-items: center; }
+.fbp-star svg { width: 48px; height: 48px; opacity: .26; }
+.fbp-star.on svg { opacity: 1; }
+.fbp-word { font: 800 18px/1.2 var(--m-font); color: #fff; }
+.fbp-text { width: 100%; min-height: 132px; padding: 16px 18px; resize: none; font: 600 16px/1.45 var(--m-font); color: #fff; background: var(--m-surface); border: 0; outline: none; --px-n: 10px; clip-path: var(--px-10); }
+.fbp-text::placeholder { color: var(--m-fg-subtle); }
+.fbp-text:focus { background: var(--m-surface-2); }
+.fbp > .fbp-text:only-child { min-height: clamp(180px, calc(100vh - 480px), 300px); }
+.fbp-kinds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+.fbp-kind { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 148px; padding: 14px 10px; color: #fff; text-align: center; border: 0; cursor: pointer; --px-n: 10px; clip-path: var(--px-10); }
+.fbp-kind:focus-visible { outline: none; }
+.fbp-kind svg { width: 60px; height: 60px; }
+.fbp-kind b { font: 800 15px/1.2 var(--m-font); }
+@media (max-width: 1100px) { .fbp-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .fbp-kind { flex-direction: row; justify-content: flex-start; height: 76px; padding: 0 16px; text-align: start; } .fbp-kind svg { flex: none; width: 40px; height: 40px; } }
+@media (max-height: 700px) { .fbp { gap: 10px; } .fbp h2 { margin-top: 4px; } .fbp-rate { min-height: 48px; } .fbp-text { min-height: 84px; padding: 12px 16px; } .fbp-kind { height: 62px; } }
+
+/* Отзыв: «Отправить» сразу под полем. */
+.fbp-send { display: flex; justify-content: flex-end; }
+.fbp-send .btn { min-width: 220px; }
+
+/* Звезда: золотая полоса на странице отзыва и отдельная страница после него. */
+.fbp-gold { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 60px; padding: 6px 18px; margin-top: 6px; border: 0; color: #3a2400; background: #ffc53d; box-shadow: inset 0 -6px 0 #d08f12; clip-path: var(--px-10); text-align: start; cursor: pointer; }
+.fbp-gold:hover { background: #ffd15e; }
+.fbp-gold svg { width: 40px; height: 40px; }
+.fbp-gold b { flex: 1; font: 850 18px/1.1 var(--m-font); }
+.fbp-gold span { font: 850 22px/1 var(--m-font); font-variant-numeric: tabular-nums; }
+.fbp-gold.is-big { position: relative; overflow: hidden; min-height: 188px; padding: 24px 36px; gap: 28px; animation: fbp-grow .42s cubic-bezier(.2, 1.3, .4, 1) both; }
+.fbp-gold.is-big svg { width: 120px; height: 120px; }
+.fbp-gold.is-big b { font-size: clamp(24px, 3vw, 38px); }
+.fbp-gold.is-big span { font-size: clamp(36px, 5vw, 60px); }
+/* Блик — сплошная светлая полоса, проходит трижды. */
+.fbp-gold.is-big::after { content: ''; position: absolute; inset: 0 auto 0 -90px; width: 56px; background: #ffe9ad; opacity: .7; transform: skewX(-18deg); animation: fbp-shine 1.6s .4s ease-in-out 3 both; pointer-events: none; }
+@keyframes fbp-grow { from { transform: scaleY(.4); } }
+@keyframes fbp-shine { to { left: calc(100% + 90px); } }
+@media (prefers-reduced-motion: reduce) { .fbp-gold.is-big, .fbp-gold.is-big::after { animation: none; } }
+@media (max-height: 700px) { .fbp-gold { min-height: 56px; padding: 6px 16px; } }
+@media (max-height: 700px) { .fbp-gold:not(.is-big) svg { width: 36px; height: 36px; } .fbp-gold.is-big { min-height: 150px; } }

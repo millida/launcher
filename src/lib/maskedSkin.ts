@@ -1,5 +1,6 @@
 import { cutSkin, type Pixels } from './cosmeticCover'
 import { loadImg } from './skinArms'
+import { picture } from './wearReady'
 
 const MADE_LIMIT = 16
 const made = new Map<string, Promise<string>>()
@@ -24,7 +25,7 @@ async function cut(skinSrc: string, masks: readonly string[], slim: boolean): Pr
   if (!skin) return skinSrc
   const loaded = await Promise.all(
     masks.map((url) =>
-      loadImg(url)
+      picture(url)
         .then(pixelsOf)
         .catch((e: unknown) => {
           console.warn('[cosmetics] skin mask did not load, the skin under it stays whole', url, e)
@@ -37,7 +38,8 @@ async function cut(skinSrc: string, masks: readonly string[], slim: boolean): Pr
   const canvas = document.createElement('canvas')
   canvas.width = skin.width
   canvas.height = skin.height
-  const g = canvas.getContext('2d')
+  // Read back at once: without the mark the canvas lives on the graphics card and the read waits for its queue.
+  const g = canvas.getContext('2d', { willReadFrequently: true })
   if (!g) return skinSrc
   const out = g.createImageData(skin.width, skin.height)
   out.data.set(skin.data)

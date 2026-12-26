@@ -163,8 +163,7 @@
   background-repeat: no-repeat;
 }
 
-/* Фон панели: свет сверху полосами, редкая пиксельная сетка, тень снизу
-   ступенями и пылинки, что поднимаются вверх. */
+/* Фон панели: свет сверху полосами, редкая пиксельная сетка, тень снизу ступенями. */
 .ml-bg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 .ml-bg {
   background:
@@ -183,24 +182,6 @@
 .ml-panel.is-happy .ml-bg::after { animation: ml-flash 1.4s var(--m-ease-smooth) both; }
 @keyframes ml-glow { 0% { opacity: 0.55; } 50% { opacity: 1; } }
 @keyframes ml-flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
-.ml-bg i {
-  position: absolute; bottom: -8px; width: 4px; height: 4px; opacity: 0;
-  background: rgba(233, 247, 200, 0.35);
-  animation: ml-dust 18s steps(144, end) infinite;
-}
-.ml-bg i:nth-child(1) { left: 12%; animation-delay: 0s; }
-.ml-bg i:nth-child(2) { left: 31%; width: 2px; height: 2px; animation-delay: -4s; animation-duration: 14s; }
-.ml-bg i:nth-child(3) { left: 52%; animation-delay: -8s; }
-.ml-bg i:nth-child(4) { left: 68%; width: 2px; height: 2px; animation-delay: -2s; animation-duration: 13s; }
-.ml-bg i:nth-child(5) { left: 84%; animation-delay: -6s; animation-duration: 12s; }
-.ml-bg i:nth-child(6) { left: 92%; width: 2px; height: 2px; animation-delay: -10s; }
-@keyframes ml-dust {
-  0% { opacity: 0; transform: translate(0, 0); }
-  10% { opacity: 1; }
-  50% { transform: translate(10px, -360px); }
-  85% { opacity: 0.6; }
-  100% { opacity: 0; transform: translate(-6px, -720px); }
-}
 .ml-panel > .ml-scroll, .ml-panel > .ml-enh, .ml-panel > .ml-ask { position: relative; z-index: 1; }
 .ml-panel > .ml-head { position: relative; }
 
@@ -522,7 +503,7 @@
   .ml-panel.on, .ml-panel *, .ml-panel *::before, .ml-panel *::after, .ml-bg::before, .ml-bg::after, .mlf::after {
     animation: none !important; transition: none !important;
   }
-  .ml-bg i, .mlb { display: none; }
+  .mlb { display: none; }
 }
 
 

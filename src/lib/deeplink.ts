@@ -1,4 +1,4 @@
-import { wantShopSection } from '../state/shopIntent'
+import { shopSectionOf } from '../state/shopIntent'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { hasTauri } from '../ipc/tauri'
 import { setScreen, showToast } from '../state/ui'
@@ -26,9 +26,9 @@ import { restoreLauncher } from './window'
 import { rememberInviteCode } from './referrals'
 import { pickFriendsTab } from '../components/friends/friendsView'
 import { parseInstallLink, parseOpenLink } from './millidaCatalog'
+import { parseChestLink } from './chestLink'
 import { loadCatalogPacks } from '../components/playhub/data'
-import { arcania2Live, arcaniaLead, isArcania2, isArcaniaLegacy } from './arcaniaRelease'
-import { enterArcania } from '../components/arcania/transition'
+import { arcania2Live, arcaniaLead, isArcaniaLegacy } from './arcaniaRelease'
 import { installFromCatalog } from './catalogInstall'
 import { openGameFromLink } from './gameInvite'
 import { t } from '../i18n'
@@ -37,6 +37,7 @@ import { joinPartyByCode } from '../state/party'
 import { noted } from './noted'
 import { openHosting } from '../state/hostingEntry'
 import { openRoomByCode, openRoomWizard } from './roomLink'
+import { parseSkinDraft, useSkinDraft } from '../state/skinDraft'
 
 function handle(raw: string) {
   let url: URL
@@ -187,14 +188,29 @@ function handle(raw: string) {
     return
   }
   if (action === 'skins') {
+    // «Надеть в лаунчере» из редактора скинов сайта: сам скин заберёт экран, наденет — человек.
+    useSkinDraft.setState({ draft: parseSkinDraft(q) })
     setScreen('skins')
     return
   }
+  // millida://plus — страница подписки (мод: окно «Доступно в PLUS» → «Оформить PLUS», 18.12.2026).
+  if (action === 'plus') {
+    setScreen('plus')
+    return
+  }
+  // millida://chest/<caseId>?open=<requestId>… — сундук, купленный в игре (24.12.2026): ссылка только показывает его, списывает служба.
+  if (action === 'chest') {
+    const link = parseChestLink(rest, q)
+    if (!link) return
+    if (link.requestId) void import('../state/gameChest').then((m) => m.useGameChest.getState().come(link))
+    void import('./openShopAt').then((m) => m.openShopAt('shop-cases'))
+    return
+  }
   if (action === 'shop') {
-    // millida://shop/shards (host `shop`, rest `shards`) or millida:///shop/shards (rest `shop/shards`).
-    const parts = rest.split('/').filter(Boolean)
-    wantShopSection((parts[0] === 'shop' ? parts[1] : parts[0]) || '')
-    setScreen('rubies')
+    const section = shopSectionOf(rest)
+    // The shop may already be open: openShopAt picks the tab and scrolls every time, not only on entering the screen.
+    if (section) void import('./openShopAt').then((m) => m.openShopAt('shop-' + section))
+    else setScreen('rubies')
     return
   }
   if (action === 'friends') {
@@ -335,10 +351,6 @@ async function openPackFromLink(requested: string): Promise<void> {
     showToast(packs.length ? t('Сборки «{name}» нет в каталоге Millida', { name: slug }) : t('Каталог не ответил — повтори'), 'error')
     return
   }
-  const open = () => {
-    useLobby.setState({ hubTarget: { pack: slug } })
-    setScreen('playhub')
-  }
-  if (isArcania2(slug, live)) enterArcania(open)
-  else open()
+  useLobby.setState({ hubTarget: { pack: slug } })
+  setScreen('playhub')
 }

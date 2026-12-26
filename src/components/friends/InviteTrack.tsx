@@ -24,8 +24,17 @@ interface Art {
 
 const PERK_PX: Record<InvitePerk['kind'], string> = { badge: 'star', title: 'crown', frame: 'shield', icon: 'image' }
 
+const perkLabel = (p: InvitePerk, t: ReturnType<typeof useT>) =>
+  p.kind === 'icon'
+    ? t('Иконка «{name}»', { name: p.name })
+    : p.kind === 'badge'
+      ? t('Значок «{name}»', { name: p.name })
+      : p.kind === 'frame'
+        ? t('Рамка «{name}»', { name: p.name })
+        : t('Титул «{name}»', { name: p.name })
+
 /** Every reward of a step as a picture: PLUS days, the chest, the app icon, the badge. */
-function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>): Art[] {
+export function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>): Art[] {
   const out: Art[] = []
   if (tier.plusDays > 0)
     out.push({
@@ -50,7 +59,7 @@ function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>): A
     const iconId = p.kind === 'icon' && /^icon-[a-z]+$/.test(p.id) ? p.id.slice(5) : null
     out.push({
       key: p.id,
-      label: p.kind === 'icon' ? t('Иконка «{name}»', { name: p.name }) : p.name,
+      label: perkLabel(p, t),
       node: iconId ? (
         <img className="ivp-icon" src={'/app-icons/' + iconId + '.png'} alt="" width={size} height={size} draggable={false} />
       ) : (
