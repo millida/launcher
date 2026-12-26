@@ -1,0 +1,8 @@
+/* Цена подписки (components/plus/PlusPrice): месяц при оплате за год крупно, обычный зачёркнут, скидка красным. */
+.pyp { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.pyp-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; font-variant-numeric: tabular-nums; }
+.pyp-row > b { font: 900 32px/1 var(--m-font); color: #fff; white-space: nowrap; }
+.pyp-row > i { font: 800 15px/1 var(--m-font); font-style: normal; color: rgb(255 255 255 / .82); }
+.pyp-row > s { font: 800 18px/1 var(--m-font); color: rgb(255 255 255 / .55); text-decoration-thickness: 2px; }
+.pyp-row > em { align-self: center; padding: 5px 8px 6px; font: 900 15px/1 var(--m-font); font-style: normal; color: #fff; background: #e0302f; --px-n: 4px; clip-path: var(--px-4); }
+.pyp > small { font: 700 13px/1.25 var(--m-font); color: rgb(255 255 255 / .74); }

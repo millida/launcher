@@ -49,5 +49,6 @@ export const toRatingCard = (sv: RatingServer, rank: number): SnapshotServer => 
   tags: serverTags(sv),
   createdAt: sv.createdAt,
   boost: sv.boostPoints ?? 0,
+  market: sv.market,
   motdLine: stripMotdEmoji((sv.motd || '').split('\n')[0] || '').slice(0, 400),
 })

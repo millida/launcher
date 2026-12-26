@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icon'
+import { Tabs } from '../v8/Tabs'
 import { useT } from '../../i18n'
 import { fmtN } from '../../lib/format'
 import { roomModeIcon } from '../playhub/roomModeIcon'
@@ -116,6 +117,16 @@ export function RoomPick({ picked, onPick }: { picked: PlayChoice | null; onPick
     grow(growing.filter((k) => feeds[k].more), false)
   }
 
+  // Подгрузка заранее: следующая порция идёт, пока до конца списка ещё экран.
+  const end = useRef<HTMLDivElement>(null)
+  const next = useRef(loadMore)
+  next.current = loadMore
+  useEffect(() => {
+    const io = new IntersectionObserver((e) => e[0]?.isIntersecting && next.current(), { rootMargin: '0px 0px 700px 0px' })
+    if (end.current) io.observe(end.current)
+    return () => io.disconnect()
+  }, [list.length])
+
   const tabs: [PickTab, string][] = [
     ['all', t('Все')],
     ['survival', t('Выживание')],
@@ -129,29 +140,15 @@ export function RoomPick({ picked, onPick }: { picked: PlayChoice | null; onPick
   return (
     <>
       <div className="rmw-find">
-        <div className="segs" role="tablist" aria-label={t('Во что играем?')}>
-          {tabs.map(([k, label]) => (
-            <button key={k} role="tab" className={'seg' + (tab === k ? ' on' : '')} aria-selected={tab === k} data-track="rooms_wizard_tab" onClick={() => setTab(k)}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <label className="input rt-find">
+        <Tabs<PickTab> label={t('Во что играем?')} value={tab} onChange={setTab} tabs={tabs.map(([key, label]) => ({ key, label }))} />
+        <label className="input mr-search">
           <Icon id="i-search" />
           <input value={q} placeholder={t('Поиск по каталогу')} maxLength={48} onChange={(e) => setQ(e.target.value)} />
         </label>
       </div>
-      <div
-        className="rmw-cards"
-        role="listbox"
-        aria-label={t('Во что играем?')}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          if (el.scrollTop + el.clientHeight > el.scrollHeight - 320) loadMore()
-        }}
-      >
+      <div className="rmw-cards">
         {list.map((c) => (
-          <button key={c.id} role="option" aria-selected={picked?.id === c.id} className={'rmw-card' + (picked?.id === c.id ? ' on' : '')} data-track="rooms_wizard_pick" onClick={() => onPick(c)}>
+          <button key={c.id} type="button" data-tile data-sound="open" aria-pressed={picked?.id === c.id} className="rmw-card" data-track="rooms_wizard_pick" onClick={() => onPick(c)}>
             <Cover c={c} />
             <span className="rmw-card-kind">{kindLabel(c.kind)}</span>
             <span className="rmw-card-text">
@@ -172,12 +169,8 @@ export function RoomPick({ picked, onPick }: { picked: PlayChoice | null; onPick
             <b>{t('Ничего не найдено')}</b>
           </div>
         ) : null}
-        {!busy && more && growing.length ? (
-          <button className="btn md secondary rmw-more" onClick={loadMore}>
-            {t('Показать ещё')}
-          </button>
-        ) : null}
       </div>
+      <div ref={end} />
     </>
   )
 }

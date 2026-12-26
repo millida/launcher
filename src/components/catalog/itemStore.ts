@@ -12,6 +12,8 @@ export type OpenItem =
 
 interface ItemState {
   cur: OpenItem | null
+  /** Товары под открытым: из «Похожих» провалились глубже, «Назад» возвращает по одному. */
+  under: OpenItem[]
   /** Прокрутка ленты до входа — вернуть её по «Назад». */
   scroll: number
   open: (it: OpenItem) => void
@@ -27,38 +29,38 @@ export function scroller(el: Element | null): HTMLElement | null {
   return (document.scrollingElement as HTMLElement) || null
 }
 
-const catalogRoot = () => document.querySelector('.mr-cat')
 
 export const useItem = create<ItemState>((set, get) => ({
   cur: null,
+  under: [],
   scroll: 0,
   open: (it) => {
-    const sc = scroller(catalogRoot())
-    // Из страницы в страницу («Похожие») прокрутку ленты не перетираем.
-    const scroll = get().cur ? get().scroll : sc ? sc.scrollTop : 0
-    set({ cur: it, scroll })
-    requestAnimationFrame(() => {
-      const s = scroller(catalogRoot())
-      if (s) s.scrollTop = 0
-    })
+    // Карточка открывается окном поверх ленты: лента остаётся на своём месте, прокрутку не трогаем.
+    const { cur, under } = get()
+    set({ cur: it, under: cur ? [...under, cur] : [], scroll: 0 })
   },
   close: () => {
-    // Страницы не было — прокрутку не трогаем. Раньше «закрыть» при каждой смене вкладки
-    // возвращало старую прокрутку ленты, и вкладка открывалась где-то внизу (владелец 10.10.2026).
-    if (!get().cur) return
-    const y = get().scroll
-    set({ cur: null })
-    // Лента снова видна со следующего кадра — тогда её высота уже настоящая.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const s = scroller(catalogRoot())
-        if (s) s.scrollTop = y
-      }),
-    )
+    const { cur, under } = get()
+    if (!cur) return
+    set({ cur: under[under.length - 1] ?? null, under: under.slice(0, -1) })
   },
 }))
 
 export const openItem = (it: OpenItem) => useItem.getState().open(it)
+
+/**
+ * A page asked for from another screen. The catalog drops the open page while it applies an entry, so the page
+ * waits here until the section it belongs to is on screen.
+ */
+let entry: Extract<OpenItem, { kind: 'card' }> | null = null
+export const setEntryItem = (it: Extract<OpenItem, { kind: 'card' }>) => {
+  entry = it
+}
+export function takeEntryItem(section: string): Extract<OpenItem, { kind: 'card' }> | null {
+  const it = entry?.section === section ? entry : null
+  if (it) entry = null
+  return it
+}
 export const closeItem = () => useItem.getState().close()
 /** Закрыть страницу материала без возврата прокрутки — при переходе на другую вкладку. */
-export const dropItem = () => useItem.setState({ cur: null })
+export const dropItem = () => useItem.setState({ cur: null, under: [] })

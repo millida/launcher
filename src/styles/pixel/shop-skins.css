@@ -1,0 +1,43 @@
+/* Скины в магазине: каталог сайта и область загрузки. Срез 10px, рамка слоем .mk-px-ring. */
+.ssk-cat { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.ssk-drop { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 64px; background: var(--m-surface-2); --px-n: 10px; clip-path: var(--px-10); }
+.ssk-drop .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: transparent; position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.ssk-drop.over .mk-px-ring { --px-f: var(--m-accent, #3ddc68); }
+
+/* Скин — карточка вещи без редкости (.sic-v): та же сетка и те же отступы. */
+.ssk-grid, .ssk-mine { display: grid; gap: 12px; }
+.ssk-skel { display: block; aspect-ratio: 1 / 1.52; --px-n: 10px; clip-path: var(--px-10); }
+.ssk-model { position: absolute; z-index: 2; top: 13px; left: 13px; right: 13px; display: flex; justify-content: center; gap: 4px; }
+.sic.ssk:has(> .ssk-model) .sic-art { padding-top: 34px; }
+.sic.ssk .ssk-fig { max-height: 100%; }
+
+/* Поиск: имя в каталоге и ник игрока одним рядом, поля одинаковые. */
+.ssk-find { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ssk-find > .wd-find { flex: 1 1 200px; }
+.ssk-find > .ch-add-row { flex: 1.6 1 300px; flex-wrap: nowrap; margin: 0; }
+:root:root .ssk-find .input { position: relative; height: 38px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); --px-ol: transparent; }
+.ch-add-row .input > .mk-px-ring { display: none; }
+.ssk-find .input > .mk-px-ring { display: block; --px-n: 5px; --px-fw: 2px; --px-f: color-mix(in srgb, var(--m-fg) 20%, transparent); }
+.ssk-find .input:focus-within > .mk-px-ring { --px-f: var(--m-fg); }
+
+/* Кнопки «Скинов»: Мои · Новые · Топ · Случайные · Поиск. */
+.ssk-views { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.ssk-views .seg { min-width: 96px; height: 38px; font-size: 14px; font-weight: 800; }
+
+/* «Мои скины»: сетка карточек и плитка «Загрузить свой»; без горизонтальных каруселей. */
+.ssk-up { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 220px; padding: 0; border: 0; cursor: pointer; background: color-mix(in srgb, var(--m-accent) 14%, #101214); color: var(--m-accent); font: inherit; --px-n: 10px; clip-path: var(--px-10); }
+.ssk-up svg { width: 36px; height: 36px; }
+.ssk-up b { font-size: 15px; font-weight: 900; color: var(--m-fg); }
+.ssk-up > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--m-accent); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.ssk-up:hover { background: color-mix(in srgb, var(--m-accent) 24%, #101214); }
+.ssk-m { height: 26px; padding: 0 12px; border: 0; cursor: pointer; background: var(--m-surface-2); color: var(--m-fg-muted); font: inherit; font-size: 12px; font-weight: 800; --px-n: 4px; clip-path: var(--px-4); }
+.ssk-m.on { background: var(--m-accent); color: var(--px-on-accent); }
+.ssk-fig { position: relative; display: grid; place-items: center; width: 100%; }
+.ssk-fig > .ssk-fig-skel { position: absolute; inset: 5% auto; width: min(42%, 62px); height: 90%; background-color: color-mix(in srgb, var(--m-fg) 16%, var(--m-surface-2)); border-radius: 0; clip-path: polygon(25% 0, 75% 0, 75% 25%, 100% 25%, 100% 62%, 75% 62%, 75% 100%, 25% 100%, 25% 62%, 0 62%, 0 25%, 25% 25%); }
+.ssk-grid .ssk-skel { background-color: color-mix(in srgb, var(--m-fg) 12%, var(--m-surface-2)); }
+/* 3D-снимок лежит поверх плоской заглушки и появляется, когда готов. */
+.ssk-fig3d { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; }
+.ssk-fig3d.on { opacity: 1; }
+.ssk-fig3d .skin-body3d-slot { display: grid; place-items: center; }
+/* Пока снимается объёмная фигура, на её месте уже стоит плоская: блик загрузки лишний, а у карточек за краем окна он ещё и бежал впустую. */
+.ssk-fig3d .skin-body3d-slot.is-loading::after { content: none; }

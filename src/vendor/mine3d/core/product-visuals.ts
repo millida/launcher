@@ -140,8 +140,11 @@ export function createPlasticEnvironment(renderer: WebGLRenderer): Texture {
   return target.texture;
 }
 
-/** Frustum/bias key-света под персонажа (~32 units tall) */
-export const DEFAULT_SHADOW_MAP_SIZE = 2048;
+/**
+ * Frustum/bias key-света под персонажа (~32 units tall). Карта 2048 держала 34 МБ видеопамяти на каждую сцену,
+ * а тексель и на 1024 мельче точки экрана: фигура лобби — 12 px на единицу, тексель — 0,055 единицы.
+ */
+export const DEFAULT_SHADOW_MAP_SIZE = 1024;
 
 function configureKeyLightShadow(
   key: DirectionalLight,

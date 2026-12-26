@@ -3,9 +3,6 @@ import type { DuoScene } from './duoScenes'
 import { emoteSequence } from './emoteSequence'
 import type { EmoteSequence } from './emoteSequence'
 
-/** The stand-in for the other player: the same default skin the launcher shows when a nick has none. */
-export const DUO_PARTNER_NICK = 'MHF_Steve'
-
 /** A block is sixteen model pixels, and the viewer measures in pixels. */
 export const VIEWER_UNITS_PER_BLOCK = 16
 

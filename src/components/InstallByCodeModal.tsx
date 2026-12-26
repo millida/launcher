@@ -1,9 +1,8 @@
-import { ModalX } from './ModalX'
+import { Overlay } from './v8/Overlay'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { fmtSize } from '../lib/format'
 import { hasTauri } from '../ipc/tauri'
-import { backdropClose } from '../lib/dismiss'
 import { showToast } from '../state/ui'
 import { useProfiles } from '../state/profiles'
 import { installSharedPack, packPreview, type PackPreview } from '../ipc/commands'
@@ -71,9 +70,7 @@ export function InstallByCodeModal({ onClose, initialCode = '' }: Props) {
   }
 
   return (
-    <div className="modal-bg open vis" {...backdropClose(onClose)}>
-      <div className="modal mw-sm">
-        <ModalX onClick={onClose} />
+    <Overlay center size={480} backdrop onClose={onClose}>
         <div className="crash-head">
           <span className="crash-ic ok">
             <Icon id="i-download" />
@@ -144,7 +141,6 @@ export function InstallByCodeModal({ onClose, initialCode = '' }: Props) {
             {t('Отмена')}
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   )
 }

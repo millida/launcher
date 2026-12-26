@@ -1,0 +1,195 @@
+.cup-quest {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cup-quest-header,
+.cup-quest-titleline,
+.cup-quest-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.cup-quest-header { align-items: center; }
+
+.cup-quest-header h2 {
+  margin: 0;
+  color: var(--cup-gold);
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.cup-quest-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+:root:root .cup-quest .btn.cup-quest-filter,
+:root:root .cup-quest .btn.cup-quest-rules {
+  min-height: 34px;
+  height: auto;
+  padding: 5px 10px 8px;
+  font-size: 13px;
+}
+
+:root:root .cup-quest .btn.cup-quest-filter {
+  color: var(--cup-muted);
+  background-color: var(--cup-panel);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:root:root .cup-quest .btn.cup-quest-filter:hover,
+:root:root .cup-quest .btn.cup-quest-filter[aria-pressed='true'] {
+  background-color: color-mix(in srgb, var(--cup-glow) 23%, var(--cup-panel));
+}
+
+:root:root .cup-quest .btn.cup-quest-filter[aria-pressed='true'] {
+  color: var(--cup-gold);
+  --px-ol: color-mix(in srgb, var(--cup-gold) 55%, var(--cup-ink));
+}
+
+:root:root .cup-quest .btn.cup-quest-filter:focus-visible,
+:root:root .cup-quest .btn.cup-quest-rules:focus-visible {
+  --px-ol: var(--cup-gold);
+  --px-ol-w: 2px;
+  text-decoration: underline;
+}
+
+.cup-quest-deadlines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 24px;
+  font-size: 12px;
+  color: var(--cup-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-quest-deadline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.cup-quest-deadline time { color: var(--cup-gold); }
+.cup-quest-countdown::before { content: '·'; margin-inline-end: 6px; }
+
+.cup-quest-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cup-quest .cup-quest-card {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.cup-quest-emblem {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background-color: color-mix(in srgb, var(--cup-glow) 21%, var(--cup-ink));
+  clip-path: var(--px-4);
+}
+
+.cup-quest-card[data-state='done'] .cup-quest-emblem {
+  background-color: color-mix(in srgb, var(--cup-gold) 18%, var(--cup-ink));
+}
+
+.cup-quest-icon { display: block; width: 24px; height: 24px; }
+
+.cup-quest-body {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cup-quest-titleline { flex-wrap: wrap; column-gap: 8px; row-gap: 3px; }
+
+.cup-quest-titleline h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.cup-quest-reward {
+  color: var(--cup-gold);
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-quest-condition {
+  margin: 0;
+  color: var(--cup-muted);
+  font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.cup-quest-progress {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-quest-progress progress {
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  color: var(--cup-gold);
+  background: color-mix(in srgb, var(--cup-ink) 70%, var(--cup-muted));
+}
+
+.cup-quest-progress progress::-webkit-progress-bar { background: transparent; }
+.cup-quest-progress progress::-webkit-progress-value { background: var(--cup-gold); }
+.cup-quest-progress progress::-moz-progress-bar { background: var(--cup-gold); }
+
+.cup-quest-meta {
+  flex-wrap: wrap;
+  row-gap: 3px;
+  color: var(--cup-muted);
+  font-size: 11px;
+}
+
+.cup-quest-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cup-quest-card[data-state='done'] .cup-quest-state { color: var(--cup-gold); }
+.cup-quest-check { display: block; width: 12px; height: 12px; }
+
+.cup-quest .cup-quest-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 12px;
+  color: var(--cup-muted);
+}

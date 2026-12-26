@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Rarity, SetColorwayView } from '../../lib/rubies'
-import { wornOf } from './setFit'
+import { apartSum, setKey, wornOf } from './setFit'
 
 const x = (code: string, slot: string, price: number, rarity: Rarity = 'COMMON', owned = true) => ({
   item: { code, name: code, slot, rarity, preview: null },
@@ -50,5 +50,18 @@ describe('wornOf: что из набора встаёт на персонажа'
     const w = way([x('HAT_MINE', 'HAT', 100), x('HAT_SHOP', 'HAT', 900, 'EPIC', false), x('PET_A', 'PET', 10, 'COMMON', false), x('PET_B', 'PET', 20, 'COMMON', false)])
     expect(wornOf({ bundle: true }, w, { ownedFirst: true }).map((i) => i.code)).toEqual(['HAT_MINE', 'PET_B'])
     expect(wornOf({ bundle: true }, w).map((i) => i.code)).toEqual(['HAT_SHOP', 'PET_B'])
+  })
+})
+
+test('зачёркнутая цена набора — только недостающие вещи: 1 150 с двумя своими → 850', () => {
+  const w = way([x('A', 'HAT', 350, 'COMMON', false), x('B', 'BACK', 150, 'COMMON', false), x('C', 'HEAD', 350, 'COMMON', false), x('D', 'TOP', 150), x('E', 'PANTS', 150)])
+  expect(apartSum(w)).toBe(850)
+})
+
+describe('setKey: an unfinished payment returns to its own set', () => {
+  const key = (id: string, name: string) => setKey({ id } as Parameters<typeof setKey>[0], { name } as Parameters<typeof setKey>[1])
+
+  test('each colorway of a set is a payment of its own', () => {
+    expect([key('fire_lord', 'soul'), key('fire_lord', 'gold'), key('cat', '')]).toEqual(['set:fire_lord~soul', 'set:fire_lord~gold', 'set:cat'])
   })
 })

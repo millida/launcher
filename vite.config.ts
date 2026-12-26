@@ -1,10 +1,12 @@
-import { cpSync, createReadStream, existsSync, statSync } from 'node:fs'
+import { readFileSync, cpSync, createReadStream, existsSync, statSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { contentWidthCss } from './scripts/content-width-css.mjs'
+import { keyedCss } from './scripts/keyed-css.mjs'
 import { oldWebKitCss } from './scripts/old-webkit-css.mjs'
+import { isBetaVersion } from './src/lib/betaVersion'
 import { devCosmeticModels } from './scripts/dev-cosmetic-models.mjs'
 
 // A checkout without the media files must still build: these flags let the frontend
@@ -59,6 +61,25 @@ function devMedia(): Plugin {
   }
 }
 
+/// Dev only: /dev-renders/<CODE>.png - готовые превью вещей из render-kit (глазами смотреть новые рендеры в карточках).
+function devRenders(): Plugin {
+  const dir = process.env.DEV_RENDERS_DIR || join(process.env.HOME || '', 'Documents/Claude/Работа/Проекты/millida/штаб/_сейчас/ps-style/v10/render-kit/renders')
+  return {
+    name: 'dev-renders',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/dev-renders', (req, res, next) => {
+        const name = decodeURIComponent((req.url || '').split('?')[0]!).replace(/^\/+/, '')
+        const file = join(dir, name)
+        if (!/^[A-Za-z0-9_]+\.png$/.test(name) || !existsSync(file)) return next()
+        res.setHeader('Content-Type', 'image/png')
+        res.setHeader('Cache-Control', 'no-store')
+        createReadStream(file).pipe(res)
+      })
+    },
+  }
+}
+
 const MIME: Record<string, string> = {
   '.mp3': 'audio/mpeg',
   '.mp4': 'video/mp4',
@@ -70,12 +91,16 @@ const MIME: Record<string, string> = {
 
 export default defineConfig(({ mode }) => {
   // Тестовая Милли (milli-server): адрес и токен только из .env.local, в сборку не попадают.
+  // Release stamps the Tauri version before Vite runs; stable promotion rebuilds with patch zero.
+  const version = JSON.parse(readFileSync(resolve('src-tauri/tauri.conf.json'), 'utf8')).version
+  const cupBeta = mode === 'cup-test' || (mode === 'production' && isBetaVersion(version))
   const env = loadEnv(mode, process.cwd(), 'MILLI_TEST_')
   return {
-  plugins: [react(), oldWebKitCss(), devCosmeticModels(), devMedia(), bundledMedia()],
-  css: { postcss: { plugins: [contentWidthCss()] } },
+  plugins: [react(), oldWebKitCss(), devCosmeticModels(), devMedia(), devRenders(), bundledMedia()],
+  css: { postcss: { plugins: [contentWidthCss(), keyedCss()] } },
   clearScreen: false,
   define: {
+    'import.meta.env.CUP_BETA': JSON.stringify(cupBeta),
     __BUNDLED_VIDEOS__: JSON.stringify(bundledVideos),
     __HAS_BUNDLED_MUSIC__: JSON.stringify(hasBundledMusic),
     __MEDIA_REMOTE__: JSON.stringify(mediaRemote),
@@ -111,6 +136,9 @@ export default defineConfig(({ mode }) => {
         target: 'https://api.millida.net',
         changeOrigin: true,
         secure: true,
+        // Mac→прод иногда не соединяется (ETIMEDOUT): без срока экран висел на запросе до минуты (18.12).
+        proxyTimeout: 6000,
+        timeout: 6000,
         rewrite: (p) => p.replace(/^\/papi/, ''),
         bypass: (req, res) => {
           if (/\/launcher\/(telemetry|heartbeat)/.test(req.url || '') && res) {
@@ -129,7 +157,8 @@ export default defineConfig(({ mode }) => {
     target: ['es2020', 'safari13'],
     // Звонки (state/call + lib/call/*) нужны с первого кадра, но входной файл не их дом: отдельный стартовый чанк,
     // как было, пока PartyHost не стал ленивым и сборщик не втянул звонки в index (бюджет index — scripts/check-startup-budget.mjs).
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'call', test: /src[\\/](state[\\/]call|lib[\\/]call[\\/])/ }] } } },
+    // Short chunk URLs keep the desktop Cup build within the startup budget.
+    rolldownOptions: { output: { ...(cupBeta ? { chunkFileNames: 'assets/[hash].js' } : {}), codeSplitting: { groups: [{ name: 'call', test: /src[\\/](state[\\/]call|lib[\\/]call[\\/])/ }] } } },
   },
   }
 })

@@ -18,8 +18,7 @@ import { launchAttribution } from './uiTrack'
 import { ensureVersionBuild, pvpBuildName } from './versionBuild'
 import { pickVersionForServer } from './mcVersion'
 import { ensureMcVersionList, useMcVersionList } from '../state/mcVersionList'
-import { isOwnServerAddr, serverNeedsMillidaAuth } from './ownServer'
-import { SKIP_JOIN, serverPackBuild } from './serverPack'
+import { isOwnServerAddr, serverNeedsMillidaAuth, takesMillidaAccount } from './ownServer'
 import { t } from '../i18n'
 
 const addrKey = (ip: string) =>
@@ -187,16 +186,19 @@ async function millidaSmpBuild(wanted: string[]): Promise<string | null> {
   return made
 }
 
-async function serverOwnBuild(ip: string, name: string): Promise<string | null | typeof SKIP_JOIN> {
+/** The build the server asks for; null when it asks for none, false when the player said no. */
+async function serverOwnBuild(ip: string, name: string): Promise<string | null | false> {
+  const { SKIP_JOIN, serverPackBuild } = await import('./serverPack')
   const pack = await serverPackBuild(ip, name)
-  if (pack === SKIP_JOIN) return pack
+  if (pack === SKIP_JOIN) return false
   const mods = await import('./serverMods')
-  return pack ? mods.serverModsTopUp(ip, name, pack) : mods.serverModsBuild(ip, name)
+  const own = pack ? await mods.serverModsTopUp(ip, name, pack) : await mods.serverModsBuild(ip, name)
+  return own === SKIP_JOIN ? false : own
 }
 
 export async function buildForHostedServer(join: JoinIntent, wanted: string[], core: string): Promise<string | null> {
   const own = await serverOwnBuild(join.ip, join.name)
-  if (own === SKIP_JOIN) return null
+  if (own === false) return null
   const { selected, profiles } = useProfiles.getState()
   return own ?? loaderBuild(profiles, selected ?? '', wanted, core) ?? buildForServer(join, wanted)
 }
@@ -204,6 +206,8 @@ export async function buildForHostedServer(join: JoinIntent, wanted: string[], c
 /** `ratedSlug` — the caller already knows the rating card (the website rating screen lists servers the local page has not loaded). */
 export async function quickJoin(ip: string, name: string, licensed?: boolean, versions?: string[], ratedSlug?: string, stillWanted?: () => boolean): Promise<void> {
   if (!hasTauri()) {
+    // Показ в браузере: запуск проходит те же шаги по таймеру (в сборку для людей не попадает).
+    if (import.meta.env.DEV) return void import('./launch').then((m) => m.startPrelaunch('demo'))
     showToast(t('Подключение к серверу доступно в приложении'), 'error')
     return Promise.reject(new Error('no-tauri'))
   }
@@ -217,7 +221,7 @@ export async function quickJoin(ip: string, name: string, licensed?: boolean, ve
     ...launchAttribution('other'),
   })
   const own = await serverOwnBuild(ip, name)
-  if (own === SKIP_JOIN) return
+  if (own === false) return
   let wanted = versions && versions.length ? serverVersions(versions) : versionsForAddr(ip)
   if (!wanted.length && !own) wanted = await versionsFromPing(ip)
   // Millida SMP: только своя чистая сборка «Millida PvP 26.2».
@@ -229,7 +233,7 @@ export async function quickJoin(ip: string, name: string, licensed?: boolean, ve
       ? await millidaSmpBuild(wanted)
       : await buildForServer({ ip, name, licensed, versions: wanted }, wanted)
   if (!prof) return Promise.reject(new Error('no-profile'))
-  if (!(await licenseGate(!!licensed))) return
+  if (!(await licenseGate(!!licensed && !takesMillidaAccount(ip)))) return
   if (stillWanted && !stillWanted()) return
   addServer(prof, name, ip).catch(() => {})
   rememberServerName(ip, name)

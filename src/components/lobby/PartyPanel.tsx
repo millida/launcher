@@ -5,6 +5,7 @@ import { hasTauri } from '../../ipc/tauri'
 import { PARTY_SHOWCASE } from '../../lib/demo'
 import { partyFull, sameIdentity, type Party, type PartyMember } from '../../lib/party'
 import { partyPlayPressed } from '../../lib/partyPlay'
+import { usePartyStarting } from '../../state/partyStarting'
 import { isTargetServer, serverTarget, usePartyServers, type PartyServer } from '../../lib/partyServers'
 import { joinPartyVoice, setPeerVolume, toggleDeafen, toggleMute, useCall } from '../../state/call'
 import { Slider } from '../Slider'
@@ -253,7 +254,8 @@ function PartyGroup({ party, me, searching }: { party: Party; me: string; search
   const leader = isLeader(party, me)
   const full = partyFull(party)
   const servers = usePartyServers()
-  const [going, setGoing] = useState(false)
+  const [shown, setGoing] = useState(false)
+  const going = usePartyStarting((s) => !!s.target) || shown
   const [picking, setPicking] = useState('')
   const leaderNick = party.members.find((m) => m.role === 'leader')?.nickname || t('Лидер')
   const waitFor = party.target ? party.members.filter((m) => m.role !== 'leader' && !m.ready).map((m) => m.nickname || t('Игрок')) : []

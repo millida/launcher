@@ -1,0 +1,41 @@
+/* «Комнаты»: мир, люди в нём, вход. */
+.rfs { display: flex; flex-direction: column; gap: 14px; padding-bottom: 20px; color: #fff; }
+.rfs h2 { margin: 10px 0 0; font: 850 20px/1.1 var(--m-font); }
+.rfr-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* В шапке рядом с серыми кнопками: их высота зависит от плотности интерфейса, зелёная берёт её же. */
+:root:root:root .btn.fh-go.rfr-quick { align-self: stretch; height: auto; font-size: 17px; }
+
+.rfr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.rfr-grid:empty { display: none; }
+.rfr-grid.small { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.rfr { position: relative; display: flex; flex-direction: column; min-width: 0; background: hsl(var(--scene-h, 206) 22% 10%); clip-path: var(--px-10); }
+.rfr-pic { position: relative; height: 172px; padding: 0; overflow: hidden; background: #14202a; border: 0; cursor: pointer; }
+.rfr-pic > .rfr-art { transition: transform 420ms cubic-bezier(.2, .8, .2, 1); }
+.rfr:hover .rfr-art { transform: scale(1.05); }
+.rfr-pic:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+.rfr-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.rfr-pic > .rfr-chips { position: absolute; left: 12px; top: 12px; }
+.rfr-chips i { padding: 6px 8px 7px; font: 800 13px/1 var(--m-font); font-style: normal; color: #fff; background: rgb(8 12 14 / .82); }
+.rfr-faces { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; }
+.rfr-faces img { display: block; width: 44px; height: 44px; margin-inline-end: 4px; image-rendering: pixelated; box-shadow: 0 0 0 2px rgb(8 12 14 / .82); }
+.rfr-faces em { display: grid; place-items: center; height: 44px; min-width: 44px; padding: 0 8px; font: 850 16px/1 var(--m-font); font-style: normal; background: rgb(8 12 14 / .82); }
+.rfr-left { position: absolute; right: 12px; top: 12px; padding: 6px 8px 7px; font: 800 13px/1 var(--m-font); color: #06200e; background: #6cd35a; }
+.rfr-foot { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 0 14px 0 16px; }
+.rfr-foot > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.rfr-foot b, .rfr-foot small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rfr-foot b { font: 850 18px/1.15 var(--m-font); }
+.rfr-foot small { font: 700 13.5px/1.2 var(--m-font); color: rgb(255 255 255 / .7); }
+.rfr-in { flex: none; height: 40px; padding: 0 18px; font: 800 15.5px/1 var(--m-font); color: #fff; background: rgb(255 255 255 / .13); border: 0; border-radius: 8px; cursor: pointer; }
+.rfr-in:hover { color: #10181c; background: #fff; }
+.rfr-in:disabled { opacity: .5; }
+.rfr.quiet .rfr-pic, .rfr.full .rfr-pic, .rfr-grid.small .rfr-pic { height: 104px; }
+.rfr.quiet .rfr-art, .rfr.full .rfr-art { filter: saturate(.55) brightness(.62); }
+.rfr.quiet .rfr-foot small { display: none; }
+.rfr-grid.mixed .rfr.quiet .rfr-pic { height: 172px; }
+.rfr-grid.mixed .rfr.quiet .rfr-art { filter: brightness(.8); }
+.rfr-grid.mixed .rfr.quiet .rfr-foot small { display: block; }
+.rfr-grid.small .rfr-foot { min-height: 62px; }
+.rfr-grid.small .rfr-foot b { font-size: 16px; }
+.rfr-grid > .rst-skel { aspect-ratio: auto; height: 248px; }
+@media (min-width: 1700px) { .rfs { zoom: 1.2; } }

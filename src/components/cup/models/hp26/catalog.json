@@ -1,0 +1,80 @@
+{
+  "items": [
+    {
+      "id": "HP26_PHOENIX",
+      "name": "Огненный феникс",
+      "model": "geometry.hp26_phoenix",
+      "texture": "hp26_phoenix.png",
+      "slot": "HAT",
+      "emissive": "hp26_phoenix_emissive.png"
+    },
+    {
+      "id": "HP26_ROBE",
+      "name": "Мантия ученика",
+      "model": "geometry.hp26_robe",
+      "texture": "hp26_robe.png",
+      "slot": "FULL_BODY"
+    },
+    {
+      "id": "HP26_WAND",
+      "name": "Волшебная палочка",
+      "model": "geometry.hp26_wand",
+      "texture": "hp26_wand.png",
+      "slot": "HAND",
+      "emissive": "hp26_wand_emissive.png"
+    },
+    {
+      "id": "HP26_OWL",
+      "name": "Полярная сова",
+      "model": "geometry.hp26_owl",
+      "texture": "hp26_owl.png",
+      "slot": "HAT"
+    },
+    {
+      "id": "HP26_GLASSES",
+      "name": "Круглые очки",
+      "model": "geometry.hp26_glasses",
+      "texture": "hp26_glasses.png",
+      "slot": "FACE",
+      "emissive": "hp26_glasses_emissive.png"
+    },
+    {
+      "id": "HP26_BROOM",
+      "name": "Летучая метла",
+      "model": "geometry.hp26_broom",
+      "texture": "hp26_broom.png",
+      "slot": "BACK"
+    },
+    {
+      "id": "HP26_FLOATING_CANDLES",
+      "name": "Парящие свечи",
+      "model": "geometry.hp26_floating_candles",
+      "texture": "hp26_floating_candles.png",
+      "slot": "EFFECT",
+      "emissive": "hp26_floating_candles_emissive.png"
+    },
+    {
+      "id": "HP26_SORTING_HAT",
+      "name": "Говорящая шляпа",
+      "model": "geometry.hp26_sorting_hat",
+      "texture": "hp26_sorting_hat.png",
+      "slot": "HAT"
+    },
+    {
+      "id": "HP26_SNITCH",
+      "name": "Крылатый шар",
+      "model": "geometry.hp26_snitch",
+      "texture": "hp26_snitch.png",
+      "slot": "ACCESSORY",
+      "emissive": "hp26_snitch_emissive.png"
+    },
+    {
+      "id": "HP26_SPELL_EMOTE",
+      "name": "Заклинание",
+      "model": "geometry.hp26_spell_emote",
+      "texture": "hp26_spell_emote.png",
+      "slot": "EMOTE",
+      "emissive": "hp26_spell_emote_emissive.png"
+    }
+  ]
+}

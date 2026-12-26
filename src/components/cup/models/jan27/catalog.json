@@ -1,0 +1,144 @@
+{
+  "items": [
+    {
+      "id": "CUP27_SCARF_GRIEFFINDOR",
+      "name": "Scarf Grieffindor",
+      "model": "geometry.cup27_scarf_grieffindor",
+      "texture": "cup27_scarf_grieffindor.png",
+      "slot": "ACCESSORY"
+    },
+    {
+      "id": "CUP27_SCARF_RAVENCRAFT",
+      "name": "Scarf Ravencraft",
+      "model": "geometry.cup27_scarf_ravencraft",
+      "texture": "cup27_scarf_ravencraft.png",
+      "slot": "ACCESSORY"
+    },
+    {
+      "id": "CUP27_SCARF_MINENDUI",
+      "name": "Scarf Minendui",
+      "model": "geometry.cup27_scarf_minendui",
+      "texture": "cup27_scarf_minendui.png",
+      "slot": "ACCESSORY"
+    },
+    {
+      "id": "CUP27_SCARF_CREEPERIN",
+      "name": "Scarf Creeperin",
+      "model": "geometry.cup27_scarf_creeperin",
+      "texture": "cup27_scarf_creeperin.png",
+      "slot": "ACCESSORY"
+    },
+    {
+      "id": "CUP27_HAT_GRIEFFINDOR",
+      "name": "Hat Grieffindor",
+      "model": "geometry.cup27_hat_grieffindor",
+      "texture": "cup27_hat_grieffindor.png",
+      "slot": "HAT"
+    },
+    {
+      "id": "CUP27_HAT_RAVENCRAFT",
+      "name": "Hat Ravencraft",
+      "model": "geometry.cup27_hat_ravencraft",
+      "texture": "cup27_hat_ravencraft.png",
+      "slot": "HAT"
+    },
+    {
+      "id": "CUP27_HAT_MINENDUI",
+      "name": "Hat Minendui",
+      "model": "geometry.cup27_hat_minendui",
+      "texture": "cup27_hat_minendui.png",
+      "slot": "HAT"
+    },
+    {
+      "id": "CUP27_HAT_CREEPERIN",
+      "name": "Hat Creeperin",
+      "model": "geometry.cup27_hat_creeperin",
+      "texture": "cup27_hat_creeperin.png",
+      "slot": "HAT"
+    },
+    {
+      "id": "CUP27_BOOK_GRIEFFINDOR",
+      "name": "Book Grieffindor",
+      "model": "geometry.cup27_book_grieffindor",
+      "texture": "cup27_book_grieffindor.png",
+      "slot": "SHOULDER"
+    },
+    {
+      "id": "CUP27_BOOK_RAVENCRAFT",
+      "name": "Book Ravencraft",
+      "model": "geometry.cup27_book_ravencraft",
+      "texture": "cup27_book_ravencraft.png",
+      "slot": "SHOULDER"
+    },
+    {
+      "id": "CUP27_BOOK_MINENDUI",
+      "name": "Book Minendui",
+      "model": "geometry.cup27_book_minendui",
+      "texture": "cup27_book_minendui.png",
+      "slot": "SHOULDER"
+    },
+    {
+      "id": "CUP27_BOOK_CREEPERIN",
+      "name": "Book Creeperin",
+      "model": "geometry.cup27_book_creeperin",
+      "texture": "cup27_book_creeperin.png",
+      "slot": "SHOULDER"
+    },
+    {
+      "id": "CUP27_AURA_GRIEFFINDOR",
+      "name": "Aura Grieffindor",
+      "model": "geometry.cup27_aura_grieffindor",
+      "texture": "cup27_aura_grieffindor.png",
+      "slot": "AURA"
+    },
+    {
+      "id": "CUP27_AURA_RAVENCRAFT",
+      "name": "Aura Ravencraft",
+      "model": "geometry.cup27_aura_ravencraft",
+      "texture": "cup27_aura_ravencraft.png",
+      "slot": "AURA"
+    },
+    {
+      "id": "CUP27_AURA_MINENDUI",
+      "name": "Aura Minendui",
+      "model": "geometry.cup27_aura_minendui",
+      "texture": "cup27_aura_minendui.png",
+      "slot": "AURA"
+    },
+    {
+      "id": "CUP27_AURA_CREEPERIN",
+      "name": "Aura Creeperin",
+      "model": "geometry.cup27_aura_creeperin",
+      "texture": "cup27_aura_creeperin.png",
+      "slot": "AURA"
+    },
+    {
+      "id": "CUP27_CAPE_GRIEFFINDOR",
+      "name": "Cape Grieffindor",
+      "model": "geometry.cup27_cape_grieffindor",
+      "texture": "cup27_cape_grieffindor.png",
+      "slot": "BACK"
+    },
+    {
+      "id": "CUP27_CAPE_RAVENCRAFT",
+      "name": "Cape Ravencraft",
+      "model": "geometry.cup27_cape_ravencraft",
+      "texture": "cup27_cape_ravencraft.png",
+      "slot": "BACK"
+    },
+    {
+      "id": "CUP27_CAPE_MINENDUI",
+      "name": "Cape Minendui",
+      "model": "geometry.cup27_cape_minendui",
+      "texture": "cup27_cape_minendui.png",
+      "slot": "BACK"
+    },
+    {
+      "id": "CUP27_CAPE_CREEPERIN",
+      "name": "Cape Creeperin",
+      "model": "geometry.cup27_cape_creeperin",
+      "texture": "cup27_cape_creeperin.png",
+      "slot": "BACK"
+    }
+  ]
+}

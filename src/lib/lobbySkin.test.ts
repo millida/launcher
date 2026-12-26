@@ -8,7 +8,7 @@ let wardrobe: () => Promise<unknown> = async () => null
 mock.module('./characterStage', () => ({ nickSkinUrl: (nick: string) => 'https://skins.test/' + nick }))
 mock.module('./gameProfile', () => ({ loadWardrobe: () => wardrobe(), textureVersion: 0 }))
 mock.module('./lookHint', () => ({ lookHint: () => null }))
-mock.module('../state/accounts', () => ({ lookOwner: () => '' }))
+mock.module('../state/accounts', () => ({ lookOwner: () => '', getAccount: () => null }))
 mock.module('./skinArms', () => ({ detectSlimFromUrl: () => detect(), slimDrawnFromUrl: () => drawnSlim() }))
 const MANNEQUIN_URL = '/skins/mannequin.png'
 mock.module('../state/bareSkin', () => ({ MANNEQUIN_URL, noteBareSkin: () => {} }))

@@ -1,61 +1,50 @@
-/* ============ Вход (правка владельца 23.09.2026) ============
-   Старый тёмный экран со Стивом → сцена лобби: зелёная PixelField фоном,
-   слева плашка входа в ступенчатой рамке, справа новые персонажи (арт
-   плиток лобби). Текст — заголовок и одна строка. */
-#scr-login.lg2 { position: relative; background: #0e4a20; overflow: hidden; }
-#scr-login.lg2 > .pixel-field { position: absolute; inset: 0; width: 100%; height: 100%; }
-#scr-login.lg2 > .pixel-fx { pointer-events: none; }
-.lg2 .lg2-wrap {
-  position: relative; z-index: 1; height: 100%;
-  display: grid; grid-template-columns: minmax(360px, 440px); align-items: center;
-  gap: 32px; padding: 24px 6vw 0; width: 100%;
-}
-.lg2 .lg2-card {
-  display: flex; flex-direction: column; align-items: stretch;
-  padding: 28px 28px 24px; background: var(--m-surface);
-  --px-n: 10px; clip-path: var(--px-10);
-  --px-ol: rgba(0, 0, 0, 0.35); --px-ol-w: 3px;
-  --px-ft: var(--px-plate-t); --px-ft-w: 3px; --px-fb: var(--px-plate-b); --px-fb-w: 5px;
-}
-.lg2 .lg2-card { position: relative; }
-.lg2 .lg2-lang { position: absolute; top: 18px; right: 18px; gap: 6px; padding: 0 10px; color: var(--m-fg-muted); }
-.lg2 .login-logo { margin-bottom: 16px; }
-.lg2 .login-logo img { display: block; width: 56px; height: 56px; }
-.lg2 .lg2-card h1 { font: 900 32px/1.05 var(--m-font); letter-spacing: -0.02em; color: #fff; margin: 0 0 8px; }
-.lg2 .lg2-card .sub { font-size: 14px; color: var(--m-fg-muted); margin: 0 0 20px; }
-.lg2 .lg2-main { width: 100%; gap: 10px; min-height: 56px; font-size: 18px; justify-content: center; }
-.lg2 .lg2-guest { width: 100%; margin-top: 10px; min-height: 44px; justify-content: center; }
-.lg2 .trust { margin-top: 16px; }
-:root:root .lg2 .lg2-offline { height: auto; flex-direction: column; gap: 2px; padding-block: 8px; }
-.lg2 .lg2-offline b { font-size: 15px; font-weight: 650; }
-.lg2 .lg2-offline span { font-size: 12px; font-weight: 500; color: var(--m-fg-subtle); }
-.lg2 .lg2-buy { align-self: center; margin-top: 14px; font-size: 13px; color: var(--m-fg-muted); text-decoration: underline; text-underline-offset: 3px; }
-@media (hover: hover) and (pointer: fine) { .lg2 .lg2-buy:hover { color: var(--m-fg); } }
-.lg2 .lg2-wrap { grid-template-columns: minmax(360px, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.lg2 .lg2-art {
-  /* Персонажи целиком, без обрезки: раньше базовый .login-art с overflow:hidden
-     срезал их по бёдра (владелец 25.09.2026). Колонка справа от карточки, по центру
-     её ширины и по центру высоты, вровень с карточкой. */
-  position: relative; align-self: center; height: 92%; margin: 0 -6vw 0 -32px;
-  display: flex; align-items: center; justify-content: center;
-  overflow: visible; padding: 0; pointer-events: none;
-}
-.lg2 .lg2-art img {
-  display: block; width: auto; height: auto;
-  max-width: 88%; max-height: min(86%, 701px);
-  object-fit: contain; object-position: center;
-  transition: transform 120ms linear;
-}
-.lg2 .lg2-shadow { display: none; }
-.lg2 .lg2-down { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 12px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); }
-.lg2 .lg2-down > b { font-size: 14px; font-weight: 650; color: var(--m-fg); }
-.lg2 .lg2-down .btn { width: 100%; justify-content: center; gap: 8px; }
-.lg2 .lg2-down .input { width: 100%; }
+/* Вход: картинка во всё окно, слева внизу — название, одна громкая кнопка, остальное рядом. Карточек нет. */
+.lg3 { position: relative; }
+/* Картинка уходит и под верхнюю полосу окна (44 px). */
+.lg3-bg { position: absolute; inset: -44px 0 0; width: 100%; height: calc(100% + 44px); object-fit: cover; object-position: 70% 60%; }
+.lg3-shade { position: absolute; inset: -44px 0 0; background: linear-gradient(0deg, hsl(265 34% 8% / .96) 0, hsl(265 34% 8% / .74) 26%, hsl(265 34% 8% / 0) 66%), linear-gradient(90deg, hsl(265 34% 8% / .82) 0, hsl(265 34% 8% / .3) 42%, hsl(265 34% 8% / 0) 70%); }
+.lg3 { --m-surface: hsl(265 18% 15%); --m-surface-2: hsl(265 16% 21%); --m-raised: hsl(265 16% 25%); --m-inset: hsl(265 24% 7%); }
+.lg3-lang { position: absolute; z-index: 2; top: 56px; right: 24px; height: 40px; gap: 8px; padding: 0 14px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); }
+.lg3-art { position: absolute; z-index: 1; right: 7%; bottom: 40px; }
+:root:root .lg3 .lg3-form { position: absolute; z-index: 2; left: 32px; bottom: 40px; width: min(760px, calc(100% - 64px)); max-width: none; margin: 0; }
+:root:root:root .lg3 .brand-lockup { justify-content: flex-start; margin: 0 0 18px; text-align: start; }
+:root:root:root .lg3 .brand-lockup img { display: block; width: 72px; height: 72px; margin: 0; }
+:root:root .lg3 .lg3-form h1 { margin: 0; font: 900 56px/1.02 var(--m-font); letter-spacing: -.02em; color: #fff; }
+:root:root .lg3 .lg3-form .sub { margin: 12px 0 0; font: 700 17px/1.3 var(--m-font); color: rgb(255 255 255 / .82); }
+.lg3-acts { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-top: 26px; }
+.lg3-acts .btn.lg { height: 60px; padding: 0 24px; font-size: 17px; font-weight: 800; }
+.lg3-acts .btn.lg3-main { min-width: 260px; font-size: 20px; font-weight: 900; }
+.lg3-acts .btn.lg3-main svg { width: 22px; height: 22px; }
+:root:root .lg3-acts .btn.lg3-offline { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+.lg3-offline b { font-size: 17px; }
+.lg3-offline span { font-size: 12px; font-weight: 600; color: rgb(255 255 255 / .7); }
+.lg3-buy { align-self: center; font-size: 14px; color: rgb(255 255 255 / .8); text-decoration: underline; text-underline-offset: 4px; }
+.lg3-down { display: flex; gap: 8px; }
+.lg3-down.open { flex-wrap: wrap; align-items: center; flex-basis: 100%; }
+.lg3-down.open .input { width: 280px; height: 48px; }
+.lg3-down.open .btn.md { height: 48px; padding: 0 20px; }
+.lg3-hint { margin: 14px 0 0; font: 600 14px/1.4 var(--m-font); color: rgb(255 255 255 / .8); }
+.lg3-trust { display: flex; align-items: center; gap: 8px; margin: 18px 0 0; font: 600 13px/1.2 var(--m-font); color: rgb(255 255 255 / .62); }
+.lg3-trust svg { width: 16px; height: 16px; }
+
+/* Код: каждая буква в своей ячейке — его перепечатывают глазами с другого экрана. */
+.lg3-code { display: flex; align-items: center; gap: 8px; margin-top: 24px; padding: 0; background: none; border: 0; cursor: pointer; }
+.lg3-code:disabled { cursor: default; }
+.lg3-code b { display: grid; place-items: center; width: 60px; height: 76px; font: 900 40px/1 var(--m-font); color: #0b0f0d; background: #fff; --px-n: 5px; clip-path: var(--px-5); }
+.lg3-code[aria-busy='true'] b { background: rgb(255 255 255 / .16); }
+.lg3-code i { width: 16px; height: 6px; background: rgb(255 255 255 / .7); }
+.lg3-code:not(:disabled):is(:hover, :focus-visible) b { background: var(--m-accent); }
+.lg3-code:focus-visible { outline: none; }
+
+/* Ввод ника и вход Microsoft (KindPanel) — на плите: в них несколько шагов. */
+.lg3-form > .aa-panel, .lg3-form > form, .lg3-form > .acc-panel { margin-top: 20px; padding: 18px; background: var(--m-surface); --px-n: 10px; clip-path: var(--px-10); }
+
 @media (max-width: 1100px) {
-  .lg2 .lg2-wrap { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); padding: 24px 32px 0; }
-  .lg2 .lg2-art { height: 80%; margin-right: -32px; }
+  .lg3-art { right: 3%; zoom: .8; }
+  :root:root .lg3 .lg3-form h1 { font-size: 44px; }
+  .lg3-code b { width: 50px; height: 64px; font-size: 32px; }
 }
+@media (max-height: 700px) { :root:root:root .lg3 .brand-lockup img { width: 56px; height: 56px; } .lg3-acts { margin-top: 18px; } }
 
 /* Вернувшийся игрок: его голова и ник вместо «Нет аккаунта — создастся при входе». */
-.lg2 .lg2-card h1 { text-align: center; text-wrap: balance; }
-.lg2 .lg2-card .lg-who { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 700; color: var(--m-fg); }
+:root:root .lg3 .lg3-form .lg-who { display: flex; align-items: center; gap: 10px; }

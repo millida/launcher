@@ -1,0 +1,43 @@
+/* Создание сервера страницами (HostPlanPicker на StagePage): во что играем → что именно → тариф и оплата → готово. */
+.hcr-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.hcr-kind { position: relative; display: flex; flex-direction: column; height: clamp(240px, calc(100vh - 380px), 420px); padding: 0; overflow: hidden; color: #fff; text-align: start; background: #0a120d; border: 0; cursor: pointer; --px-n: 10px; clip-path: var(--px-10); }
+.hcr-kind:focus-visible { outline: none; }
+.hcr-kind > img { flex: 1 1 0; min-height: 0; width: 100%; object-fit: cover; object-position: 50% 45%; }
+.hcr-kind > b { flex: none; padding: 16px 18px 18px; font: 850 20px/1.15 var(--m-font); }
+.hcr-foot { display: flex; justify-content: flex-end; margin-top: 16px; }
+.hcr-foot:empty { display: none; }
+
+.hcr-q { width: 100%; height: 44px; margin-bottom: 14px; }
+.hcr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.hcr-pick { display: flex; align-items: center; gap: 14px; min-width: 0; height: 80px; padding: 0 14px 0 12px; color: #fff; text-align: start; background: var(--m-surface); border: 0; cursor: pointer; --px-n: 10px; clip-path: var(--px-10); }
+.hcr-pick:focus-visible { outline: none; }
+.hcr-pick-ic { flex: none; width: 56px; height: 56px; display: grid; place-items: center; overflow: hidden; background: var(--m-inset); clip-path: var(--px-5); }
+.hcr-pick-ic img { width: 100%; height: 100%; object-fit: contain; }
+.hcr-pick-ic svg { width: 28px; height: 28px; }
+.hcr-pick-t { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hcr-pick-t b { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font: 750 15px/1.2 var(--m-font); }
+.hcr-pick-t small { font: 600 12px/1.2 var(--m-font); color: var(--m-fg-subtle); }
+
+.hcr-plan { display: flex; flex-direction: column; gap: 18px; }
+.hcr-plan .pf-num { display: none; }
+.hcr-plan .pf-q { grid-template-columns: 28px minmax(0, 1fr) auto; background-color: var(--m-surface); }
+.hcr-plan .pf-qs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hcr-plan .plf-card, .hcr-plan .pf-term-tile { background-color: var(--m-surface); }
+.hcr-plan .plf-card[data-on], .hcr-plan .pf-term-tile.is-year[data-on] { background-color: var(--m-surface-2); }
+.hcr-plan .pf-term-wrap { max-width: none; }
+.hcr-plan .pf-term-tile { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'ico name price' 'ico sum price' 'ico save price'; column-gap: 16px; justify-items: start; align-items: center; align-content: center; padding: 12px 20px; text-align: start; }
+.hcr-plan .pf-term-ico { grid-area: ico; width: 72px; height: 72px; }
+.hcr-plan .pf-term-art { width: 72px; height: 72px; }
+.hcr-plan .pf-term-name { grid-area: name; }
+.hcr-plan .pf-term-price { grid-area: price; justify-self: end; }
+.hcr-plan .pf-term-total { grid-area: sum; }
+.hcr-plan .pf-term-saved { grid-area: save; }
+.hcr-term-skel { height: 180px; }
+.hcr-card-skel { height: 200px; }
+.hcr-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; min-height: 46vh; }
+.stage-page .hcr-wait .mx-close { display: none; }
+.stage-page .plan-list { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.stage-page .plan-card { display: flex; flex-direction: column; gap: 10px; }
+.stage-page .plan-card .btn { width: 100%; margin-top: auto; justify-content: center; }
+.stage-page .hpp-addr { background: var(--m-surface); }
+@media (max-width: 1100px) { .hcr-plan .pf-qs { grid-template-columns: minmax(0, 1fr); } .hcr-kind > b { font-size: 17px; padding: 14px; } }

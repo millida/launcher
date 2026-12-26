@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { scenario as cup } from '../cup/entry'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { PxIcon } from '../PxIcon'
 import { showReward, type RewardEntry } from '../reward/RewardReveal'
 import { EventAchievements, ParcelBlock, WeeklyPathBlock } from './Earn'
@@ -16,6 +17,8 @@ import { wearNow } from '../../state/wearIntent'
 import type { Shop } from './ShopKit'
 import { intlTag, useT } from '../../i18n'
 import '../../styles/pixel/event-shop.css'
+
+const CupMini = (import.meta.env.DEV || import.meta.env.CUP_BETA) && cup ? lazy(() => import('../cup/Mini')) : null
 
 /** Золотая расцветка за все вещи Мастерской. */
 const pickWeeklyGold = (code: string) =>
@@ -106,6 +109,7 @@ export default function EventFeed({ s }: { s: Shop }) {
         </section>
       ) : null}
 
+      {CupMini && <section className="sv-sec" data-section="cup"><Suspense fallback={null}><CupMini /></Suspense></section>}
       {weekly || parcel ? (
         <section className="sv-sec" data-section="weekly">
           {weekly ? (
@@ -122,7 +126,6 @@ export default function EventFeed({ s }: { s: Shop }) {
             <PxIcon name="gift" size={48} />
             <span className="sh-elf-txt">
               <b>{t('Подарить другу')}</b>
-              <small>{t('PLUS или рубины')}</small>
             </span>
             <span className="btn md primary">{t('Выбрать')}</span>
           </button>

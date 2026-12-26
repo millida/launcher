@@ -17,8 +17,7 @@ on:
     # tag builds read. Every main run builds the newest release tag: main itself
     # moves only with stable releases and would leave the caches on old code.
     branches: [main]
-  # The scheduled run also catches a toolchain update between releases. The repository
-  # variable SCHEDULED_BUILDS=off skips it, deleting the variable brings it back.
+  # The scheduled run also catches a toolchain update between releases.
   schedule:
     - cron: "23 */6 * * *"
   # warm.yml calls this right after a release build: a workflow cannot listen to
@@ -51,7 +50,7 @@ jobs:
   # release tag pulls what the last main build pushed.
   linux-image:
     name: Build image (${{ matrix.image }})
-    if: github.repository == 'millida/launcher' && github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' && (github.event_name != 'schedule' || vars.SCHEDULED_BUILDS != 'off')
+    if: github.repository == 'millida/launcher' && github.ref == 'refs/heads/main' && github.event_name != 'workflow_run'
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -96,7 +95,6 @@ jobs:
       ${{ !cancelled()
       && github.repository == 'millida/launcher'
       && contains(fromJSON('["success", "skipped"]'), needs.linux-image.result)
-      && (github.event_name != 'schedule' || vars.SCHEDULED_BUILDS != 'off')
       && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))) }}
     runs-on: ${{ matrix.os }}
     permissions:
@@ -650,7 +648,7 @@ jobs:
   prune-caches:
     name: Drop older incremental states
     needs: [build, macos]
-    if: ${{ !cancelled() && github.repository == 'millida/launcher' && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.SCHEDULED_BUILDS != 'off') }}
+    if: ${{ !cancelled() && github.repository == 'millida/launcher' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -672,7 +670,6 @@ jobs:
     if: >-
       ${{ github.repository == 'millida/launcher'
       && contains(fromJSON('["push", "schedule", "workflow_run"]'), github.event_name)
-      && (github.event_name != 'schedule' || vars.SCHEDULED_BUILDS != 'off')
       && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))) }}
     runs-on: ubuntu-latest
     strategy:

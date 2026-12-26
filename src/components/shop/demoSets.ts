@@ -1,33 +1,41 @@
 /**
- * ДЕМО НАБОРОВ И КЕЙСОВ (?preview=user, только dev; бэкенд ещё не на проде).
+ * ДЕМО НАБОРОВ И КЕЙСОВ (?preview=user, только dev).
  *
- * Состав наборов — копия SET_DEFS бэкенда (trade-api/launcher/rubies/sets.catalog.ts),
- * вещи, расцветки, имена и превью — из живого каталога косметики, цены по рангу
- * (как у витрины в demoShop.ts). Выдуман только «мой» кошелёк и что уже куплено.
- * Покупки живут в памяти вкладки.
+ * Состав наборов, скидки, цены и шансы ящиков — копия службы
+ * (trade-api/launcher/rubies/sets.catalog.ts, 23.12.2026); вещи, расцветки, имена,
+ * редкости и цены — из живого каталога косметики (demoGoods.ts). Выдуман только
+ * «мой» кошелёк и что уже куплено. Покупки живут в памяти вкладки.
  */
+import { chargedNow, saleOnCase } from './demoSale'
 import { plusOf, tierPct, type CaseContents, type CaseReward, type CaseDrop, type CaseOpened, type CaseOpenView, type CaseView, type ItemRef, type Rarity, type SetColorwayView, type SetTheme, type SetView } from '../../lib/rubies'
-import { variantCode, variantTitles } from '../../lib/variantNames'
-import { RARITY_NAME_SHORT, rarityOfPrice, rarityRank } from './rarity'
-import { RANK_PRICE, demoTier, v3Price, variantRank, type DemoCatalogItem } from './demoShop'
+import { RARITY_NAME_SHORT, rarityRank } from './rarity'
+import { goodsOf, inDemoShop, type DemoCatalogItem, type DemoGoods as Priced } from './demoGoods'
+import { demoTier } from './demoShop'
+import { getLocale } from '../../i18n'
 
 interface SetDef {
   id: string
   title: string
   theme: SetTheme
   items: string[]
+  /** Своя скидка набора вместо SET_DISCOUNT_PCT. */
+  discountPct?: number
+  /** Набор события: своя скидка, ни день, ни PLUS к ней не прибавляются. */
+  event?: { pct: number; endsAt: string }
 }
 
 const SET_DEFS: SetDef[] = [
+  { id: 'street_gator', title: 'Аллигатор', theme: 'street', items: ['MILLIDA_GATOR_HOOD', 'MILLIDA_GATOR_TOP', 'MILLIDA_GATOR_PANTS', 'MILLIDA_GATOR_PET'], discountPct: 40 },
   // Пламя
   { id: 'fire_lord', title: 'Повелитель огня', theme: 'flame', items: ['FIRE_HAIR_REMASTER', 'FIRE_EYES_REMASTER', 'FIRE_ARMOR_REMASTER', 'FIRE_FEET_REMASTER', 'FIRE_WINGS_REMASTER', 'FIRE_SWORD'] },
   { id: 'mixed_fire', title: 'Смешанное пламя', theme: 'flame', items: ['MIXED_FIRE_ARMOR_HELMET', 'MIXED_FIRE_EYES_REMASTER', 'MIXED_FIRE_ARMOR', 'MIXED_FIRE_FEET_REMASTER', 'MIXED_FIRE_WINGS_REMASTER'] },
   { id: 'soul_flame', title: 'Пламя душ', theme: 'flame', items: ['SOUL_FLAME_CROWN', 'SOUL_FLAME_HANDS', 'SOUL_FLAME_SHOES', 'SOUL_FLAME_WINGS', 'SOUL_FLAME_SCYTHE', 'SOUL_FLAME_AURA'] },
   { id: 'white_flame', title: 'Духовное пламя', theme: 'flame', items: ['WHITE_FLAME_FISTS', 'WHITE_FLAME_FEET', 'WHITE_FLAME_WINGS'] },
-  { id: 'neon_rgb', title: 'Неон RGB', theme: 'flame', items: ['NEON_RGB_FLAME_CROWN', 'NEON_GLASSES', 'NEON_RGB_ROBE', 'NEON_RGB_PANTS', 'NEON_RGB_FIRE_FISTS', 'NEON_RGB_FIRE_FEET', 'NEON_RGB_WINGS', 'NEON_RGB_FLAME_BATTLE_AXE', 'NEON_RGB_FLAME_AURA'] },
+  { id: 'neon_rgb', title: 'Неон RGB', theme: 'flame', items: ['NEON_RGB_FLAME_CROWN', 'NEON_GLASSES', 'NEON_RGB_ROBE', 'NEON_RGB_PANTS', 'NEON_RGB_FIRE_FISTS', 'NEON_RGB_FIRE_FEET', 'NEON_RGB_WINGS', 'NEON_RGB_FLAME_BATTLE_AXE', 'NEON_RGB_FLAME_AURA'], discountPct: 36 },
   { id: 'magma', title: 'Магма', theme: 'flame', items: ['MAGMA_ARMOR_HELMET', 'MAGMA_ARMOR', 'MAGMA_HAMMER', 'MAGMA_WINGS'] },
   { id: 'heart', title: 'Влюблённое сердце', theme: 'flame', items: ['HEART_HALO', 'HEART_T_SHIRT', 'HEART_FIRE_FEET', 'HEART_FIRE_WINGS', 'HEART_PARTICLES'] },
   { id: 'lightning', title: 'Повелитель молний', theme: 'flame', items: ['LIGHTNING_SUIT', 'LIGHTNING_HANDS', 'LIGHTNING_SHOES', 'LIGHTNING_CHARGED'] },
+  { id: 'agera', title: 'Агера', theme: 'flame', items: ['AGERA_HALO', 'AGERA_CAPE', 'AGERA_SPEAR'] },
   // Тьма
   { id: 'demon_lord', title: 'Демон-повелитель', theme: 'dark', items: ['DEMONIC_OVERLORD_HELMET', 'DEMONIC_OVERLORD_ARMOR', 'DEMONIC_OVERLORD_STAFF', 'DEMONIC_OVERLORD_WINGS', 'DEMONIC_AURA'] },
   { id: 'fallen_angel', title: 'Падший ангел', theme: 'dark', items: ['FALLEN_ANGEL_HELMET', 'FALLEN_ANGEL_ARMOR', 'FALLEN_ANGEL_SWORD', 'FALLEN_ANGEL_WINGS'] },
@@ -48,7 +56,7 @@ const SET_DEFS: SetDef[] = [
   { id: 'cat', title: 'Котик', theme: 'cozy', items: ['CAT_EARS', 'CAT_NOSE', 'CAT_COSTUME', 'CAT_TAIL'] },
   { id: 'dog', title: 'Пёс', theme: 'cozy', items: ['DOG_EARS', 'DOG_NOSE', 'DOG_ONESIE', 'DOG_BACKPACK'] },
   { id: 'dragon', title: 'Дракончик', theme: 'cozy', items: ['DRAGON_ONESIE', 'DRAGON_BACKPACK', 'DRAGON_WINGS'] },
-  { id: 'dancing_dragon', title: 'Танцующий дракон', theme: 'cozy', items: ['DANCING_DRAGON_HEAD', 'DANCING_DRAGON_BODY', 'DANCING_DRAGON_TAIL'] },
+  { id: 'dancing_dragon', title: 'Танцующий дракон', theme: 'cozy', items: ['DANCING_DRAGON_HEAD', 'DANCING_DRAGON_BODY', 'DANCING_DRAGON_TAIL'], discountPct: 44 },
   { id: 'summer', title: 'Лето', theme: 'cozy', items: ['SUMMER_SUNHAT', 'SUMMER_CURLS', 'SUMMER_SHADES', 'SUMMER_DRESS'] },
   { id: 'flower', title: 'Цветочная фея', theme: 'cozy', items: ['FLOWER_CROWN', 'FLOWER_IN_HAIR', 'FLOWER_WINGS', 'FLOWER_LEGS'] },
   { id: 'rain', title: 'Дождливый день', theme: 'cozy', items: ['RAIN_JACKET', 'RAIN_BOOTS', 'RAIN_PARTICLES'] },
@@ -56,15 +64,22 @@ const SET_DEFS: SetDef[] = [
   { id: 'anime', title: 'Аниме-самурай', theme: 'cozy', items: ['ANIME_BUNS', 'ANIME_DRESS', 'DOUBLE_KATANA'] },
   { id: 'street_heist', title: 'Ограбление', theme: 'street', items: ['MILLIDA_ROBBER_BALACLAVA', 'MILLIDA_CASH_DUFFEL', 'MILLIDA_WANTED_STARS', 'MILLIDA_BIKER_JACKET', 'MILLIDA_BIKER_PANTS'] },
   { id: 'street_miami', title: 'Майами', theme: 'street', items: ['MILLIDA_FLORIDA_SHIRT', 'MILLIDA_NEON_AVIATORS', 'MILLIDA_BANDANA_BRAID', 'MILLIDA_FLAMINGO_PET'] },
-  { id: 'street_gator', title: 'Аллигатор', theme: 'street', items: ['MILLIDA_GATOR_HOOD', 'MILLIDA_GATOR_TOP', 'MILLIDA_GATOR_PANTS', 'MILLIDA_GATOR_PET'] },
   { id: 'street_jail', title: 'За решёткой', theme: 'street', items: ['MILLIDA_PRISON_SHIRT', 'MILLIDA_PRISON_PANTS', 'MILLIDA_WANTED_STARS'] },
   { id: 'street_patrol', title: 'Патруль', theme: 'street', items: ['MILLIDA_POLICE_CAR_COSTUME', 'MILLIDA_POLICE_SIREN_HAT', 'MILLIDA_NEON_AVIATORS'] },
+]
+
+const NEWYEAR_SET_EVENT = { pct: 30, endsAt: '2027-01-10T21:00:00.000Z' }
+const NEWYEAR_STARTS_AT = '2026-11-30T21:00:00.000Z'
+const NEWYEAR_SET_DEFS: SetDef[] = [
+  { id: 'ny_frost', title: 'Дед Мороз', theme: 'cozy', items: ['MILLIDA_SANTA_CAP', 'SANTA_SUIT', 'MILLIDA_GIFT_SACK', 'WINTER_BOOTS'], event: NEWYEAR_SET_EVENT },
+  { id: 'ny_tree', title: 'Ёлка', theme: 'cozy', items: ['MILLIDA_CHRISTMAS_TREE_HAT', 'HOLIDAY_TREE_ONESIE', 'MILLIDA_SNOW_GLOBE'], event: NEWYEAR_SET_EVENT },
+  { id: 'ny_walk', title: 'Зимняя прогулка', theme: 'cozy', items: ['MILLIDA_KNIT_HAT', 'MILLIDA_WINTER_SCARF', 'WINTER_BOOTS', 'SNOW_PARTICLES'], event: NEWYEAR_SET_EVENT },
 ]
 
 const SET_DISCOUNT_PCT = 20
 /** Утешительные призы — зеркало sets.catalog службы (c8151757a): веса 40/25/10 осколками, 15/7/3 рубинами. */
 type Prize = { kind: 'shards' | 'rubies'; amount: number; weight: number }
-const prizes = (shards: [number, number, number], rubies: [number, number, number]): Prize[] => [
+const prizes = /*@__NO_SIDE_EFFECTS__*/ (shards: [number, number, number], rubies: [number, number, number]): Prize[] => [
   { kind: 'shards', amount: shards[0], weight: 40 },
   { kind: 'shards', amount: shards[1], weight: 25 },
   { kind: 'shards', amount: shards[2], weight: 10 },
@@ -73,124 +88,109 @@ const prizes = (shards: [number, number, number], rubies: [number, number, numbe
   { kind: 'rubies', amount: rubies[2], weight: 3 },
 ]
 const CONSOLATION_490 = prizes([15, 30, 60], [20, 40, 80])
-const CONSOLATION_590 = prizes([20, 40, 80], [25, 50, 100])
-const CONSOLATION_690 = prizes([20, 40, 80], [30, 60, 120])
 const CONSOLATION_1190 = prizes([40, 80, 160], [60, 120, 240])
 const CONSOLATION_2490 = prizes([100, 200, 400], [150, 300, 600])
-/** Шанс промаха службы, ‰ (miss), и её призы по ящику (90dde4154: у Тьмы, Питомцев и Мифического промаха нет). */
-const MISS: Record<string, { miss: number; prizes: Prize[] }> = {
-  flame: { miss: 560, prizes: CONSOLATION_690 },
-  dark: { miss: 0, prizes: CONSOLATION_1190 },
-  future: { miss: 560, prizes: CONSOLATION_690 },
-  cozy: { miss: 650, prizes: CONSOLATION_490 },
-  wings: { miss: 560, prizes: CONSOLATION_690 },
-  pets: { miss: 0, prizes: CONSOLATION_1190 },
-  emotes: { miss: 570, prizes: CONSOLATION_590 },
-  mythic: { miss: 0, prizes: CONSOLATION_2490 },
-  shards: { miss: 150, prizes: prizes([40, 80, 160], [30, 60, 120]) },
-}
+const CONSOLATION_SHARD_BOX = prizes([40, 80, 160], [30, 60, 120])
 /** missPct и consolation как у службы: 0 на гарантии, 100 когда вещей не осталось. */
-const missView = (id: string, guaranteed: boolean, none: boolean) => {
-  const m = MISS[id] ?? MISS.flame!
-  const missPct = none ? 100 : guaranteed ? 0 : m.miss / 10
-  const sum = m.prizes.reduce((n, p) => n + p.weight, 0)
+const missView = (def: CaseDef, guaranteed: boolean, none: boolean) => {
+  const missPct = none ? 100 : guaranteed ? 0 : def.miss / 10
+  const sum = def.prizes.reduce((n, p) => n + p.weight, 0)
   const kinds = ['rubies', 'shards'] as const
   const consolation = kinds.map((kind) => {
-    const rows = m.prizes.filter((p) => p.kind === kind)
+    const rows = def.prizes.filter((p) => p.kind === kind)
     const w = rows.reduce((n, p) => n + p.weight, 0)
     return { kind, min: Math.min(...rows.map((p) => p.amount)), max: Math.max(...rows.map((p) => p.amount)), chancePct: Math.round(((missPct * w) / sum) * 100) / 100 }
   })
-  const bonus = kinds.map((kind) => ({ kind, min: 10, max: kind === 'rubies' ? 50 : 40 }))
+  const bonus = kinds.map((kind) => ({ kind, ...bonusOf(def)[kind] }))
   return { missPct, consolation, bonus }
 }
-const SET_OF_DAY_PCT = 40
-const CASE_PITY = 15
-/** Ящик дня −15 %, с PLUS не складывается: берётся меньшая из двух цен (служба 90dde4154). */
+/** Бонус каждого открытия — по цене ящика. */
+const bonusOf = (def: CaseDef) =>
+  def.price >= 2000
+    ? { shards: { min: 10, max: 20 }, rubies: { min: 20, max: 40 } }
+    : def.price >= 1000
+      ? { shards: { min: 8, max: 20 }, rubies: { min: 16, max: 40 } }
+      : { shards: { min: 5, max: 20 }, rubies: { min: 10, max: 40 } }
+/** Набор дня: ещё −25 % поверх скидки набора. */
+const SET_OF_DAY_EXTRA_PCT = 25
+/** Ящик дня −15 %, с PLUS не складывается: берётся меньшая из двух цен. */
 const CASE_OF_DAY_PCT = 15
 /** Бесплатный первый ящик: обычный ящик за рубины не дороже этой цены. */
-const FREE_CASE_MAX_PRICE = 690
-/** Таблица обычного ящика: ~72% цены возвращается вещами (служба, 62834a66f). */
-const STANDARD_ODDS: Partial<Record<Rarity, number>> = { COMMON: 260, UNCOMMON: 285, RARE: 245, EPIC: 135, LEGENDARY: 60, MYTHIC: 15 }
-/** Тьма и Питомцы: редкая и выше в каждом ящике. */
-const GUARANTEED_RARE_ODDS: Partial<Record<Rarity, number>> = { RARE: 905, EPIC: 72, LEGENDARY: 19, MYTHIC: 4 }
-const MULTI_EPIC = { count: 10, payFor: 9, floor: 'EPIC' as Rarity }
+const FREE_CASE_MAX_PRICE = 1630
+const MULTI_EPIC = { count: 10, payFor: 10, floor: 'EPIC' as Rarity }
 interface CaseDef {
   id: string
   title: string
   price: number
+  currency?: 'shards'
   color: string
   odds: Partial<Record<Rarity, number>>
+  /** Промах (дешёвая вещь и утешение), ‰. */
+  miss: number
+  prizes: Prize[]
+  /** Гарантия раз в столько открытий; 0 — полосы гарантии нет. */
   pity: number
   pityFrom: Rarity
   /** Пол: что выпадает в каждом ящике как минимум. */
   floor: Rarity
-  /** ×10 за payFor цен, в десятке точно floor и выше. */
+  /** ×10: в десятке точно floor и выше. */
   multi?: { count: number; payFor: number; floor: Rarity }
-  /** Какие вещи идут в ящик: тема наборов, слоты или всё подряд. */
+  /** Какие вещи идут в ящик: места на теле; нет — весь магазин. */
   slots?: string[]
+  /** Только вещи с этой меткой каталога. */
+  tag?: string
+  /** Ящик события: до какого времени продаётся. */
+  endsAt?: string
 }
-/** Восемь ящиков и «Осколочный», зеркало CASE_DEFS службы (90dde4154: гарантии Редкая+/Эпическая+, ×10 за 9 цен). */
+const paid = { miss: 100, pity: 0, pityFrom: 'EPIC' as Rarity, floor: 'COMMON' as Rarity, prizes: CONSOLATION_1190, multi: MULTI_EPIC }
+/** Ящики витрины службы: восемь за рубины, «Осколочный» и новогодний. */
+const RUBY_CASES: CaseDef[] = [
+  { ...paid, id: 'starter', title: 'Входной ящик', price: 490, color: 'C7CCD6', odds: { COMMON: 797, UNCOMMON: 16, RARE: 6, EPIC: 178, LEGENDARY: 3 }, prizes: CONSOLATION_490, multi: undefined },
+  { ...paid, id: 'wings', title: 'Ящик крыльев', price: 1600, color: 'F2F5FF', odds: { UNCOMMON: 257, RARE: 355, EPIC: 309, LEGENDARY: 31, MYTHIC: 48 }, slots: ['WINGS'] },
+  { ...paid, id: 'pets', title: 'Ящик питомцев', price: 1600, color: 'FFC93D', odds: { RARE: 611, EPIC: 329, LEGENDARY: 19, MYTHIC: 41 }, slots: ['PET'] },
+  { ...paid, id: 'capes', title: 'Ящик плащей', price: 1300, color: 'E8344E', odds: { UNCOMMON: 611, EPIC: 287, LEGENDARY: 95, MYTHIC: 7 }, slots: ['CAPE'] },
+  { ...paid, id: 'hats', title: 'Ящик шапок', price: 930, color: '4ADE80', odds: { UNCOMMON: 598, RARE: 12, EPIC: 390 }, slots: ['HAT'] },
+  { ...paid, id: 'effects', title: 'Ящик эффектов', price: 1300, color: 'B14DFF', odds: { UNCOMMON: 204, RARE: 407, EPIC: 344, LEGENDARY: 35, MYTHIC: 10 }, slots: ['EFFECT'] },
+  { ...paid, id: 'emotes', title: 'Ящик эмоций', price: 1000, color: 'FF5FA8', odds: { UNCOMMON: 532, RARE: 79, EPIC: 384, MYTHIC: 5 }, slots: ['EMOTE'], multi: { count: 10, payFor: 10, floor: 'RARE' } },
+  { ...paid, id: 'mythic', title: 'Мифический', price: 2800, color: 'FF2D55', odds: { UNCOMMON: 125, RARE: 380, EPIC: 220, LEGENDARY: 159, MYTHIC: 111, RELIC: 5 }, pityFrom: 'LEGENDARY', prizes: CONSOLATION_2490, multi: { count: 10, payFor: 10, floor: 'LEGENDARY' } },
+]
 const CASE_DEFS: CaseDef[] = [
-  { id: 'flame', title: 'Пламя', price: 690, color: 'FF6A1A', odds: STANDARD_ODDS, pity: CASE_PITY, pityFrom: 'EPIC', floor: 'COMMON', multi: MULTI_EPIC },
-  { id: 'dark', title: 'Тьма', price: 1190, color: '8B3DFF', odds: GUARANTEED_RARE_ODDS, pity: 12, pityFrom: 'EPIC', floor: 'RARE', multi: MULTI_EPIC },
-  { id: 'future', title: 'Будущее', price: 690, color: '1FB6FF', odds: STANDARD_ODDS, pity: CASE_PITY, pityFrom: 'EPIC', floor: 'COMMON', multi: MULTI_EPIC },
-  { id: 'cozy', title: 'Уют', price: 490, color: '7BD94A', odds: { COMMON: 399, UNCOMMON: 327, RARE: 159, EPIC: 64, LEGENDARY: 36, MYTHIC: 15 }, pity: 30, pityFrom: 'EPIC', floor: 'COMMON' },
-  { id: 'wings', title: 'Крылья', price: 690, color: 'F2F5FF', odds: STANDARD_ODDS, pity: CASE_PITY, pityFrom: 'EPIC', floor: 'COMMON', multi: MULTI_EPIC, slots: ['WINGS', 'BACK'] },
-  { id: 'pets', title: 'Питомцы', price: 1190, color: 'FFC93D', odds: GUARANTEED_RARE_ODDS, pity: 12, pityFrom: 'EPIC', floor: 'RARE', multi: MULTI_EPIC, slots: ['PET'] },
-  { id: 'emotes', title: 'Эмоции', price: 590, color: 'FF5FA8', odds: { COMMON: 275, UNCOMMON: 295, RARE: 290, EPIC: 115, MYTHIC: 25 }, pity: 25, pityFrom: 'EPIC', floor: 'COMMON', multi: { count: 10, payFor: 9, floor: 'RARE' }, slots: ['EMOTE'] },
-  { id: 'mythic', title: 'Мифический', price: 2490, color: 'FF2D55', odds: { EPIC: 840, LEGENDARY: 135, MYTHIC: 25 }, pity: 8, pityFrom: 'LEGENDARY', floor: 'EPIC', multi: { count: 10, payFor: 9, floor: 'LEGENDARY' }, slots: ['*'] },
-  // За осколки (контракт коллеги: currency 'shards'): всё подряд, цена в осколках.
-  { id: 'shards', title: 'Осколочный', price: 500, color: '3DE0C8', odds: STANDARD_ODDS, pity: CASE_PITY, pityFrom: 'EPIC', floor: 'COMMON', slots: ['*'] },
+  ...RUBY_CASES,
+  { id: 'shards', title: 'Осколочный', price: 1350, currency: 'shards', color: '3DE0C8', odds: { COMMON: 275, UNCOMMON: 285, RARE: 245, EPIC: 135, LEGENDARY: 60 }, miss: 150, prizes: CONSOLATION_SHARD_BOX, pity: 15, pityFrom: 'EPIC', floor: 'COMMON' },
+  { ...paid, id: 'newyear', title: 'Новогодний', price: 2400, color: '4FB8FF', odds: { UNCOMMON: 76, RARE: 425, EPIC: 142, LEGENDARY: 357 }, prizes: CONSOLATION_2490, tag: 'winter', endsAt: NEWYEAR_SET_EVENT.endsAt },
 ]
 /** Подпись гарантии как у службы (guaranteeOf). */
 const guaranteeOf = (def: CaseDef) => ({
   minRarity: def.floor,
   label: def.floor === 'RARE' ? 'Редкая+ в каждом ящике' : def.floor === 'EPIC' ? 'Эпическая+ в каждом ящике' : def.id === 'emotes' ? 'Эмоция в каждом ящике' : 'Вещь в каждом ящике',
 })
-const freeEligible = (def: CaseDef) => def.id !== 'shards' && def.price <= FREE_CASE_MAX_PRICE
+/** Сколько рубинов стоит осколок у службы. */
+const SHARD_RUBY_RATE = 0.75
+const freeEligible = (def: CaseDef) => !def.currency && def.price <= FREE_CASE_MAX_PRICE
 /** Только dev: ?casepity=7 — счётчик гарантии уже на 7; ?caserar=LEGENDARY — главная вещь этой редкости (кадры апгрейда). */
 function demoParam(k: string): string | null {
   return typeof location !== 'undefined' ? new URLSearchParams(location.search).get(k) : null
 }
 /** Только dev: ?nybundle — «Новогодний набор» (служба ещё выключена флагом). Коды — NY_BUNDLE_ITEMS службы. */
-const DEMO_WINTER = 'BUILD_A_SNOWMAN CANDY_CANE DEER_ANTLERS DEER_EARS HOLIDAY_TREE_ONESIE ICEBLOCK_HEAD ICE_CROWN ICE_SHOES ICE_STAFF ICE_WINGS MILLIDA_CHRISTMAS_TREE_HAT MILLIDA_ELF_HAT MILLIDA_GIFT_SACK MILLIDA_GLACIAL_CROWN MILLIDA_GOLDEN_SANTA_HAT MILLIDA_NEW_YEAR_TOP_HAT MILLIDA_PENGUIN_BEANIE MILLIDA_REINDEER_ANTLERS MILLIDA_SANTA_CAP MILLIDA_SNOWMAN_HEAD MILLIDA_SNOWMAN_SUIT MILLIDA_SNOW_GLOBE MILLIDA_WINTER_SCARF MILLIDA_YETI_HUNTER_HOOD MILLIDA_YETI_HUNTER_SPEARS NIHIL_PENGUIN PENGUIN REINDEER REINDEER_BACKPACK SANTA_HAT SANTA_SUIT SCARF SNOWMAN SNOWMAN_ONESIE SNOW_PARTICLES WINTER_BOOTS BABY_POLAR_BEAR EARMUFFS HOT_COCOA MILLIDA_FUR_PELT MILLIDA_KNIT_HAT MILLIDA_SKIS MILLIDA_SKI_HAT MILLIDA_USHANKA SK1ER_SKIS UGLY_SWEATER USHANKA_HAT Y2K_JACKET MILLIDA_KNIT_BEANIE'.split(' ')
+const DEMO_WINTER = /*@__PURE__*/ 'BUILD_A_SNOWMAN CANDY_CANE DEER_ANTLERS DEER_EARS HOLIDAY_TREE_ONESIE ICEBLOCK_HEAD ICE_CROWN ICE_SHOES ICE_STAFF ICE_WINGS MILLIDA_CHRISTMAS_TREE_HAT MILLIDA_ELF_HAT MILLIDA_GIFT_SACK MILLIDA_GLACIAL_CROWN MILLIDA_GOLDEN_SANTA_HAT MILLIDA_NEW_YEAR_TOP_HAT MILLIDA_PENGUIN_BEANIE MILLIDA_REINDEER_ANTLERS MILLIDA_SANTA_CAP MILLIDA_SNOWMAN_HEAD MILLIDA_SNOWMAN_SUIT MILLIDA_SNOW_GLOBE MILLIDA_WINTER_SCARF MILLIDA_YETI_HUNTER_HOOD MILLIDA_YETI_HUNTER_SPEARS NIHIL_PENGUIN PENGUIN REINDEER REINDEER_BACKPACK SANTA_HAT SANTA_SUIT SCARF SNOWMAN SNOWMAN_ONESIE SNOW_PARTICLES WINTER_BOOTS BABY_POLAR_BEAR EARMUFFS HOT_COCOA MILLIDA_FUR_PELT MILLIDA_KNIT_HAT MILLIDA_SKIS MILLIDA_SKI_HAT MILLIDA_USHANKA SK1ER_SKIS UGLY_SWEATER USHANKA_HAT Y2K_JACKET MILLIDA_KNIT_BEANIE'.split(' ')
 const DEMO_BUNDLE_PRICE = 26_100
 /** «Зимний образ» — NY_BUNDLE_LOOK службы: 7 вещей разных мест, 3 100. */
 const DEMO_LOOK = ['MILLIDA_GOLDEN_SANTA_HAT', 'MILLIDA_WINTER_SCARF', 'UGLY_SWEATER', 'WINTER_BOOTS', 'MILLIDA_GIFT_SACK', 'REINDEER', 'HOT_COCOA']
 const DEMO_LOOK_PRICE = 3_100
-const DROP_RARITIES: Rarity[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC']
+const DROP_RARITIES: Rarity[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
 const isTop = (r: Rarity, from: Rarity = 'EPIC') => rarityRank(r) >= rarityRank(from)
 const round10 = (n: number) => Math.max(10, Math.round(n / 10) * 10)
 const baseOf = (code: string) => code.split('~')[0]!
 const fail = (text: string) => Promise.reject(new Error(text))
 
-interface Priced {
-  item: ItemRef
-  price: number
-  /** Имя расцветки ('' — у вещи одна). */
-  variantName: string
+/** Порядок «дня» службы: первые четыре байта SHA-256 от строки. */
+async function hashNum(text: string): Promise<number> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return new DataView(buf).getUint32(0)
 }
-
-/** Вещь каталога → её вещи-расцветки (v3.1): у каждой свой код, имя, ранг и цена. */
-function expand(x: DemoCatalogItem): Priced[] {
-  const base: ItemRef = { code: x.id, name: x.name, slot: x.slot, rarity: rarityOfPrice(x.priceRubies || 0), preview: x.preview || null }
-  const list = (x.variants || []).filter((v) => v && v.name)
-  if (list.length < 2) return [{ item: base, price: RANK_PRICE[base.rarity] || v3Price(x.priceRubies || 0), variantName: '' }]
-  const titles = variantTitles(x.name, list.map((v) => v.name))
-  return list.map((v, i) => {
-    const rarity = variantRank(base.rarity, v.name.toLowerCase(), i)
-    const item: ItemRef = {
-      ...base,
-      code: variantCode(x.id, v.name),
-      name: titles[i] || x.name,
-      rarity,
-      variant: v.name,
-      color: (v.color || '').replace('#', ''),
-      // Своё превью расцветки точнее любой перекраски (как ruby-items.service службы).
-      ...(v.preview ? { preview: v.preview } : i > 0 && list[0]!.color ? { tintFrom: list[0]!.color.replace('#', '') } : {}),
-    }
-    return { item, price: RANK_PRICE[rarity] || RANK_PRICE[base.rarity], variantName: v.name }
-  })
+async function shuffled<T extends string>(salt: string, ids: T[]): Promise<T[]> {
+  const rows = await Promise.all(ids.map(async (id) => ({ id, n: await hashNum(salt + id) })))
+  return rows.sort((a, b) => a.n - b.n).map((r) => r.id)
 }
 
 export function demoSets(deps: {
@@ -198,20 +198,29 @@ export function demoSets(deps: {
   wallet: { balance: number }
   /** Базовые коды вещей, которые уже «куплены» демо-игроком (все расцветки). */
   ownedBases: () => Promise<string[]>
+  /** Осколки демо-игрока: тот же счёт, что у пропуска. */
+  shards?: { have: () => Promise<number>; add: (n: number) => Promise<void> }
 }) {
-  /** Купленное в демо: коды вещей-расцветок. */
-  const bought = new Set<string>()
+  /** Купленное в демо: коды вещей-расцветок. `&own=SANTA_HAT~green` — уже подаренное, через запятую. */
+  const given = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('own')
+  const bought = new Set<string>(given?.split(',').filter(Boolean))
   const pity = new Map<string, number>()
   /** Бесплатный первый ящик уже взят. */
   let freeTaken = false
-  const sinceOf = (id: string) => pity.get(id) ?? Math.min(Number(demoParam('casepity')) || 0, (CASE_DEFS.find((d) => d.id === id)?.pity ?? 1) - 1)
+  const sinceOf = (id: string) => pity.get(id) ?? Math.min(Number(demoParam('casepity')) || 0, Math.max(1, CASE_DEFS.find((d) => d.id === id)?.pity ?? 1) - 1)
 
   interface ResolvedSet {
     def: SetDef
     colorways: { name: string; color: string | null; items: Priced[] }[]
   }
   interface Built {
+    /** Что продаётся, по коду вещи. */
     byBase: Map<string, Priced[]>
+    /** Что выпадает из платных ящиков: продажное, реликвии и вещи только из ящика. */
+    drops: Priced[]
+    tags: Map<string, string[]>
+    setOrder: string[]
+    caseOrder: string[]
     resolved: ResolvedSet[]
     bases: Set<string>
   }
@@ -222,12 +231,18 @@ export function demoSets(deps: {
       built = (async () => {
         const [cat, owned] = await Promise.all([deps.catalog(), deps.ownedBases()])
         const byBase = new Map<string, Priced[]>()
+        const drops: Priced[] = []
         for (const x of cat) {
-          if (x.access !== 'PURCHASE' || !(x.priceRubies || 0)) continue
-          byBase.set(x.id, expand(x))
+          if (!inDemoShop(x)) continue
+          const goods = goodsOf(x)
+          const sold = goods.filter((g) => g.price > 0 && g.item.rarity !== 'RELIC')
+          if (sold.length) byBase.set(x.id, sold)
+          drops.push(...goods.filter((g) => g.price > 0 || g.caseOnly || g.item.rarity === 'RELIC'))
         }
+        const now = Date.now()
+        const event = now >= Date.parse(NEWYEAR_STARTS_AT) && now < Date.parse(NEWYEAR_SET_EVENT.endsAt)
         const resolved: ResolvedSet[] = []
-        for (const def of SET_DEFS) {
+        for (const def of [...(event ? NEWYEAR_SET_DEFS : []), ...SET_DEFS]) {
           const parts = def.items.map((c) => byBase.get(c)).filter((l): l is Priced[] => !!l?.length)
           if (parts.length < 3) continue
           const multi = parts.filter((l) => l.length > 1)
@@ -246,13 +261,21 @@ export function demoSets(deps: {
         }
         // Чтобы в гардеробе и в магазине было что показать: у двух наборов часть вещей уже есть, один собран.
         const seed = (n: number, count: number) => {
-          const r = resolved[n]
+          const r = resolved.filter((x) => !x.def.event)[n]
           if (r) r.colorways[0]!.items.slice(0, count).forEach((p) => bought.add(p.item.code))
         }
         seed(1, 2)
         seed(3, 2)
         seed(9, 99)
-        return { byBase, resolved, bases: new Set(owned) }
+        return {
+          byBase,
+          drops,
+          tags: new Map(cat.map((x) => [x.id, x.tags ?? []])),
+          resolved,
+          bases: new Set(owned),
+          setOrder: await shuffled('set-order:', resolved.filter((r) => !r.def.event).map((r) => r.def.id)),
+          caseOrder: await shuffled('case-order:', RUBY_CASES.map((c) => c.id)),
+        }
       })()
     built.catch(() => (built = null))
     return built
@@ -265,29 +288,31 @@ export function demoSets(deps: {
 
   const sets = async () => {
     const b = await build()
-    const dayIndex = b.resolved.length ? dayKey() % b.resolved.length : -1
-    const out: SetView[] = b.resolved.map((r, i) => {
-      const ofDay = i === dayIndex
-      const pct = ofDay ? SET_OF_DAY_PCT : SET_DISCOUNT_PCT
+    const today = b.setOrder[dayKey() % Math.max(1, b.setOrder.length)]
+    const tier = demoTier()
+    const sub = tierPct(tier)
+    const out: SetView[] = b.resolved.map((r) => {
+      const ofDay = r.def.id === today
+      const own = r.def.discountPct ?? SET_DISCOUNT_PCT
+      // Набор события: лучшая из двух скидок, PLUS поверх не ложится.
+      const pct = r.def.event ? Math.max(r.def.event.pct, sub) : ofDay ? 100 - Math.round(((100 - own) * (100 - SET_OF_DAY_EXTRA_PCT)) / 100) : own
       const colorways: SetColorwayView[] = r.colorways.map((c) => {
         const items = c.items.map((p) => ({ item: p.item, price: p.price, owned: isOwned(b, p.item.code) }))
         const full = items.reduce((n, p) => n + p.price, 0)
         const miss = items.filter((p) => !p.owned).reduce((n, p) => n + p.price, 0)
-        const tier = demoTier()
-        const own = miss ? round10((miss * (100 - pct)) / 100) : 0
-        const sub = tierPct(tier)
+        const price = miss ? round10((miss * (100 - pct)) / 100) : 0
         return {
           name: c.name,
           color: c.color,
           items,
           fullPrice: round10(full),
-          price: sub && own ? round10((own * (100 - sub)) / 100) : own,
+          price: sub && price && !r.def.event ? round10((price * (100 - sub)) / 100) : price,
           discountPct: pct,
           have: items.filter((p) => p.owned).length,
-          ...(!tier && own ? { plusPrice: plusOf(own) } : {}),
+          ...(!tier && price && !r.def.event ? { plusPrice: plusOf(price) } : {}),
         }
       })
-      return { id: r.def.id, title: r.def.title, theme: r.def.theme, ofDay, colorways }
+      return { id: r.def.id, title: r.def.title, theme: r.def.theme, ofDay, ...(r.def.event ? { endsAt: r.def.event.endsAt } : {}), colorways }
     })
     const bundle = (id: string, title: string, codes: string[], offer: number): SetView | null => {
       const parts = codes.map((c) => b.byBase.get(c)?.[0]).filter((p): p is Priced => !!p)
@@ -329,14 +354,43 @@ export function demoSets(deps: {
     return { balance: deps.wallet.balance, price: way.price, granted }
   }
 
-  const poolOf = (b: Built, def: CaseDef): Priced[] => {
-    if (def.slots) {
-      const all = [...b.byBase.values()].flat().filter((p) => !!def.odds[p.item.rarity])
-      return def.slots.includes('*') ? all : all.filter((p) => def.slots!.includes(p.item.slot))
-    }
-    const codes = new Set(SET_DEFS.filter((d) => d.theme === def.id).flatMap((d) => d.items))
-    return [...codes].flatMap((c) => b.byBase.get(c) || []).filter((p) => !!def.odds[p.item.rarity])
+  /** Одна вещь из каталога: та же цена, что на карточке. Базовый код — первая расцветка. */
+  const goodOf = (b: Built, code: string) => {
+    const ways = b.byBase.get(baseOf(code)) ?? []
+    return ways.find((p) => p.item.code === code) ?? (code === baseOf(code) ? ways[0] : undefined)
   }
+  const quote = async (codes: string[]) => {
+    const b = await build()
+    const prices: Record<string, number | null> = {}
+    const why: Record<string, 'owned' | 'off'> = {}
+    for (const code of codes) {
+      const hit = goodOf(b, code)
+      prices[code] = hit && !isOwned(b, code) ? chargedNow(hit.price) : null
+      if (prices[code] == null) why[code] = hit ? 'owned' : 'off'
+    }
+    return { prices, why }
+  }
+  const buyItem = async (code: string, expect = 0) => {
+    const b = await build()
+    const hit = goodOf(b, code)
+    if (!hit || isOwned(b, code)) return fail('Эта вещь уже твоя или снята с продажи')
+    const price = chargedNow(hit.price)
+    if (expect && expect !== price) return fail('http 400: Цена вещи изменилась: обновите магазин')
+    if (deps.wallet.balance < price) return fail('http 402')
+    deps.wallet.balance -= price
+    bought.add(code)
+    return { balance: deps.wallet.balance, granted: [{ ...hit.item, code }] }
+  }
+
+  const poolOf = (b: Built, def: CaseDef): Priced[] =>
+    b.drops.filter(
+      (p) =>
+        !!def.odds[p.item.rarity] &&
+        // Вещь только из ящика не падает из входного и осколочного.
+        !(p.caseOnly && (def.currency || def.id === 'starter')) &&
+        (!def.slots || def.slots.includes(p.item.slot)) &&
+        (!def.tag || !!b.tags.get(baseOf(p.item.code))?.includes(def.tag)),
+    )
 
   const oddsOf = (b: Built, def: CaseDef, pool: Priced[], guaranteed: boolean) => {
     const rows = DROP_RARITIES.filter((r) => def.odds[r]).map((rarity) => {
@@ -354,12 +408,14 @@ export function demoSets(deps: {
     }))
   }
 
-  /** Ящик дня: по кругу из восьми, каждый раз в восемь дней. */
-  const ofDayId = () => CASE_DEFS[dayKey() % 8]!.id
+  const guaranteedNow = (def: CaseDef) => def.pity > 0 && def.pity - sinceOf(def.id) <= 1
+
+  /** Ящик дня: по кругу из ящиков за рубины, порядок службы. */
+  const ofDayId = (b: Built) => b.caseOrder[dayKey() % b.caseOrder.length]
   /** Как casePrice службы: меньшая из скидки дня и подписки, не вместе. «Осколочный» без скидок. */
-  const priceOf = (def: CaseDef, tier = demoTier()) => {
-    if (def.id === 'shards') return def.price
-    const day = def.id === ofDayId() ? round10((def.price * (100 - CASE_OF_DAY_PCT)) / 100) : def.price
+  const priceOf = (b: Built, def: CaseDef, tier = demoTier()) => {
+    if (def.currency) return def.price
+    const day = def.id === ofDayId(b) ? round10((def.price * (100 - CASE_OF_DAY_PCT)) / 100) : def.price
     const pct = tierPct(tier)
     const plus = pct ? round10((def.price * (100 - pct)) / 100) : def.price
     return Math.min(day, plus)
@@ -370,17 +426,17 @@ export function demoSets(deps: {
     const tier = demoTier()
     const out: CaseView[] = CASE_DEFS.map((t) => {
       const pool = poolOf(b, t)
-      const pityLeft = Math.max(1, t.pity - sinceOf(t.id))
-      const price = priceOf(t, tier)
-      return {
+      const pityLeft = t.pity ? Math.max(1, t.pity - sinceOf(t.id)) : 0
+      const price = priceOf(b, t, tier)
+      return saleOnCase({
         id: t.id,
         title: t.title,
         price,
         basePrice: t.price,
-        ...(tier ? {} : { plusPrice: priceOf(t, 'PLUS') }),
-        ofDay: t.id === ofDayId(),
+        ...(tier || t.currency ? {} : { plusPrice: priceOf(b, t, 'PLUS') }),
+        ofDay: t.id === ofDayId(b),
         color: t.color,
-        odds: oddsOf(b, t, pool, pityLeft <= 1),
+        odds: oddsOf(b, t, pool, pityLeft === 1),
         pityLeft,
         pity: t.pity,
         pityFrom: t.pityFrom,
@@ -389,22 +445,30 @@ export function demoSets(deps: {
         // Как у службы: по одной вещи на базовый код, самые дорогие, и по
         // возможности из разных мест на теле.
         cover: (() => {
+          const seenBase = new Set<string>()
           const uniq = [...pool]
             .sort((x, y) => y.price - x.price)
-            .filter((p, i, list) => list.findIndex((o) => baseOf(o.item.code) === baseOf(p.item.code)) === i)
+            .filter((p) => {
+              const b = baseOf(p.item.code)
+              if (seenBase.has(b)) return false
+              seenBase.add(b)
+              return true
+            })
           const out: Priced[] = []
           for (const p of uniq) if (out.length < 3 && !out.some((o) => o.item.slot === p.item.slot)) out.push(p)
           for (const p of uniq) if (out.length < 3 && !out.includes(p)) out.push(p)
           return out.map((p) => p.item)
         })(),
-        sets: SET_DEFS.filter((d) => d.theme === t.id).map((d) => d.title),
-        ...missView(t.id, pityLeft <= 1, !pool.some((p) => !isOwned(b, p.item.code))),
+        ...(t.slots ? { type: 'slot' as const } : t.tag ? { type: 'collection' as const } : {}),
+        ...(t.endsAt ? { endsAt: t.endsAt } : {}),
+        sets: [],
+        ...missView(t, pityLeft === 1, !pool.some((p) => !isOwned(b, p.item.code))),
         cheapItem: true,
-        currency: t.id === 'shards' ? ('shards' as const) : ('rubies' as const),
+        currency: t.currency ?? ('rubies' as const),
         guarantee: guaranteeOf(t),
         multi: t.multi ? { count: t.multi.count, price: t.price * t.multi.payFor, basePrice: t.price * t.multi.count, floor: t.multi.floor } : null,
         freeAvailable: !freeTaken && freeEligible(t),
-      }
+      })
     })
     // Лента последних редких выпадений: ники выдуманные, вещи — из пулов.
     const nicks = ['Kryptonite', 'Sanya_Mine', 'Tigrenok', 'xX_Nexus_Xx', 'Alina_Craft', 'Vovan4ik', 'Zefir']
@@ -426,7 +490,7 @@ export function demoSets(deps: {
     const odds = oddsOf(b, def, pool, false)
     return {
       id,
-      ...missView(id, def.pity - sinceOf(def.id) <= 1, !pool.some((p) => !isOwned(b, p.item.code))),
+      ...missView(def, guaranteedNow(def), !pool.some((p) => !isOwned(b, p.item.code))),
       items: [...pool]
         .sort((x, y) => rarityRank(y.item.rarity) - rarityRank(x.item.rarity) || y.price - x.price)
         .map((p) => {
@@ -461,7 +525,7 @@ export function demoSets(deps: {
    * (бесплатный ящик: Редкая, последняя карта ×10: гарантия десятки).
    */
   const rollOne = (b: Built, def: CaseDef, pool: Priced[], atLeast?: Rarity): { open: CaseOpenView; item?: ItemRef } | null => {
-    const guaranteed = def.pity - sinceOf(def.id) <= 1
+    const guaranteed = guaranteedNow(def)
     let odds = oddsOf(b, def, pool, guaranteed).filter((o) => o.weight > 0)
     if (atLeast) {
       const up = odds.filter((o) => rarityRank(o.rarity) >= rarityRank(atLeast))
@@ -470,12 +534,11 @@ export function demoSets(deps: {
     const forced = demoParam('caserar') as Rarity | null
     if (forced && odds.some((o) => o.rarity === forced)) odds = odds.filter((o) => o.rarity === forced)
     if (!odds.length) return null
-    const m = MISS[def.id] ?? MISS.flame!
     const forceMiss = demoParam('miss') === '1'
-    if (!guaranteed && !atLeast && !forced && (forceMiss || Math.random() * 1000 < m.miss)) {
-      const total = m.prizes.reduce((n, p) => n + p.weight, 0)
+    if (!guaranteed && !atLeast && !forced && (forceMiss || Math.random() * 1000 < def.miss)) {
+      const total = def.prizes.reduce((n, p) => n + p.weight, 0)
       let roll = Math.random() * total
-      const prize = m.prizes.find((p) => (roll -= p.weight) < 0) ?? m.prizes[0]!
+      const prize = def.prizes.find((p) => (roll -= p.weight) < 0) ?? def.prizes[0]!
       const free = pool.filter((p) => !isOwned(b, p.item.code))
       const cheapPool = free.filter((p) => p.item.rarity === 'COMMON' || p.item.rarity === 'UNCOMMON')
       const from = cheapPool.length ? cheapPool : free
@@ -505,11 +568,14 @@ export function demoSets(deps: {
     if (count === 10 && !def.multi) return fail('У этого ящика нет ×10')
     const pool = poolOf(b, def)
     if (!pool.some((p) => !isOwned(b, p.item.code))) return fail('У тебя уже всё из этого кейса')
-    const price = free ? 0 : count === 10 ? def.price * def.multi!.payFor : priceOf(def)
-    const byShards = def.id === 'shards'
+    const price = free ? 0 : count === 10 ? def.price * def.multi!.payFor : priceOf(b, def)
+    const byShards = def.currency === 'shards'
     if (!byShards) {
       if (deps.wallet.balance < price) return fail('http 402')
       deps.wallet.balance -= price
+    } else if (deps.shards) {
+      if ((await deps.shards.have()) < price) return fail('http 402')
+      await deps.shards.add(-price)
     }
     if (free) freeTaken = true
     const floorRank = def.multi ? rarityRank(def.multi.floor) : 0
@@ -525,7 +591,15 @@ export function demoSets(deps: {
       opens.push(got.open)
     }
     if (!opens.length) return fail('У тебя уже всё из этого кейса')
-    for (const o of opens) for (const r of o.rewards) if (r.kind === 'rubies') deps.wallet.balance += r.amount ?? 0
+    let won = 0
+    for (const o of opens)
+      for (const r of o.rewards) {
+        // Ящик за осколки рубинами не платит: служба отдаёт тот же приз осколками.
+        if (byShards && r.kind === 'rubies') Object.assign(r, { kind: 'shards', amount: Math.ceil((r.amount ?? 0) / SHARD_RUBY_RATE) })
+        if (r.kind === 'rubies') deps.wallet.balance += r.amount ?? 0
+        if (r.kind === 'shards') won += r.amount ?? 0
+      }
+    if (won) await deps.shards?.add(won)
     const best = opens
       .map((o) => o.rarity)
       .filter((r): r is Rarity => !!r)
@@ -545,7 +619,7 @@ export function demoSets(deps: {
       amount: lead.kind === 'cheap' ? lead.rewards[1]?.amount : first?.amount,
       ...(first?.item ? { rarityName: RARITY_NAME_SHORT[first.item.rarity] } : {}),
       top: opens.some((o) => o.top),
-      pityLeft: Math.max(1, def.pity - sinceOf(def.id)),
+      pityLeft: def.pity ? Math.max(1, def.pity - sinceOf(def.id)) : 0,
     }
   }
 
@@ -558,7 +632,70 @@ export function demoSets(deps: {
     }
     return out
   }
+  /** Когда получено, секунды: купленное позже — новее. */
+  const since = (): Record<string, number> => Object.fromEntries([...bought].map((code, i) => [code, Math.floor(Date.now() / 1000) - (bought.size - i)]))
   const boughtBases = () => [...new Set([...bought].map(baseOf))]
 
-  return { sets, buy, cases, contents, open, boughtBases, boughtVariants, ready: () => build().then(() => undefined) }
+  return { sets, buy, quote, buyItem, cases, contents, open, boughtBases, boughtVariants, since, ready: () => build().then(() => undefined) }
+}
+
+/** Названия наборов и ящиков в показе не на русском: настоящие переводит служба, демо отвечает само. */
+const EN_TITLES: Record<string, string> = {
+  street_gator: 'Alligator',
+  fire_lord: 'Fire Lord',
+  mixed_fire: 'Mixed Flame',
+  soul_flame: 'Soul Flame',
+  white_flame: 'Spirit Flame',
+  neon_rgb: 'RGB Neon',
+  magma: 'Magma',
+  heart: 'Loving Heart',
+  lightning: 'Lightning Lord',
+  agera: 'Agera',
+  demon_lord: 'Demon Overlord',
+  fallen_angel: 'Fallen Angel',
+  undead_lord: 'Undead Lord',
+  warden: 'Warden Wanderer',
+  ender: 'Ender Being',
+  gothic_knight: 'Gothic Knight',
+  hollow_guard: 'Hollow Guard',
+  liminal: 'Liminal Scout',
+  thunder_knight: 'Thunder Knight',
+  sun_spirit: 'Sun Spirit',
+  mech: 'Battle Mech',
+  hacker: 'Hacker',
+  sci_fi: 'Astronaut',
+  ice: 'Ice Magic',
+  cat: 'Kitty',
+  dog: 'Doggy',
+  dragon: 'Little Dragon',
+  dancing_dragon: 'Dancing Dragon',
+  summer: 'Summer',
+  flower: 'Flower Fairy',
+  rain: 'Rainy Day',
+  basketball: 'Basketball Player',
+  anime: 'Anime Samurai',
+  street_heist: 'Heist',
+  street_miami: 'Miami',
+  street_jail: 'Behind Bars',
+  street_patrol: 'Patrol',
+  ny_frost: 'Santa',
+  ny_tree: 'Christmas Tree',
+  ny_walk: 'Winter Walk',
+  starter: 'Starter chest',
+  wings: 'Wings chest',
+  pets: 'Pets chest',
+  capes: 'Capes chest',
+  hats: 'Hats chest',
+  effects: 'Effects chest',
+  emotes: 'Emotes chest',
+  mythic: 'Mythic',
+  shards: 'Shard chest',
+  newyear: 'New Year',
+}
+export function demoTitles<T>(answer: T): T {
+  if (getLocale() === 'ru' || !answer || typeof answer !== 'object') return answer
+  if (Array.isArray(answer)) return answer.map(demoTitles) as T
+  const o = Object.fromEntries(Object.entries(answer).map(([k, v]) => [k, demoTitles(v)])) as Record<string, unknown>
+  if (typeof o.title === 'string' && typeof o.id === 'string' && EN_TITLES[o.id]) o.title = EN_TITLES[o.id]
+  return o as T
 }

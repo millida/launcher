@@ -33,7 +33,7 @@ export function stripMarkdown(input: string | null | undefined): string {
 
 /* Эмодзи, пиктограммы, стрелки-декор, вариационные селекторы и флаги. */
 const EMOJI_RE =
-  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{1F1E6}-\u{1F1FF}\u{2190}-\u{21FF}\u{2900}-\u{297F}\u{20E3}]/gu;
+  /[\u{1F000}-\u{1FAFF}\u{231A}\u{231B}\u{23E9}-\u{23FA}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{1F1E6}-\u{1F1FF}\u{2190}-\u{21FF}\u{2900}-\u{297F}\u{20E3}]/gu;
 
 /** Убрать эмодзи и схлопнуть образовавшиеся пробелы. */
 export function stripEmoji(input: string | null | undefined): string {

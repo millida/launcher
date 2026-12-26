@@ -1,0 +1,111 @@
+.cup-prize-gallery {
+  display: grid;
+  gap: 20px;
+  padding: 2px 2px 16px;
+}
+.cup-prize-hall, .cup-prize-extras, .cup-prize-weeks {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.cup-prize-hall { grid-template-columns: minmax(0, 2.45fr) minmax(0, 1fr); gap: 14px; }
+.cup-prize-extras { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.cup-prize-section { min-width: 0; }
+.cup-prize-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+}
+.cup-prize-heading h2 { margin: 0; color: var(--cup-gold, #efc17d); font-size: 15px; }
+.cup-prize-heading span, .cup-prize-note, .cup-prize-label p {
+  color: var(--cup-muted, #bdb1d1);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.cup-prize-note { margin: 6px 0 0; }
+.cup-prize-gallery .cup-prize-card {
+  --cup-prize-cut: var(--px-10, polygon(10px 0, calc(100% - 10px) 0, calc(100% - 10px) 10px, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 10px calc(100% - 10px), 0 calc(100% - 10px), 0 10px, 10px 10px));
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--cup-prize-tone) 46%, var(--cup-ink, #151125));
+  clip-path: var(--cup-prize-cut);
+}
+.cup-prize-gallery .cup-prize-card::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  pointer-events: none;
+  clip-path: var(--cup-prize-cut);
+  background: var(--cup-panel, #241c37);
+}
+.cup-prize-gallery .cup-prize-card[data-active='true']::before {
+  background: color-mix(in srgb, var(--cup-glow, #ae8be3) 18%, var(--cup-panel, #241c37));
+}
+.cup-prize-stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: 104px;
+  padding: 17px 4px 6px;
+  overflow: hidden;
+  background: var(--cup-ink, #151125);
+  clip-path: var(--cup-prize-cut);
+}
+.cup-prize-stage::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 6px 10px;
+  background:
+    linear-gradient(var(--cup-prize-tone), var(--cup-prize-tone)) 12% 66% / 3px 3px,
+    linear-gradient(var(--cup-prize-tone), var(--cup-prize-tone)) 84% 67% / 2px 4px,
+    linear-gradient(var(--cup-prize-tone), var(--cup-prize-tone)) 72% 23% / 3px 2px,
+    radial-gradient(ellipse at center, var(--cup-prize-tone), transparent 70%) center / 100% 100%;
+  background-repeat: no-repeat;
+  opacity: .31;
+  pointer-events: none;
+}
+.cup-prize-index {
+  position: absolute;
+  inset: 7px auto auto 10px;
+  color: var(--cup-gold, #efc17d);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.cup-prize-crest { position: absolute; inset: 7px 8px auto auto; }
+.cup-prize-sprite { display: block; flex-shrink: 0; }
+.cup-prize-label { min-width: 0; padding: 6px 9px 9px; }
+.cup-prize-label h3 { margin: 0 0 3px; font-size: 13px; line-height: 1.2; }
+.cup-prize-label span { color: var(--cup-muted, #bdb1d1); font-size: 11px; line-height: 1.3; }
+.cup-prize-label span[data-earned='true'] { color: var(--cup-gold, #efc17d); }
+.cup-prize-label p { margin: 3px 0 0; }
+.cup-prize-feature .cup-prize-stage::before { opacity: .46; }
+.cup-prize-feature .cup-prize-stage { height: 104px; padding: 4px; }
+.cup-prize-feature .cup-prize-stage > .cup-prize-sprite { width: 96px; height: 96px; }
+.cup-prize-extras .cup-prize-section { display: grid; grid-template-rows: auto 1fr; }
+.cup-prize-gallery .cup-prize-row { grid-template: auto / 90px minmax(0, 1fr); align-items: center; }
+.cup-prize-row .cup-prize-stage { align-self: stretch; min-height: 96px; padding: 0; }
+.cup-prize-row .btn { margin-top: 6px; }
+.cup-prize-row .cup-prize-label :is(p, span) { font-size: 13px; }
+
+@media (max-width: 740px) {
+  .cup-prize-hall { grid-template-columns: 1fr; }
+  .cup-prize-weeks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .cup-prize-extras { grid-template-columns: 1fr; }
+}
