@@ -10,6 +10,7 @@ import { setScreen } from '../../state/ui'
 import { showGift, useGifts } from '../../state/gifts'
 import { intlTag, useT } from '../../i18n'
 import './gifts-block.css'
+import { ItemPic } from '../ItemPic'
 
 type Side = 'received' | 'sent'
 
@@ -34,7 +35,7 @@ function Thumb({ gift, closed }: { gift: ReceivedGift | SentGift; closed: boolea
     )
   return (
     <span className="gh-thumb">
-      <img src={item.preview} alt="" draggable={false} onError={() => setBroken(true)} />
+      <ItemPic src={item.preview} onError={() => setBroken(true)} />
     </span>
   )
 }

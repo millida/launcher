@@ -1,0 +1,117 @@
+/*
+ * Плитки каталога (15.12.2026) — как плитки сборок на главном экране: квадрат, срез угла 10px, подпись одна под обложкой.
+ * Ряды (.cat-strip) листаются в сторону, разделы (.cat-tiles) — сеткой. Фокус и наведение — lib/psFocus (.ph-card).
+ * Рамка фокуса — слой ступенек ::after по силуэту среза, не inset-тень. Без градиентов и обводок.
+ */
+.cat-tiles, .cat-strip { --sq: clamp(150px, 15vw, 210px); }
+.cat-tiles { display: grid; grid-template-columns: repeat(auto-fill, var(--sq)); justify-content: space-between; gap: 14px; padding: 12px 0 18px; }
+.cat-strip { display: flex; flex-wrap: nowrap; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 16px 16px 18px 0; margin-right: -16px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.cat-strip::-webkit-scrollbar { display: none; }
+.cat-strip > .cat-tile { flex: none; width: var(--sq); scroll-snap-align: start; }
+
+.cat-tile { position: relative; display: flex; flex-direction: column; aspect-ratio: 1 / 1; min-width: 0; margin: 0; padding: 0; color: #fff; text-align: start; background: #0a120d; border: 0; outline: 0; cursor: pointer; clip-path: var(--px-10); }
+.cat-tile .ph-card-art { position: relative; flex: 1; min-height: 0; width: 100%; overflow: hidden; background: var(--m-inset); }
+.cat-tile .ph-card-art::after { display: none; }
+.cat-tile .ph-card-art > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Квадратный значок проекта не растягиваем на всю обложку (cover раздувал 256 px и резал края) — он лежит по центру на тёмной плите. */
+.cat-tile .ph-card-art > img.is-icon { inset: 14% 24%; width: 52%; height: 72%; object-fit: contain; clip-path: var(--px-5); --px-n: 5px; }
+.cat-tile .ph-card-art > .mr-fallback { position: absolute; inset: 0; display: grid; place-items: center; }
+.cat-tile .ph-card-art > .ph-card-tag { position: absolute; z-index: 2; left: 8px; top: 8px; }
+.cat-tile .ph-card-body { position: relative; display: flex; flex: none; flex-direction: column; justify-content: center; gap: 1px; height: 46px; padding: 0 8px; box-sizing: border-box; background: #0a120d; }
+.cat-tile .ph-card-body b { display: block; font: 750 13px/1.25 var(--m-font); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat-tile .ph-card-meta { display: block; font: 500 11.5px/1.25 var(--m-font); color: rgba(255, 255, 255, .62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* кнопки материала — на обложке в фокусе, на сенсорном экране всегда */
+.cat-tile-acts { position: absolute; z-index: 3; left: 8px; right: 8px; bottom: 8px; display: flex; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 120ms linear; }
+.cat-tile-acts .mr-actions { width: 100%; justify-content: center; }
+.cat-tile-star { position: absolute; z-index: 3; right: 8px; top: 8px; opacity: 0; pointer-events: none; transition: opacity 120ms linear; }
+.cat-tile-star .mr-star { position: static; }
+.cat-tile[data-ps='focus'] :is(.cat-tile-acts, .cat-tile-star),
+.cat-tile:focus-visible :is(.cat-tile-acts, .cat-tile-star),
+.cat-tile:focus-within :is(.cat-tile-acts, .cat-tile-star) { opacity: 1; pointer-events: auto; }
+.cat-tile .cat-tile-star:has(.mr-star.on) { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .cat-tile :is(.cat-tile-acts, .cat-tile-star) { opacity: 1; pointer-events: auto; } }
+
+
+/* заглушка */
+.cat-tile.skel-card { cursor: default; }
+.cat-tile.skel-card .ph-card-body { gap: 6px; }
+
+/* строка раздела: название и «Все» */
+.cat-shelf { display: flex; flex-direction: column; }
+.cat-shelf-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-height: 34px; margin: 0 0 2px; }
+.cat-shelf-head h2 { margin: 0; font: 800 22px/1.1 var(--m-font); color: #fff; }
+.cat-shelf-all { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; font: 750 14px/1 var(--m-font); color: #fff; background: #0e2a17; border: 0; clip-path: var(--px-5); cursor: pointer; }
+.cat-shelf-all:hover, .cat-shelf-all:focus-visible { color: #06200e; background: var(--m-accent); outline: 0; }
+.cat-shelf-all svg { width: 16px; height: 16px; }
+
+@media (prefers-reduced-motion: reduce) { .cat-tile-acts, .cat-tile-star { transition: none; } }
+.cat-tiles.has-shelf { grid-auto-flow: row dense; }
+.cat-all-cta { align-self: center; height: 40px; margin: 8px 0 24px; padding: 0 18px; font-size: 15px; }
+
+/* без обложки: заглушка с названием (блок раздела и имя), высота та же — лента не прыгает */
+.cat-tile-ph { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 10px; }
+.cat-tile-ph .mr-fallback { position: static; width: 46%; background: none; }
+.cat-tile-ph .mr-fallback img { width: 100%; max-width: none; image-rendering: pixelated; }
+.cat-tile-ph i { max-width: 100%; font: 750 13px/1.2 var(--m-font); font-style: normal; text-align: center; color: rgba(255, 255, 255, .8); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cat-tile .ph-card-art > video, .cat-tile .ph-card-art > .arc2-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* на плитке кнопки друг под другом, во всю ширину обложки */
+.cat-tile-acts .mr-actions { flex-direction: column; align-items: stretch; gap: 6px; }
+.cat-tile-acts .mr-actions .btn, .cat-tile-acts .mr-actions .mr-split, .cat-tile-acts .mr-actions > * { width: 100%; min-width: 0; justify-content: center; }
+.cat-tile-acts .btn { height: 30px; padding: 0 8px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/*
+ * Раскладка главной каталога (15.12.2026, проверка чата 7): до первой полки — баннер, строка поиска и полка.
+ * Плитка в разделе того же размера, что в полке (сетка с колонками var(--sq), лишнее место — в промежутках).
+ * Пустой ряд подвкладок держит место только в разделах: над баннером главной он давал 40px пустоты.
+ * «Ставлю в сборку» в строке поиска — одной строкой высотой с поле: карточкой в 161px она поднимала строку,
+ * поиск висел посередине, и на 1024×680 до первой полки не хватало экрана.
+ */
+.mr-subtypes-gap:has(+ .mr-cat-body .cat-banner) { height: 0; }
+.mr-toolbar-one .cfor-wrap { flex: 0 1 auto; min-width: 0; margin: 0; }
+.mr-toolbar-one .card.cfor { flex-direction: row; align-items: center; gap: 12px; height: 44px; padding: 0 6px 0 5px; box-sizing: border-box; }
+.mr-toolbar-one .cfor-h { display: none; }
+.mr-toolbar-one .cfor-row { gap: 8px; }
+.mr-toolbar-one .cfor-cover { width: 34px; height: 34px; }
+.mr-toolbar-one .cfor-text b { max-width: 170px; font-size: 13px; }
+.mr-toolbar-one .cfor-text small { font-size: 11px; }
+.mr-toolbar-one .btn.cfor-change { width: auto; flex: none; }
+.mr-toolbar-one .cfor-fit { width: auto; flex: none; }
+.mr-toolbar-one .cfor-fit-t small { display: none; }
+
+/* Метка выбранной сборки (владелец 20.12.2026: «выглядит очень плохо»): «Установлено» — тихий статус .mr-done
+   (галочка и слово, без плашки), «Обновить» — маленькая кнопка плотного акцента. Стоит в подписи плитки
+   вместо «автор · скачивания», не на обложке. Рамки нет — слой ступенек не нужен. */
+.cat-tile-mark.is-update {
+  display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; height: 20px; padding: 0 7px; border: 0; cursor: pointer;
+  font: 800 11px/1 var(--m-font); color: #06200e; background: var(--m-accent); --px-n: 4px; clip-path: var(--px-4);
+}
+.cat-tile-mark.is-update svg { width: 12px; height: 12px; color: #06200e; }
+.cat-tile-mark.is-update:hover, .cat-tile-mark.is-update:focus-visible { background: #fff; outline: 0; }
+.cat-tile .ph-card-body .mr-done { height: 15px; font-size: 11.5px; color: rgba(255, 255, 255, .72); }
+.cat-tile .ph-card-body .mr-done svg { width: 12px; height: 12px; }
+
+/* Карточка окном поверх каталога: «Назад» не нужен — закрывает крестик и Esc. */
+.v8-ov .ci-back { display: none; }
+
+/* Запрос раздела плашкой вместо поля: ищут лупой (слой поиска лаунчера), здесь — что найдено и крестик. */
+.mr-qchip { display: inline-flex; align-items: stretch; flex: 0 1 auto; min-width: 0; height: 36px; background: #0e2a17; clip-path: var(--px-5); }
+.mr-qchip button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0 10px; border: 0; color: #fff; background: none; cursor: pointer; font: 700 13px/1 var(--m-font); }
+.mr-qchip-q b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+.mr-qchip svg { width: 14px; height: 14px; flex: none; }
+.mr-qchip button:hover, .mr-qchip button:focus-visible { color: #06200e; background: var(--m-accent); outline: 0; }
+.mr-qchip-x { padding: 0 8px; }
+.mr-toolbar-one .mr-smart { flex: 0 1 auto; min-width: 0; }
+.mr-toolbar-one .mr-smart:not(:has(.mr-qchip, .mr-smart-chips)) { display: none; }
+/* Фильтры в строке поиска: чипы идут следом за сборкой, строка переносится только на узком окне. */
+.mr-toolbar.mr-toolbar-one { flex-wrap: wrap; row-gap: 10px; }
+.mr-toolbar-one > .mr-fbar { flex: 1 1 auto; min-width: 0; margin: 0; }
+.mr-toolbar-one > .mr-toolbar-row { margin-inline-start: auto; }
+/* «Ставлю в сборку» в строке поиска ужата: имя короче, подпись «Только подходящее» — подсказкой переключателя. */
+.mr-toolbar-one .cfor-text b { max-width: 130px; }
+.mr-toolbar-one .cfor-fit-t { display: none; }
+/* «Подходит к сборке» — чип-переключатель вместо безымянного тумблера. */
+.cfor-fitchip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; flex: none; }
+.cfor-fitchip svg { width: 13px; height: 13px; }
+/* Выбран фильтр — число материалов прячется: строка панели не переносится, и под плашкой фильтра не остаётся пустоты (20.12). */
+.mr-toolbar-one:has(.cf-act) .mr-count { display: none; }

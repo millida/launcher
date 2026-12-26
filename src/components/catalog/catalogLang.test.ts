@@ -6,15 +6,15 @@ import { hitKey, itemKey, listingKey } from './site'
 describe('withCatalogLang', () => {
   const cases: { why: string; path: string; locale: Locale; want: string }[] = [
     { why: 'a Russian interface keeps the old address, so server and disk caches stay valid', path: '/catalog/items/sodium', locale: 'ru', want: '/catalog/items/sodium' },
-    { why: 'a Russian listing with filters is not touched either', path: '/catalog/listing?section=mods', locale: 'ru', want: '/catalog/listing?section=mods' },
+    { why: 'a Russian listing with filters is not touched either', path: '/catalog/listing?section=mods&edition=java', locale: 'ru', want: '/catalog/listing?section=mods&edition=java' },
     { why: 'an English interface asks the catalogue for English text', path: '/catalog/items/sodium', locale: 'en', want: '/catalog/items/sodium?lang=en' },
-    { why: 'a path that already has a query gets the language appended, not a second question mark', path: '/catalog/listing?section=mods&page=2', locale: 'en', want: '/catalog/listing?section=mods&page=2&lang=en' },
+    { why: 'a path that already has a query gets the language appended, not a second question mark', path: '/catalog/listing?section=mods&edition=java&page=2', locale: 'en', want: '/catalog/listing?section=mods&edition=java&page=2&lang=en' },
     { why: 'a bare question mark is not followed by a stray ampersand', path: '/catalog/search?', locale: 'en', want: '/catalog/search?lang=en' },
     { why: 'a German interface asks for German text, the server falls back to English where it has none', path: '/catalog/authors/x', locale: 'de', want: '/catalog/authors/x?lang=de' },
     { why: 'Polish is a public interface language with its own catalogue text', path: '/catalog/items/sodium', locale: 'pl', want: '/catalog/items/sodium?lang=pl' },
     { why: 'Turkish is a public interface language with its own catalogue text', path: '/catalog/items/sodium', locale: 'tr', want: '/catalog/items/sodium?lang=tr' },
     { why: 'Spanish is a public interface language with its own catalogue text', path: '/catalog/items/sodium', locale: 'es', want: '/catalog/items/sodium?lang=es' },
-    { why: 'Brazilian Portuguese keeps its region tag, the server accepts pt-BR as is', path: '/catalog/listing?section=mods', locale: 'pt-BR', want: '/catalog/listing?section=mods&lang=pt-BR' },
+    { why: 'Brazilian Portuguese keeps its region tag, the server accepts pt-BR as is', path: '/catalog/listing?section=mods&edition=java', locale: 'pt-BR', want: '/catalog/listing?section=mods&edition=java&lang=pt-BR' },
     { why: 'Ukrainian sends itself: the server reads it as the ruble market where Russian packs are sold', path: '/catalog/items/arcania-2', locale: 'uk', want: '/catalog/items/arcania-2?lang=uk' },
     { why: 'an interface without a catalogue translation falls back to English like the UI itself', path: '/catalog/authors/x', locale: 'fr', want: '/catalog/authors/x?lang=en' },
     { why: 'a right-to-left interface without a catalogue translation also reads English', path: '/catalog/items/sodium', locale: 'ar', want: '/catalog/items/sodium?lang=en' },
@@ -40,7 +40,7 @@ describe('catalog cache keys', () => {
       why: 'a listing fetched in one language must not be served after switching to the other',
       ru: listingKey(query, 'ru'),
       en: listingKey(query, 'en'),
-      ruWant: 'site:/catalog/listing?section=mods&q=sodium&perPage=20',
+      ruWant: 'site:/catalog/listing?section=mods&edition=java&q=sodium&perPage=20',
     },
     { why: 'an item page cached in Russian must not show up in the English interface', ru: itemKey('sodium', 'ru'), en: itemKey('sodium', 'en'), ruWant: 'site:item:sodium' },
     { why: 'install rows carry the translated title and summary, so they are split by language too', ru: hitKey('sodium', 'ru'), en: hitKey('sodium', 'en'), ruWant: 'site:hit:sodium' },
@@ -60,6 +60,6 @@ describe('catalog cache keys', () => {
   })
 
   it('the listing key is the address the launcher requests', () => {
-    expect(listingKey(query, 'en').slice(5), 'loadListing requests key.slice(5); the language has to reach the server').toBe('/catalog/listing?section=mods&q=sodium&perPage=20&lang=en')
+    expect(listingKey(query, 'en').slice(5), 'loadListing requests key.slice(5); the language has to reach the server').toBe('/catalog/listing?section=mods&edition=java&q=sodium&perPage=20&lang=en')
   })
 })

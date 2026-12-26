@@ -1,9 +1,12 @@
+import { guestLook } from '../../lib/guestHero'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useHasMillida } from '../../state/auth'
 import { getAccount, useAccounts } from '../../state/accounts'
 import { setScreen } from '../../state/ui'
 import { MAX_WAIT_MS, lobby3dAllowed, mark3dLoaded, preloadQuietMs } from '../../lib/lazy3d'
 import { whenIdle } from '../../lib/idle'
+import { putShadow } from '../../lib/heroRoom'
+import { lobbyFigureBox } from '../../lib/lobbyFrame'
 import { STILL_LOOK_EVENT, readLobbyStill, stageGeom, stillPlacement, type LobbyStill, type StillPlace } from '../../lib/lobbyStill'
 import { hostEl, keep, notify, subscribe } from './lobbyKeep'
 import { noted } from '../../lib/noted'
@@ -98,7 +101,9 @@ export function LobbyFigure() {
     let url = ''
     void readLobbyStill().then((s) => {
       if (!alive) return
-      if (!s) return setStill(null)
+      // Гость каждый запуск видит другого героя: снимок с прошлым — уже не он.
+      const hero = guestLook(signedIn)
+      if (!s || (hero && !s.look.startsWith(hero.skin))) return setStill(null)
       url = URL.createObjectURL(s.blob)
       setStill({ ...s, url })
     })
@@ -124,7 +129,12 @@ export function LobbyFigure() {
   useLayoutEffect(() => {
     const el = box.current
     if (!still || !el) return setPlace(undefined)
-    const measure = () => setPlace(stillPlacement(still, stageGeom(el)))
+    const measure = () => {
+      const now = stageGeom(el)
+      const at = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k && (still.k ?? now.k))
+      putShadow(el, at.feet, at.tall)
+      setPlace(stillPlacement(still, now))
+    }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)

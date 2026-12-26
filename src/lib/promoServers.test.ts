@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { appliedKey, pendingAdds, versionAtLeast } from './promoServers'
+import { appliedKey } from './promoApplied'
+import { pendingAdds, versionAtLeast } from './promoServers'
 
 const anarchy = { name: 'Анархия MCRU', addr: 'mcru.me', minVersion: '1.21' }
 const idle = () => false

@@ -14,6 +14,8 @@ import { accessState, livePriceKopecks, newIdempotencyKey, paidVerdict, purchase
 import type { AccessState, Pricing, Purchase } from './paid'
 import { t } from '../../i18n'
 import { usePaidOpen } from './paidOpen'
+import { arcania2Live, isArcania2 } from '../../lib/arcaniaRelease'
+import { ARCANIA_VERSION } from '../arcania/content'
 
 /*
  * Покупка и подписка материала каталога Millida из лаунчера — те же адреса и
@@ -143,7 +145,9 @@ export async function startPaid(t: PaidTarget, onOwned: () => void): Promise<voi
   afterOwned = onOwned
   buyKey = null
   flow = purchaseFlow(t.pricing === 'SUBSCRIPTION' ? 'catalog_sub' : 'catalog_item', t.slug, t.priceKopecks, 'kopecks')
-  usePaid.setState({ dialog: { ...t, step: 'confirm', repriced: false, shortfall: null }, busy: false })
+  // Имя — как на карточке и странице: служба зовёт Arcania 2.0 номером последней версии.
+  const title = isArcania2(t.slug, arcania2Live()) ? 'Arcania ' + ARCANIA_VERSION : t.title
+  usePaid.setState({ dialog: { ...t, title, step: 'confirm', repriced: false, shortfall: null }, busy: false })
   await refreshMoney()
   const d = usePaid.getState().dialog
   const short = d && d.slug === t.slug ? oneTimeShortfall(d) : null

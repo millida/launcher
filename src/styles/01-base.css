@@ -4,18 +4,24 @@
 
 /* Приложение, а не страница: двойной клик по сундуку, кнопке, карточке не
    выделяет текст (владелец 24.09.2026, 17:58). Выделять можно только там,
-   где пишут или копируют: поля ввода, тексты сообщений, описания, адреса. */
+   где пишут или копируют: поля ввода, тексты сообщений, описания, адреса.
+   .md — разметка описаний; у кнопок это размер, и их подписи выделялись. */
 html, body { -webkit-user-select: none; user-select: none; }
 input, textarea, [contenteditable], [contenteditable] *,
-.msg-text, .chat-text, .cm-text, .pp-desc, .md, .markdown, .selectable, .selectable *, code, pre, kbd {
+.msg-text, .chat-text, .cm-text, .pp-desc, .md:not(.btn), .markdown, .selectable, .selectable *, code, pre, kbd {
   -webkit-user-select: text; user-select: text;
 }
 img, svg, canvas { -webkit-user-drag: none; }
 
-/* Игра поверх или окно убрано — ни одна CSS-анимация не гоняет кадры
-   (lib/renderGate.ts): встроенная видеокарта нужна игре. */
-html.m-quiet *, html.m-quiet *::before, html.m-quiet *::after { animation-play-state: paused !important; }
+/* Игра поверх или окно убрано — бесконечные CSS-циклы не гоняют кадры: их паузит lib/renderGate.ts (pauseLoops),
+   короткие появления доигрывают сами. Встроенная видеокарта нужна игре. */
 
 /* Картинка не загрузилась: без значка «битого файла», плитка остаётся спокойной заглушкой. */
 img.img-broken { opacity: 0; }
-:where(*):has(> img.img-broken) { background-color: var(--m-surface-2, var(--m-inset)); }
+:where([data-img-broken]):has(> img.img-broken) { background-color: var(--m-surface-2, var(--m-inset)); }
+
+/* Бесконечные циклы в общем такте окна (lib/renderGate.ts): их двигает один счётчик, а слой на видеокарте остаётся
+   за элементом. Без него каждый такт перерисовывал бы страницу под ними. e — элемент, b и a — его ::before и ::after. */
+[data-held~="e"], [data-held~="b"]::before, [data-held~="a"]::after { will-change: transform, opacity; }
+/* Окно без рук или позади других: те же циклы стоят на паузе, чтобы браузер не считал их идущими. */
+[data-still~="e"], [data-still~="b"]::before, [data-still~="a"]::after { animation-play-state: paused !important; }

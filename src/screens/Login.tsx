@@ -9,12 +9,14 @@ import { LangPicker } from '../components/LangPicker'
 import { useT } from '../i18n'
 import { cancelWebLogin, copyUserCode, copyVerifyLink, startWebLogin, useLogin } from '../state/login'
 import { finishFirstRun, useFirstRun } from '../state/firstRun'
-import { isGameAccountKind, useAccounts } from '../state/accounts'
+import { isGameAccountKind, isMillidaKind, useAccounts } from '../state/accounts'
+import { millidaEver } from '../state/onboarding'
+import { Head } from '../components/Head'
 import { refreshGameNick } from '../state/gameNick'
 import { openExt } from '../lib/api'
-import { PixelField } from '../components/lobby/PixelField'
 import { useOfflineEntry, type OfflinePick } from '../lib/offlineEntry'
 import { showToast, useUi } from '../state/ui'
+import '../styles/17-v8-kit.css'
 import '../styles/pixel/login.css'
 import { useLoginWhy } from '../state/loginWhy'
 
@@ -34,25 +36,24 @@ function GameAccountStep() {
   }, [added])
 
   return (
-    <div className="login-form lg2-card">
-      <LangPicker className="lg2-lang" />
+    <div className="login-form lg3-form">
       <BrandLogo />
       <h1>{t('Игровой аккаунт')}</h1>
       <p className="sub">{t('Как будешь играть?')}</p>
       {kind ? (
         <KindPanel kind={kind} onBack={() => setKind(null)} onDone={() => undefined} onSafety={() => openExt(SAFETY_URL)} onSwitch={setKind} />
       ) : (
-        <>
-          <button className="btn lg primary lg2-main" data-track="first_run_licence" onClick={() => setKind('microsoft')}>
+        <div className="lg3-acts">
+          <button className="btn lg primary lg3-main" data-track="first_run_licence" onClick={() => setKind('microsoft')}>
             <PxIcon name="mc-grass" size={24} />
             {t('Лицензия')}
           </button>
-          <button className="btn md secondary lg2-guest lg2-offline" data-track="first_run_offline" onClick={() => setKind('offline')}>
+          <button className="btn lg secondary lg3-offline" data-track="first_run_offline" onClick={() => setKind('offline')}>
             <b>{t('Офлайн')}</b>
             <span>{t('нет Realms и нет лицензионных серверов')}</span>
           </button>
-          <LicenceBuyLink className="lg2-buy" track="first_run" />
-        </>
+          <LicenceBuyLink className="lg3-buy" track="first_run" />
+        </div>
       )}
     </div>
   )
@@ -76,7 +77,7 @@ function OfflineEntryBlock() {
   }
 
   return (
-    <div className="lg2-down">
+    <div className={'lg3-down' + (open ? ' open' : '')}>
       {open ? (
         <>
           {entry.licences.map((a) => (
@@ -105,7 +106,7 @@ function OfflineEntryBlock() {
           </button>
         </>
       ) : (
-        <button className="btn md secondary" data-track="offline_entry_open" onClick={() => setOpen(true)}>
+        <button className="btn lg secondary" data-track="offline_entry_open" onClick={() => setOpen(true)}>
           {t('Играть без входа')}
         </button>
       )}
@@ -117,104 +118,104 @@ export function Login({ on }: { on: boolean }) {
   const t = useT()
   const login = useLogin()
   const step = useFirstRun((s) => s.open)
-  const why = useLoginWhy((s) => s.why)
+  const { why, back } = useLoginWhy()
+  const busy = login.webBusy
+  // Вход открыли из работающего лаунчера — можно передумать, ничего не теряя.
+  const leave = () => {
+    if (busy) cancelWebLogin()
+    useLoginWhy.setState({ why: null, back: false })
+    useUi.getState().setLogged(true)
+  }
+  useEffect(() => {
+    if (!on || !back) return
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) leave()
+    }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  })
+  // The row of the account stays when its sign-in is gone: the player is called back by nick, not offered a new account.
+  const gone = useAccounts((s) => s.list.find((a) => isMillidaKind(a.kind)))
+  const known = !why && (!!gone || millidaEver())
 
   return (
-    <div id="scr-login" className={'lg2' + (on ? ' on' : '')}>
-      {/* Сцена лобби фоном (правка владельца 23.09.2026: экраны входа были
-          в старом UI со старыми персонажами). */}
-      <PixelField on={on} />
-      <div className="login-wrap lg2-wrap">
-        {step ? (
-          <GameAccountStep />
-        ) : (
-        <div className="login-form lg2-card">
-          <LangPicker className="lg2-lang" />
+    <div id="scr-login" className={'lg3' + (on ? ' on' : '')}>
+      {/* Своя картинка, а не сцена приложения: вход показывают до того, как запустится остальной лаунчер. */}
+      <img className="lg3-bg" src="/scenes/trails.webp" alt="" draggable={false} />
+      <i className="lg3-shade" aria-hidden="true" />
+      <LangPicker className="lg3-lang" />
+      {/* Большой Милли (владелец 06.12, третий круг). */}
+      <div className="lg3-art">
+        <LoginMilli />
+      </div>
+      {step ? (
+        <GameAccountStep />
+      ) : (
+        <div className="login-form lg3-form">
           <BrandLogo />
-          <h1>{t('Вход в Millida')}</h1>
-          {/* Одна строка вместо абзаца: остальное показывает сам поток входа —
-              код, «Открыть страницу», «Копировать ссылку» (аудит 22.09.2026). */}
-          <p className="sub">{why === 'hosting' ? t('Свой сервер') : why === 'party' ? t('Играть с людьми — после входа') : t('Нет аккаунта — создастся при входе')}</p>
-
-          <button
-            className="btn lg primary lg2-main"
-            id="webLogin"
-            disabled={login.webBusy}
-            onClick={() => void startWebLogin()}
-          >
-            <Icon id={why && !login.webBusy ? 'i-send' : 'i-shield'} />
-            {why && !login.webBusy ? t('Войти через Telegram') : login.webLabel}
-          </button>
-          {why && !login.webBusy ? (
-            // Пришёл из лаунчера за сервером, а не выкинут сессией: можно вернуться, ничего не теряя.
-            <button
-              className="btn md secondary"
-              data-track="login_hosting_back"
-              onClick={() => {
-                useLoginWhy.setState({ why: null })
-                useUi.getState().setLogged(true)
-              }}
-            >
-              {t('Назад')}
-            </button>
-          ) : null}
+          <h1>{login.webBusy ? t('Код для входа') : known ? t('Войди, твои вещи на месте') : t('Вход в Millida')}</h1>
+          {login.webBusy ? null : known ? (
+            gone ? (
+              <p className="sub lg-who">
+                <Head nick={gone.nick} kind={gone.kind} src={gone.avatar} size={32} />
+                {gone.nick}
+              </p>
+            ) : null
+          ) : (
+            <p className="sub">{why === 'hosting' ? t('Свой сервер') : why === 'party' ? t('Играть с людьми — после входа') : t('Нет аккаунта — создастся при входе')}</p>
+          )}
           {login.webBusy ? (
-            <div className="login-code-box">
-              <button
-                className="login-code"
-                aria-label={t('Скопировать код')}
-                aria-busy={!login.userCode}
-                data-notip
-                disabled={!login.userCode}
-                onClick={() => void copyUserCode()}
-              >
-                {login.userCode ? (
-                  <>
-                    <span>{login.userCode}</span>
-                    <Icon id="i-copy" />
-                  </>
-                ) : (
-                  <i className="login-code-wait" aria-hidden="true" />
-                )}
+            <>
+              <button className="lg3-code" aria-label={t('Скопировать код')} aria-busy={!login.userCode} data-notip disabled={!login.userCode} onClick={() => void copyUserCode()}>
+                {(login.userCode || '········').split('').map((c, i) => (c === '-' ? <i key={i} /> : <b key={i}>{login.userCode ? c : ''}</b>))}
               </button>
-              <div className="login-code-actions">
+              {/* Браузер открывается не всегда: адрес для ручного ввода кода обязан быть виден. */}
+              <p className="sub">millida.net/auth/launcher</p>
+              <div className="lg3-acts">
                 {login.userCode ? (
-                  <>
-                    <button className="btn sm secondary" onClick={() => void startWebLogin(true)}>
-                      {t('Открыть страницу')}
-                    </button>
-                    <button className="btn sm ghost" onClick={copyVerifyLink}>
-                      {t('Копировать ссылку')}
-                    </button>
-                  </>
+                  <button className="btn lg primary lg3-main" data-autofocus onClick={() => void startWebLogin(true)}>
+                    <Icon id="i-ext" flat />
+                    {t('Открыть страницу')}
+                  </button>
                 ) : null}
-                <button className="btn sm ghost" onClick={cancelWebLogin}>
+                {login.userCode ? (
+                  <button className="btn lg secondary" onClick={copyVerifyLink}>
+                    {t('Копировать ссылку')}
+                  </button>
+                ) : null}
+                <button className="btn lg secondary" onClick={cancelWebLogin}>
                   {t('Отмена')}
                 </button>
               </div>
-              {/* Браузер открывается не всегда: адрес для ручного ввода кода обязан быть виден. */}
-              {login.userCode ? <div className="login-reg">{t('Не открылось — {url}', { url: 'millida.net/auth/launcher' })}</div> : null}
-            </div>
+            </>
           ) : (
-            <div className="login-reg" id="tgHint" style={{ display: login.hintShown ? 'block' : 'none' }}>
-              {login.hintText}
-            </div>
+            <>
+              <div className="lg3-acts">
+                <button className="btn lg primary lg3-main" id="webLogin" data-autofocus onClick={() => void startWebLogin()}>
+                  <Icon id={why ? 'i-send' : 'i-login'} flat />
+                  {why ? t('Войти через Telegram') : known ? t('Войти') : login.webLabel}
+                </button>
+                {back ? (
+                  <button className="btn lg secondary" data-track="login_back" onClick={leave}>
+                    {t('Назад')}
+                  </button>
+                ) : (
+                  <OfflineEntryBlock />
+                )}
+              </div>
+              {login.hintShown ? (
+                <p className="lg3-hint" id="tgHint">
+                  {login.hintText}
+                </p>
+              ) : null}
+            </>
           )}
-
-          <OfflineEntryBlock />
-
-          <div className="trust">
+          <p className="lg3-trust">
             <Icon id="i-shield" />
-            <span>{t('Пароль — только на сайте Millida')}</span>
-          </div>
+            {t('Пароль — только на сайте Millida')}
+          </p>
         </div>
-        )}
-        <div className="login-art lg2-art">
-          {/* Персонаж с копьём заменён большим Милли (владелец 06.12, третий круг). */}
-          <LoginMilli />
-          <span className="lg2-shadow" aria-hidden="true" />
-        </div>
-      </div>
+      )}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { ModalX } from '../components/ModalX'
+import { Overlay } from '../components/v8/Overlay'
 import { Fragment, useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { hasTauri } from '../ipc/tauri'
@@ -12,7 +12,6 @@ import { closeModal, openModal, showToast, useUi } from '../state/ui'
 import { track } from '../lib/telemetry'
 import { foundKey, leftBehindNote } from '../lib/imports'
 import { fmtSize } from '../lib/format'
-import { backdropClose } from '../lib/dismiss'
 import { usePackCode } from '../state/packCode'
 import { millidaPackCode } from '../lib/packLink'
 import { showReward } from '../components/reward/RewardReveal'
@@ -185,15 +184,10 @@ export function ImportModal() {
   if (!modal.open) return null
   const close = () => closeModal('impModal')
 
+  if (!modal.open) return null
   return (
-    <div
-      className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
-      id="impModal"
-      {...backdropClose(close)}
-    >
-      <div className="modal mw-md">
-        <ModalX onClick={close} />
-        <h3>{t('Импорт сборок')}</h3>
+    <Overlay center size={600} id="impModal" title={t('Импорт сборок')} onClose={close}>
+      <div>
         <div id="impList" className="imp-list">
           {failed ? (
             <div className="bx-mini-empty">
@@ -377,12 +371,7 @@ export function ImportModal() {
             </button>
           </div>
         ) : null}
-        <div style={{ display: 'flex', marginTop: '14px', justifyContent: 'flex-end' }}>
-          <button className="btn md secondary" id="impClose" data-sound="close" onClick={close}>
-            {t('Закрыть')}
-          </button>
-        </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

@@ -26,6 +26,13 @@ describe('effectsData', () => {
     expect(readShelves(null)).toEqual([])
   })
 
+  it('строки о версиях игры и о замене берутся из ответа службы', () => {
+    const item = { code: 'FX_KILL_HAMMER', style: 'hammer', name: 'Громовой молот', rarity: 'EPIC', price: 1400, note: 'С 1.15.2', ownedNote: 'Есть — вместо «Молнии»' }
+    const read = (it: object) => readShelves({ shelves: [{ kind: 'kill_effect', items: [it] }] })[0].items[0]
+    expect(read(item)).toMatchObject({ note: 'С 1.15.2', ownedNote: 'Есть — вместо «Молнии»' })
+    expect(read({ ...item, note: 7, ownedNote: '' })).toMatchObject({ note: undefined, ownedNote: undefined })
+  })
+
   it('куплено - своё, и сразу надето, если просили', () => {
     const bought = withBought(readShelves(raw), 'FX_KILL_ANGEL', true)
     expect(bought[0].items[0]).toMatchObject({ owned: true, equipped: true })
@@ -40,5 +47,12 @@ describe('effectsData', () => {
     const items = [card('a', 'COMMON', 150), card('b', 'LEGENDARY', 2800), card('c', 'RARE', 700), card('d', 'COMMON', 150)]
     expect(sortEffects(items, 'rare').map((i) => i.code)).toEqual(['b', 'c', 'a', 'd'])
     expect(sortEffects(items, 'cheap').map((i) => i.code)).toEqual(['a', 'd', 'c', 'b'])
+  })
+
+  it('скидка: прежняя цена и процент — только из верного ответа службы, без неё карточка прежняя', () => {
+    const read = (it: object) => readShelves({ shelves: [{ kind: 'kill_effect', items: [{ code: 'FX_KILL_STORM', style: 'storm', name: 'Портал и смерч', rarity: 'EPIC', price: 1120, ...it }] }] })[0].items[0]
+    const sale = { pct: 20, endsAt: '2027-01-02T21:00:00.000Z' }
+    expect(read({ priceWas: 1400, sale })).toMatchObject({ price: 1120, cut: { was: 1400, pct: 20 } })
+    for (const wrong of [{}, { priceWas: 1400 }, { sale }, { priceWas: 1120, sale }, { priceWas: '1400', sale }, { priceWas: 1400, sale: { ...sale, pct: 100 } }, { priceWas: 1400, sale: 'да' }]) expect(read(wrong).cut).toBeUndefined()
   })
 })

@@ -184,16 +184,11 @@
 .ci-media-frame > img.ci-media-img { object-fit: contain; }
 .ci-media-frame > img.ci-media-bg { object-fit: cover; filter: blur(18px) brightness(0.45) saturate(1.2); transform: scale(1.1); animation: none; }
 
-/* Шапка без обложки (06.10.2026): полосы нет, значок стоит в строке, за ним — мягкое свечение его же цветов */
+/* Шапка без обложки (06.10.2026): полосы нет, значок стоит в строке; его цвета берёт волна фона (motion/backdrop) */
 .ci-hero.is-flat { position: relative; isolation: isolate; }
 .ci-hero.is-flat .ci-head { align-items: center; padding-top: 20px; padding-bottom: 20px; }
 .ci-hero.is-flat .ci-icon { margin-top: 0; }
 .ci-hero.is-flat .ci-titles, .ci-hero.is-flat .ci-cta { padding-top: 0; }
-.ci-glow {
-  position: absolute; z-index: -1; left: -6%; top: -60%; width: 60%; height: 220%; pointer-events: none;
-  background-size: cover; background-position: center; filter: blur(48px) saturate(1.4); opacity: 0.32;
-  -webkit-mask: radial-gradient(closest-side, #000, transparent); mask: radial-gradient(closest-side, #000, transparent);
-}
 /* Размытие большого кадра в WebKit рисуется долго (кадры «не прорисовывались»): фон — тот же кадр
    без фильтра, приглушён прозрачностью на чёрном. Пока кадр грузится — ровный тёмный фон, не дыра. */
 .ci-media-frame > img.ci-media-bg { filter: none; transform: scale(1.15); opacity: 0.22; }

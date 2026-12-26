@@ -57,6 +57,27 @@ pub(crate) struct ModProblemsNotice {
 /// 515 crashes and 207 computers in a week of December 2026, and no file of it for later versions.
 const KNOWN_MISFITS: [(&str, &str); 1] = [("npcpremium", "[1.21,1.21.2)")];
 
+/// Iris names its game only in the number (`1.12.3+mc26.3`) and never in the manifest. An Iris for 26.x
+/// in a build of 1.x crashed 69 computers in two weeks of December 2026, and only Sodium was blamed.
+const GAME_IN_THE_NUMBER: [&str; 1] = ["iris"];
+
+/// `(1, 21)` of 1.21.1 and `(26, 3)` of 26.3; None for a snapshot name.
+fn game_line(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.split('.');
+    let (major, minor) = (parts.next()?.parse().ok()?, parts.next()?);
+    let digits = minor.find(|c: char| !c.is_ascii_digit()).unwrap_or(minor.len());
+    Some((major, minor[..digits].parse().ok()?))
+}
+
+/// The game named in the mod's number when it is of another line than the build's.
+fn other_game_in_number(m: &LocalMeta, game: &str) -> Option<String> {
+    if !GAME_IN_THE_NUMBER.contains(&m.mod_id.as_str()) {
+        return None;
+    }
+    let made_for = m.version.split_once("+mc")?.1;
+    (game_line(made_for)? != game_line(game)?).then(|| made_for.to_string())
+}
+
 /// The enabled mods whose manifest, for the loader the build runs, asks for another game. A mod that
 /// names no game, or one the range reader cannot judge, is never listed.
 ///
@@ -78,6 +99,7 @@ pub(crate) fn wrong_game_mods(locals: &[LocalMeta], runs: &[String], game: &str)
             [declared, known.unwrap_or_default()]
                 .into_iter()
                 .find(|range| !range.is_empty() && !game_range_allows(range, game))
+                .or_else(|| other_game_in_number(m, game))
                 .map(|range| GameMismatch { file: m.file_name.clone(), title: shown_title(m), range })
         })
         .collect()
@@ -229,6 +251,27 @@ mod tests {
         }
         npc.mod_id = "another".into();
         assert!(wrong_game_mods(&[npc], &runs, "1.21.11").is_empty(), "the mod's own word stands for everyone else");
+    }
+
+    #[test]
+    fn iris_for_another_game_is_known_by_its_number() {
+        let runs = ["fabric".to_string()];
+        let cases = [
+            ("iris", "1.12.3+mc26.3", "1.21.1", true, "the manifest asks only for Sodium"),
+            ("iris", "1.12.3+mc26.3", "26.4", true, "each 26.x has an Iris of its own"),
+            ("iris", "1.12.3+mc26.3", "26.3", false, "its own game"),
+            ("iris", "1.12.5+mc26.4", "26.4.1", false, "a patch of the same game"),
+            ("iris", "1.8.12+mc1.21.1", "1.21.4", false, "the same line: the number alone is no verdict"),
+            ("iris", "1.8.12", "1.21.1", false, "no game in the number"),
+            ("iris", "1.12.3+mc26.3", "25w14a", false, "a snapshot is not judged"),
+            ("another", "1.0+mc1.16.5", "1.21.1", false, "a library may run on every game"),
+        ];
+        for (id, version, game, listed, why) in cases {
+            let mut m = jar("m.jar", "fabric", "");
+            m.mod_id = id.into();
+            m.version = version.into();
+            assert_eq!(!wrong_game_mods(&[m], &runs, game).is_empty(), listed, "{id} {version} in {game}: {why}");
+        }
     }
 
     #[test]

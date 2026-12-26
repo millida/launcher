@@ -8,8 +8,8 @@
    срез 10px) → .ht-plate (отступ 3px и ТОТ ЖЕ срез 10px: внутренний угол
    ступеньки уходит на 3px по обеим осям, линия одной толщины везде.
    Срез 7px = «10 − 3» сводил линию в ноль на внутреннем углу — ошибка 23.09) → грани .ht-edge-t / -b внутри плиты
-   (их режет тот же срез). Подошва — один drop-shadow на кнопке: он
-   считается по силуэту рамки и арта вместе.
+   (их режет тот же срез). Подошва — тот
+   же силуэт под плиткой (.ht::before).
    ============================================================ */
 
 .ht {
@@ -20,10 +20,16 @@
      чтобы в столбике не залезать на соседа выше. */
   margin: var(--ht-over, 0px) 0 0;
   border: 0; background: none; color: #fff; font: inherit; text-align: start; cursor: pointer;
-  filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.45));
-  transition: transform 90ms var(--m-ease-smooth), filter 90ms var(--m-ease-smooth);
+  isolation: isolate;
+  transition: transform 90ms var(--m-ease-smooth);
 }
-.ht:active { transform: translateY(3px); filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45)); }
+/* Подошва — тот же силуэт на 5px ниже. Не filter: drop-shadow — с ним WebKit на macOS срезал головы по верху плитки. */
+.ht::before {
+  content: ''; position: absolute; z-index: -1; inset: 5px 0 -5px; pointer-events: none;
+  background: rgba(0, 0, 0, 0.45); clip-path: var(--px-10);
+}
+.ht:active { transform: translateY(3px); }
+.ht:active::before { inset: 2px 0 -2px; }
 /* Фокус с клавиатуры — пиксельное кольцо снаружи плитки тем же срезом 10px:
    белая линия 3px, между ней и рамкой тёмный зазор 2px. Кольцо не мигает
    и не зависит от цвета рамки: у плитки с подарком золотая рамка сама мигает
@@ -115,11 +121,17 @@
 .ht-gift {
   position: absolute; z-index: 4; left: -6px; top: -8px; display: grid; place-items: center;
   width: 30px; height: 30px; padding-bottom: 2px;
-  font: 900 22px/1 var(--m-font); color: #e8202a;
-  background: #fff;
+  font: 900 22px/1 var(--m-font); color: #1a0d05;
+  background: #ffc23a;
   --px-n: 5px; clip-path: var(--px-5);
   --px-ol: #1a0d05; --px-ol-w: 3px; --px-fb: rgba(0, 0, 0, 0.18); --px-fb-w: 3px;
-  animation: ht-hop 1.4s steps(1, end) infinite;
+  animation: ht-hop 1.4s steps(1, end) infinite, ht-blink 1.2s steps(1, end) infinite;
+}
+/* Награда не забрана: значок заметно мигает (шаг, без размытия); при reduced-motion — статичный яркий. */
+/* Мигает светом, а не прозрачностью: на полпрозрачном «!» пропадал в тёмном фоне. */
+@keyframes ht-blink {
+  0%, 100% { background-color: #ffc23a; }
+  50% { background-color: #fff1b8; }
 }
 @keyframes ht-hop {
   0%, 60%, 100% { transform: translateY(0); }
@@ -137,8 +149,7 @@
   --ht-band: color-mix(in srgb, var(--m-accent) 26%, #06140a);
   --ht-ray: color-mix(in srgb, var(--m-accent) 34%, transparent);
   --ht-ray-x: 95px; --ht-ray-y: 40px;
-  /* 1483×1000: коробка 126px, арт 150 → ширина 222 (бока режет плита),
-     над кромкой только макушки — 24px (16% высоты арта). */
+  /* Двое друзей по пояс: головы на 24px выше кромки. */
   --ht-art-h: 150px; --ht-art-x: -52%; --ht-over: 24px;
 }
 .px-run-ring.ht-run {
@@ -188,6 +199,13 @@
 /* «Ежедневный бонус» — в одну строку на 196 px. */
 .ht-daily .ht-title { font-size: 17.5px; white-space: nowrap; }
 
+/* «Забери бонус»: тот же рост, что у соседей, подарок стоит перед жителем. */
+.ht-daily .ht-box { position: absolute; z-index: 1; left: 14px; bottom: 30px; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.m-lite) .ht-daily .ht-box { animation: ht-box-hop 2.4s steps(1, end) infinite; }
+}
+@keyframes ht-box-hop { 0%, 70%, 94%, 100% { translate: 0 0; } 76% { translate: 0 -5px; } 82% { translate: 0 -8px; } 88% { translate: 0 -3px; } }
+
 /* ---------- Мой скин (гардероб): голубая плита, персонажи в плащах ---------- */
 .ht-wardrobe {
   --ht-h: 124px;
@@ -202,5 +220,6 @@
 
 /* «Играть с друзьями» — в одну строку: в две плашка вырастала и налезала на
    персонажей (владелец 24.09.2026, 16:59). */
-.ht-server .ht-title { font-size: 17px; white-space: nowrap; }
+.ht-server .ht-title { font-size: 17px; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
+.ht-server .ht-title svg { width: 16px; height: 16px; flex: none; color: var(--m-accent); }
 

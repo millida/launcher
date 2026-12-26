@@ -171,7 +171,7 @@ export function LfgModal({ close }: { close: () => void }) {
             <Icon id="i-search" />
           </span>
           <b>{t('Напарники')}</b>
-          <button className="tb-btn" aria-label={t('Закрыть')} onClick={close}>
+          <button className="btn sm secondary sq tb-btn" aria-label={t('Закрыть')} onClick={close}>
             <Icon id="i-x" />
           </button>
         </div>

@@ -14,6 +14,8 @@ describe('readPromo', () => {
     ['a broken version keeps the built-in one', { anarchy: { version: 'latest', name: 'Анархия' } }, { anarchy: { name: 'Анархия' } }],
     ['Arcania 2.0 is released only by an explicit true', { arcania2: true }, { arcania2: true }],
     ['a truthy non-boolean never releases Arcania 2.0 early', { arcania2: 'yes' }, { arcania2: false }],
+    ['the missing chest for an earlier code is asked for only after an explicit true', { creatorLate: true }, { creatorLate: true }],
+    ['without it nothing is sent', { creatorLate: 1 }, { creatorLate: false }],
   ]
   for (const [why, raw, want] of cases)
     test(why, () => {

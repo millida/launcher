@@ -48,6 +48,59 @@ fn worth_another_round(err: &str) -> bool {
     err.contains(super::mirror::NO_LINK) || is_stall(err) || is_throttled(err) || err.contains("обрыв загрузки") || is_transient(err)
 }
 
+/// Two stops this close are one place, the file is damaged where it is stored: a damaged megabyte of a 131 MB mod cut every download at
+/// 70.17-70.23 MB (179 players, 25.12.2026).
+const SAME_PLACE: u64 = 256 * 1024;
+const PROBE_MAX: u64 = 1024 * 1024;
+
+/// Where the attempts on one file stopped, in bytes from its start.
+#[derive(Default)]
+struct Stops(Vec<u64>);
+
+impl Stops {
+    /// Remembers the stop; true when the attempt before it ended at the same place. A dead or silent
+    /// line is not a stop: it says nothing about the file.
+    fn repeats(&mut self, err: &str, have: u64) -> bool {
+        if have < SAME_PLACE * 2 || !(err.contains("обрыв загрузки") || err.contains(" → 5")) {
+            return false;
+        }
+        let same = self.0.last().is_some_and(|at| have.abs_diff(*at) <= SAME_PLACE);
+        self.0.push(have);
+        same
+    }
+
+    fn report(&self, url: &str, err: &str, size: Option<u64>) -> String {
+        let stops = self.0.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
+        let answer = err.split_once(" → ").map_or("200", |(_, code)| code.get(..3).unwrap_or(code));
+        // The page reads the numbers out of this text (lib/downloadFail.ts).
+        format!("{}: файл обрывается на одном месте ({} из {}, ответ {})", shown_url(url), stops, size.unwrap_or(0), answer)
+    }
+}
+
+/// Right now the start of the file comes in one go and the place where it stopped does not: the line
+/// and the server are fine, and the file is damaged. A server back on its feet gives both.
+async fn damaged_at(url: &str, at: u64) -> bool {
+    comes(url, 0, PROBE_MAX.min(at / 2)).await && !comes(url, at, SAME_PLACE).await
+}
+
+async fn comes(url: &str, from: u64, want: u64) -> bool {
+    let ask = async {
+        let resp = client().get(url).header("Range", format!("bytes={}-{}", from, from + want - 1)).send().await.ok()?;
+        if !resp.status().is_success() || (from > 0 && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT) {
+            return None;
+        }
+        // The last piece of a file may be shorter than asked.
+        let want = resp.content_length().map_or(want, |n| n.min(want));
+        let mut body = resp.bytes_stream();
+        let mut got = 0u64;
+        while got < want {
+            got += body.next().await?.ok()?.len() as u64;
+        }
+        Some(())
+    };
+    matches!(tokio::time::timeout(stall_limit(), ask).await, Ok(Some(())))
+}
+
 const MIRROR_PATH: &str = "/launcher/dl?url=";
 
 /// An error that names our mirror reads as a bare address (the report code was the address itself, ~105
@@ -1266,6 +1319,7 @@ async fn fetch_via(
     let _cleanup = PartGuard(part.clone());
     let mut last = String::new();
     let mut resume_from: u64 = 0;
+    let mut stops = Stops::default();
     let flight = InFlight::begin(url, "route");
     let mut routes = super::mirror::routes(url).await;
     if via.swap && routes.len() > 1 {
@@ -1321,6 +1375,10 @@ async fn fetch_via(
                     // next to this download to slow down (pace.rs).
                     if is_throttled(&e) || e.contains(super::mirror::NO_LINK) || is_stall(&e) {
                         super::pace::pressure();
+                    }
+                    if stops.repeats(&e, have) && !cancelled(cancel) && damaged_at(route, have).await {
+                        last = stops.report(route, &e, size);
+                        break;
                     }
                     last = e;
                 }
@@ -2748,6 +2806,8 @@ PK"),
         Honest,
         IgnoresRange,
         CutsEveryAnswerAfter(usize),
+        /// The byte at this place is unreadable: an answer that reaches it is cut, one that starts there is a 500.
+        DamagedAt(usize),
     }
 
     async fn serve_ranges(body: Vec<u8>, mode: RangeMode) -> String {
@@ -2784,8 +2844,14 @@ PK"),
                             body[a..=b].to_vec(),
                         ),
                     };
+                    let from = range.map_or(0, |(a, _)| a);
+                    let (head, slice) = match mode {
+                        RangeMode::DamagedAt(at) if from >= at => ("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(), Vec::new()),
+                        _ => (head, slice),
+                    };
                     let slice = match mode {
                         RangeMode::CutsEveryAnswerAfter(cut) => slice[..slice.len().min(cut)].to_vec(),
+                        RangeMode::DamagedAt(at) => slice[..slice.len().min(at.saturating_sub(from))].to_vec(),
                         _ => slice,
                     };
                     let _ = sock.write_all(head.as_bytes()).await;
@@ -2795,6 +2861,56 @@ PK"),
             }
         });
         url
+    }
+
+    /// (what the server does to the body) -> how the download ends. A file damaged in the storage is
+    /// named so after the second stop at one place; a line that drops now and then still gets there.
+    #[tokio::test]
+    async fn a_file_damaged_on_the_server_is_not_downloaded_a_third_time() {
+        let body: Vec<u8> = (0..4_000_003u32).map(|i| (i % 251) as u8).collect();
+        let size = body.len() as u64;
+        let cases: [(RangeMode, Option<&str>, &str); 3] = [
+            (RangeMode::DamagedAt(3_000_000), Some("(3000000, 3000000 из 4000003, ответ 500)"), "resumed from the stop, the server refuses that byte"),
+            (RangeMode::DamagedAt(1_500_000), Some("(1500000, 1500000 из 4000003, ответ 200)"), "too little to resume, started over and cut at the same byte"),
+            (RangeMode::CutsEveryAnswerAfter(2_500_000), None, "a cut that moves on is an ordinary bad line"),
+        ];
+        for (i, (mode, broken, why)) in cases.into_iter().enumerate() {
+            let url = serve_ranges(body.clone(), mode).await;
+            let dest = tmp(&format!("damaged-{}", i)).join("mod.jar");
+            let r = download_checked(&url, &dest, None, Some(size)).await;
+            match broken {
+                Some(tail) => {
+                    let e = r.expect_err(why);
+                    assert!(e.contains("файл обрывается на одном месте") && e.ends_with(tail), "{}: {}", why, e);
+                    assert!(!worth_another_round(&e), "{}: another round would download the same bytes again", why);
+                    assert!(!dest.exists(), "{}: half a mod must not land in the build", why);
+                }
+                None => {
+                    r.unwrap_or_else(|e| panic!("{}: {}", why, e));
+                    assert_eq!(std::fs::read(&dest).unwrap(), body, "{}", why);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_stop_inside_the_file_counts_as_its_damage() {
+        let mb = 1024 * 1024;
+        let cut = "https://x/m.jar: обрыв загрузки (reset)";
+        type Steps<'a> = &'a [(&'a str, u64)];
+        let table: [(Steps, bool, &str); 6] = [
+            (&[(cut, 70 * mb), (cut, 70 * mb + 60_000)], true, "the same place within the tolerance"),
+            (&[(cut, 70 * mb), ("https://x/m.jar → 500 Internal Server Error", 70 * mb)], true, "refused to go on from there"),
+            (&[(cut, 5 * mb), (cut, 9 * mb)], false, "the second attempt went on: a bad line"),
+            (&[(cut, 5 * mb), ("https://x/m.jar: нет связи (dns)", 5 * mb)], false, "the line is dead, the file is unknown"),
+            (&[(cut, 5 * mb), ("https://x/m.jar: timed out — no data for 10 s", 5 * mb)], false, "a silent line is not a damaged file"),
+            (&[(cut, 16 * 1024), (cut, 16 * 1024)], false, "a filter that drops a host after 16 KB"),
+        ];
+        for (steps, want, why) in table {
+            let mut stops = Stops::default();
+            let got = steps.iter().fold(false, |_, (e, have)| stops.repeats(e, *have));
+            assert_eq!(got, want, "{}", why);
+        }
     }
 
     /// вход (как сервер отвечает на Range) -> вердикт. Архив сборки идёт в

@@ -185,7 +185,7 @@ export function FittingBar({
           </button>
         ) : null}
         {canWear ? (
-          <button className={'btn md ' + (total > 0 || onPlus ? 'secondary' : 'primary')} disabled={busy} data-track="fitting_wear" onClick={onWear}>
+          <button className={'btn md ' + (total > 0 || onPlus ? 'secondary' : 'primary wear-on')} disabled={busy} data-track="fitting_wear" onClick={onWear}>
             {t('Надеть')}
           </button>
         ) : null}

@@ -41,7 +41,7 @@ export function ReportModal({ ask, close }: { ask: ReportAsk; close: () => void 
             <Icon id="i-flag" />
           </span>
           <b>{t('Жалоба на {nick}', { nick: ask.nick })}</b>
-          <button className="tb-btn" aria-label={t('Закрыть')} onClick={close}>
+          <button className="btn sm secondary sq tb-btn" aria-label={t('Закрыть')} onClick={close}>
             <Icon id="i-x" />
           </button>
         </div>

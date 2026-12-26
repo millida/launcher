@@ -78,3 +78,24 @@ export function markBonusUsed() {
     localStorage.removeItem('m-creator-code')
   } catch {}
 }
+
+/**
+ * Код стоит, а сундук за него не пришёл (26.12.2026, у 1 655 человек): тот же код уходит службе ещё раз. Второй сундук она не даёт
+ * и время ввода не сдвигает. Отметка — на устройстве, своя у каждого аккаунта: сундук пришёл — больше не спрашиваем; не пришёл —
+ * не чаще раза в день и не больше трёх раз (сундуки за код служба могла включить позже).
+ */
+const LATE_KEY = 'm-cc-late:'
+const LATE_TRIES = 3
+export async function lateBonus(code: string, account: string, day = new Date().toISOString().slice(0, 10), send = setCreator): Promise<CreatorBonus | null> {
+  const key = LATE_KEY + account
+  let was: { day: string; tries: number } = { day: '', tries: 0 }
+  try {
+    was = { ...was, ...(JSON.parse(localStorage.getItem(key) ?? '{}') as object) }
+  } catch {}
+  if (was.tries >= LATE_TRIES || was.day === day) return null
+  const answer = await send(code)
+  try {
+    localStorage.setItem(key, JSON.stringify({ day, tries: answer.bonus ? LATE_TRIES : was.tries + 1 }))
+  } catch {}
+  return answer.bonus ?? null
+}

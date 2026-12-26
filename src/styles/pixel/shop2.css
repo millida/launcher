@@ -9,9 +9,9 @@
 
 /* ---------- Лента ---------- */
 .sv-flow { gap: 44px; padding-bottom: 28px; container: shop / inline-size; }
-.sv-sec { display: flex; flex-direction: column; gap: 14px; min-width: 0; scroll-margin-top: 58px; }
+.sv-sec { display: flex; flex-direction: column; gap: 14px; min-width: 0; scroll-margin-top: 172px; }
 .sv-sec > .sh-head { margin-bottom: 0; }
-.sv-sec > .sh-head h2 { font-size: 24px; font-weight: 900; letter-spacing: -0.02em; }
+.sv-sec > .sh-head h2, .si-group > .sh-head h2 { font-size: 24px; font-weight: 900; letter-spacing: -0.02em; }
 
 /* ---------- Липкие якоря: значок + слово ---------- */
 .sv-nav {
@@ -59,13 +59,6 @@
 .sv-was { margin-left: 2px; font-size: 0.78em; font-weight: 700; opacity: 0.65; text-decoration-thickness: 2px; }
 .bs-extra { display: grid; }
 .bs-extra .btn { width: 100%; }
-.bs-promo { display: flex; align-items: center; gap: 8px; }
-.bs-promo .input { flex: 1; min-width: 0; }
-.bs-promo .input input { letter-spacing: 0.06em; }
-.bs-extra .bs-promo .btn { width: auto; flex: none; }
-.bs-promo.is-on { justify-content: center; color: var(--m-accent); }
-.bs-promo.is-on b { color: var(--m-fg); font-weight: 800; letter-spacing: 0.04em; }
-.bs-promo-err { margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--m-danger); }
 .sv-pbtn { gap: 6px; font-variant-numeric: tabular-nums; }
 .sv-pbtn.btn.lg { min-width: 150px; font-size: 20px; }
 
@@ -120,7 +113,8 @@
 .sv-stage > .sv-fb { inset: 14%; padding: 0; }
 .sv-stage > .sv-fb.n1 { inset: 18%; }
 .sv-fb-i { display: grid; place-items: center; width: 100%; height: 100%; background: color-mix(in srgb, var(--sh-tone) 18%, transparent); --px-n: 5px; clip-path: var(--px-5); }
-.sv-fb-i .px-thumb, .sv-fb-i .px-thumb img { max-width: 100%; max-height: 100%; }
+.sv-fb-i .ica { background: transparent; }
+.tc-art .sv-fb-i { background: none; }
 
 /* ---------- Наборы: стенд + лента снимков ---------- */
 .sv-sets { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 14px; align-items: stretch; }
@@ -141,7 +135,7 @@
 .sv-rail-btn.is-l { inset-inline-start: 4px; }
 .sv-rail-btn.is-r { inset-inline-end: 4px; }
 .sv-card { scroll-snap-align: start; gap: 10px; padding: 8px 8px 10px; }
-.sv-card.on { background: color-mix(in srgb, var(--sh-tone) 26%, var(--m-surface-2)); --px-ol: var(--m-accent); --px-ol-w: 3px; }
+.sv-card.on { background: color-mix(in srgb, var(--sh-tone, var(--m-accent)) 26%, var(--m-surface-2)); --px-ol: var(--m-accent); --px-ol-w: 3px; }
 .sv-card-pick {
   position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; flex: none; padding: 0; border: 0; cursor: pointer; font: inherit; color: inherit;
   background: var(--m-inset); --px-n: 5px; clip-path: var(--px-5); overflow: hidden;
@@ -202,7 +196,7 @@
 }
 
 /* ---------- Ящики ---------- */
-.cs2-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.cs2-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 @container shop (max-width: 860px) { .cs2-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container shop (max-width: 440px) { .cs2-grid { grid-template-columns: 1fr; } }
 .cs2-skel { height: 330px; }
@@ -248,18 +242,21 @@
 .cs2-odds-row i { width: 12px; height: 12px; background: var(--sh-tone); }
 .cs2-odds-row b { font-variant-numeric: tabular-nums; font-weight: 900; }
 
-/* Лента выпадений: голова, ник, вещь. Только transform; без анимации при reduced-motion. */
+/* Лента выпадений: те же поля, что у контента секции; одна высота строки (56px); карточка вещи — стандарт ItemCardArt.
+   Неподвижная строка; новое выпадение въезжает слева (transform). */
 .cs2-ticker { overflow: hidden; background: var(--m-surface-2); padding: 8px 0; --px-n: 5px; clip-path: var(--px-5); }
-.cs2-ticker-track { display: flex; width: max-content; animation: cs2-run calc(var(--n, 8) * 4s) linear infinite; }
+.cs2-ticker { margin-top: 18px; }
+.cs2-ticker-track { display: flex; width: max-content; animation: cs2-run calc(var(--n, 8) * 5s) linear infinite; }
 .cs2-ticker:hover .cs2-ticker-track { animation-play-state: paused; }
 .cs2-ticker-dup { display: contents; }
-.cs2-drop { display: inline-flex; align-items: center; gap: 8px; padding: 0 18px; white-space: nowrap; font-size: 13px; color: var(--m-fg-muted); }
-.cs2-drop b { color: var(--m-fg); font-weight: 850; }
-.cs3-drop-head { width: 28px; height: 28px; image-rendering: pixelated; }
-.cs2-drop-art { display: grid; place-items: center; width: 38px; height: 38px; background: color-mix(in srgb, var(--sh-tone) 26%, var(--m-inset)); --px-n: 4px; clip-path: var(--px-4); }
-.cs2-drop-art .px-thumb img { max-width: 32px; max-height: 32px; }
+.cs2-drop { display: inline-flex; align-items: center; flex: none; gap: 10px; height: 56px; margin-right: 10px; padding: 0 16px 0 10px; white-space: nowrap; background: var(--m-inset); --px-n: 5px; clip-path: var(--px-5); }
+.cs3-drop-head { flex: none; width: 36px; height: 36px; image-rendering: pixelated; }
+.cs2-drop-art { position: relative; flex: none; display: block; width: 44px; height: 44px; overflow: hidden; --px-n: 4px; clip-path: var(--px-4); }
+.cs2-drop-tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; line-height: 1.15; }
+.cs2-drop-tx b { color: var(--m-fg); font-size: 14px; font-weight: 850; }
+.cs2-drop-tx i { font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--sh-tone); filter: brightness(1.25); }
 @keyframes cs2-run { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
-@media (prefers-reduced-motion: reduce) { .cs2-ticker { overflow-x: auto; } .cs2-ticker-track { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cs2-ticker-track { animation: none; } }
 
 /* ---------- Задания: подарок + ряд клеток ---------- */
 .tk3-card { padding: 16px; }
@@ -377,6 +374,8 @@
 .pp-x { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 34px; height: 34px; background: var(--m-inset); color: inherit; --px-n: 5px; clip-path: var(--px-5); }
 .pp-x > svg.icon { width: 18px; height: 18px; }
 .pp-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.pp-almost { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.pp-almost-t { font-size: 15px; font-weight: 900; }
 .pp-opt {
   position: relative; display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; align-items: center; gap: 12px;
   padding: 10px 12px; text-align: left; background: var(--m-surface-2); color: inherit; --px-n: 10px; clip-path: var(--px-10);
@@ -433,9 +432,20 @@
 }
 .bs-art > .sv-shot, .bs-art > .sv-stage { position: absolute; inset: 0; min-height: 0; }
 .bs-art > .sv-stage .sv-stage-load { right: auto; left: 14px; }
-.bs[data-kind='sheet_item'] .sv-scene, .bs[data-kind='sheet_item_owned'] .sv-scene, .bs[data-kind='sheet_craft'] .sv-scene { --sh-tone: var(--m-rarity-common); }
-.bs-art > .sv-shot .sv-shot-skel { inset: 24px; }
+/* Рамка сцены вещи — цвет её редкости, как у карточки. */
+.sv-rar-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--sh-tone); z-index: 3; }
+.bs-art .ica { background: transparent; }
+.bs-art .ica::before { display: none; }
 .bs-name { font-size: 24px; font-weight: 900; letter-spacing: -0.02em; text-align: center; }
+.bs-price { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: -6px; font-variant-numeric: tabular-nums; }
+.bs-price > b { font: 900 22px/1 var(--m-font); }
+.bs-price > s { font: 800 17px/1 var(--m-font); color: var(--m-fg-muted); }
+.bs-price > em { margin-left: 5px; padding: 5px 9px 6px; font: 800 14px/1 var(--m-font); font-style: normal; color: #ffd9d6; background: #5b161c; --px-n: 4px; clip-path: var(--px-4); }
+.bs-price.is-new > b { animation: bs-price-new 0.5s var(--m-ease-smooth); }
+@keyframes bs-price-new { from { transform: scale(1.35); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bs-price.is-new > b { animation: none; } }
+/* Не хватает рубинов: рубиновая кнопка «Докупить…», а не зелёная «Купить». */
+:root:root .btn.lg.bs-gap, :root:root .bs-acts .btn.lg.bs-gap, :root:root[data-festive] .btn.lg.bs-gap { --m-accent: #d92f42; --m-accent-rgb: 217, 47, 66; --px-on-accent: #fff; background-color: #d92f42; color: #fff; font-size: 17px; }
 .bs-split { display: grid; gap: 4px; margin: 0; font-size: 14px; line-height: 20px; }
 .bs-split > div { display: flex; justify-content: space-between; gap: 12px; }
 .bs-split dt { color: var(--m-fg-muted); }
@@ -444,6 +454,9 @@
 .bs-acts { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .bs.is-done .bs-acts { grid-template-columns: 1fr; }
 .bs-acts.has-gift { grid-template-columns: 1fr 56px; }
+.bs-acts.is-gap.has-gift { grid-template-columns: repeat(2, minmax(0, 1fr)) 56px; }
+.bs-acts.is-gap.has-gift > .bs-buy { grid-column: 1 / 3; }
+.bs-acts.is-gap.has-gift > .bs-try { grid-column: 2 / 4; }
 /* Закрыть — крестик в углу окна вместо кнопки «Отмена» (владелец 06.12.2026). */
 :root:root .modal.bs { position: relative; }
 :root:root .modal.bs:not(.pq) > .btn.mx-close { top: 28px; right: 28px; }
@@ -512,44 +525,6 @@
 .cl-sub { margin: -4px 0 10px; max-width: 640px; font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--m-fg-muted); }
 .td-row { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
 .td-row .sh-head h2 { font-size: 18px; font-weight: 900; }
-
-
-
-/* ---------- «Что внутри» ящика: одна плитка на вещь, расцветки кружками ---------- */
-:root:root .modal.cs4 { width: min(1120px, calc(100vw - 40px)); max-height: calc(100vh - 60px); overflow-y: auto; padding: 18px 20px 22px; }
-.cs4-head { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
-.cs4-head h3 { margin: 0; font-size: 24px; font-weight: 900; }
-.cs4-head .cs3-art { width: 72px; height: 72px; }
-.cs4-head .cpop-item { width: 90%; }
-.cs4-miss { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; font-size: 15px; font-weight: 800; color: var(--m-fg-muted); }
-.cs4-miss-it { display: inline-flex; align-items: center; gap: 5px; color: var(--m-fg); }
-.cs4-miss-it > i { font-style: normal; margin-right: 4px; color: var(--m-fg-faint); }
-.cs4-body { display: flex; flex-direction: column; gap: 10px; }
-.cs4-top { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.cs4-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-.cs4-skel { aspect-ratio: 1 / 1.3; }
-.cs4-tile { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--m-inset); --px-n: 5px; clip-path: var(--px-5); }
-.cs4-tile::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--sh-tone); }
-.cs4-pic { position: relative; display: block; width: 100%; aspect-ratio: 1; }
-.cs4-tile.is-big .cs4-pic { aspect-ratio: 1.1; }
-.cs4-pic > .sv-shot { position: absolute; inset: 0; }
-.cs4-name { padding: 8px 10px 4px; font-size: 13px; font-weight: 850; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-.cs4-tile.is-big .cs4-name { font-size: 15px; }
-.cs4-dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; padding: 2px 8px 12px; min-height: 30px; }
-/* A recycled row must keep its height even when the next item has no variants. */
-.cs4-grid-virtual { overflow-anchor: none; }
-.cs4-grid-virtual .cs4-dots { box-sizing: border-box; flex: 0 0 32px; align-items: center; flex-wrap: nowrap; gap: 3px; padding-inline: 5px; }
-.cs4-grid-virtual .cs4-dot { flex: 0 0 16px; height: 16px; }
-.cs4-grid-virtual .cs4-more { min-width: 0; max-width: 32px; padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cs4-dot {
-  display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; cursor: pointer; background-color: var(--dot);
-  --px-n: 4px; clip-path: var(--px-4); --px-ol: color-mix(in srgb, #000 55%, transparent); --px-ol-w: 2px;
-}
-.cs4-dot.on { outline: 2px solid var(--m-fg); outline-offset: 1px; }
-.cs4-dot > svg.icon { width: 11px; height: 11px; color: #fff; filter: drop-shadow(0 1px 0 #000); }
-.cs4-tile.is-owned .cs4-pic, .cs4-tile.is-owned .cs4-name { opacity: 0.4; }
-.cs4-own { position: absolute; top: 8px; right: 8px; z-index: 5; display: grid; place-items: center; width: 26px; height: 26px; background: var(--m-accent); color: var(--px-on-accent); --px-n: 4px; clip-path: var(--px-4); }
-.cs4-own > svg.icon { width: 16px; height: 16px; }
 
 /* ---------- Магазин внутри экрана персонажа: те же блоки ---------- */
 .ch-shop { container: shop / inline-size; display: flex; flex-direction: column; gap: 32px; padding-bottom: 24px; }
@@ -832,6 +807,8 @@ button.sv-ci:disabled { cursor: default; }
 
 /* ---------- Записка к подарку ---------- */
 .bs-note { display: grid; }
+/* На каких версиях игры виден эффект: одна строка под ценой, до кнопки. */
+.bs-since { margin: 0; text-align: center; font-size: 14px; line-height: 20px; color: var(--m-fg-muted); text-wrap: balance; }
 .gift-note { display: flex; align-items: center; gap: 8px; width: 100%; }
 .gift-note > input { flex: 1; min-width: 0; }
 .gift-note-n { flex: none; font-size: 12px; font-weight: 700; color: var(--m-fg-faint); font-variant-numeric: tabular-nums; }
@@ -840,6 +817,11 @@ button.sv-ci:disabled { cursor: default; }
 
 /* Оплата по СБП в окне лаунчера (06.12.2026): QR на белой плите со срезом 10px, ниже сумма, строка и ссылка. */
 .modal.bs.pq { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(380px, calc(100vw - 32px)); padding: 32px 24px 22px; text-align: center; }
+.pq-goods { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 4px 16px; width: 100%; text-align: left; }
+.pq-art { position: relative; grid-row: 1 / 3; height: 132px; overflow: hidden; background: var(--m-inset); --px-n: 10px; clip-path: var(--px-10); }
+.pq-art > .sv-shot { position: absolute; inset: 0; min-height: 0; }
+.pq-name { align-self: end; padding-right: 44px; font-size: 22px; line-height: 1.15; font-weight: 900; letter-spacing: -0.01em; text-wrap: balance; }
+.pq-goods > .pq-line { align-self: start; font-size: 15px; }
 .pq-code { align-self: center; margin-inline: auto; flex: none; width: 248px; height: 248px; box-sizing: border-box; padding: 10px; background: #fff; --px-n: 10px; clip-path: var(--px-10); }
 .pq-code svg { display: block; width: 100%; height: 100%; }
 .pq-sum { margin-top: 8px; font-size: 22px; line-height: 28px; font-weight: 800; color: var(--m-fg); }
@@ -865,3 +847,64 @@ button.sv-ci:disabled { cursor: default; }
 
 /* Кнопка-значок: у .btn.sm поля 14–18px вытесняли значок (scrollWidth > ширины). */
 :root:root .btn.sm.sh-add { padding-inline: 0; }
+
+/* ---------- Баннер коллекции (16.12.2026): имя, таймер, число вещей, три самые редкие вещи на игроке ---------- */
+.cl-hero {
+  position: relative; display: flex; align-items: stretch; gap: 20px; min-height: 236px; margin-bottom: 14px; padding: 26px 28px; overflow: hidden;
+  background: color-mix(in srgb, var(--cl-tone, var(--m-accent)) 16%, var(--m-surface));
+  clip-path: var(--px-10); isolation: isolate;
+}
+.cl-hero.is-winter { background: #1B3249; }
+/* Снег — пиксельные хлопья плиткой, сугроб — ступеньками по низу; без градиентов. */
+.cl-hero .cl-snow { position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' shape-rendering='crispEdges' fill='%23fff'%3E%3Crect x='8' y='14' width='4' height='4' opacity='.55'/%3E%3Crect x='52' y='6' width='2' height='2' opacity='.45'/%3E%3Crect x='86' y='30' width='4' height='4' opacity='.35'/%3E%3Crect x='30' y='52' width='2' height='2' opacity='.5'/%3E%3Crect x='70' y='66' width='6' height='6' opacity='.22'/%3E%3Crect x='104' y='84' width='2' height='2' opacity='.55'/%3E%3Crect x='18' y='92' width='4' height='4' opacity='.3'/%3E%3Crect x='58' y='104' width='2' height='2' opacity='.4'/%3E%3C/svg%3E") 0 0 / 120px 120px repeat; }
+.cl-hero .cl-drift { position: absolute; inset: auto 0 0; z-index: -1; height: 30px; pointer-events: none; opacity: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='30' shape-rendering='crispEdges'%3E%3Cpath fill='%23DDEBF7' d='M0 18h12v-6h18v-4h24v6h18v-8h24v24H0z'/%3E%3Cpath fill='%23A9C3DB' d='M0 26h96v4H0z'/%3E%3C/svg%3E") 0 100% / 96px 30px repeat-x; }
+.cl-hero.is-winter .cl-snow, .cl-hero.is-winter .cl-drift { opacity: 1; }
+.cl-hero.is-winter .cl-drift { opacity: .9; }
+
+.cl-hero-text { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding-bottom: 14px; }
+.cl-kicker { font-size: 12px; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; color: color-mix(in srgb, var(--cl-tone) 55%, #fff); }
+.cl-hero.is-winter .cl-kicker { color: #9FD3FF; }
+.cl-hero h2 { margin: 0; font-size: clamp(28px, 3.4vw, 44px); line-height: 1; font-weight: 900; letter-spacing: -.02em; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .35); }
+@media (max-width: 1099px) { .cl-hero h2 { font-size: 24px; } }
+.cl-hero-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cl-count { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .8);
+  background: color-mix(in srgb, #000 55%, transparent); --px-n: 5px; clip-path: var(--px-5); }
+.cl-count b { font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; }
+
+.cl-hero-items { position: relative; display: flex; align-items: flex-end; gap: 12px; flex: none; margin: -6px -8px -10px 0; }
+.cl-hero-it { position: relative; display: block; width: 132px; height: 164px; padding: 0; border: 0; cursor: pointer; font: inherit; color: inherit;
+  background: color-mix(in srgb, var(--it-tone) 26%, #0E1A26); clip-path: var(--px-10);
+  transition: transform .16s cubic-bezier(.22, 1, .36, 1); }
+.cl-hero-it.is-main { width: 164px; height: 204px; }
+.cl-hero-it:hover, .cl-hero-it:focus-visible { transform: translateY(-4px); }
+.cl-hero-it:disabled { cursor: progress; }
+.cl-hero-it .sv-shot { --sh-tone: var(--it-tone); }
+.cl-hero-it .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--it-tone); position: absolute; inset: 0; z-index: 2; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.cl-hero .cl-hero-ring { --px-n: 10px; --px-fw: 3px; --px-f: color-mix(in srgb, var(--cl-tone) 45%, transparent); position: absolute; inset: 0; z-index: 3; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.cl-hero.is-winter .cl-hero-ring { --px-f: #3C6A93; }
+@media (prefers-reduced-motion: reduce) { .cl-hero-it { transition: none; } .cl-hero-it:hover, .cl-hero-it:focus-visible { transform: none; } }
+
+/* Узко: вещи под именем, в ряд; лишняя третья прячется. */
+@media (max-width: 760px) {
+  .cl-hero { flex-direction: column; gap: 14px; padding: 20px; }
+  .cl-hero-text { padding-bottom: 0; }
+  .cl-hero-items { margin: 0; justify-content: flex-start; }
+  .cl-hero-it, .cl-hero-it.is-main { width: 112px; height: 140px; }
+}
+/* Карточка ящика: бейджи столбцом слева сверху («Состав» справа), ничего не налезает на цену и имя; карточки одной высоты. */
+.cs3 > .sv-corner { flex-direction: column; align-items: flex-start; gap: 4px; max-width: calc(100% - 128px); }
+.cs3 > .sv-corner .sv-off, .cs3 > .sv-corner .sv-clock { height: 26px; padding: 0 8px; font-size: 14px; max-width: 100%; white-space: nowrap; }
+.cs2-grid > .cs3 { height: 100%; min-width: 0; }
+.cs3 > .cs3-guar { margin: 0 auto; flex: none; }
+.cs3 > .cs3-name { line-height: 1.15; min-height: 2.3em; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 16px; }
+.cs3 > .cs3-foot { margin-top: auto; }
+.cs3 > .cs3-foot .btn { min-width: 0; }
+/* Вещь без модели в окне примерки: игрок на месте, превью вещей — в углу. */
+/* Без 3D: плоская фигура на том же пьедестале. */
+.sv-stage > .skel.sv-ghost { position: absolute; left: 50%; top: 33%; z-index: 1; height: 51%; aspect-ratio: 1 / 2; transform: translateX(-50%); background: color-mix(in srgb, var(--sh-tone, var(--fig-tone, var(--m-surface-2))) 34%, var(--m-bg)); border-radius: 0; clip-path: none; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 320'%3E%3Cpath d='M42 0h76v74H42zM42 80h76v116H42zM0 80h36v104H0zM0 190h36v8H0zM124 80h36v104h-36zM124 190h36v8h-36zM42 202h35v96H42zM42 304h35v16H42zM83 202h35v96H83zM83 304h35v16H83z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.sv-flat { position: absolute; left: 50%; z-index: 1; height: var(--fig-fill, 56%); transform: translateX(-50%); pointer-events: none; }
+.sv-flat > .flat-figure { height: 100%; width: auto; image-rendering: pixelated; }
+.sv-fb-note { position: absolute; left: 10px; bottom: 10px; z-index: 2; width: 30%; max-width: 120px; aspect-ratio: 1; pointer-events: none; }
+.sv-fb-note > .sv-fb { position: static; width: 100%; height: 100%; padding: 0; }

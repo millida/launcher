@@ -16,6 +16,9 @@ use super::selfupdate::{fallback_latest, fallback_stage, is_newer, run_installer
 // Must exceed the slowest frontend boot: firing on a healthy launcher is worse
 // than a missed recovery.
 const BOOT_GRACE: Duration = Duration::from_secs(60);
+/// Started with the system and still in the tray: the disk is busy with the logon and nobody looks at the window, so a
+/// page that is only slow is not taken for a broken one. The usual minute counts from the moment the window is shown.
+const HIDDEN_GRACE: Duration = Duration::from_secs(240);
 /// Time for the blank-window event to leave before a heal step may end the process.
 const BLANK_SEND: Duration = Duration::from_millis(800);
 /// After the quiet reload: how long the page gets to report ready before the in-window restart button appears.
@@ -72,9 +75,32 @@ fn frontend_ready() -> bool {
     FRONTEND_UP.load(Ordering::SeqCst)
 }
 
+/// `seen`: how long the window has been in front of the player; `None` while it stays in the tray.
+fn grace_over(total: Duration, seen: Option<Duration>) -> bool {
+    total >= HIDDEN_GRACE || seen.is_some_and(|s| s >= BOOT_GRACE)
+}
+
+/// Waits for the page's ready signal. `None`: it came; otherwise how long the wait was.
+async fn wait_for_page(app: &AppHandle) -> Option<Duration> {
+    let started = tokio::time::Instant::now();
+    let mut seen = (!crate::commands::system::started_by_os()).then_some(started);
+    loop {
+        if frontend_ready() {
+            return None;
+        }
+        if seen.is_none() && crate::tray::main_visible(app) {
+            seen = Some(tokio::time::Instant::now());
+        }
+        if grace_over(started.elapsed(), seen.map(|s| s.elapsed())) {
+            return Some(started.elapsed());
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
 /// A white or black window that never ran the page (15.12.2026: 67 players reported one, telemetry had no trace of it).
-fn blank_event(unopened: bool, steps_spent: bool) -> serde_json::Value {
-    serde_json::json!({ "data": { "what": "webview_blank", "unopened": unopened, "stepsSpent": steps_spent, "graceS": BOOT_GRACE.as_secs() } })
+fn blank_event(unopened: bool, steps_spent: bool, waited: Duration) -> serde_json::Value {
+    serde_json::json!({ "data": { "what": "webview_blank", "unopened": unopened, "stepsSpent": steps_spent, "graceS": waited.as_secs() } })
 }
 
 /// What is known about a blank window besides "it was blank" (no personal data).
@@ -165,20 +191,24 @@ pub fn arm_selfheal(app: &AppHandle) {
     if std::env::var_os("MILLIDA_NO_SELFHEAL").is_some() {
         return;
     }
+    // Local test builds (version 99.x, see BUILDING.md) never update and have nothing to reinstall from the
+    // update server: self-heal would only show the "download from the website" dialog to the tester.
+    if is_test_build(&app.package_info().version.to_string()) {
+        return;
+    }
     #[cfg(target_os = "macos")]
     super::selfupdate::sweep_retired_bundles();
 
     let app = app.clone();
     let unopened = crate::webview_health::unopened();
     tauri::async_runtime::spawn(async move {
+        let mut waited = Duration::ZERO;
         if unopened.is_none() {
-            tokio::time::sleep(BOOT_GRACE).await;
-            if frontend_ready() {
-                return;
-            }
+            let Some(w) = wait_for_page(&app).await else { return };
+            waited = w;
         }
         // Counted, not guessed from missing screen views: one event per start whose page never came up.
-        crate::background::send_perf(&app, vec![blank_event(unopened.is_some(), crate::webview_health::page_steps_spent())]);
+        crate::background::send_perf(&app, vec![blank_event(unopened.is_some(), crate::webview_health::page_steps_spent(), waited)]);
         tokio::time::sleep(BLANK_SEND).await;
         // One quiet reload of the page first: most blank windows are a chunk or a script that failed once.
         if unopened.is_none() {
@@ -291,6 +321,11 @@ async fn heal(app: &AppHandle, unopened: bool) -> Result<bool, String> {
     run_installer(&file, true)
 }
 
+/// Version major 99 and above: a local test build (src/lib/festive.ts TEST_BUILD_MAJOR).
+fn is_test_build(version: &str) -> bool {
+    version.trim().trim_start_matches('v').split('.').next().and_then(|m| m.parse::<u64>().ok()).is_some_and(|m| m >= 99)
+}
+
 /// Last resort when recovery failed: a native system dialog, since the webview
 /// is exactly what is broken.
 // If healing did not work, we show the normal window that offers to open the launcher download page on millida.net.
@@ -322,11 +357,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_builds_skip_self_heal() {
+        assert!(is_test_build("99.0.4"));
+        assert!(is_test_build("v99.1.0"));
+        assert!(!is_test_build("2.21.12"));
+        assert!(!is_test_build("garbage"));
+    }
+
+    #[test]
     fn first_blank_is_a_quiet_reload_then_the_button() {
         assert_eq!(next_blank_step(0, false), BlankStep::QuietReload);
         assert_eq!(next_blank_step(1, false), BlankStep::RestartButton);
         assert_eq!(next_blank_step(0, true), BlankStep::Done);
         assert_eq!(next_blank_step(3, true), BlankStep::Done);
+    }
+
+    #[test]
+    fn a_window_in_the_tray_is_given_more_time_than_one_on_the_screen() {
+        let s = Duration::from_secs;
+        let cases = [
+            (s(59), Some(s(59)), false, "on the screen for under a minute"),
+            (s(60), Some(s(60)), true, "a minute in front of the player is enough"),
+            (s(120), None, false, "a slow logon: nobody waits for the window"),
+            (s(130), Some(s(10)), false, "just opened from the tray: its minute starts now"),
+            (s(240), None, true, "a page that never comes up is still rescued"),
+        ];
+        for (total, seen, over, why) in cases {
+            assert_eq!(grace_over(total, seen), over, "{why}");
+        }
     }
 
     #[test]
@@ -337,11 +395,11 @@ mod tests {
 
     #[test]
     fn the_blank_event_says_what_happened() {
-        let e = blank_event(true, false);
+        let e = blank_event(true, false, Duration::from_secs(61));
         assert_eq!(e["data"]["what"], "webview_blank");
         assert_eq!(e["data"]["unopened"], true);
         assert_eq!(e["data"]["stepsSpent"], false);
-        assert_eq!(e["data"]["graceS"], BOOT_GRACE.as_secs());
+        assert_eq!(e["data"]["graceS"], 61);
         assert!(BLANK_SEND < Duration::from_secs(2), "the event must not hold a heal for long");
     }
 }

@@ -22,7 +22,5 @@ export function arcaniaOffer(s: ArcaniaOfferState): ArcaniaOffer {
   return 'buy'
 }
 
-export type HeroAction = 'play' | 'install' | 'reveal'
-
-/** The hero tile plays or installs only when that is the whole answer; otherwise it leads to the offer, never into a payment. */
-export const heroAction = (offer: ArcaniaOffer): HeroAction => (offer === 'play' ? 'play' : offer === 'install' ? 'install' : 'reveal')
+/** A hero tile presses the main button of the page, except where that would be a payment: there it only scrolls to the plans. */
+export const onlyLeads = (offer: ArcaniaOffer): boolean => offer === 'buy' || offer === 'key'

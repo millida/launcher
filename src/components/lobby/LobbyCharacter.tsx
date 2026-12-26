@@ -6,25 +6,37 @@ import { saveLobbyStill, stageGeom, type StageGeom } from '../../lib/lobbyStill'
 import { loadMine3d } from '../../lib/mine3d'
 import { headLook } from '../../lib/headLook'
 import type { Mine3dModule } from '../../lib/mine3d'
-import type { SkinAnimation, SkinViewEngine } from '../../vendor/mine3d'
+import type { SkinAnimation, SkinAnimId, SkinViewEngine } from '../../vendor/mine3d'
 import { textureSource } from '../../lib/textureSource'
+import { keepSpareSkin, spareSkin } from '../../lib/spareSkin'
+import { cancelBeat, requestBeat } from '../../lib/beat'
 import { loadImg } from '../../lib/skinArms'
 import { loadLookSkin, nickLookSkin, type LookSkin } from '../../lib/lobbySkin'
+import { guestLook } from '../../lib/guestHero'
 import { keepLookOutfit, keepLookSkin, keptLookOutfit, keptLookSkin } from '../../lib/lookCache'
 import { lookHint } from '../../lib/lookHint'
 import { playerUuid } from '../../lib/playerUuid'
 import { noted } from '../../lib/noted'
+import { useLaunchHero } from '../../motion/launch/useLaunchHero'
 import { useViewPrefs } from '../../state/viewPrefs'
 import { useLiteMode } from '../../lib/liteMode'
-import { LOOK_EVENT, catalogKnowing, loadCosmeticCatalog, loadWornCosmetics, lookVersion } from '../../lib/gameProfile'
+import { picture, pictureNow, wornItem } from '../../lib/wearReady'
+import { splitVariantCode } from '../../lib/variantNames'
+import { LOOK_EVENT, catalogKnowing, catalogNow, loadCosmeticCatalog, loadWornCosmetics, lookVersion } from '../../lib/gameProfile'
 import type { CosmeticItem } from '../../lib/gameProfile'
 import { useHasMillida } from '../../state/auth'
 import { getAccount, lookOwner, useAccounts } from '../../state/accounts'
 import { buildCosmetic } from '../../lib/cosmeticModel'
+import { keepWingsOpen } from '../../lib/wingsOpen'
 import { wearParticles, type ParticleShow } from '../../lib/cosmeticParticles'
 import { SHOWCASE_WARM_SECONDS, fittingParticlesStill, hasParticles, particlesOf, particlesStill } from '../../lib/cosmeticParticleData'
-import { turntable } from '../../lib/turntable'
-import { SHOP_YAW } from '../../lib/outfitSnapshot'
+import { HeroBurst } from '../../lib/heroBurst'
+import { onLanding } from '../../state/buyMoment'
+import { glide } from '../../lib/glide'
+import { putShadow } from '../../lib/heroRoom'
+import { lobbyFigureBox } from '../../lib/lobbyFrame'
+import { CLOTH_ASIDE, LET_GO_MS, TURN_MS, stanceOf, stand, stopTurn, type Stance } from '../../lib/facing'
+import { NO_GL, SHOP_FILL, portraitFill, portraitFit, shopDrop, shopFit, WHOLE_EDGE } from '../../lib/shopFrame'
 import { hidesRegularCape, maskUrls, pieceCover } from '../../lib/cosmeticCover'
 import { maskedSkin } from '../../lib/maskedSkin'
 import { CosmeticEmote, emoteClip } from '../../lib/cosmeticEmote'
@@ -32,19 +44,23 @@ import { duoPair, showPartner } from '../../lib/duoPreview'
 import { emoteSequence } from '../../lib/emoteSequence'
 import { readAnimations } from '../../lib/cosmeticAnimation'
 import { emoteShowMs, showPicker, skinMaskEmote, wornEmoteLoops } from '../../lib/lobbyShow'
-import { lookAfterFailedRead, lookStages } from '../../lib/lobbyLook'
+import { lookAfterFailedRead, lookAfterRead, lookStages } from '../../lib/lobbyLook'
 import { onRealtimeLiveChange } from '../../lib/realtime'
 import { defaultVariant } from '../../lib/cosmeticVariants'
-import { Nametag, nametagSpot } from '../character/Nametag'
 import { noteContextCreated, noteContextLost } from '../../lib/gpuLite'
 import { webviewFailure } from '../../lib/webviewHealth'
 import { Vector3 } from 'three'
+import { useFirstSteps } from '../../state/firstSteps'
 import { setScreen } from '../../state/ui'
-import { onRenderGate, renderLive } from '../../lib/renderGate'
+import { backdropLive, onRenderGate } from '../../lib/renderGate'
+import { currentSceneFpsCap } from '../../lib/deviceTier'
 import {
   IDLE_SHOW,
   SHOP_LIGHT,
   SHOP_SHOW,
+  SHOP_SHOW_EVERY_MS,
+  PORTRAIT_SHOW,
+  PORTRAIT_SHOW_EVERY_MS,
   IDLE_SHOW_FIRST_MAX,
   IDLE_SHOW_FIRST_MIN,
   IDLE_SHOW_GAP_MAX,
@@ -53,16 +69,18 @@ import {
   TURN_PER_PIXEL,
   between,
   cosmeticModel,
+  modelNow,
   releaseEngine,
   paintStill,
   nickSkinUrl,
   lobbyFrame,
   lobbyHitBox,
-  tagBox,
 } from '../../lib/characterStage'
 import { releaseSnapshotGl } from '../../lib/glPool'
 import { PartyOverlay, usePartyStage } from './PartyStage'
+import { heroSpot, keep, notify, useHeroStage } from './lobbyKeep'
 import { useT } from '../../i18n'
+import { useWornCount } from '../../state/worn'
 
 /** Во что одет игрок: то же, что видят другие на сервере. */
 interface Look {
@@ -140,6 +158,26 @@ const dressed = new WeakSet<object>()
 
 /** Тот же ли образ: иначе повторное надевание дёргает кадр на ровном месте. */
 /** Состав вещей: по нему вещи надеваются заново. Другой адрес той же картинки скина их не снимает. */
+/** Что уже стоит на фигуре витрины: чья сцена, какая картинка и по какому прочтению образа. */
+type OnFigure = { engine: SkinViewEngine; key: string; base: Look | null }
+const holds = (on: OnFigure | null, engine: SkinViewEngine, key: string, base: Look | null) => !!on && on.engine === engine && on.key === key && on.base === base
+
+type Dress = { key: string; items: Look['items'] }
+const BARE: Dress = { key: '', items: [] }
+/** Образ примерки из каталога в памяти; null — каталога ещё нет или он не знает вещь. */
+function dressOf(key: string): Dress | null {
+  if (!key) return BARE
+  const cat = catalogNow()
+  if (!cat) return null
+  const items: Look['items'] = []
+  for (const code of key.split(',')) {
+    const worn = wornItem(cat.items || [], code)
+    if (!worn) return null
+    items.push(worn)
+  }
+  return { key, items }
+}
+
 const outfitKey = (l: Look | null) =>
   l ? [l.slim, l.dressKey ?? '', l.items.map((x) => x.item.id + ':' + (x.texture || '')).join(',')].join('|') : ''
 
@@ -185,6 +223,13 @@ const OUTFIT_WAIT_MS = 2500
  */
 const WARDROBE_WAIT_MS = 3500
 
+/** Герой в покое рисуется в общем такте со снегом и волной (lib/beat). */
+const REST_PACE = { request: requestBeat, cancel: cancelBeat }
+
+
+/** Через сколько снова спросить скин, который не скачался. */
+const SKIN_AGAIN_MS = [4000, 12000, 30000, 60000]
+
 function loadLook(nick: string, signedIn: boolean): { first: Promise<Look>; full: Promise<Look> } {
   const skin = loadLookSkin(nick, signedIn)
   const staged = lookStages<LookSkin, Pick<Look, 'items' | 'show' | 'outfitFailed'>>(
@@ -198,7 +243,8 @@ function loadLook(nick: string, signedIn: boolean): { first: Promise<Look>; full
   )
   void skin.then((s) => keepLookSkin(nick, s), noted('lobby-look-keep'))
   // С прошлого раза — скин и вещи: первый кадр уже одет, а не голый скин до ответа сети.
-  const first = Promise.all([keptLookSkin(nick), signedIn ? keptLookOutfit<Look['items'][number]>(nick) : []]).then(
+  // Гостю запомненный образ не нужен: герой лежит в сборке, а прошлый запуск был с другим.
+  const first = Promise.all([guestLook(signedIn) ? null : keptLookSkin(nick), signedIn ? keptLookOutfit<Look['items'][number]>(nick) : []]).then(
     ([k, items]): Promise<Look> => (k ? Promise.resolve({ ...k, items, show: [] }) : staged.first),
   )
   return { first, full: staged.full }
@@ -237,6 +283,7 @@ async function loadLookOutfit(signedIn: boolean): Promise<Pick<Look, 'items' | '
   const pickShow = (items: CosmeticItem[]) =>
     LOBBY_EMOTES.map((id) => items.find((c) => c.id === id)).filter((c): c is CosmeticItem => Boolean(c && c.model))
   if (!signedIn) {
+    useWornCount.setState({ count: 0 })
     look.show = pickShow((await catalogAsked).items || [])
     return look
   }
@@ -253,6 +300,8 @@ async function loadLookOutfit(signedIn: boolean): Promise<Pick<Look, 'items' | '
         }),
   ])
   look.show = pickShow(catalog.items || [])
+  // Unread is not «wears nothing»: the line about the switched-off mod waits for a real answer.
+  if (!failed) useWornCount.setState({ count: worn.filter((w) => w.slot !== 'EMOTE').length })
   // Каталог в памяти живёт час: надетую вещь, которой в нём ещё нет, досматриваем в свежем.
   const known = worn.length ? await catalogKnowing(worn.map((w) => w.id)).catch(() => catalog) : catalog
   for (const w of worn) {
@@ -313,10 +362,34 @@ function emoteMood(name: string, id?: string): EmoteMood {
   return 'happy'
 }
 
+/** Головные уборы: общий кадр → голова (fillY, offsetY — как у fitPlayerToFrame), поворот головой к зрителю. */
+// Крупный план только для шляп: шлем, капюшон или балаклава (HEAD) закрывают всю голову, и вблизи на сцене остаётся один куб.
+const HEAD_SLOTS = new Set(['HAT'])
+const HEAD_ZOOM = false
+/** Холст ровно по сцене: стили экрана лобби при входе сразу в магазин ещё не загружены, и он вставал в размер своего буфера, вдвое больше. */
+const FILL = { display: 'block', width: '100%', height: '100%' } as const
+/** Витрина: курсор всегда над карточками слева, поэтому голова идёт за ним лишь слегка — взгляд остаётся на игроке. */
+const SHOP_LOOK_REACH = 0.3
+/** Корпус фигуры витрины — в пределах 10° от взгляда на игрока (7° стойка + 3° движение), голова — чуть больше. */
+const SHOP_STEADY = { body: 0.05, head: 0.26 }
+/** Сколько герой радуется покупке. */
+const CHEER_MS = 1500
+const HEAD_FILL = 1.9
+const HEAD_OFFSET = -1.5
+const HEAD_TURN = 0.32
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k
+
 export function LobbyCharacter({
   on,
   dress,
   shop,
+  portrait,
+  fill: height = SHOP_FILL,
+  whole,
+  cape,
+  skinOverride,
+  lead,
+  behind,
   onDressed,
   onShown,
   onHidden,
@@ -328,6 +401,20 @@ export function LobbyCharacter({
    */
   dress?: { code: string }[]
   shop?: boolean
+  /** Страница игрока (вместе с `shop`): фигура крупно и целиком, голова идёт за курсором, позы реже. */
+  portrait?: boolean
+  /** Витрина: рост фигуры, доля высоты сцены. */
+  fill?: number
+  /** Витрина: не выше `fill`, а с высокой или широкой вещью мельче — вещь видна целиком. */
+  whole?: boolean
+  /** Плащ вместо своего: на чужой странице плаща зрителя быть не должно (null). */
+  cape?: string | null
+  /** Витрина: примерка скина — этот скин вместо надетого. */
+  skinOverride?: { url: string; slim: boolean } | null
+  /** Витрина: код вещи, на которую смотрят. Она за спиной — фигура показывает спину. */
+  lead?: string
+  /** Витрина: показать со спины (итог сундуков). */
+  behind?: boolean
   /** Витрина: сколько вещей из `dress` встало на фигуру (0 — 3D не вышло, покажи превью). */
   onDressed?: (n: number) => void
   /** Лобби: фигура одета и показана — снимок-заглушка (LobbyFigure) можно убирать. */
@@ -350,6 +437,9 @@ export function LobbyCharacter({
   // Лёгкий режим (слабый ПК, идёт игра) — фигура стоит, кадр не перерисовывается; в магазине вещь крутится как прежде.
   const holdStill = !shop && lite
   const liteRef = useRef(lite)
+  const burst = useRef<HeroBurst | null>(null)
+  const cheerUntil = useRef(0)
+  const cheerNow = useRef<(() => boolean) | null>(null)
   liteRef.current = lite
   const [m3d, setM3d] = useState<Mine3dModule | null>(null)
   // Номер живой сцены, 0 — сцены нет. Не флаг: при потере контекста WebGL
@@ -357,37 +447,41 @@ export function LobbyCharacter({
   // true — и скин с вещами на новую сцену не надевались.
   const [ready, setReady] = useState(0)
   const [baseLook, setLook] = useState<Look | null>(lastLook)
-  const [dressItems, setDressItems] = useState<{ key: string; items: Look['items'] }>({ key: '', items: [] })
   const dressKey = (dress ?? []).map((d) => d.code).join(',')
+  // Каталог в памяти и знает вещи — образ готов в этом же проходе; иначе спрашиваем каталог, а на фигуре остаётся прежнее.
+  const dressNow = useMemo(() => dressOf(dressKey), [dressKey])
+  const [dressLate, setDressLate] = useState<Dress>(BARE)
+  const dressWas = useRef<Dress>(BARE)
+  const dressItems = dressNow ?? (dressLate.key === dressKey ? dressLate : dressWas.current)
+  dressWas.current = dressItems
   useEffect(() => {
-    if (!dressKey) return setDressItems({ key: '', items: [] })
+    if (dressNow) return
     let alive = true
-    void catalogKnowing(dressKey.split(','))
-      .then((cat) => {
-        if (!alive) return
-        const out: Look['items'] = []
-        for (const code of dressKey.split(',')) {
-          const item = (cat.items || []).find((c) => c.id === code)
-          if (!item || !item.model) continue
-          const variant = item.variants?.[0]
-          out.push({ item, texture: variant?.texture ?? item.texture, glow: variant?.emissive ?? item.emissive })
-        }
-        setDressItems({ key: dressKey, items: out })
-      })
-      .catch(() => alive && setDressItems({ key: dressKey, items: [] }))
+    const codes = dressKey.split(',')
+    void catalogKnowing(codes)
+      .then((cat) => alive && setDressLate({ key: dressKey, items: codes.map((code) => wornItem(cat.items || [], code)).filter((x) => x !== null) }))
+      .catch(() => alive && setDressLate({ key: dressKey, items: [] }))
     return () => {
       alive = false
     }
-  }, [dressKey])
+  }, [dressKey, dressNow])
   const onDressedRef = useRef(onDressed)
   onDressedRef.current = onDressed
   const dressKeyRef = useRef(dressKey)
   dressKeyRef.current = dressKey
+  // Первые шаги (components/lobby/FirstSteps): герой примеряет скин до сохранения, лобби само ничего не играет.
+  const held = useHeroStage((s) => s.held) && !shop
+  const steps = useFirstSteps((s) => s.phase)
+  const tried = useHeroStage((s) => s.skin)
   const look = useMemo<Look | null>(
-    () => (baseLook && shop ? { ...baseLook, items: dressItems.items, show: [], dressKey: dressItems.key } : baseLook),
-    [baseLook, dressItems, shop],
+    () =>
+      baseLook && shop
+        ? { ...baseLook, ...(skinOverride ? { skin: skinOverride.url, slim: skinOverride.slim } : null), ...(cape === undefined ? null : { cape }), items: dressItems.items, show: [], dressKey: dressItems.key }
+        : baseLook && tried
+          ? { ...baseLook, skin: tried.url, slim: tried.slim, provisional: true }
+          : baseLook,
+    [baseLook, dressItems, shop, skinOverride?.url, skinOverride?.slim, cape, tried],
   )
-  const showsEffect = !!shop && !!look && look.items.length === 1 && look.items.some((x) => hasParticles(x.item.slot))
   // Показываем только одетого персонажа с окончательным кадром: иначе он
   // появлялся голым, а потом кадр перескакивал под плащ и вещи.
   const [skinFor, setSkinFor] = useState('')
@@ -397,7 +491,10 @@ export function LobbyCharacter({
   useEffect(() => {
     if (shown && ready) setShownOn(ready)
   }, [shown, ready])
-  const visible = shown || (!shop && ready !== 0 && shownOn === ready)
+  // Магазин: раз фигура показана, она остаётся на экране, пока за кадром собирается следующий образ (пустой сцены не бывает).
+  const shopShownOnce = useRef(false)
+  if (shown) shopShownOnce.current = true
+  const visible = shown || (shop && shopShownOnce.current) || (!shop && ready !== 0 && shownOn === ready)
   const [emoting, setEmoting] = useState(false)
   const onShownRef = useRef(onShown)
   onShownRef.current = onShown
@@ -414,13 +511,7 @@ export function LobbyCharacter({
     return maskUrls(outfit, look.slim, skinMaskEmote(outfit, !!shop && emoting, maskShow)).join('\n')
   }, [look, shop, maskShow, emoting])
   const [awake, setAwake] = useState(false)
-  const [tag, setTag] = useState<{ x: number; y: number } | null>(null)
-  // Ник следует за головой (правка владельца 23.09.2026: в прыжке и эмоции
-  // стоял на месте). При кадрировании запоминаем, где была голова, дальше
-  // каждый кадр сдвигаем ник на столько же, на сколько сдвинулась голова.
-  const tagWrap = useRef<HTMLSpanElement>(null)
   const pressAt = useRef<{ x: number; y: number } | null>(null)
-  const headRest = useRef<{ x: number; y: number } | null>(null)
   // Габарит тела в NDC последнего кадра: по нему считаем зону клика в гардероб.
   const bodyNdc = useRef<{ minX: number; maxX: number; minY: number; maxY: number } | null>(null)
   /** Идёт эмоция — голова её, за мышкой не следим. */
@@ -480,9 +571,9 @@ export function LobbyCharacter({
         // отменилось, и отложенная сцена прочтёт его снова, а не останется раздетой.
         readVer.current = lookVer
         if (signedIn) void keepLookOutfit(nick, l.items)
-        if (lookKey(l) === lookKey(lastLook) && lastLook) return setLook((cur) => (cur && !cur.provisional ? cur : lastLook))
-        lastLook = l
-        setLook(l)
+        const read = lastLook && lookKey(l) === lookKey(lastLook) ? lastLook : l
+        lastLook = read
+        setLook((cur) => lookAfterRead(cur, read, lookKey))
       })
     }
     // Первое чтение — сразу; повторное вне лобби (смена в гардеробе) — в простое.
@@ -497,16 +588,26 @@ export function LobbyCharacter({
 
   // Сторож (09.10.2026: «персонаж иногда пропадает»): если сцена готова, а одетый
   // кадр так и не пришёл (скин или вещь зависли в загрузке), через 5 с показываем как есть.
+  // Магазин: отсчёт идёт от скина, а не от вещей. На экране PLUS образ сменяется каждые 4 с и сбрасывал сторожа, пьедестал
+  // стоял пустым, пока не придёт скин. Своего ещё нет — фигура встаёт в запасном (lib/spareSkin), свой сменит его, как придёт.
+  const lookRef = useRef(look)
+  lookRef.current = look
+  const waitsFor = look && !shown ? (shop ? look.skin + '|' + look.slim : lookKey(look)) : ''
   useEffect(() => {
-    if (!ready || !look || shown) return
-    const key = lookKey(look)
-    const outfit = outfitKey(look)
+    if (!ready || !waitsFor) return
     const t = window.setTimeout(() => {
-      setSkinFor(key)
-      setDressedFor(outfit)
+      const show = () => {
+        if (!lookRef.current) return
+        if (shop) fit()
+        setSkinFor(lookKey(lookRef.current))
+        setDressedFor(outfitKey(lookRef.current))
+      }
+      const engine = viewerRef.current
+      if (!shop || !engine || dressed.has(engine)) return show()
+      void engine.setSkin(spareSkin(nick).url).then(() => void dressed.add(engine), () => {}).then(show)
     }, 5000)
     return () => window.clearTimeout(t)
-  }, [ready, look, shown])
+  }, [ready, waitsFor, shop, nick])
 
   // Фигура показана: сообщаем лобби и, в простое, снимаем её для следующего запуска (lib/lobbyStill).
   const shownKey = shown ? lookKey(look) : ''
@@ -525,7 +626,8 @@ export function LobbyCharacter({
     const c = canvasRef.current
     const engine = viewerRef.current
     const g = geomRef.current
-    if (!key || !c || !engine || !g) return Promise.resolve(false)
+    // На сцене первые шаги (ряд бойцов, портал): в снимок лобби им нельзя.
+    if (!key || !c || !engine || !g || useHeroStage.getState().held) return Promise.resolve(false)
     const id = key + '@' + [g.w, g.h, g.top, g.scene].join(',')
     if (stillRef.current === id) return Promise.resolve(true)
     engine.renderFrame()
@@ -535,8 +637,8 @@ export function LobbyCharacter({
     })
   }
   useEffect(() => {
-    if (shownKey && !shop) onShownRef.current?.()
-  }, [shownKey, shop])
+    if (shownKey) onShownRef.current?.()
+  }, [shownKey])
   useEffect(() => {
     if (!stillKey || shop) return
     const stage = stageRef.current
@@ -598,19 +700,6 @@ export function LobbyCharacter({
     }
   }, [on, m3d])
 
-  const headScreen = (): { x: number; y: number } | null => {
-    const engine = viewerRef.current as unknown as {
-      camera?: import('three').Camera
-      playerObject?: { skin?: { head?: import('three').Object3D } }
-    } | null
-    const stage = stageRef.current
-    const head = engine?.playerObject?.skin?.head
-    if (!engine?.camera || !head || !stage) return null
-    const v = new Vector3()
-    head.getWorldPosition(v)
-    v.project(engine.camera)
-    return { x: ((v.x + 1) / 2) * stage.clientWidth, y: ((1 - v.y) / 2) * stage.clientHeight }
-  }
 
   /** Голова на экране: центр и полуширина в пикселях сцены. */
   const headBox = (): { x: number; y: number; r: number } | null => {
@@ -631,6 +720,104 @@ export function LobbyCharacter({
     return { x: ((a.x + 1) / 2) * w, y: ((1 - a.y) / 2) * h, r: Math.abs(b.x - a.x) * w * 0.5 }
   }
 
+  // Примерка головного убора (владелец 18.12.2026): камера подъезжает к голове и чуть поворачивает её, снял — кадр назад.
+  // k — доля пути от общего кадра к голове; меняется за 300 мс и прерывается, если вещь сменилась на полпути.
+  const shopCam = useRef({ k: 0 })
+  // Поколение образа: поздние ответы загрузки скина и моделей с прошлого образа не применяются.
+  const skinGen = useRef(0)
+  const shopSkin = useRef<OnFigure | null>(null)
+  /** Вещи, в которых фигура магазина была в прошлый раз. */
+  const shopDress = useRef<string | undefined>(undefined)
+  const shopCape = useRef<OnFigure | null>(null)
+  const lookGen = useRef(0)
+  // Только когда на фигуре одни головные вещи: набор или образ с шапкой показывается целиком, а не одной головой.
+  // Крупный план головы выключен: у шляп с широкой моделью (чепчик, шлемы) голова уезжала за нижний край кадра. Возвращать — только с проверкой на всех шляпах.
+  const headTry = HEAD_ZOOM && !!shop && !!look && look.items.length > 0 && look.items.every((x) => HEAD_SLOTS.has(String(x.item.slot).toUpperCase()))
+  useEffect(() => {
+    if (!shop || !ready) return
+    const to = headTry ? 1 : 0
+    if (shopCam.current.k === to) return
+    const from = shopCam.current.k
+    const t0 = performance.now()
+    let raf = 0
+    const step = (now: number) => {
+      const e = viewerRef.current
+      if (!e) return
+      const x = Math.min(1, (now - t0) / 300)
+      const k = from + (to - from) * (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2)
+      const dk = k - shopCam.current.k
+      shopCam.current.k = k
+      try {
+        // Поворот головы — приращением: фигура крутится сама, абсолютный угол дал бы рывок.
+        e.setPlayerYaw(e.playerYaw + HEAD_TURN * dk)
+        fit()
+      } catch {}
+      if (x < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [headTry, ready, shop])
+
+  // Вещь выше сцены: фигура съезжает вниз сдвигом кадра (рост и перспектива прежние), круг под ногами едет с ней.
+  const sink = useRef<{ at: number; to: number; stop: (() => void) | null }>({ at: 0, to: 0, stop: null })
+  const putDown = (engine: SkinViewEngine, px: number) => {
+    const stage = stageRef.current
+    const cam = (engine as unknown as { camera?: import('three').PerspectiveCamera }).camera
+    if (!stage || !cam) return
+    sink.current.at = px
+    const w = stage.clientWidth || 300
+    const h = stage.clientHeight || 430
+    if (px) cam.setViewOffset(w, h, 0, -px, w, h)
+    else cam.clearViewOffset()
+    stage.closest<HTMLElement>('.sv-stage')?.style.setProperty('--fig-drop', px + 'px')
+  }
+  const sinkTo = (engine: SkinViewEngine, to: number) => {
+    const s = sink.current
+    putDown(engine, s.at)
+    if (s.to === to && s.stop) return
+    s.stop?.()
+    s.stop = null
+    s.to = to
+    if (s.at === to) return
+    if (pausedRef.current || !shopShownOnce.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return putDown(engine, to)
+    const from = s.at
+    s.stop = glide(TURN_MS, (u) => {
+      if (u === 1) s.stop = null
+      if (viewerRef.current === engine) putDown(engine, u < 1 ? from + (to - from) * (1 - (1 - u) ** 3) : to)
+    })
+  }
+
+  // Магазин: кадр постоянный (lib/shopFrame). Меряем фигуру строго лицом: тогда ось тела — ровно середина сцены, какой бы стороной она ни стояла.
+  const shopFrame = (engine: SkinViewEngine) => {
+    const yaw = engine.playerYaw
+    engine.setPlayerYaw(engine.viewYaw)
+    // Меряем без сдвига: он к вещи не относится.
+    ;(engine as unknown as { camera?: import('three').PerspectiveCamera }).camera?.clearViewOffset()
+    const k = shopCam.current.k
+    if (portrait || whole) {
+      let fill = 0.5
+      let r = engine.fitPlayerToFrame(portraitFit(fill))
+      // Второй проход — уточнение: вблизи камеры край крыла растёт быстрее роста.
+      for (let i = 0; r && i < 2; i++) {
+        fill = portraitFill(r.outfit, fill, whole ? height : undefined, whole ? WHOLE_EDGE : undefined)
+        r = engine.fitPlayerToFrame(portraitFit(fill))
+      }
+      engine.setPlayerYaw(yaw)
+      sinkTo(engine, 0)
+      return r
+    }
+    const full = shopFit(height)
+    const r = engine.fitPlayerToFrame(k > 0 ? { fillY: lerp(full.fillY, HEAD_FILL, k), offsetY: lerp(full.offsetY, HEAD_OFFSET, k), maxFillX: 1 } : full)
+    engine.setPlayerYaw(yaw)
+    sinkTo(engine, r ? shopDrop(r.outfit.maxY, stageRef.current?.clientHeight || 430) : 0)
+    return r
+  }
+
+  const { acting, hero: launchHero } = useLaunchHero(ready ? viewerRef.current : null, ready, !shop)
+  useEffect(() => {
+    busyRef.current = acting
+  }, [acting])
+
   const fit = () => {
     const engine = viewerRef.current
     const stage = stageRef.current
@@ -645,15 +832,20 @@ export function LobbyCharacter({
       // Кадр — по одному телу: крылья, питомец и плащ его не двигают. Ник —
       // над самой высокой вещью в нейтральной стойке, по центру тела.
       const scene = g.scene || h
-      // An effect reaches past the figure: rings of flame and lightning need room above the head.
-      const fill = showsEffect ? 0.53 : 0.6
-      const frame = shop ? { fillY: fill, offsetY: 1 - 2 * 0.86 + fill } : lobbyFrame(h, g.top, scene)
-      // Размер фигуры всегда один, при любых вещах (владелец 22:35).
-      const r = engine.fitPlayerToFrame(frame)
-      if (!shop) geomRef.current = { w, h, top: g.top, scene }
+      // Кадр ставится по герою в центре сцены, даже если первые шаги отвели его в сторону.
+      const aside = shop ? null : heroSpot.at
+      if (aside) engine.setMainSpot({ x: 0, y: 0, z: 0, yaw: 0 })
+      const back = launchHero.current?.park()
+      const r = shop ? shopFrame(engine) : engine.fitPlayerToFrame(lobbyFrame(h, g.top, scene, g.feetAt, g.k))
+      back?.()
+      if (aside) engine.setMainSpot(aside)
+      if (!shop) {
+        const at = lobbyFigureBox(h, g.top, scene, g.feetAt, g.k)
+        putShadow(stage, at.feet, at.tall)
+      }
+      if (!shop) geomRef.current = { w, h, top: g.top, scene, feetAt: g.feetAt, k: g.k }
       if (r) {
-        setTag(nametagSpot(tagBox(r), w, h))
-        headRest.current = headScreen()
+        // В магазине ника нет: перерисовывать фигуру из-за него незачем.
         bodyNdc.current = r.ndc
       }
       // A stopped loop draws nothing: a look that lands while the window stands
@@ -664,22 +856,6 @@ export function LobbyCharacter({
   }
 
 
-  // Ник ходит за головой, только пока сцена живая: остановленная модель не
-  // двигается, а пустой цикл кадров будил бы видеокарту и поверх игры.
-  useEffect(() => {
-    if (!shown || !awake) return
-    let raf = 0
-    const tick = () => {
-      raf = requestAnimationFrame(tick)
-      const el = tagWrap.current
-      const rest = headRest.current
-      const now = headScreen()
-      if (!el || !rest || !now) return
-      el.style.transform = 'translate(' + (now.x - rest.x).toFixed(1) + 'px,' + (now.y - rest.y).toFixed(1) + 'px)'
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [shown, awake])
   useEffect(() => {
     const canvas = canvasRef.current
     if (!m3d || !canvas) return
@@ -726,11 +902,14 @@ export function LobbyCharacter({
     // тянулся к кнопкам, — «персонаж скачет» (владелец 23.09.2026).
     engine.setCursorFollow(false)
     // Зато голова следит за мышкой в покое — корпус стоит (владелец 24.09.2026).
-    engine.setPoseHook(headLook(() => busyRef.current))
+    const look = headLook(() => busyRef.current || drag.current !== null, shop && !portrait ? { reach: SHOP_LOOK_REACH, steady: SHOP_STEADY } : {})
+    engine.setPoseHook((ctx) => {
+      look(ctx)
+      burst.current?.tick(ctx.dt)
+    })
     engine.setPresentationMode('full')
     engine.setSoloFrame(true)
-    // Витрина: три четверти, как на снимках карточек (lib/outfitSnapshot).
-    if (shop) engine.setPlayerYaw(SHOP_YAW)
+    stand(engine, stanceRef.current, 0)
     viewerRef.current = engine
     // Только в разработке: замер «персонаж не сдвигается» (scripts/лобби) читает
     // движок отсюда. В сборку не попадает.
@@ -738,9 +917,19 @@ export function LobbyCharacter({
     setReady(glEpoch + 1)
     fit()
     engine.start()
+    if (!shop) {
+      keep.engine = engine
+      notify()
+    }
     return () => {
       canvas.removeEventListener('webglcontextlost', onLost)
       viewerRef.current = null
+      burst.current?.dispose()
+      burst.current = null
+      if (keep.engine === engine) {
+        keep.engine = null
+        notify()
+      }
       // Ссылка для замеров не должна держать снесённую сцену с её холстом.
       if (import.meta.env.DEV) {
         const w = window as unknown as { __lobbyEngine?: SkinViewEngine }
@@ -751,10 +940,16 @@ export function LobbyCharacter({
     }
   }, [m3d, glEpoch])
 
+  // Скин не скачался: пробуем ещё, пока не придёт настоящий.
+  const [skinTry, setSkinTry] = useState(0)
   useEffect(() => {
     const engine = viewerRef.current
     if (!engine || !m3d || !look) return
     let alive = true
+    let retry = 0
+    // Номер поколения: скин применяется, только если за время загрузки образ не сменился.
+    const gen = ++skinGen.current
+    const fresh = () => alive && gen === skinGen.current
     engine.setModelType(look.slim ? m3d.SkinModelType.Slim : m3d.SkinModelType.Classic)
     const outfit = look.items.map((x) => x.item)
     const masks = skinMasks ? skinMasks.split('\n') : []
@@ -765,6 +960,24 @@ export function LobbyCharacter({
       fit()
       requestAnimationFrame(() => requestAnimationFrame(() => alive && setSkinFor(key)))
     }
+    // Магазин: сменилась вещь, а не скин — картинку заново не качаем и не разбираем, остаётся только «переоделся».
+    const skinKey = [look.skin, look.slim, skinMasks].join('|')
+    // Примеренный скин от гардероба не зависит: его надели — фигура уже в нём, второй раз не переодевается и не искрит.
+    const skinBase = skinOverride ? null : baseLook
+    const sameSkin = !!shop && holds(shopSkin.current, engine, skinKey, skinBase)
+    const keep = () => {
+      if (shop) shopSkin.current = { engine, key: skinKey, base: skinBase }
+    }
+    // Скин с карточки уже в памяти — встаёт на фигуру в этом же кадре.
+    const quick = shop && !sameSkin && !masks.length && dressed.has(engine) ? pictureNow(look.skin) : undefined
+    const settle = () => {
+      if (!fresh()) return
+      keep()
+      setSkinFor(key)
+    }
+    if (!sameSkin) shopSkin.current = null
+    const sameDress = shopDress.current === look.dressKey
+    shopDress.current = look.dressKey
     const kept = !shop && !dressed.has(engine) && lastSkin && lastSkin.nick === nick ? lastSkin : null
     const wearing: Promise<string | null> = kept
       ? engine.setSkin(kept.picture).then(
@@ -776,7 +989,7 @@ export function LobbyCharacter({
           () => null,
         )
       : Promise.resolve(null)
-    void textureSource(look.skin)
+    const viaNet = () => void textureSource(look.skin)
       // Картинка скина не прочиталась — дальше со скином по нику, а не с невидимым персонажем.
       .catch(() => nickSkinUrl(nick))
       .then((src) =>
@@ -787,12 +1000,13 @@ export function LobbyCharacter({
       )
       .then((src) => wearing.then((worn) => ({ src, worn })))
       .then(({ src, worn }) => {
-        if (!alive) return
+        if (!fresh()) return
         const remember = () => {
           if (shop || !resting) return
           void loadImg(src).then(
             (picture) => {
               lastSkin = { nick, key, src, picture }
+              keepSpareSkin(nick, picture, look.slim)
             },
             () => {},
           )
@@ -806,48 +1020,84 @@ export function LobbyCharacter({
           .setSkin(src)
           .then(() => {
             dressed.add(engine)
-            if (!alive) return
+            if (!fresh()) return
+            keep()
             remember()
             reveal()
           })
           // Скин не прочитался — всё равно показываем персонажа (запасной
           // скин по нику), а не оставляем его невидимым навсегда.
-          .catch(() =>
-            engine
-              .setSkin(nickSkinUrl(nick))
-              .catch(() => {})
-              .finally(() => {
-                if (!alive) return
-                fit()
-                setSkinFor(lookKey(look))
-              }),
-          )
+          .catch(() => {
+            // Новая текстура не пришла: прежняя остаётся на фигуре (движок меняет холст только после загрузки). Скин по нику — лишь пока фигура голая.
+            const held = dressed.has(engine)
+            // Служба скинов молчит — фигура стоит в запасном скине (lib/spareSkin), а настоящий спрашиваем снова.
+            const stand = () => {
+              const spare = spareSkin(nick)
+              engine.setModelType(spare.slim ? m3d.SkinModelType.Slim : m3d.SkinModelType.Classic)
+              return engine.setSkin(spare.url).then(
+                () => void dressed.add(engine),
+                () => {},
+              )
+            }
+            const again = () => {
+              if (fresh()) retry = window.setTimeout(() => setSkinTry((n) => n + 1), SKIN_AGAIN_MS[Math.min(skinTry, SKIN_AGAIN_MS.length - 1)])
+            }
+            return (held ? Promise.resolve().then(again) : engine.setSkin(nickSkinUrl(nick)).catch(() => stand().then(again))).finally(() => {
+              if (!fresh()) return
+              fit()
+              setSkinFor(lookKey(look))
+            })
+          })
       })
-    if (look.cape && !hidesRegularCape(outfit)) {
-      void textureSource(look.cape).then((src) => {
+    if (sameSkin) {
+      // Сервер ответил, что скин надет: на фигуре ничего не сменилось, искрить нечему.
+      if (!sameDress) engine.redress()
+      setSkinFor(key)
+    } else if (quick) {
+      void engine.setSkin(quick).then(settle, settle)
+      keep()
+      engine.drawNow()
+    } else viaNet()
+    const cape = look.cape && !hidesRegularCape(outfit) ? look.cape : ''
+    if (!cape) {
+      shopCape.current = null
+      engine.clearCape()
+    } else if (!shop || !holds(shopCape.current, engine, cape, baseLook)) {
+      shopCape.current = null
+      void textureSource(cape).then((src) => {
         if (alive)
           engine
             .setCape(src)
             .then(() => {
-              if (alive) fit()
+              if (!alive) return
+              shopCape.current = { engine, key: cape, base: baseLook }
+              fit()
             })
             .catch(() => {})
       })
-    } else engine.clearCape()
+    }
     return () => {
       alive = false
+      window.clearTimeout(retry)
     }
-  }, [look, ready, m3d, skinMasks])
+  }, [look, ready, m3d, skinMasks, skinTry])
 
   useEffect(() => {
     const engine = viewerRef.current
     if (!engine || !ready || !look || typeof engine.clearCosmetics !== 'function') return
     let alive = true
     let emoteDone: ReturnType<typeof setTimeout> | undefined
-    engine.clearCosmetics()
-    setEmoting(false)
+    const gen = ++lookGen.current
+    const current = () => alive && gen === lookGen.current
     const outfit = look.items.map((x) => x.item)
     const worn = look.items.filter((x) => x.texture || x.item.slot === 'EMOTE')
+    // Магазин: новый образ собирается за кадром (модели и картинки загружены заранее), прежний стоит на фигуре до подмены.
+    const images = new Map<string, HTMLImageElement>()
+    let teardown: (() => void) | null = null
+    const begin = () => {
+    if (!current()) return
+    engine.clearCosmetics()
+    setEmoting(false)
     // Вещи надеваются по мере загрузки моделей, а не пачкой: персонаж появляется
     // с первой готовой вещью, остальные подтягиваются следом (жалоба 10.10.2026:
     // «медленно надевается»). Кадр от вещей не зависит.
@@ -900,31 +1150,38 @@ export function LobbyCharacter({
             emoteShowMs(sequence.intro?.length ?? 0, sequence.main.length),
           )
       }
-      if (!got.file || !got.texture) {
+      if (!got.texture || (!got.file && !hasParticles(got.item.slot))) {
         if (dressed) dressedCount += 1
         return
       }
-      const geometry = look.slim && got.file.geometrySlim ? got.file.geometrySlim : got.file.geometry
+      const geometry: unknown = got.file ? (look.slim && got.file.geometrySlim ? got.file.geometrySlim : got.file.geometry) : null
       try {
-        for (const piece of buildCosmetic(
-          geometry,
-          got.texture,
-          got.item.slot,
-          got.file.animations,
-          got.item.animation,
-          emote?.playing && emote.sequence ? { sequence: emote.sequence, clock: () => emote!.playing!.progress } : undefined,
-          pieceCover(outfit, got.item),
-          got.glow,
-        )) {
-          engine.attachCosmetic(piece.anchor, piece.object)
-          if (emote?.playing) emoteProps.push(piece)
-          dressed = true
+        // Эффект из одних частиц обходится без сетки: без файла модели его частицы всё равно запускаются ниже.
+        if (got.file) {
+          const pieces = buildCosmetic(
+            geometry,
+            got.texture,
+            got.item.slot,
+            got.file.animations,
+            got.item.animation,
+            emote?.playing && emote.sequence ? { sequence: emote.sequence, clock: () => emote!.playing!.progress } : undefined,
+            pieceCover(outfit, got.item),
+            got.glow,
+            got.texture ? images.get(got.texture) : undefined,
+            got.glow ? images.get(got.glow) : undefined,
+          )
+          if (shop && got.item.slot === 'WINGS') keepWingsOpen(got.item.id + '|' + look.slim, pieces)
+          for (const piece of pieces) {
+            engine.attachCosmetic(piece.anchor, piece.object)
+            if (emote?.playing) emoteProps.push(piece)
+            dressed = true
+          }
         }
       } catch {
         // Кривая модель не гасит главную: вещь просто не покажется.
       }
-      if (hasParticles(got.item.slot)) {
-        const raw = await particlesOf(got.item.model)
+      if (hasParticles(got.item.slot, got.file?.animations)) {
+        const raw = await particlesOf(got.item.model, got.file?.animations)
         if (!alive) return
         const still = shop ? fittingParticlesStill() : particlesStill(liteRef.current)
         const show = wearParticles(
@@ -945,30 +1202,56 @@ export function LobbyCharacter({
     }
     if (!worn.length) {
       reveal()
+      if (shop) engine.drawNow()
       if (shop && look.dressKey === dressKeyRef.current) onDressedRef.current?.(0)
     }
     for (const x of worn) {
-      void cosmeticModel(x.item.model as string).then(async (file) => {
-        if (!alive) return
+      const put = async (file: Awaited<ReturnType<typeof cosmeticModel>>) => {
+        if (!current()) return
         const dressing = dressOne({ ...x, file })
         // In the lobby the figure does not wait for the particles of an effect.
         if (!shop) reveal()
         await dressing
-        if (!alive) return
-        reveal()
+        if (!current()) return
         settled += 1
+        // Магазин: кадр и показ — когда встали все вещи сразу, а не по первой: иначе фигура сжималась и росла по мере прихода моделей.
+        if (!shop || settled === worn.length) reveal()
         if (settled === worn.length) {
-          fit()
+          // Витрина уже подогнана в reveal, второй раз мерить нечего; вещь видна сразу, не дожидаясь своего кадра в цикле.
+          if (shop) engine.drawNow()
+          else fit()
           if (shop && look.dressKey === dressKeyRef.current) onDressedRef.current?.(dressedCount)
         }
-      })
+      }
+      const here = shop ? modelNow(x.item.model as string) : undefined
+      if (here) void put(here)
+      else void cosmeticModel(x.item.model as string).then(put)
     }
+    teardown = () => {
+      clearTimeout(emoteDone)
+      if (!shop) engine.clearCosmetics()
+      if (shop && hasPartner) void engine.setPartner(null)
+      for (const show of shows) show.dispose()
+    }
+    }
+    const pictures = shop ? worn.flatMap((x) => [x.texture, x.glow]).filter((url): url is string => !!url) : []
+    for (const url of pictures) {
+      const img = pictureNow(url)
+      if (img) images.set(url, img)
+    }
+    // Вещь уже в памяти — встаёт на фигуру сейчас, без очереди обещаний.
+    const inHand = worn.every((x) => modelNow(x.item.model as string)) && pictures.every((url) => images.has(url))
+    if (shop && !inHand)
+      void Promise.all([
+        ...worn.map((x) => cosmeticModel(x.item.model as string)),
+        ...pictures.map((url) => picture(url).then((img) => void images.set(url, img), () => undefined)),
+      ]).then(begin)
+    else begin()
     return () => {
       alive = false
       clearTimeout(emoteDone)
-      engine.clearCosmetics()
-      if (shop && hasPartner) void engine.setPartner(null)
-      for (const show of shows) show.dispose()
+      if (teardown) teardown()
+      else if (!shop) engine.clearCosmetics()
     }
     // Вещи — по составу: смена одного адреса скина (сохранённая картинка → свежая) их не снимает и не мигает.
   }, [outfitKey(look), ready])
@@ -977,38 +1260,66 @@ export function LobbyCharacter({
   // «67», жест или танец из каталога. Эмоции нет — встроенное движение.
   useEffect(() => {
     const engine = viewerRef.current
-    if (!engine || !m3d || emoting) return
+    if (!engine || !m3d || emoting || acting) return
     const rest = () => {
       const e = viewerRef.current
       if (!e) return
       e.setAnimation(m3d.createSkinAnimation('idle'))
     }
-    rest()
-    if (!awake) return
+    // Первые шаги ведут героя сами: его движение не сбиваем, пустым не оставляем.
+    if (!held || !engine.animation) rest()
+    if (!awake || held) return
     // «Настройки → Вид»: без периодических движений — только спокойная стойка.
     if (!charAnim) return
     if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return
     // Витрина: стоит и дышит, изредка оглядывается или машет — без эмоций
     // из каталога и облачков (владелец 06.10.2026: «персонажи должны двигаться сами»).
     if (shop) {
+      // Лёгкий режим (html.m-lite): тихая стойка без смены движений.
+      if (liteRef.current) return
       let live = true
       let wait: ReturnType<typeof setTimeout> | undefined
-      let k = Math.floor(Math.random() * SHOP_SHOW.length)
-      const play = () => {
+      let raf = 0
+      const moves = portrait ? PORTRAIT_SHOW : SHOP_SHOW
+      let k = Math.floor(Math.random() * moves.length)
+      const play = (clip: { id: SkinAnimId; ms: number }) => {
         const e = viewerRef.current
         if (!e || !live) return
-        const clip = SHOP_SHOW[k++ % SHOP_SHOW.length]
         e.setAnimation(m3d.createSkinAnimation(clip.id))
+        const every = portrait ? between(PORTRAIT_SHOW_EVERY_MS[0], PORTRAIT_SHOW_EVERY_MS[1]) : between(SHOP_SHOW_EVERY_MS[0], SHOP_SHOW_EVERY_MS[1])
         wait = setTimeout(() => {
           if (!live) return
           rest()
-          wait = setTimeout(play, between(IDLE_SHOW_GAP_MIN * 1.6, IDLE_SHOW_GAP_MAX * 1.6))
+          wait = setTimeout(() => play(moves[k++ % moves.length]), Math.max(300, every - clip.ms))
         }, clip.ms)
       }
-      wait = setTimeout(play, between(IDLE_SHOW_FIRST_MAX, IDLE_SHOW_GAP_MAX))
+      // Примерка вещи: взмах.
+      const tryOn = !!look && look.items.length > 0
+      // Вещь куплена и села: герой радуется, потом обычная жизнь витрины. Переоделся посреди радости — досматривает её.
+      const cheer = () => {
+        const left = cheerUntil.current - performance.now()
+        const e = viewerRef.current
+        if (left <= 0 || !e) return false
+        clearTimeout(wait)
+        e.setAnimation(m3d.createSkinAnimation('victory'))
+        wait = setTimeout(() => {
+          if (!live) return
+          rest()
+          wait = setTimeout(() => play(moves[k++ % moves.length]), between(3000, 5000))
+        }, left)
+        return true
+      }
+      cheerNow.current = cheer
+      if (cheer()) {
+        // радость идёт
+      } else if (tryOn && !headTry) {
+        wait = setTimeout(() => play({ id: 'wave', ms: 3770 }), 250)
+      } else if (!tryOn) wait = setTimeout(() => play(moves[k++ % moves.length]), between(1500, 2500))
       return () => {
         live = false
+        cheerNow.current = null
         clearTimeout(wait)
+        cancelAnimationFrame(raf)
       }
     }
     // Персонаж перестаёт танцевать по выбору в «Настройки → Вид»: остаётся
@@ -1105,7 +1416,7 @@ export function LobbyCharacter({
       dropProps()
       setMaskShow(null)
     }
-  }, [m3d, ready, awake, emoting, look, charAnim])
+  }, [m3d, ready, awake, emoting, acting, look, charAnim, held])
 
   useEffect(() => {
     if (!ready) return
@@ -1121,7 +1432,7 @@ export function LobbyCharacter({
       ro.disconnect()
       resizing.cancel()
     }
-  }, [ready, on])
+  }, [ready, on, held, steps])
 
   // Вне главной и в свёрнутом окне сцена стоит: видеокарта нужна игре.
   useEffect(() => {
@@ -1141,7 +1452,7 @@ export function LobbyCharacter({
     // Окно без фокуса (человек смотрит, а курсор в другой программе) — персонаж
     // живёт дальше: стоп только когда окна не видно или поверх игра
     // (владелец 06.10.2026: «персонажи стоят как статуи»).
-    const sync = () => setPaused(document.hidden || !on || holdStill || !renderLive())
+    const sync = () => setPaused(document.hidden || !on || holdStill || !backdropLive(stageRef.current))
     document.addEventListener('visibilitychange', sync)
     const offGate = onRenderGate(sync)
     sync()
@@ -1162,12 +1473,60 @@ export function LobbyCharacter({
   }, [glFail])
 
   const drag = useRef<{ x: number; yaw: number } | null>(null)
-  useEffect(() => {
+  const hoverStage = useRef(false)
+  // Поза: лицом к игроку, с вещью за спиной корпус повёрнут чуть сильнее. Прежняя держится, пока каталог не ответил, что за вещь под мышью.
+  const stanceRef = useRef<Stance>('face')
+  if (!shop) stanceRef.current = 'face'
+  else if (look && look.dressKey === dressKey) {
+    const first = lead ? look.items.find((x) => x.item.id === lead || x.item.baseId === splitVariantCode(lead).code)?.item.slot : undefined
+    const stance: Stance = behind ? 'behind' : stanceOf(first, look.items.map((x) => x.item.slot))
+    stanceRef.current = portrait && stance === 'face' ? 'portrait' : stance
+  }
+  const stance = stanceRef.current
+  const turnBack = (ms: number) => {
     const engine = viewerRef.current
-    if (!engine || !showsEffect || !awake || !shown || particlesStill(lite)) return
-    return turntable(engine, () => drag.current !== null)
-  }, [showsEffect, awake, shown, lite, ready])
-  const stageParty = usePartyStage(ready ? viewerRef.current : null, m3d, ready, !shop && on)
+    if (!engine) return
+    const still = pausedRef.current || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+    setStageFps(true)
+    stand(engine, stanceRef.current, still ? 0 : ms)
+    if (pausedRef.current) paintStill(engine)
+    clearTimeout(calmFps.current)
+    calmFps.current = setTimeout(() => hoverStage.current || drag.current || setStageFps(false), ms + 100)
+  }
+  const calmFps = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    if (ready && !drag.current) turnBack(shopShownOnce.current ? TURN_MS : 0)
+  }, [stance, ready])
+  // Вещь села на героя (lib/heroBurst): кубики её цвета, купленной он радуется.
+  useEffect(() => {
+    if (!shop || !ready) return
+    return onLanding((l) => {
+      const engine = viewerRef.current
+      if (!engine || pausedRef.current || liteRef.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      setStageFps(true)
+      clearTimeout(calmFps.current)
+      calmFps.current = setTimeout(() => hoverStage.current || drag.current || setStageFps(false), 1700)
+      burst.current ??= new HeroBurst(engine.figure)
+      burst.current.fire(l)
+      if (!l.power) return
+      cheerUntil.current = performance.now() + CHEER_MS
+      cheerNow.current?.()
+    })
+  }, [shop, ready])
+  // Плащ за спиной с лица почти не виден: ткань чуть отходит вбок, и край выглядывает из-за руки.
+  useEffect(() => {
+    if (shop && ready) viewerRef.current?.setClothAside(stance === 'aside' ? CLOTH_ASIDE : 0)
+  }, [stance, ready, shop])
+  // Герой в покое — на 30 кадрах, под мышью и на повороте — на полном потолке: в лобби он рисуется всё время, пока окно открыто.
+  const setStageFps = (fast: boolean) => {
+    const cap = currentSceneFpsCap()
+    viewerRef.current?.setMaxFps(fast ? cap : Math.min(30, cap))
+    viewerRef.current?.setPace?.(fast ? null : REST_PACE)
+  }
+  useEffect(() => {
+    if (ready) setStageFps(false)
+  }, [shop, ready])
+  const stageParty = usePartyStage(ready ? viewerRef.current : null, m3d, ready, !shop && on && !held)
 
   // Возврат в лобби: сцена, потерявшая контекст вне лобби, собирается заново.
   useEffect(() => {
@@ -1176,20 +1535,27 @@ export function LobbyCharacter({
     setGlEpoch((n) => n + 1)
   }, [on])
 
-  // No WebGL context in the shop yet: the stage shows the item previews (ShopStage) until a retry gets one.
-  if (shop && glFail > 0 && !glTry) {
-    queueMicrotask(() => onDressedRef.current?.(0))
-    return <div className="lobby-char shop-stage" />
-  }
+  // No WebGL context in the shop yet: the stage shows a flat figure (ShopStage) until a retry gets one.
+  // Сообщаем об этом после отрисовки и один раз: вызов прямо в ней гонял родителя по кругу и занимал поток на 80 %.
+  const noStage = shop && glFail > 0 && !glTry
+  const dressKeyNow = noStage ? dressKeyRef.current : null
+  useEffect(() => {
+    if (noStage) onDressedRef.current?.(NO_GL)
+  }, [noStage, dressKeyNow])
+  if (noStage) return <div className="lobby-char shop-stage" />
 
   return (
     <div
       ref={stageRef}
       className={'lobby-char' + (shop ? ' shop-stage' : '') + (visible ? ' shown' : '')}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') { hoverStage.current = true; setStageFps(true) } }}
+      onPointerLeave={() => { hoverStage.current = false; if (!drag.current) setStageFps(false) }}
       onPointerDown={(e) => {
         const engine = viewerRef.current
         if (!engine || e.button !== 0) return
+        stopTurn(engine)
         drag.current = { x: e.clientX, yaw: engine.playerYaw }
+        setStageFps(true)
         pressAt.current = { x: e.clientX, y: e.clientY }
         e.currentTarget.style.cursor = 'grabbing'
         try {
@@ -1219,6 +1585,7 @@ export function LobbyCharacter({
       }}
       onPointerUp={(e) => {
         drag.current = null
+        turnBack(LET_GO_MS)
         e.currentTarget.style.cursor = 'grab'
         // Клик без перетаскивания и по самой фигуре — в «Мой скин» (правка
         // владельца 21:56; зона сужена до рамки тела 25.09.2026). Перетаскивание
@@ -1237,12 +1604,10 @@ export function LobbyCharacter({
       }}
       onPointerCancel={() => {
         drag.current = null
+        turnBack(LET_GO_MS)
       }}
     >
-      <canvas key={glEpoch} ref={canvasRef} aria-label={t('Персонаж {nick}', { nick })} />
-      <span ref={tagWrap} className="lobby-tag-follow">
-        {shop ? null : <Nametag nick={nick} at={visible ? tag : null} />}
-      </span>
+      <canvas key={glEpoch} ref={canvasRef} style={FILL} aria-label={t('Персонаж {nick}', { nick })} />
       {shop ? null : (
         <PartyOverlay
           engine={ready ? viewerRef.current : null}

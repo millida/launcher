@@ -33,7 +33,7 @@ export function FeedSection({
     const el = ref.current
     if (!el) return
     if (typeof IntersectionObserver === 'undefined') return setNear(true)
-    const box = el.closest('.ch-panel') as HTMLElement | null
+    const box = el.closest('.ch-scroll, .ch-panel') as HTMLElement | null
     const root = box && /(auto|scroll)/.test(getComputedStyle(box).overflowY) ? box : null
     const io = new IntersectionObserver(
       (entries) => {

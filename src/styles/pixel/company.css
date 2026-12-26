@@ -1,0 +1,68 @@
+/* Первый экран «Друзей» — компания (components/friends/Company). */
+.cpy { position: relative; z-index: 1; height: clamp(300px, calc(100vh - 330px), 620px); margin-top: 10px; }
+.cpy-p { position: absolute; display: flex; flex-direction: column; align-items: center; transition: left .22s var(--m-ease-smooth), opacity .16s linear, scale .22s var(--m-ease-smooth); }
+.cpy-fig { position: relative; display: flex; align-items: flex-end; justify-content: center; }
+.cpy-fig .skin-body3d-slot { display: block; width: auto !important; height: 100% !important; }
+.cpy-fig .skin-body3d-slot > img { width: auto; height: 100% !important; }
+.cpy-fig .flat-figure { width: auto !important; height: 100% !important; }
+.cpy-hit { position: absolute; inset: 0; z-index: 2; border: 0; padding: 0; background: none; cursor: pointer; }
+.cpy-hit:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.cpy-tag { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; text-align: center; pointer-events: none; }
+.cpy-tag b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 900 20px/1.1 var(--m-font); color: #fff; text-shadow: 0 2px 0 rgb(0 0 0 / .55); }
+.cpy-tag small { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; font: 700 14px/1.2 var(--m-font); color: rgb(255 255 255 / .86); white-space: nowrap; text-shadow: 0 1px 0 rgb(0 0 0 / .5); }
+.cpy-tag small > i { flex: none; width: 9px; height: 9px; background: var(--m-accent); }
+.cpy-ghost { height: 72%; width: auto; }
+.cpy-ghost .b { fill: rgb(255 255 255 / .13); }
+.cpy-ghost .p { fill: #fff; }
+.cpy-p.free:hover .cpy-ghost .b { fill: rgb(255 255 255 / .24); }
+.cpy-acts { z-index: 4; display: flex; flex-direction: column; gap: 10px; }
+.cpy-acts > span { display: flex; gap: 8px; }
+.cpy-acts .btn { white-space: nowrap; }
+
+/* «Позвать друга» — в две строки, а не обрезанной. */
+.cpy-p.free .cpy-tag b { white-space: normal; text-wrap: balance; }
+
+/* ---------- А: все на одной сцене ---------- */
+.is-row .cpy-p { bottom: 0; width: 20%; height: 100%; justify-content: flex-end; translate: -50% 0; }
+.is-row .cpy-fig { height: 72%; margin-bottom: 8px; }
+.is-row .cpy-tag { position: absolute; top: 0; }
+.is-row .s0 { left: 12%; } .is-row .s1 { left: 30.5%; } .is-row .s2 { left: 50%; } .is-row .s3 { left: 69.5%; } .is-row .s4 { left: 88%; }
+.is-row .me { z-index: 2; width: 24%; }
+.is-row .me .cpy-fig { height: 86%; }
+.is-row .me .cpy-tag { top: auto; bottom: 88%; }
+.is-row .cpy-p:not(.me) .cpy-tag { top: auto; bottom: calc(72% + 16px); }
+.is-row .me .cpy-tag b { padding: 5px 12px 6px; font-size: 22px; color: var(--px-on-accent); background: var(--m-accent); clip-path: var(--px-5); text-shadow: none; }
+.is-row.has-sel .cpy-p:not(.on) { opacity: .5; }
+.is-row.has-sel .me { left: 24%; opacity: 1; }
+.is-row.has-sel .s0, .is-row.has-sel .s1 { left: 8%; } .is-row.has-sel .s3, .is-row.has-sel .s4 { left: 93%; }
+/* Справа от выбранного — его имя и кнопки: пустое место на это время уходит. */
+.is-row.has-sel .cpy-p.free:not(.on) { opacity: 0; pointer-events: none; }
+.is-row.has-sel .cpy-p.on { left: 46%; z-index: 3; width: 30%; }
+.is-row .cpy-p.on .cpy-fig { height: 96%; }
+.is-row .cpy-p.on .cpy-tag { left: calc(100% - 40px); bottom: auto; top: 26%; align-items: flex-start; width: max-content; max-width: none; }
+.is-row .cpy-p.on .cpy-tag b { font-size: 40px; }
+.is-row .cpy-p.on .cpy-tag small { font-size: 17px; }
+.is-row .cpy-p.on .cpy-acts { position: absolute; left: calc(100% - 40px); top: calc(26% + 88px); width: max-content; }
+
+/* ---------- Б: у каждого своя дверь — за ним место, где он играет ---------- */
+.is-doors { display: flex; align-items: stretch; gap: 10px; }
+.is-doors .cpy-p { position: relative; flex: 1 1 0; min-width: 0; height: 100%; justify-content: flex-end; transition: flex-grow .22s var(--m-ease-smooth); }
+.is-doors .me { flex-grow: 1.25; }
+.cpy-door { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: #131a24; clip-path: var(--px-10); }
+.cpy-door > i { position: absolute; inset: 0; background: var(--cpy-art, none) var(--cpy-at, 50% 50%) / cover; }
+.cpy-door > i::after { content: ''; position: absolute; inset: 0; background: rgb(8 12 18 / .34); }
+.cpy-door > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: rgb(255 255 255 / .3); position: absolute; inset: 0; background: var(--px-f); clip-path: var(--px-ring-10); }
+.is-doors .me .cpy-door { background: #1d3f86; }
+.is-doors .me .cpy-door > .mk-px-ring { --px-f: var(--m-accent); }
+.is-doors .free .cpy-door { background: rgb(19 26 36 / .7); }
+.is-doors .cpy-p:hover .cpy-door > .mk-px-ring, .is-doors .on .cpy-door > .mk-px-ring { --px-f: #fff; }
+.is-doors .cpy-fig { height: calc(100% - 92px); padding-top: 18px; }
+.is-doors .cpy-tag { width: calc(100% - 6px); height: 74px; margin-bottom: 3px; justify-content: center; padding: 0 10px; background: rgb(8 12 18 / .82); }
+.is-doors .me .cpy-tag { background: var(--m-accent); }
+.is-doors .me .cpy-tag b, .is-doors .me .cpy-tag small { color: var(--px-on-accent); text-shadow: none; }
+.is-doors .on { flex-grow: 2.9; }
+.is-doors .on .cpy-fig { align-self: flex-start; margin-left: 0; }
+.is-doors .cpy-acts { position: absolute; right: 22px; bottom: 100px; }
+.is-doors .on .cpy-acts > span { flex-direction: column; }
+
+@media (prefers-reduced-motion: reduce) { .cpy-p, .is-doors .cpy-p { transition: none; } }

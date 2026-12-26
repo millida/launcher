@@ -145,8 +145,8 @@ const frags = (rarity: Rarity, amount: number): Reward => ({ kind: 'FRAGMENTS', 
 const DAY4_FREE: ChestTier[] = ['COMMON', 'COMMON', 'RARE', 'COMMON']
 /** 7-й день бесплатной строки: во 2-ю и 4-ю неделю сундук, в 1-ю и 3-ю осколки. */
 const DAY7_FREE: Reward[] = [shards(60), chest('RARE'), shards(60), chest('EPIC')]
-/** Бесплатные рубины: клетка → сумма (230 за сезон; с горстями ≤ 500 за 30 дней). */
-const FREE_RUBIES: Record<number, number> = { 6: 50, 13: 60, 20: 60, 27: 60 }
+/** Бесплатных рубинов нет с 18.12.2026: четыре клетки платят осколками вместо 50/60/60/60 рубинов (копия FREE_TRACK_SHARDS службы). */
+const FREE_SHARDS_EXTRA: Record<number, number> = { 6: 67, 13: 80, 20: 80, 27: 80 }
 /** PLUS: сундук 3-го дня по неделям и осколки 7-го дня (вещей PLUS не даёт). */
 const DAY3_PLUS: ChestTier[] = ['RARE', 'RARE', 'EPIC', 'RARE']
 const DAY7_PLUS_SHARDS = [60, 175, 60, 480]
@@ -156,7 +156,8 @@ export function seasonCell(n: number): { free: Reward[]; plus: Reward[] } {
   const i = Math.min(TRACK_DAYS, Math.max(1, n)) - 1
   const week = Math.floor(i / CYCLE_DAYS)
   const cell = i + 1
-  const withRubies = (list: Reward[]) => (FREE_RUBIES[cell] ? [...list, rubies(FREE_RUBIES[cell]!)] : list)
+  const withRubies = (list: Reward[]) => list
+  const extra = FREE_SHARDS_EXTRA[cell] ?? 0
   switch ((i % CYCLE_DAYS) + 1) {
     case 1:
       return { free: withRubies([shards(15)]), plus: [rubies(250)] }
@@ -169,7 +170,7 @@ export function seasonCell(n: number): { free: Reward[]; plus: Reward[] } {
     case 5:
       return { free: withRubies([shards(20)]), plus: [week % 2 === 0 ? shards(60) : frags('EPIC', 8)] }
     case 6:
-      return { free: withRubies([shards(30)]), plus: [chest('EPIC')] }
+      return { free: withRubies([shards(30 + extra)]), plus: [chest('EPIC')] }
     default: {
       const top = shards(DAY7_PLUS_SHARDS[week] ?? 60)
       return {
@@ -320,6 +321,31 @@ export function readyCells(cols: PassCol[]): { day: number; row: Row }[] {
     if (c.plusState === 'ready') out.push({ day: c.n, row: 'plus' })
   }
   return out
+}
+
+/** The cell the player asked for is already theirs; for «everything», nothing is left to claim. */
+export function claimedIn(status: DailyView | null, target: ClaimTarget): boolean {
+  if (!status) return false
+  if (!seasonal(status)) return status.claimedToday
+  const cols = passCols(status, !!status.plus)
+  if (target === 'all') return !readyCells(cols).length
+  const col = cols[target.day - 1]
+  return (target.row === 'free' ? col?.freeState : col?.plusState) === 'claimed'
+}
+
+/**
+ * The service may hand out a status kept from before the claim: a cell already claimed on screen is offered again,
+ * and the next press gets «already claimed» (24.12.2026: 630 computers in two days).
+ */
+export function behindClaim(shown: DailyView | null, got: DailyView): boolean {
+  if (!shown || seasonal(shown) !== seasonal(got)) return false
+  if (!seasonal(shown)) return shown.cycleDay === got.cycleDay && shown.claimedToday && !got.claimedToday
+  if (seasonOf(shown).id !== seasonOf(got).id) return false
+  const before = passCols(shown, !!shown.plus)
+  return readyCells(passCols(got, !!got.plus)).some((c) => {
+    const col = before[c.day - 1]
+    return (c.row === 'free' ? col?.freeState : col?.plusState) === 'claimed'
+  })
 }
 
 /** Награды, которые принесёт «Забрать» по цели (для вида сундука и «С PLUS было бы»). */

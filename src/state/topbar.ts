@@ -29,3 +29,14 @@ export const useTopBar = create<TopBarState>((set) => ({
 export const SKINS_UPLOAD_EVENT = 'm-skins-upload'
 export const SKINS_IMPORT_EVENT = 'm-skins-import'
 export const SKINS_TAKE_OFF_EVENT = 'm-skins-take-off'
+
+/** Поиск из верхней полосы с любого экрана: библиотека откроет слой при появлении (см. HubOmni). */
+let searchPending = false
+export const queueSearch = () => {
+  searchPending = true
+}
+export const takeSearchPending = () => {
+  const v = searchPending
+  searchPending = false
+  return v
+}

@@ -1,0 +1,169 @@
+/* Магазин v8: вкладки, фигура справа, карточки сеткой в две строки. Ленивый файл: тянет только экран «Магазин». */
+.v8-shop-body { --fig-w: clamp(280px, 25vw, 520px); --fig-gap: 20px; display: grid; grid-template-columns: minmax(0, 1fr) var(--fig-w); gap: var(--fig-gap); align-items: start; }
+.v8-shop-main { min-width: 0; }
+.v8-shop-fig { position: sticky; top: 12px; height: min(820px, calc(100vh - 140px)); display: flex; flex-direction: column; background: color-mix(in srgb, var(--m-fg) 6%, transparent); clip-path: var(--px-10); --px-n: 10px; }
+.v8-shop-fig .sv-stage { min-height: 0; }
+/* Персонаж на любой ширине от 900: на узком окне колонка уже, но не пропадает (QA-1 п.1). */
+@media (max-width: 1023px) { .v8-shop-body { --fig-w: clamp(220px, 27vw, 280px); --fig-gap: 14px; } }
+/* карточки витрины: сетка, две строки по ширине окна */
+.sv-gridrail .sv-rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; overflow: visible; scroll-snap-type: none; }
+.sv-gridrail .sv-rail > .sv-card { width: auto; min-width: 0; }
+.sv-gridrail-all { margin-top: 12px; }
+:root:root .v8-shop .sv-gridrail .sv-rail { display: grid; grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; overflow: visible; scroll-snap-type: none; }
+:root:root .v8-shop .sv-gridrail .sv-rail > * { width: auto; min-width: 0; }
+/* Наборы: одна ровная сетка крупных карточек вместо ленты со стрелками */
+.sv-sets-grid { min-width: 0; }
+.sv-sets-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); gap: 14px; align-items: stretch; }
+.sv-sets-list > .sv-card { width: auto; min-width: 0; height: 100%; }
+.screen.on .sv-sets-list > .sv-card { animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
+/* Наведение: плитка отзывается за ≤150 мс, фигура справа переодевается сразу */
+.v8-shop .sv-card { transition: transform 120ms ease-out; }
+@media (hover: hover) { .v8-shop .sv-card:hover { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .v8-shop .sv-card { transition: none; } .v8-shop .sv-card:hover { transform: none; } }
+/* Плитки на волне, не на чёрном: подложки экрана и секций прозрачны, сами плитки остаются плотными */
+:root:root .v8-shop .card.sh-block, :root:root .v8-shop .sv-sec { background: transparent; background-image: none; }
+:root:root .v8-shop .v8-shop-fig { background: transparent; }
+/* Дожим на карточке: цена крупно, одна кнопка */
+.td-price { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; color: var(--m-fg); }
+.td-price b { font-weight: 900; }
+.td-price .sv-was { font-size: 14px; font-weight: 700; opacity: 0.7; }
+.sv-card > .td-lack { height: auto; min-height: 40px; padding-block: 6px; line-height: 1.15; white-space: normal; text-align: center; }
+/* Бейджи: плотная заливка, срез угла 4px, тёмный текст на светлом фоне (контраст > 7:1) */
+.td-badge { position: absolute; z-index: 4; top: 8px; right: 8px; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; color: #20160a; background: #ffcf4a; --px-n: 4px; clip-path: var(--px-4); pointer-events: none; }
+.td-badge.is-new { color: #0d2008; background: #86e874; }
+.td-left + .td-badge { top: 38px; }
+/* без плашки — без её рамки: остаются только плитки внутри */
+:root:root .v8-shop .card.sh-block::before, :root:root .v8-shop .card.sh-block::after { display: none; }
+/* Одна страница: без плашек-рамок вокруг блоков, без подиума и пола под фигурой */
+:root:root .v8-shop .sh-block, :root:root .v8-shop .card.sh-block { --px-ol: transparent; --px-ft: transparent; --px-fb: transparent; --px-fl: transparent; --px-fr: transparent; --px-ft-w: 0px; --px-fb-w: 0px; clip-path: none !important; }
+.v8-shop .v8-shop-fig .sv-podium, .v8-shop .v8-shop-fig .sv-floor { display: none; }
+.v8-shop-body .v8-shop-panel + .v8-shop-panel { margin-top: 28px; }
+/* Раздел без содержимого (нет заданий и т. п.) не оставляет пустую полосу 56 px между соседями (20.12). */
+.v8-shop-body .v8-shop-panel:has(> .sh-flow:empty) { display: none; }
+.sv-myskin .pk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* ── Магазин по разделам (16.12.2026): плитки разделов, главная — по ряду из раздела ── */
+.shc-cats { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 0 0 20px; padding: 8px 0; }
+.shc-cat { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; height: 116px; padding: 8px 6px 10px; color: var(--m-fg-muted); background: #10161d; border: 0; cursor: pointer; --px-n: 5px; clip-path: var(--px-5); transition: background-color 120ms ease-out, color 120ms ease-out; }
+.shc-cat b { font: 800 13px/1 var(--m-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.shc-art { display: grid; place-items: center; width: 72px; height: 72px; flex: none; }
+.shc-art img { width: 72px; height: 72px; object-fit: contain; image-rendering: pixelated; }
+.shc-art .icon { width: 48px; height: 48px; color: var(--m-accent); }
+@media (hover: hover) { .shc-cat:hover { color: #fff; background: #1a2430; } }
+.shc-cat.on { color: #0b1a0a; background: var(--m-accent); }
+.shc-cat.on .icon { color: #0b1a0a; }
+.shc-cat:focus-visible { outline: 0; background: #1a2430; color: #fff; }
+@media (max-width: 760px) { .shc-cats { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 92px; overflow-x: auto; } }
+
+/* Блоки — прямые дети одной колонки: скрытые не оставляют промежутков */
+:root:root .v8-shop[data-cat] .v8-shop-panel, :root:root .v8-shop[data-cat] .v8-shop-panel > .sh-flow { display: contents; }
+.v8-shop[data-cat] .shc-feed { display: flex; flex-direction: column; gap: 32px; padding-bottom: 32px; }
+.v8-shop[data-cat] .v8-shop-body .v8-shop-panel + .v8-shop-panel { margin-top: 0; }
+/* Какие блоки в каком разделе (Rubies.tsx, SEC_CAT) */
+.v8-shop[data-cat="home"] .sh-flow > :not(.skel, [data-section="playchests"], [data-section="collection"], [data-section="today_items"], [data-section="sets"], [data-section="cases"], [data-section="effects"], [data-section="rubies"]),
+.v8-shop[data-cat="day"] .sh-flow > :not(.skel, [data-section="playchests"], [data-section="collection"], [data-section="today_items"], [data-section="night_market"], [data-section="wishlist"], [data-section="trend"]),
+.v8-shop[data-cat="sets"] .sh-flow > :not(.skel, [data-section="sets"]),
+.v8-shop[data-cat="cases"] .sh-flow > :not(.skel, [data-section="cases"]),
+.v8-shop[data-cat="effects"] .sh-flow > :not(.skel, [data-section="effects"]),
+.v8-shop[data-cat="rubies"] .sh-flow > :not(.skel, [data-section="rubies"], [data-section="month_offer"]),
+.v8-shop[data-cat="bonus"] .sh-flow > :not(.skel, .sh-event-slot, [data-section="pass"], [data-section="tasks"], [data-section="social_tasks"], [data-section="shards"], .sv-banners),
+.v8-shop[data-cat]:not([data-cat="bonus"]) #shop-skins { display: none; }
+
+/* Главная: каждый раздел — один ряд вбок, заголовок ряда ведёт в раздел */
+:root:root .v8-shop[data-cat="home"] :is(.sv-gridrail .sv-rail, .sv-sets-list, .cs2-grid, .fx-grid) {
+  display: grid; grid-auto-flow: column; grid-template-columns: none; grid-template-rows: none; grid-auto-columns: 184px;
+  gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 10px; scroll-snap-type: x proximity; scrollbar-width: thin;
+}
+:root:root .v8-shop[data-cat="home"] .sv-sets-list { grid-auto-columns: 232px; }
+:root:root .v8-shop[data-cat="home"] .cs2-grid { grid-auto-columns: 220px; }
+:root:root .v8-shop[data-cat="home"] :is(.sv-gridrail .sv-rail, .sv-sets-list, .cs2-grid, .fx-grid) > * { scroll-snap-align: start; width: auto; min-width: 0; }
+:root:root .v8-shop[data-cat="home"] :is(.sv-sets-list, .cs2-grid, .fx-grid) > :nth-child(n + 13) { display: none; }
+.v8-shop[data-cat="home"] :is(.fx-bar, .fx-plusline, .sv-gridrail-all) { display: none; }
+.v8-shop[data-cat="home"] .sh-flow > [data-section] > .sh-head,
+.v8-shop[data-cat="home"] .sh-flow > [data-section] > .v8-sec > .sh-head { cursor: pointer; }
+.v8-shop[data-cat="home"] .sh-flow > [data-section]:not([data-section="rubies"], [data-section="collection"]) .sh-head::after {
+  content: var(--shc-all) "  \203A"; margin-inline-start: auto; padding: 6px 12px; font: 800 13px/1 var(--m-font); color: #fff; background: rgba(255, 255, 255, .08); --px-n: 4px; clip-path: var(--px-4);
+}
+@media (hover: hover) { .v8-shop[data-cat="home"] .sh-flow > [data-section] .sh-head:hover::after { color: #0b1a0a; background: var(--m-accent); } }
+
+/* Фон под фигурой как в Roblox: один спокойный тёмный цвет и плотное пятно света под ногами (без градиентов, без цветов скина). */
+.v8-shop-fig .sv-stage { flex: 1; height: 100%; }
+/* Сцена фигуры — цвет редкости вещи (владелец 23.12.2026): тот же задник с лучами и крапинками, что у карточек наборов.
+   Ничего не примерено — приглушённый цвет раздела. Цвет и насыщенность меняются плавно, поэтому переменные зарегистрированы. */
+@property --fig-tone { syntax: '<color>'; inherits: true; initial-value: #2F8CFF; }
+@property --fig-k { syntax: '<percentage>'; inherits: true; initial-value: 26%; }
+.v8-shop-fig { --fig-k: 26%; --sh-tone: var(--fig-tone); --fig-bg: color-mix(in srgb, var(--fig-tone) var(--fig-k), #15181d); }
+.v8-shop-fig.is-rar { --fig-k: 46%; }
+.v8-shop-fig > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: color-mix(in srgb, var(--fig-tone) 55%, #15181d); z-index: 4; }
+.v8-shop-fig.is-rar > .mk-px-ring, .v8-shop-fig.pv-stage > .mk-px-ring { --px-f: var(--fig-tone); }
+@media (prefers-reduced-motion: no-preference) { .v8-shop-fig { transition: --fig-tone 180ms ease-out, --fig-k 180ms ease-out; } }
+.v8-shop-fig .sv-scene { background: var(--fig-bg); }
+.v8-shop-fig .sv-rays { opacity: .5; }
+.v8-shop-fig:not(.is-rar) .sv-rays { opacity: .28; }
+.v8-shop-fig .sv-glow { inset: auto; left: 50%; top: var(--feet); width: 74%; height: 8.5%; transform: translate(-50%, calc(-50% + var(--fig-drop, 0px))); border-radius: 50%; opacity: 1; clip-path: none; background: color-mix(in srgb, var(--fig-tone) 62%, #15181d); }
+.v8-shop-fig .sv-glow::after { content: ""; position: absolute; left: 20%; right: 20%; top: 22%; bottom: 22%; border-radius: 50%; background: color-mix(in srgb, var(--fig-tone) 78%, #fff); opacity: .55; }
+
+/* Реликвия и вещь подписки: те же лучи и крапинки в два слоя, но мягкие — с вещью не спорят. Реликвия — глубокое золото и искры-крестики. */
+.v8-shop-fig[data-tone='RELIC'] { --fig-bg: #9c6a04; }
+.v8-shop-fig:is(.pv-stage, [data-tone='RELIC']) .sv-rays {
+  display: block; opacity: .13;
+  background:
+    repeating-conic-gradient(from 11deg, color-mix(in srgb, var(--fig-tone) 60%, #fff) 0deg 2deg, transparent 2deg 18deg),
+    repeating-conic-gradient(from 4deg, var(--fig-tone) 0deg 7deg, transparent 7deg 18deg);
+}
+.v8-shop-fig[data-tone='RELIC'] .sv-rays { background: repeating-conic-gradient(from 11deg, #ffd76a 0deg 2deg, transparent 2deg 18deg), repeating-conic-gradient(from 4deg, #f0ad1c 0deg 7deg, transparent 7deg 18deg); }
+.v8-shop-fig:is(.pv-stage, [data-tone='RELIC']) > .mk-px-ring { --px-f: color-mix(in srgb, var(--fig-tone) 45%, #fff); }
+.v8-shop-fig[data-tone='RELIC'] .sv-glow { background: #cf9514; }
+.v8-shop-fig[data-tone='RELIC'] .sv-spark { background: #fff; opacity: .8; }
+.v8-shop-fig[data-tone='RELIC'] .sv-spark:nth-child(odd) { box-shadow: 0 -4px 0 #fff, 0 4px 0 #fff, 4px 0 0 #fff, -4px 0 0 #fff; }
+
+/* Сундуки за игру: слоты слева, таймер и яркая кнопка справа */
+.ws-pc-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 20px; flex-wrap: wrap; }
+.ws-pc-slots { display: flex; gap: 10px; }
+.ws-pc-slot { position: relative; display: grid; place-items: center; width: 84px; height: 84px; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); }
+.ws-pc-slot.is-ready { background: color-mix(in srgb, var(--m-accent) 26%, var(--m-surface-2)); }
+.ws-pc-slot.is-got > :first-child, .ws-pc-slot.is-locked > :first-child { opacity: 0.4; }
+.ws-pc-slot.is-got > .icon { position: absolute; right: 6px; bottom: 6px; width: 20px; height: 20px; color: var(--m-accent); }
+.ws-pc-main { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-inline-start: auto; }
+.ws-pc-timer { font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ws-pc-claim { gap: 10px; }
+.ws-pc-n { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; font-size: 15px; font-weight: 900; color: var(--m-accent); background: #0b1a0a; --px-n: 4px; clip-path: var(--px-4); }
+.ws-pc-claim:disabled .ws-pc-n { color: var(--m-fg-muted); }
+.bn { grid-template-columns: 1fr; }
+.bn-side { grid-template-rows: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Скелет-силуэт на фигуре, пока вещь грузится, и эффект визуалов поверх сцены */
+.v8-shop-fig .fg-fx { z-index: 3; background: var(--fig-bg); }
+.v8-shop-fig .sv-stage { position: relative; }
+.v8-shop-fig .sv-stage-load { z-index: 2; }
+/* Все вещи и скины одной страницей: чипы мест на теле, скелеты, конец списка для подгрузки */
+.ic-bar { margin: 0 0 14px; flex-wrap: wrap; }
+.ic-skel { display: block; height: 240px; --px-n: 10px; clip-path: var(--px-10); }
+.ic-end { height: 1px; }
+.ic-none { margin: 8px 0; font-size: 14px; color: var(--m-fg-faint); }
+.ic-card.on { outline: 0; }
+.ic-skin { display: flex; align-items: center; justify-content: center; min-height: 170px; }
+
+/* Разделы магазина: по центру, ряд вкладок одной ширины и высоты (иконка + слово), активная — плотный акцент. */
+.shc-anchors .c6-anchors { display: grid; grid-auto-flow: column; grid-auto-columns: 128px; flex-wrap: nowrap; justify-content: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.shc-anchors .c6-anchor { width: 100%; justify-content: center; white-space: nowrap; }
+.shc-anchors .c6-anchor .si-n { margin-left: 2px; }
+
+/* Липкие вкладки магазина (владелец 18.12 03:45: «наезжает на PLUS, заголовок налез на стрелку»).
+   Липкая область считается от края содержимого .content (без его отступа сверху), отсюда отрицательный top.
+   Вкладки — одна плашка-капсула сразу под прозрачной верхней строкой; лента проезжает под ней,
+   а под самой строкой срезается (25-c6-shell.css). */
+#s-rubies .c6-anchors-wrap.shc-anchors { top: -14px; margin-top: 0; padding: 0 0 10px; }
+:root.tb-scrolled #s-rubies .c6-anchors-wrap.shc-anchors { top: -14px; }
+
+@property --shop-cut-x { syntax: '<length-percentage>'; inherits: false; initial-value: 100%; }
+/* Лента срезается ровной линией сразу под вкладками — между ними ничего не просвечивает. */
+:root .app.shop-float.is-inner.is-inner > .content {
+  clip-path: polygon(0 var(--tb-float), var(--shop-cut-x, 100%) var(--tb-float), var(--shop-cut-x, 100%) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* Лента и колонка фигуры уходят под полосу разделов, а не обрываются под ней ровной линией (владелец 25.12.2026):
+   срез спрятан за серединой полосы. Сама полоса стоит вне прокрутки (pixel/wardrobe-bar.css). */
+:root .app.shop-float.is-inner.is-inner.has-wd > .content { clip-path: inset(calc(var(--tb-float) + 25px) 0 0 0); }
+
+/* «Сундуки» — тот же заголовок раздела, что «Рубины» и «Наборы». */
+#shop-cases > .v8-sec > .v8-sec-head { min-height: 36px; margin-bottom: 14px; }
+#shop-cases > .v8-sec > .v8-sec-head h2 { font: inherit; font-size: 24px; font-weight: 900; }

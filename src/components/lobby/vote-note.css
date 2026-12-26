@@ -1,0 +1,11 @@
+/* «Проголосуй за сервер» после выхода с него (VoteNote.tsx). */
+.vote-note { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; color: var(--m-fg); background: #14181a; clip-path: var(--px-5); }
+.vote-note > img, .vote-note > svg { flex: none; width: 44px; height: 44px; clip-path: var(--px-5); image-rendering: auto; }
+.vote-note-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.vote-note-txt > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vote-note-txt > b { font: 800 14px/1.2 var(--m-font); }
+.vote-note-txt > span { font: 700 13px/1.2 var(--m-font); color: var(--m-gold); }
+.vote-note > .btn { flex: none; }
+.vote-note-x { display: grid; flex: none; place-items: center; width: 24px; height: 28px; padding: 0; color: var(--m-fg-muted); background: none; border: 0; cursor: pointer; }
+.vote-note-x:hover, .vote-note-x:focus-visible { color: var(--m-fg); }
+.vote-note-x svg { width: 12px; height: 12px; }

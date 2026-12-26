@@ -5,7 +5,7 @@ import { MilliPackCard } from './MilliPack'
 import { MilliActionCard } from './MilliAction'
 import { MilliPicker } from './MilliPicker'
 import { messageAction } from '../../lib/milliActions'
-import { MilliPlusSheet, openPlusSheet } from './MilliPlusSheet'
+import { openPlusSheet } from './MilliPlusSheet'
 import { MilliSizePick, saveMilliSize } from './MilliSizePick'
 import { MilliSetup } from './MilliSetup'
 import { MilliProgress, MilliSendGlobe, milliThinkStep, type MilliSendGlobeHandle } from './MilliGlobe'
@@ -256,14 +256,14 @@ function Composer() {
   return (
     <>
       <form
-        className="mlc"
+        className="ml-ask"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
         {preset && !hasMessages ? (
-          <span className="mlc-preset">
+          <span className="ml-ask-preset">
             {preset.mcVersion ? <span className="mpk-plate">{preset.mcVersion}</span> : null}
             {preset.loader ? <span className="mpk-plate">{LOADER_LABEL[preset.loader]}</span> : null}
             <button type="button" className="mpk-x" aria-label={t('Убрать версию')} onClick={() => useMilli.setState({ preset: null })}>
@@ -271,8 +271,8 @@ function Composer() {
             </button>
           </span>
         ) : null}
-        <span className="mlc-row">
-          <label className="input mlc-input">
+        <span className="ml-ask-row">
+          <label className="input ml-ask-input">
             <textarea
               ref={ref}
               rows={1}
@@ -292,11 +292,11 @@ function Composer() {
           <MilliSafe
             fallback={
               pending ? (
-                <button type="button" className="btn md danger mlc-send" aria-label={t('Остановить')} data-track="milli_cancel" onClick={cancelMilli}>
+                <button type="button" className="btn md danger ml-ask-send" aria-label={t('Остановить')} data-track="milli_cancel" onClick={cancelMilli}>
                   <PxIcon name="x" size={18} />
                 </button>
               ) : (
-                <button type="submit" className="btn md primary mlc-send" aria-label={t('Отправить')} data-track="milli_send" disabled={!text.trim() || out}>
+                <button type="submit" className="btn md primary ml-ask-send" aria-label={t('Отправить')} data-track="milli_send" disabled={!text.trim() || out}>
                   <PxIcon name="send" size={18} />
                 </button>
               )
@@ -683,7 +683,6 @@ function Panel() {
   const status = useMilli((s) => s.status)
   const mood = useMilli((s) => s.mood)
   const signed = useHasMillida()
-  const plans = useMilli((s) => s.plans)
   const plusActive = usePlus((s) => s.active)
   const [menu, setMenu] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
@@ -815,14 +814,7 @@ function Panel() {
       data-section="milli"
     >
       <span className="ml-build" aria-hidden="true" />
-      <span className="ml-bg" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-      </span>
+      <span className="ml-bg" aria-hidden="true" />
       <header className="ml-head">
         <MilliHead mode={mood} />
         {/* С PLUS/Diamond — плашка тарифа с остатком: игрок видит, что он «на максималках». */}
@@ -836,14 +828,16 @@ function Panel() {
         {/* С PLUS — следующая ступень: Diamond (вдвое больше сообщений и все награды пропуска сразу). */}
         {signed && status && status.plus && milliLook(status) !== 'diamond' && !off && !blocked ? (
           <button type="button" className="ml-up is-dia" data-track="milli_plus_upsell" data-src="head_diamond" aria-label={t('Больше с Diamond')} onClick={() => openPlusSheet('head_diamond')}>
-            <PxArt name="diamond" size={14} className="mci" />×{Math.max(2, Math.round(milliPlanNumbers(plans).diamond / Math.max(1, milliPlanNumbers(plans).plus)))} {t('с Diamond')}
+            <PxArt name="diamond" size={14} className="mci" />
+            {t('Больше с Diamond')}
           </button>
         ) : null}
         {/* Без PLUS: «осталось» и выгода одной золотой плашкой — видно сразу, клик открывает «Милли на максималках». */}
         {signed && status && !status.plus && !off && !blocked ? (
           <button type="button" className={'ml-up' + (milliLeft(status) === 0 ? ' out' : '')} data-track="milli_plus_upsell" data-src="head" aria-label={t('Осталось {n}. Больше с PLUS', { n: milliLeft(status) ?? 0 })} onClick={() => openPlusSheet('head')}>
-            <span className="ml-up-n">{milliLeft(status)}</span>
-            <PxIcon name="crown" size={12} />×{milliPlanNumbers(plans).x} {t('с PLUS')}
+            <span className="ml-up-n">{t('Осталось {n}', { n: milliLeft(status) ?? 0 })}</span>
+            <PxIcon name="crown" size={12} />
+            {t('Больше с PLUS')}
           </button>
         ) : null}
         <span className="ml-head-gap" />
@@ -865,7 +859,6 @@ function Panel() {
       <div className="ml-scroll" ref={scroller}>
         {body}
       </div>
-      <MilliPlusSheet />
       {signed && !off && !blocked && view === 'chat' ? <Composer /> : null}
     </aside>
   )

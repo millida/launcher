@@ -4,7 +4,8 @@
 // 30 minutes (only when usage statistics are on), an update check every 6 hours and, when a
 // release is found and no game runs, its download to the updates folder (checked by signature,
 // installed when the player quits from the tray). The network calls go through the same API
-// client as the window's.
+// client as the window's. Started together with the system, the launcher begins like this too:
+// no window at all until somebody opens it.
 //! Лёгкий фон лаунчера (решение владельца 26.10.2026).
 //!
 //! По крестику (если включено «в трей») и при запуске игры окно `main` не прячется, а
@@ -349,6 +350,82 @@ pub fn unpark(app: &AppHandle) {
     }
 }
 
+/// Whether this run begins in the tray with no window at all. A start with the system used to build the whole
+/// page (seven WebView2 processes, 130-470 MB), hide it and destroy it a minute later, on every boot of the
+/// computer. macOS learns that it was started at login only inside `setup`, when the window already exists.
+pub fn starts_headless(args: &[String], show_after_update: bool) -> bool {
+    cfg!(not(target_os = "macos"))
+        && !show_after_update
+        && args.iter().any(|a| a == crate::commands::system::AUTOSTART_ARG)
+        && !args.iter().any(|a| a.starts_with("millida:") || a == "--launch" || a == "--repair")
+}
+
+/// This run has had no window yet: the first one gets the checks a start window gets (does the page come up at all).
+static NO_WINDOW_YET: AtomicBool = AtomicBool::new(false);
+
+/// The tray takes over a run that has no window yet: the same loop a closed window leaves behind. Without a tray
+/// icon there would be nothing to open the launcher with, so the window is built after all.
+pub fn begin_headless(app: &AppHandle) {
+    NO_WINDOW_YET.store(true, Ordering::SeqCst);
+    UNLOADED.store(true, Ordering::SeqCst);
+    if !crate::tray::available() {
+        reopen(app);
+        return;
+    }
+    *lock(&LIVE_BEAT) = stored_live_beat(&app.package_info().version.to_string());
+    send_start(app);
+    run_background(app.clone(), Reason::Autostart);
+}
+
+fn live_beat_file() -> std::path::PathBuf {
+    crate::engine::data_dir().join("live-beat.json")
+}
+
+/// Written when it changes and not with every beat: a launcher that only idles must not touch the disk every minute.
+fn keep_live_beat(body: &serde_json::Value) {
+    static KEPT: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+    let idle = live_beat_body(body.clone(), false);
+    let mut kept = lock(&KEPT);
+    if kept.as_ref() == Some(&idle) {
+        return;
+    }
+    let path = live_beat_file();
+    *kept = Some(idle.clone());
+    tauri::async_runtime::spawn_blocking(move || log_failure("the live beat was not kept", crate::engine::write_json_atomic(&path, &idle)));
+}
+
+/// The page's last live beat, kept for a start that has no page to make one. The version is this run's own.
+fn stored_live_beat(version: &str) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(live_beat_file()).ok()?;
+    beat_of_this_run(serde_json::from_str(&text).ok()?, version)
+}
+
+fn beat_of_this_run(mut body: serde_json::Value, version: &str) -> Option<serde_json::Value> {
+    let obj = body.as_object_mut()?;
+    obj.get("installId")?.as_str().filter(|id| !id.is_empty())?;
+    obj.insert("appVersion".into(), serde_json::json!(version));
+    Some(live_beat_body(body, false))
+}
+
+/// The start itself, as the page reports it (`app_start`): without a page nobody else would.
+fn send_start(app: &AppHandle) {
+    if !crate::engine::game_telemetry_enabled() {
+        return;
+    }
+    let Some(install_id) = crate::engine::stored_install_id_value() else { return };
+    let body = start_body(&app.package_info().version.to_string(), &install_id, now_ms());
+    tauri::async_runtime::spawn(async move {
+        let _ = crate::engine::millida_api_auth_in("/launcher/telemetry".into(), "POST".into(), Some(body), None, None, None).await;
+    });
+}
+
+fn start_body(app_version: &str, install_id: &str, at: u64) -> serde_json::Value {
+    serde_json::json!({
+        "device": device_block(app_version, install_id),
+        "events": [{ "type": "app_start", "data": { "window": false }, "at": at, "ok": true, "appVersion": app_version }],
+    })
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Reopen {
     /// A window is there (or the app is leaving): nothing to build.
@@ -391,8 +468,15 @@ pub fn reopen(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let first = NO_WINDOW_YET.swap(false, Ordering::SeqCst);
         let built = build_main(&app);
         REOPENING.store(false, Ordering::SeqCst);
+        if first {
+            // What `setup` does for the window the app starts with: another WebView2 mode if it did not open,
+            // a repair if its page never comes up.
+            crate::webview_health::recover_unopened(&app);
+            crate::engine::arm_selfheal(&app);
+        }
         if built {
             crate::tray::show_main(&app);
         }
@@ -410,12 +494,35 @@ pub fn first_window_ready(app: &AppHandle) {
     send_perf(app, vec![serde_json::json!({ "data": { "what": "window_early_show" }, "ok": true })]);
 }
 
+/// The first window may run on a rescue profile (webview_health.rs); the next one takes the same folder and switches.
+/// What a profile that was left has to give comes in before the page reads its storage (window_carry.rs).
+#[cfg(target_os = "windows")]
+fn same_profile(builder: MainBuilder<'_>) -> MainBuilder<'_> {
+    let builder = match crate::webview_health::carried_values() {
+        Some(script) => builder.initialization_script(script),
+        None => builder,
+    };
+    let Some((folder, args)) = crate::webview_health::kept_profile() else { return builder };
+    let builder = builder.data_directory(folder);
+    match args {
+        Some(args) => builder.additional_browser_args(&args),
+        None => builder,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn same_profile(builder: MainBuilder<'_>) -> MainBuilder<'_> {
+    builder
+}
+
+type MainBuilder<'a> = tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>;
+
 fn build_main(app: &AppHandle) -> bool {
     if crate::exiting() {
         return false;
     }
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == MAIN).cloned() else { return false };
-    let window = match tauri::WebviewWindowBuilder::from_config(app, &config).and_then(|b| b.build()) {
+    let window = match tauri::WebviewWindowBuilder::from_config(app, &config).map(same_profile).and_then(|b| b.build()) {
         Ok(w) => w,
         Err(e) => {
             eprintln!("[background] main window was not rebuilt: {e}");
@@ -677,6 +784,7 @@ pub fn remember_beat(path: String, body: serde_json::Value) -> Result<(), String
         return Err("beat too large".into());
     }
     if path == LIVE_BEAT_PATH {
+        keep_live_beat(&body);
         *lock(&LIVE_BEAT) = Some(body);
     } else {
         *lock(&BEAT) = Some((path, body));
@@ -815,6 +923,21 @@ fn beat_while_asleep() {
 /// Wakes the tray loop when the core has finished staging an update: the quiet-install clock starts from there.
 static STAGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
+/// The window has just gone and took its work with it: the memory the core touched for it goes back to the system
+/// at once, not when the system runs short of it in the middle of a game. What the tray needs comes back by itself.
+#[cfg(target_os = "windows")]
+fn give_memory_back() {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    // SAFETY: the pseudo handle of this process needs no closing; usize::MAX twice asks to trim the working set.
+    let done = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+    if done == 0 {
+        eprintln!("[background] memory was not given back: {}", std::io::Error::last_os_error());
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn give_memory_back() {}
+
 fn run_background(app: AppHandle, reason: Reason) {
     let epoch = EPOCH.fetch_add(1, Ordering::SeqCst) + 1;
     tauri::async_runtime::spawn(async move {
@@ -846,8 +969,11 @@ fn run_background(app: AppHandle, reason: Reason) {
             }
             if now >= next_sample {
                 let why = if first_sample { reason.as_str() } else { "timer" };
-                first_sample = false;
                 sample(&app, if playing { "game" } else { "tray" }, why);
+                if first_sample {
+                    give_memory_back();
+                }
+                first_sample = false;
                 next_sample = now + SAMPLE_EVERY;
             }
             if now >= next_update {
@@ -1212,6 +1338,35 @@ fn send_sample(app: &AppHandle, state: &'static str, why: &'static str, measured
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// (arguments, updated a moment ago) -> whether the run starts with no window at all.
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn a_start_with_the_system_builds_no_window() {
+        let cases: [(&[&str], bool, bool, &str); 6] = [
+            (&["--autostart"], false, true, "24.12.2026: seven WebView2 processes for a minute on every boot of the computer"),
+            (&[], false, false, "the player opened the launcher"),
+            (&["--autostart"], true, false, "the update was installed by the player, who waits for the window"),
+            (&["--autostart", "millida://room/x"], false, false, "a link needs the page"),
+            (&["--autostart", "--launch", "My pack"], false, false, "a shortcut of a build plays at once"),
+            (&["--launch", "My pack"], false, false, "no autostart at all"),
+        ];
+        for (args, updated, want, why) in cases {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            assert_eq!(starts_headless(&args, updated), want, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_windowless_start_stays_online_with_the_last_beat_of_the_page() {
+        let kept = json!({ "installId": "a-1", "status": "playing", "os": "windows", "appVersion": "2.27.0", "build": "x", "mc": "1.21", "server": "s" });
+        let beat = beat_of_this_run(kept, "2.28.0").expect("a beat with an install id is used");
+        assert_eq!(beat, json!({ "installId": "a-1", "status": "idle", "os": "windows", "appVersion": "2.28.0" }), "the version of this run, and no game");
+        assert_eq!(beat_of_this_run(json!({ "installId": "" }), "2.28.0"), None, "nobody to count");
+        assert_eq!(beat_of_this_run(json!([1]), "2.28.0"), None, "a damaged file");
+        let start = start_body("2.28.0", "a-1", 5);
+        assert_eq!((&start["events"][0]["type"], &start["device"]["installId"]), (&json!("app_start"), &json!("a-1")));
+    }
 
     /// (exiting, window in Tauri's list, unloaded by us) -> what a show does when the window is missing.
     #[test]

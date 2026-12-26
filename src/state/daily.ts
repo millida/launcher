@@ -25,12 +25,13 @@ import { purchaseFlow } from '../lib/purchaseTrack'
 import { trackFailure } from '../lib/telemetry'
 import { usePlus } from './plus'
 import { setScreen, showToast } from './ui'
-import { passCols, readyCells, seasonal, type ClaimTarget, type DailyView } from '../components/daily/track'
+import { behindClaim, claimedIn, passCols, readyCells, seasonal, type ClaimTarget, type DailyView } from '../components/daily/track'
 import { demoClaim, forgetDemoChest } from '../components/daily/demoTrack'
-import { demoOpen, isTier, RARITY_ORDER } from '../components/daily/chestDrops'
+import { isTier } from '../components/daily/chestTier'
 import { forgetUnseen } from '../components/daily/unseenChests'
 import type { Rarity } from '../lib/rubies'
 import { t } from '../i18n'
+import { useShopGift } from '../components/shop/giftState'
 
 /**
  * Ежедневный сундук в лобби (как Brawl Pass): одна копия состояния на весь
@@ -86,6 +87,12 @@ interface DailyState {
 }
 
 let seq = 0
+
+/** How long a claim made here outweighs a status that does not know about it yet. */
+const CLAIM_GUARD_MS = 60_000
+let lastClaim: { uid: string | null; at: number } | null = null
+const justClaimed = () =>
+  !!lastClaim && Date.now() - lastClaim.at < CLAIM_GUARD_MS && lastClaim.uid === localStorage.getItem(MILLIDA_USER_KEY)
 
 type SavedPay = { url: string; at: number; tier?: PlusTier; months?: PlusTermMonths }
 
@@ -212,6 +219,10 @@ export const useDaily = create<DailyState>((set, get) => ({
     try {
       const status = await showcaseTrack(await loadDaily())
       if (mine !== seq) return
+      if (justClaimed() && behindClaim(get().status, status)) {
+        set({ loading: false })
+        return
+      }
       set({ status, loading: false })
     } catch {
       if (mine !== seq) return
@@ -230,7 +241,7 @@ export const useDaily = create<DailyState>((set, get) => ({
     const target: ClaimTarget | null = want ?? cells[0] ?? null
     if (!target || !cur) return
     seq++
-    let refused = false
+    let refused: unknown = null
     set({ busy: 'claim', reveal: null, target })
     if (SHOWCASE && cur.track?.length) {
       await new Promise((r) => setTimeout(r, 450))
@@ -246,16 +257,25 @@ export const useDaily = create<DailyState>((set, get) => ({
           ? await claimAllDaily()
           : await claimDaily(target)
       seq++
+      lastClaim = { uid: localStorage.getItem(MILLIDA_USER_KEY), at: Date.now() }
       set({ status: res, reveal: res })
     } catch (e) {
-      refused = true
+      refused = e
       trackFailure('daily_claim', e)
-      showToast(apiErrorText(e, t('Служба рубинов не ответила, попробуй позже')), 'error')
     } finally {
       set({ busy: '' })
     }
+    if (!refused) return
+    const conflict = apiErrorStatus(refused) === 409
+    const say = () => showToast(apiErrorText(refused, t('Служба рубинов не ответила, попробуй позже')), 'error')
+    if (!conflict) say()
     // The cell on screen is out of date: without a fresh answer its button would offer the same refusal again.
-    if (refused) await get().load()
+    await get().load()
+    // The reward came with an answer that was lost on the way: the player has it, so this is not an error.
+    if (conflict) {
+      if (claimedIn(get().status, target)) showToast(t('Забрано'), 'ok')
+      else say()
+    }
   },
 
   restore: async () => {
@@ -277,7 +297,7 @@ export const useDaily = create<DailyState>((set, get) => ({
       trackFailure('daily_restore', e)
       const text = apiErrorText(e, t('Не удалось вернуть огонёк'))
       const short = text === t('Не хватает рубинов')
-      showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => setScreen('rubies') } : undefined)
+      showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => { useShopGift.getState().setTab('rubies'); setScreen('rubies') } } : undefined)
       await get().load()
       return false
     } finally {
@@ -303,7 +323,7 @@ export const useDaily = create<DailyState>((set, get) => ({
       if (!showMoneyError(e)) {
         const text = apiErrorText(e, t('Не удалось открыть пропуск'))
         const short = apiErrorStatus(e) === 400 || text === t('Не хватает рубинов')
-        showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => setScreen('rubies') } : undefined)
+        showToast(text, 'error', undefined, short ? { label: t('К рубинам'), run: () => { useShopGift.getState().setTab('rubies'); setScreen('rubies') } } : undefined)
       }
       return false
     } finally {
@@ -370,11 +390,12 @@ export const useDaily = create<DailyState>((set, get) => ({
       if (demoChestId(id)) {
         const tier = chestList(get()).find((c) => c.id === id)?.tier
         await new Promise((r) => setTimeout(r, 250))
+        const { demoOpen } = await import('../components/daily/chestDemo')
         const force = new URLSearchParams(location.search).get('chest-top')
         res = demoOpen(
           id,
           tier && isTier(tier) ? tier : 'COMMON',
-          force && RARITY_ORDER.includes(force as Rarity) ? (force as Rarity) : null,
+          force ? (force as Rarity) : null,
           new URLSearchParams(location.search).has('chest-whole'),
         )
         forgetDemoChest(id)

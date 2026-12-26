@@ -4,8 +4,8 @@ import { isGameRunning } from '../state/game'
 import { useProfiles } from '../state/profiles'
 import { usePromo, type ListedServer } from '../state/promo'
 import { getMarket, marketOffers } from '../i18n'
-
-const APPLIED_KEY = 'm-promo-servers'
+import { autoAddOn } from './autoaddPref'
+import { appliedKey, readApplied, writeApplied } from './promoApplied'
 
 const RELEASE = /^\d+(?:\.\d+){1,2}$/
 
@@ -20,8 +20,6 @@ export function versionAtLeast(version: string, min: string): boolean {
   }
   return true
 }
-
-export const appliedKey = (profile: string, addr: string): string => profile + '\n' + addr
 
 /**
  * Which builds still lack which listed server. A pair is applied once: a player
@@ -46,29 +44,12 @@ export function pendingAdds(
   return out
 }
 
-function readApplied(): Set<string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(APPLIED_KEY) || '[]')
-    return new Set(Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : [])
-  } catch {
-    return new Set()
-  }
-}
-
-function writeApplied(applied: Set<string>): void {
-  try {
-    localStorage.setItem(APPLIED_KEY, JSON.stringify([...applied]))
-  } catch (e) {
-    console.warn('[promo-servers] save', e)
-  }
-}
-
 let running: Promise<void> | null = null
 let again = false
 
 async function apply(): Promise<void> {
   const list = usePromo.getState().promo.serverList
-  if (!list.length || !marketOffers(getMarket(), 'partners')) return
+  if (!autoAddOn() || !list.length || !marketOffers(getMarket(), 'partners')) return
   const applied = readApplied()
   for (const { profile, server } of pendingAdds(useProfiles.getState().profiles, list, applied, isGameRunning)) {
     try {

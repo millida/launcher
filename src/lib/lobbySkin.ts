@@ -5,6 +5,7 @@ import { lookOwner } from '../state/accounts'
 import { detectSlimFromUrl, slimDrawnFromUrl } from './skinArms'
 import { answerOr, type Wait } from './lobbyLook'
 import { MANNEQUIN_URL, noteBareSkin } from '../state/bareSkin'
+import { guestLook } from './guestHero'
 
 /** Скин, плащ и тип рук игрока: то, во что одета фигура на главной до косметики. */
 export interface LookSkin {
@@ -49,7 +50,7 @@ export async function nickLookSkin(nick: string, wait?: Wait): Promise<LookSkin>
 }
 
 export async function loadLookSkin(nick: string, signedIn: boolean): Promise<LookSkin> {
-  if (!signedIn) return nickLookSkin(nick)
+  if (!signedIn) return guestLook(signedIn) ?? nickLookSkin(nick)
   // Скин только что применили здесь же (lib/lookHint) — берём ответ применения, гардероб не спрашиваем.
   const applied = lookHint(lookOwner())?.texture
   let wardrobeFailed = false

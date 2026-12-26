@@ -20,7 +20,6 @@ export async function openRoomByCode(raw: string) {
     if (!res?.address) throw new Error('no-address')
     const known = (await loadRooms().catch(() => [])).find((r) => r.id === res.roomId)
     const room = known || ({ id: res.roomId || code, name: t('Комната {code}', { code }), source: 'hosting', address: res.address, version: '', onlineMode: false } as Room)
-    showToast(t('Место за тобой на 5 минут'))
     await playRoom(room, () => {}, res.address)
   } catch (e) {
     const why = roomErrorCode(e)

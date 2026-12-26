@@ -506,13 +506,13 @@ export function AudioSettings() {
             <div style={{ width: 230 }}>
               <Select
                 value={out}
+                width={230}
                 options={[SYSTEM, ...outputs.map((d) => ({ value: d.id, label: d.label }))]}
                 onChange={(v) => {
                   setOut(v)
                   setStoredOutput(v)
                 }}
               />
-              {unnamed ? namesBtn : null}
             </div>
           </div>
           <div className="set-row">

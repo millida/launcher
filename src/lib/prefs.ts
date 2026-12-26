@@ -20,6 +20,7 @@ const DURABLE = [
   'm-mus-link-7',
   'm-sound-vol',
   'm-sound-mode',
+  'm-ui-sfx',
   'm-accent',
   'm-density',
   'm-onb-done',
@@ -37,7 +38,7 @@ const DURABLE = [
   'm-remote-ui-off',
   'm-anim-char',
   'm-anim-bg',
-  'm-tab-ms',
+  'm-motion',
   'm-perf-mode',
   'm-ptheme',
   'm-layout',
@@ -48,6 +49,10 @@ const DURABLE = [
   'm-lang',
   'm-first-run',
   'm-newbie-hide',
+  // «Голосовать» после выхода с сервера: по каким серверам и до какого времени молчим (lib/playedVote).
+  'm-vote-quiet',
+  // Первые шаги (state/firstSteps): где новичок остановился и что сделал.
+  'm-first-steps',
   'm-newbie-hello',
   'm-newbie-server',
   'm-lag-off',
@@ -61,6 +66,8 @@ const DURABLE = [
   'm-festive-snow',
   // Отказ от статистики: потерянная запись молча включает отправку снова.
   'm-telemetry-off',
+  // Номер установки: ядро отдаёт его из своего файла (ui_prefs). Окно с чистым профилем не заводит второй.
+  'm-install-id',
   // Копия списка аккаунтов (без токенов): стёртое хранилище вебвью не «забывает» аккаунт
   // (state/accounts, restoreAccounts). Подставляется, только если своего списка нет.
   'm-accounts-backup',
@@ -69,10 +76,13 @@ const DURABLE = [
   'm-wp-mode',
   'm-wp-custom',
   'm-wp-gallery',
-  'm-edition',
   'm-bedrock-hint',
   // Читает и ядро: одни options.txt на все сборки, пока не выключено (common_share.rs).
   'm-sync-options',
+  // «Вещи не видно в игре: мод выключен» (components/ModOffNote): закрытая строка молчит неделю.
+  'm-modoff-hide',
+  // «Добавлять серверы в список игры» (lib/autoaddPref): отказ не возвращается после обновления.
+  'm-server-autoadd',
 ] as const
 
 export type PrefKey = (typeof DURABLE)[number]
@@ -152,7 +162,8 @@ async function load(): Promise<void> {
     const stored = await uiPrefs()
     DURABLE.forEach((key) => {
       const v = stored[key]
-      if (typeof v === 'string') localStorage.setItem(key, v)
+      // Свой номер установки у окна главнее: чужой он только там, где своего нет.
+      if (typeof v === 'string' && !(key === 'm-install-id' && localStorage.getItem(key))) localStorage.setItem(key, v)
     })
   } catch {}
 }

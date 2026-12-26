@@ -3,13 +3,12 @@ import type { SkinObject } from "skin3d";
 import {
   BoxGeometry,
   BufferAttribute,
+  BufferGeometry,
   Group,
   Mesh,
   MeshStandardMaterial,
-  type BufferGeometry,
   type Texture,
 } from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const TEX = 64;
 /** Как isPresent в моде: любой ненулевой alpha после sanitize */
@@ -36,7 +35,7 @@ interface PartSpec {
 }
 
 /** Outer UV 64×64 — как skin3d / SkinUtil мода */
-function partSpecs(slim: boolean): PartSpec[] {
+export function partSpecs(slim: boolean): PartSpec[] {
   const armW = slim ? 3 : 4;
   return [
     { u: 32, v: 0, w: 8, h: 8, d: 8, getOuter: (s) => s.head.outerLayer as Mesh },
@@ -56,10 +55,15 @@ export class OuterVoxelLayers {
   private readonly _geometries: BufferGeometry[] = [];
   /** Плоские outer, которые заменены вокселями — нельзя снова включать setOuterLayerVisible */
   private readonly _replacedOuters: Mesh[] = [];
+  /** Второй слой, на котором ничего не нарисовано: видеокарта рисовала бы пустоту дважды за кадр */
+  private readonly _emptyOuters: Mesh[] = [];
   /** Общий материал с inner — не dispose (владеет skin3d) */
   private _material: MeshStandardMaterial | null = null;
   /** Клон inner для полупрозрачных текселей — наш, dispose обязателен */
   private _glassMaterial: MeshStandardMaterial | null = null;
+
+  /** Что собрано сейчас: тот же рисунок на тех же руках второй раз не собирается. */
+  private _built = "";
 
   get hasLayers(): boolean {
     return this._groups.length > 0;
@@ -76,24 +80,36 @@ export class OuterVoxelLayers {
     _skinMap?: Texture | null,
     _envMap?: Texture | null,
   ): void {
-    this.clear(skin);
-
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
-
     const { width, height } = canvas;
-    if (width < TEX || height < TEX) return;
+    if (!ctx || width < TEX || height < TEX) return this.clear(skin);
 
     const img = ctx.getImageData(0, 0, width, height);
     const scale = width / TEX;
 
     // Единый PBR с inner (голова/торс) — отражения и тон как у основы
-    this._material = (skin.head.innerLayer as Mesh).material as MeshStandardMaterial;
+    const material = (skin.head.innerLayer as Mesh).material as MeshStandardMaterial;
+    // Смена скина зовёт пересборку трижды: после картинки, после ширины рук и от экрана, который назвал ширину сам.
+    const sign = `${width}|${slim}|${material.uuid}|${pictureHash(img.data)}`;
+    if (sign === this._built && this._groups.every((g) => g.parent)) {
+      // Текстура при каждой смене новая, а стекло — свой материал: прежняя уже выброшена.
+      if (this._glassMaterial) this._glassMaterial.map = material.map;
+      return;
+    }
+    this.clear(skin);
+    this._built = sign;
+    this._material = material;
 
     for (const spec of partSpecs(slim)) {
-      if (!partHasSolidOverlay(img.data, width, height, scale, spec)) continue;
+      if (!partHasSolidOverlay(img.data, width, height, scale, spec)) {
+        if (!partIsEmpty(img.data, width, scale, spec)) continue;
+        const outer = spec.getOuter(skin);
+        outer.visible = false;
+        this._emptyOuters.push(outer);
+        continue;
+      }
       const { solid, glass } = buildPartVoxels(img.data, width, height, scale, spec);
-      if (solid.length === 0 && glass.length === 0) continue;
+      if (!solid && !glass) continue;
 
       const solidMesh = this._mergeMesh(solid, "outer3d", this._material, 3, true);
       const glassMesh = this._mergeMesh(
@@ -124,20 +140,16 @@ export class OuterVoxelLayers {
   }
 
   private _mergeMesh(
-    geos: BufferGeometry[],
+    shape: BufferGeometry | null,
     name: string,
     material: MeshStandardMaterial,
     renderOrder: number,
     castShadow: boolean,
   ): Mesh | null {
-    if (geos.length === 0) return null;
+    if (!shape) return null;
 
-    const merged = mergeGeometries(geos, false);
-    for (const g of geos) g.dispose();
-    if (!merged) return null;
-
-    this._geometries.push(merged);
-    const mesh = new Mesh(merged, material);
+    this._geometries.push(shape);
+    const mesh = new Mesh(shape, material);
     mesh.name = name;
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
@@ -156,6 +168,7 @@ export class OuterVoxelLayers {
     for (const outer of this._replacedOuters) {
       outer.visible = showOuterLayer && !useVoxels;
     }
+    for (const outer of this._emptyOuters) outer.visible = false;
   }
 
   /** Продуктовый режим: воксели вкл., заменённый flat скрыт */
@@ -169,6 +182,8 @@ export class OuterVoxelLayers {
     }
     this._groups.length = 0;
     this._replacedOuters.length = 0;
+    this._emptyOuters.length = 0;
+    this._built = "";
 
     for (const g of this._geometries) g.dispose();
     this._geometries.length = 0;
@@ -212,6 +227,13 @@ function applyShellScale(group: Group, outer: Mesh, w: number, h: number, d: num
   } else {
     group.scale.set(width / w, height / h, depth / d);
   }
+}
+
+/** На развёртке второго слоя этой части нет ни одной видимой точки. */
+export function partIsEmpty(data: Uint8ClampedArray, imgW: number, scale: number, { u, v, w, h, d }: Pick<PartSpec, "u" | "v" | "w" | "h" | "d">): boolean {
+  for (let y = v * scale; y < (v + d + h) * scale; y++)
+    for (let x = u * scale; x < (u + 2 * (w + d)) * scale; x++) if (data[(y * imgW + x) * 4 + 3]) return false;
+  return true;
 }
 
 const VOXEL_SOLID_RATIO = 0.08;
@@ -260,6 +282,75 @@ function partHasSolidOverlay(
   return solid >= VOXEL_MIN_SOLID_TEXELS && solid >= opaque * VOXEL_SOLID_RATIO;
 }
 
+/** Отпечаток картинки: сравнить два скина дешевле, чем собрать слой заново. */
+function pictureHash(data: Uint8ClampedArray): number {
+  const px = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < px.length; i++) hash = Math.imul(hash ^ px[i]!, 0x01000193);
+  return hash >>> 0;
+}
+
+/** Куб из three один раз: грани, нормали и порядок вершин берутся отсюда, а не строятся на каждый пиксель. */
+let cube: { pos: Float32Array; nor: Float32Array; index: number[] } | null = null;
+function unitCube(): { pos: Float32Array; nor: Float32Array; index: number[] } {
+  if (cube) return cube;
+  const box = new BoxGeometry(1, 1, 1);
+  cube = {
+    pos: Float32Array.from(box.attributes.position!.array),
+    nor: Float32Array.from(box.attributes.normal!.array),
+    // Порядок вершин внутри грани у всех граней один.
+    index: Array.from({ length: 6 }, (_, i) => box.getIndex()!.getX(i)),
+  };
+  box.dispose();
+  return cube;
+}
+
+/** Видимые грани одного материала одним куском. */
+class FaceSheet {
+  private readonly pos: Float32Array;
+  private readonly nor: Float32Array;
+  private readonly uv: Float32Array;
+  private readonly index: Uint16Array | Uint32Array;
+  private n = 0;
+
+  constructor(faces: number) {
+    this.pos = new Float32Array(faces * 12);
+    this.nor = new Float32Array(faces * 12);
+    this.uv = new Float32Array(faces * 8);
+    this.index = faces * 4 > 65535 ? new Uint32Array(faces * 6) : new Uint16Array(faces * 6);
+  }
+
+  add(face: number, x: number, y: number, z: number, tu: number, tv: number): void {
+    const from = unitCube();
+    const v = this.n * 4;
+    for (let i = 0; i < 4; i++) {
+      const src = (face * 4 + i) * 3;
+      const to = (v + i) * 3;
+      this.pos[to] = from.pos[src]! + x;
+      this.pos[to + 1] = from.pos[src + 1]! + y;
+      this.pos[to + 2] = from.pos[src + 2]! + z;
+      this.nor[to] = from.nor[src]!;
+      this.nor[to + 1] = from.nor[src + 1]!;
+      this.nor[to + 2] = from.nor[src + 2]!;
+      // Все грани куба — один тексель атласа (NearestFilter). V в three: 0 снизу; атлас скина — v сверху.
+      this.uv[(v + i) * 2] = (tu + (i % 2 ? 1 - TEXEL_INSET : TEXEL_INSET)) / TEX;
+      this.uv[(v + i) * 2 + 1] = 1 - (tv + (i < 2 ? TEXEL_INSET : 1 - TEXEL_INSET)) / TEX;
+    }
+    for (let i = 0; i < 6; i++) this.index[this.n * 6 + i] = v + from.index[i]!;
+    this.n++;
+  }
+
+  done(): BufferGeometry | null {
+    if (!this.n) return null;
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(this.pos, 3));
+    g.setAttribute("normal", new BufferAttribute(this.nor, 3));
+    g.setAttribute("uv", new BufferAttribute(this.uv, 2));
+    g.setIndex(new BufferAttribute(this.index, 1));
+    return g;
+  }
+}
+
 const BOX_FACE_NEIGHBOURS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 0],
   [-1, 0, 0],
@@ -269,17 +360,19 @@ const BOX_FACE_NEIGHBOURS: ReadonlyArray<readonly [number, number, number]> = [
   [0, 0, 1],
 ];
 
-/** Один воксель на каждый непрозрачный тексель грани (как addPixel в моде) */
-function buildPartVoxels(
+/**
+ * Один воксель на каждый непрозрачный тексель грани (как addPixel в моде). Сразу в готовые массивы: по BoxGeometry на
+ * пиксель и склейка полутора тысяч кубов стоили 5 мс на M5 против 0,5, и на каждую смену скина их собирали трижды
+ * (24.12.2026).
+ */
+export function buildPartVoxels(
   data: Uint8ClampedArray,
   imgW: number,
   imgH: number,
   scale: number,
   spec: PartSpec,
-): { solid: BufferGeometry[]; glass: BufferGeometry[] } {
+): { solid: BufferGeometry | null; glass: BufferGeometry | null } {
   const { u, v, w, h, d } = spec;
-  const solid: BufferGeometry[] = [];
-  const glass: BufferGeometry[] = [];
   const dims = { w, h, d };
 
   const cellIndex = (mx: number, my: number, mz: number): number => mx + w * (my + h * mz);
@@ -309,29 +402,31 @@ function buildPartVoxels(
     return filled[cellIndex(mx, my, mz)] === 1;
   };
 
-  for (let mz = 0; mz < d; mz++) {
-    for (let my = 0; my < h; my++) {
-      for (let mx = 0; mx < w; mx++) {
-        const cell = cellIndex(mx, my, mz);
-        if (!filled[cell]) continue;
+  /** Грани по очереди: клетка, грань, стекло ли. Первый проход считает, второй кладёт. */
+  const eachFace = (put: (cell: number, face: number, glass: boolean, mx: number, my: number, mz: number) => void): void => {
+    for (let mz = 0; mz < d; mz++)
+      for (let my = 0; my < h; my++)
+        for (let mx = 0; mx < w; mx++) {
+          const cell = cellIndex(mx, my, mz);
+          if (!filled[cell]) continue;
+          const glass = alphaAt(data, imgW, imgH, scale, texelU[cell]!, texelV[cell]!) < ALPHA_OPAQUE;
+          for (let face = 0; face < 6; face++) {
+            const [dx, dy, dz] = BOX_FACE_NEIGHBOURS[face]!;
+            if (!occupied(mx + dx, my + dy, mz + dz)) put(cell, face, glass, mx, my, mz);
+          }
+        }
+  };
 
-        const visible = BOX_FACE_NEIGHBOURS.map(
-          ([dx, dy, dz]) => !occupied(mx + dx, my + dy, mz + dz),
-        );
-        if (!visible.some(Boolean)) continue;
-
-        const geo = new BoxGeometry(1, 1, 1);
-        const [x, y, z] = modToThreeCenter(mx, my, mz, w, h, d);
-        geo.translate(x, y, z);
-        paintBoxUvToTexel(geo, texelU[cell], texelV[cell]);
-        keepBoxFaces(geo, visible);
-        const alpha = alphaAt(data, imgW, imgH, scale, texelU[cell], texelV[cell]);
-        (alpha >= ALPHA_OPAQUE ? solid : glass).push(geo);
-      }
-    }
-  }
-
-  return { solid, glass };
+  let solidFaces = 0;
+  let glassFaces = 0;
+  eachFace((_cell, _face, glass) => void (glass ? glassFaces++ : solidFaces++));
+  const solid = new FaceSheet(solidFaces);
+  const glass = new FaceSheet(glassFaces);
+  eachFace((cell, face, isGlass, mx, my, mz) => {
+    const [x, y, z] = modToThreeCenter(mx, my, mz, w, h, d);
+    (isGlass ? glass : solid).add(face, x, y, z, texelU[cell]!, texelV[cell]!);
+  });
+  return { solid: solid.done(), glass: glass.done() };
 }
 
 /**
@@ -347,20 +442,6 @@ function createGlassMaterial(inner: MeshStandardMaterial): MeshStandardMaterial 
   glass.alphaToCoverage = false;
   glass.needsUpdate = true;
   return glass;
-}
-
-function keepBoxFaces(geo: BoxGeometry, visible: boolean[]): void {
-  const index = geo.getIndex();
-  if (!index) return;
-
-  const kept: number[] = [];
-  for (let face = 0; face < 6; face++) {
-    if (!visible[face]) continue;
-    for (let i = face * 6; i < face * 6 + 6; i++) kept.push(index.getX(i));
-  }
-
-  geo.setIndex(kept);
-  geo.clearGroups();
 }
 
 function faceSize(dims: { w: number; h: number; d: number }, face: McDir): [number, number] {
@@ -464,21 +545,3 @@ function isPresent(
 }
 
 const TEXEL_INSET = 0.25;
-
-/** Все грани куба → один тексель атласа (NearestFilter) */
-function paintBoxUvToTexel(geo: BufferGeometry, tu: number, tv: number): void {
-  const uv = geo.attributes.uv as BufferAttribute;
-  if (!uv) return;
-  const u0 = (tu + TEXEL_INSET) / TEX;
-  const u1 = (tu + 1 - TEXEL_INSET) / TEX;
-  // V в three: 0 снизу; атлас скина — v сверху
-  const v0 = 1 - (tv + 1 - TEXEL_INSET) / TEX;
-  const v1 = 1 - (tv + TEXEL_INSET) / TEX;
-  for (let i = 0; i < uv.count; i += 4) {
-    uv.setXY(i, u0, v1);
-    uv.setXY(i + 1, u1, v1);
-    uv.setXY(i + 2, u0, v0);
-    uv.setXY(i + 3, u1, v0);
-  }
-  uv.needsUpdate = true;
-}

@@ -1,26 +1,33 @@
 import { loadCosmeticCatalog } from './gameProfile'
-import { cosmeticModel } from './characterStage'
-import { defaultVariant } from './cosmeticVariants'
+import { cosmeticModel, warmModel } from './characterStage'
+import { maskUrl } from './cosmeticCover'
+import { picture, wornItem } from './wearReady'
 import type { WearRef } from '../state/wearIntent'
 
 /**
  * «Надеть» из магазина, сундука или пропуска (04.11.2026: «надевание набора очень долгое»):
  * модели и картинки вещей начинают качаться в момент нажатия, а не когда гардероб открылся,
  * дождался каталога, прав и надетого и только потом стал одевать фигуру. Гардероб берёт их из
- * того же кэша моделей (lib/characterStage) и из кэша картинок браузера.
+ * того же кэша моделей (lib/characterStage) и картинок (lib/wearReady).
  */
 export function prefetchWear(refs: WearRef[]): void {
   void loadCosmeticCatalog()
     .then((cat) => {
-      for (const r of refs) {
-        const same = (cat.items || []).filter((c) => c.id === r.code || c.baseId === r.code)
-        const item = (r.variant && same.find((c) => c.id.endsWith('~' + r.variant))) || same.find((c) => c.id === r.code) || same[0]
-        if (!item?.model) continue
-        void cosmeticModel(item.model)
-        for (const url of [defaultVariant(item.variants)?.texture ?? item.texture, item.emissive]) {
-          if (url) new Image().src = url
-        }
-      }
+      for (const r of refs) void fetchWear(cat.items || [], r.variant ? r.code + '~' + r.variant : r.code, cosmeticModel)
     })
     .catch(() => {})
+}
+
+/** Вещи карточек на экране заранее: модели — в пределах суточного запаса. Разрешится, когда пачка встала в память. */
+export async function warmWear(codes: string[]): Promise<void> {
+  const cat = await loadCosmeticCatalog()
+  await Promise.all(codes.map((code) => fetchWear(cat.items || [], code, warmModel)))
+}
+
+async function fetchWear(items: Parameters<typeof wornItem>[0], code: string, model: (id: string) => Promise<unknown>): Promise<void> {
+  const worn = wornItem(items, code)
+  if (!worn) return
+  // Маски скина под одеждой нужны вместе с вещью; под какие руки скин — здесь неизвестно, поэтому обе.
+  const urls = new Set([worn.texture, worn.glow, maskUrl(worn.item, true), maskUrl(worn.item, false)])
+  await Promise.all([model(worn.item.model as string), ...[...urls].map((url) => (url ? picture(url).catch(() => null) : null))])
 }

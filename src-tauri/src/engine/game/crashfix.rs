@@ -11,7 +11,7 @@
 use serde::Serialize;
 
 use crate::engine::*;
-use super::launch::{APP_CONTROL_REASON, OLD_MODLAUNCHER_JAVA8_REASON, SYSTEM_MEMORY_REASON, VIDEO_MEMORY_REASON};
+use super::launch::{APP_CONTROL_REASON, MOD_OFFLINE_REASON, OLD_MODLAUNCHER_JAVA8_REASON, VIDEO_MEMORY_REASON};
 use super::crashcause::{crash_cause, frame_culprits, is_platform_id, is_platform_module, loader_findings, FrameCulprit, LoaderFinding, ModRef};
 
 /// One button under the crash message. `kind` is a closed set the core knows
@@ -110,6 +110,14 @@ impl CrashDiag {
             self.cause = f.at;
             self.stack = f.stack;
             self.detail = f.detail;
+        }
+        self
+    }
+
+    /// What Windows had to give when the memory ran out: the log of the game does not say it.
+    pub(crate) fn with_memory(mut self, memory: Option<super::sysmem::SystemMemory>) -> Self {
+        if let Some(facts) = memory.map(|m| m.facts()).filter(|f| !f.is_empty()) {
+            self.detail = facts;
         }
         self
     }
@@ -943,10 +951,12 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         &|file: &str| metas.get(file).map(|m| m.version.clone()).filter(|v| !v.is_empty()),
     );
     let windows_blocked = reason == APP_CONTROL_REASON;
-    let mut found = if windows_blocked { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
+    let offline = reason == MOD_OFFLINE_REASON;
+    let mut found = if windows_blocked || offline { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
     let loader_named = !found.is_empty() && named_by_loader(&findings);
     let java_verdict = low.contains("java") && (low.contains("верси") || low.contains("нужна"));
-    let elsewhere = findings.contains(&LoaderFinding::MissingMinecraft)
+    let elsewhere = offline
+        || findings.contains(&LoaderFinding::MissingMinecraft)
         || low.contains("оператив")
         || low.contains("памяти")
         || low.contains("драйвер")
@@ -1008,7 +1018,17 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         }
     }
 
-    if (low.contains("оператив") || low.contains("памяти")) && reason != SYSTEM_MEMORY_REASON && reason != VIDEO_MEMORY_REASON {
+    if super::sysmem::is_reason(reason) {
+        if let Some(mb) = super::sysmem::smaller_heap(launch_heap_of(profile, 0)).filter(|_| trusted_pack_launch_spec(profile).is_none()) {
+            actions.insert(
+                0,
+                CrashAction::new("set-ram", format!("Выделить {} ГБ памяти", gb_label(mb)), mb.to_string(), "Меньше памяти игре — больше остаётся Windows"),
+            );
+        }
+        if reason == super::sysmem::PAGE_FILE_REASON {
+            actions.insert(0, CrashAction::new("page-file", "Включить файл подкачки".into(), String::new(), super::sysmem::PAGE_FILE_STEPS));
+        }
+    } else if (low.contains("оператив") || low.contains("памяти")) && reason != VIDEO_MEMORY_REASON {
         let tuning = tune_profile(profile);
         // The step goes from the heap the game had: the build's own -Xmx and a pack's bounds included.
         let pack_max = trusted_pack_launch_spec(profile).map_or(0, |s| s.max_ram_mb);
@@ -1315,6 +1335,7 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
             super::fpsboost::write_options(&profile, &opts)?;
             Ok("Игра перейдёт на OpenGL".into())
         }
+        "page-file" => super::sysmem::open_page_file_settings().map(|()| super::sysmem::PAGE_FILE_STEPS.to_string()),
         "set-ram" => {
             let mb: u32 = arg.parse().map_err(|_| "Некорректный объём памяти".to_string())?;
             if mb == 0 {

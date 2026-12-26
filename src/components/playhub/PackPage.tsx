@@ -22,8 +22,6 @@ import { actionSource } from '../../lib/uiTrack'
 import { keyCatalogPack, keyMrModpack } from '../../lib/installKeys'
 import type { SnapshotServer } from '../../lib/snapshot'
 import { PackKeyField } from '../PackKeyModal'
-import { ONEBLOCK_ART } from './modeIcon'
-import { ONEBLOCK_PACK } from '../../lib/ownServer'
 import { Hours } from './Hours'
 import { PackHealthLine } from './PackHealthLine'
 import { blockIcon, usePackArt } from './packArt'
@@ -37,8 +35,10 @@ import type { HubPack } from './data'
 import { LOADER, gb, modsFromText } from '../premium/packView'
 import type { DescBlock, PackView } from '../premium/packView'
 import { PackInstallButton } from '../premium/PackInstall'
+import { StagePage } from '../../stage/StagePage'
+import { softCover, useCoverScene } from '../../stage/scenes'
 import { MediaStrip } from '../catalog/MediaStrip'
-import { Back, Compat, Gallery, Hero, Tabs } from '../catalog/ItemPage'
+import { Compat, Gallery, Tabs } from '../catalog/ItemPage'
 import type { Tab } from '../catalog/ItemPage'
 import { fmtNum, loadOwnPacks, ownPackCard, plural, relativeTime, sectionBySlug } from '../catalog/site'
 import type { MillidaPack } from '../../ipc/commands'
@@ -55,9 +55,9 @@ import { AbonentPage } from '../abonent/AbonentPage'
 import { ABONENT_SLUG } from '../abonent/content'
 import { leadFirst } from './placement'
 import { ArcaniaLegacy } from '../arcania/ArcaniaLegacy'
-import { HEAD as ARCANIA_HEAD } from '../arcania/content'
+import { HEAD as ARCANIA_HEAD, STATS as ARCANIA_STATS } from '../arcania/content'
 import { arcaniaLead, isArcania2, useArcania2Live } from '../../lib/arcaniaRelease'
-import { arcaniaOffer, heroAction } from '../arcania/offer'
+import { arcaniaOffer, onlyLeads } from '../arcania/offer'
 import { ARCANIA_PARTNER, sellsPartnerPacks } from '../../lib/paidPacks'
 import { useHasMillida } from '../../state/auth'
 import { openAccountAdd } from '../../state/accountAdd'
@@ -123,29 +123,12 @@ export function prefetchPackPage(slug: string, premiumId?: string | null): void 
   if (premiumId) void remember(packDetailKey(premiumId), once(packDetailKey(premiumId), () => loadPremiumPack(premiumId)))
 }
 
-/** Каркас страницы сборки той же формы, что сама страница: ничего не прыгает, когда она приходит. */
-function PackPageSkeleton({ pack, onBack }: { pack: HubPack; onBack: () => void }) {
-  const t = useT()
-  const icon = pack.coverUrl || null
+/** Каркас содержимого той же формы, что сама страница: ничего не прыгает, когда она приходит. */
+function PackBodySkeleton() {
   return (
-    <div className="ci" data-section="pack_page" aria-busy="true">
-      <Back label={t('Сборки модов')} onBack={onBack} />
-      <Hero
-        className={null}
-        cover={null}
-        glow={icon}
-        icon={icon ? <img src={icon} alt="" draggable={false} /> : <span className="skel pp-skel-fill" />}
-        title={pack.title}
-        by={<span className="skel skel-line pp-skel-by" />}
-        facts={[<span key="a" className="skel skel-line pp-skel-fact" />, <span key="b" className="skel skel-line pp-skel-fact" />]}
-        cta={<span className="skel pp-skel-cta" />}
-      />
+    <div className="ci" aria-busy="true">
       <div className="ci-grid">
         <main className="ci-main">
-          <div className="segs mr-subtypes ci-tabs" aria-hidden="true">
-            <span className="skel skel-line pp-skel-tab" />
-            <span className="skel skel-line pp-skel-tab" />
-          </div>
           <div className="card pp-skel-media skel" />
           <div className="card ci-box ci-skel">
             {[92, 100, 84, 96, 70].map((w, i) => (
@@ -156,8 +139,6 @@ function PackPageSkeleton({ pack, onBack }: { pack: HubPack; onBack: () => void 
         <aside className="ci-aside">
           <div className="card pp-skel-side">
             <span className="skel skel-line" style={{ width: '40%' }} />
-            <span className="skel skel-line" style={{ width: '70%' }} />
-            <span className="skel pp-skel-plan" />
             <span className="skel pp-skel-plan" />
           </div>
         </aside>
@@ -243,44 +224,6 @@ function Desc({ blocks, markdown, shots }: { blocks?: DescBlock[] | null; markdo
 
 const descKind = (b: DescBlock): WeaveKind => (b.type === 'image' ? 'media' : b.type === 'heading' ? 'head' : 'text')
 
-/** Шапка: превью ролика до клика, по клику — плеер. Без ролика — обложка. */
-function Media({ video, cover, ob }: { video: string | null; cover: string | null; ob?: boolean }) {
-  const t = useT()
-  const [playing, setPlaying] = useState(false)
-  useEffect(() => setPlaying(false), [video])
-  // Встраивание YouTube в webview без клика ненадёжно (плеер отвечает ошибкой
-  // конфигурации), а чёрный прямоугольник хуже обложки: до клика — картинка.
-  if (video && playing)
-    return (
-      <iframe
-        className="pp-video"
-        src={'https://www.youtube-nocookie.com/embed/' + video + '?autoplay=1&playsinline=1&rel=0&loop=1&playlist=' + video}
-        title={t('Трейлер')}
-        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-        allowFullScreen
-      />
-    )
-  // Наш OneBlock: осенний арт баннера «Режимов» вместо старой обложки.
-  if (ob)
-    return (
-      <>
-        <img className="pp-cover pp-ob-bg" src={ONEBLOCK_ART.bg} alt="" draggable={false} />
-        <img className="pp-ob-logo" src={ONEBLOCK_ART.logo} alt="" draggable={false} />
-      </>
-    )
-  const poster = cover || (video ? 'https://i.ytimg.com/vi/' + video + '/hqdefault.jpg' : null)
-  return (
-    <>
-      {poster ? <img className="pp-cover" src={poster} alt="" draggable={false} /> : null}
-      {video ? (
-        <button className="pp-play" aria-label={t('Трейлер')} data-sound="open" data-track="trailer" onClick={() => setPlaying(true)}>
-          <Icon id="i-play" />
-        </button>
-      ) : null}
-    </>
-  )
-}
-
 /** Установка сборки Modrinth — тем же путём, что строка каталога (ModRow). */
 function MrInstallButton({ pack }: { pack: HubPack }) {
   const t = useT()
@@ -361,7 +304,7 @@ export function PackPage({
   const [tab, setTab] = useState<Tab>('desc')
   const [candidate, setCandidate] = useState<string | null>(null)
   // Низ шапки: ушёл за верх окна — появляется липкая полоса с кнопкой.
-  const heroEnd = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const doneKey = mr ? keyMrModpack(slug) : keyCatalogPack(slug)
   const justInstalled = useInstalls((s) => !!slug && !!s.done[doneKey])
   const packTask = useInstalls((s) => (mr ? undefined : s.tasks[keyCatalogPack(slug)]))
@@ -463,6 +406,8 @@ export function PackPage({
   const borrowed = usePackArt(view && !ownIcon && !mr ? slug : null, full.title, null)
 
   const mcVersion = full.mcVersion || view?.game || null
+  // Фон — кадр из игры; кадров нет — цвет обложки: логотип на ней спорил с названием.
+  const scene = softCover(useCoverScene(shots.find((u) => u !== cover) || cover, mcVersion), cover)
   const loader = full.loader || (view?.loader ? LOADER[view.loader] || view.loader : null)
   const loaderIds = view?.loader ? [view.loader] : project?.loaders?.length ? project.loaders : full.loader ? [full.loader.toLowerCase()] : []
   const gameVersions = mcVersion ? [mcVersion] : project?.game_versions || []
@@ -490,7 +435,7 @@ export function PackPage({
     for (const f of item.files) {
       if (seen.has(f.version)) continue
       seen.add(f.version)
-      updates.push({ date: f.releasedAt || null, text: t('Версия {version}', { version: f.version }) + (f.changelog ? ' — ' + f.changelog : '') })
+      updates.push({ date: f.releasedAt || null, text: t('Версия {version}', { version: f.version }) + (/[\p{L}\p{N}]/u.test(f.changelog ?? '') ? ' — ' + f.changelog : '') })
     }
   } else
     for (const v of versions)
@@ -523,9 +468,16 @@ export function PackPage({
     if (signedIn && isArcania2(slug, arc2Live)) reloadDetail()
   }, [signedIn])
   const ready = mr ? !!project : !!view && (!pack.premium || pack.source !== 'premium' || !!detail)
-  if (!ready && !waited) return <PackPageSkeleton pack={pack} onBack={onBack} />
+  // Обычная страница стоит сразу: название, арт и заглушки внутри, — а не снимается ради второй такой же.
+  const loading = !ready && !waited
   const keyEntry = !installed && !!slug && !!detail && hasPlanChoice(detail) && !!full.acceptsKeys && !hasAccess(full, sub)
 
+  /** Тарифов несколько — они строкой под шапкой: втроём в шапке они съедали название. */
+  const plansRow = !installed && !mr && detail && hasPlanChoice(detail) && !hasAccess(full, sub) ? (
+    <div className="pp-plans">
+      <PlanButtons pack={full} plans={detail.plans || []} onOwned={reloadDetail} />
+    </div>
+  ) : null
   let cta: ReactNode
   if (installed)
     cta = (
@@ -535,14 +487,7 @@ export function PackPage({
     )
   else if (mr) cta = <MrInstallButton pack={pack} />
   else if (detail && hasPlanChoice(detail) && !hasAccess(full, sub))
-    cta = (
-      <PlanButtons
-        pack={full}
-        plans={detail.plans || []}
-        wrap="pp-cta-wrap"
-        onOwned={reloadDetail}
-      />
-    )
+    cta = null
   // Сборка каталога или доступ уже есть — та же большая «Установить», что у всех сборок
   // (у платной раньше шли крупное «Доступ открыт» и маленькая кнопка, владелец 12.10.2026).
   else if ((viaCatalog(full) || hasAccess(full, sub)) && full.slug)
@@ -580,39 +525,63 @@ export function PackPage({
   // Квадратный значок сборки; обложка в квадрат не лезет — буквы баннера обрезались (владелец 12.10.2026).
   const icon = ownIcon || borrowed.icon || borrowed.cover || (mr ? null : blockIcon(slug || full.title))
 
-  // Главная кнопка — в шапке, рядом с названием; хостинг и сервер — маленькими под ней
-  // (владелец 12.10.2026, улучшение №1: раньше в шапке были только они, а «Установить» — ниже справа).
-  const heroOf = (main: ReactNode) => (
-    <div className="pp-hero-cta">
-      {main}
-      {hostTarget || server ? (
-        <div className="pp-hero-sub">
-          {hostTarget ? (
-            <button className="btn sm secondary" data-sound="open" data-track="host_install" onClick={() => setHostOpen(true)}>
-              <Icon id="i-server-cog" /> {t('На хостинг')}
-            </button>
+  const kin = hostTarget || server ? (
+    <div className="pp-kin">
+      {hostTarget ? (
+        <button className="btn md secondary" data-sound="open" data-track="host_install" onClick={() => setHostOpen(true)}>
+          <Icon id="i-server-cog" /> {t('На хостинг')}
+        </button>
+      ) : null}
+      {hostTarget && (hostTarget.kind === 'partner' || hostTarget.kind === 'modrinth') ? (
+        <button className="btn md secondary" data-track="host_with_pack" data-src="pack_page" onClick={() => openHostWithPack(hostTarget)}>
+          <Icon id="i-plus" /> {t('Сервер с этой сборкой')}
+        </button>
+      ) : null}
+      {server ? (
+        <button className="btn md secondary" data-track="pack_server" data-src="pack_page" onClick={() => onServer(server)}>
+          <Icon id="i-server" /> {t('Сервер сборки')}
+          {server.isOnline ? (
+            <span className="ph-hero-srv-n">
+              <span className="ph-dot" aria-hidden="true"></span>
+              {fmtN(server.online)}
+            </span>
           ) : null}
-          {hostTarget && (hostTarget.kind === 'partner' || hostTarget.kind === 'modrinth') ? (
-            <button className="btn sm secondary" data-track="host_with_pack" data-src="pack_page" onClick={() => openHostWithPack(hostTarget)}>
-              <Icon id="i-plus" /> {t('Сервер с этой сборкой')}
-            </button>
-          ) : null}
-          {server ? (
-            <button className="btn sm secondary" data-track="pack_server" data-src="pack_page" onClick={() => onServer(server)}>
-              <Icon id="i-server" /> {t('Сервер сборки')}
-              {server.isOnline ? (
-                <span className="ph-hero-srv-n">
-                  <span className="ph-dot" aria-hidden="true"></span>
-                  {fmtN(server.online)}
-                </span>
-              ) : null}
-            </button>
-          ) : null}
-        </div>
+        </button>
       ) : null}
     </div>
+  ) : null
+
+  /** Страницы со своим лицом (Arcania, «Абонент») стоят в той же рамке, что все сборки: название, факты и кнопка — в шапке. */
+  const page = (kind: string, name: string, line: ReactNode[], main: ReactNode, body: ReactNode) =>
+    createPortal(
+      <StagePage
+        scene={scene}
+        icon={icon ? <img src={icon} alt="" draggable={false} /> : null}
+        title={name}
+        line={line.map((x, i) => <span key={i}>{x}</span>)}
+        acts={<span className="pp-acts">{main}</span>}
+        onClose={onBack}
+        section="pack_page"
+      >
+        <div className="ci" data-kind={kind} data-id={slug || pack.id} ref={bodyRef}>
+          {body}
+        </div>
+        {hostOpen && hostTarget ? <HostInstall target={hostTarget} onClose={() => setHostOpen(false)} /> : null}
+      </StagePage>,
+      document.getElementById('win') ?? document.body,
+    )
+  const keyField = (
+    <div className="pkb-key">
+      <PackKeyField
+        slug={slug}
+        title={t('Уже купили на arcania.fun? Введите ключ')}
+        onUnlocked={() => {
+          showToast(t('Ключ активирован'))
+          reloadDetail()
+        }}
+      />
+    </div>
   )
-  const heroCta = heroOf(cta)
 
   if (isArcania2(slug, arc2Live)) {
     const offer = arcaniaOffer({
@@ -622,138 +591,101 @@ export function PackPage({
       detail: detail ? 'ready' : detailFailed ? 'failed' : 'loading',
       sells: sellsPartnerPacks(full.partner?.slug ?? ARCANIA_PARTNER),
     })
-    let arcMain: ReactNode = null
-    if (offer === 'play') arcMain = cta
-    else if (offer === 'install')
-      arcMain = (
-        <span className="pp-cta-wrap" data-hero-install>
-          <PackInstallButton pack={full} />
-        </span>
-      )
-    else if (offer === 'signin')
-      arcMain = (
+    const size = client && client.size > 0 ? gb(client.size) : ''
+    const reveal = () => bodyRef.current?.querySelector<HTMLElement>('.arc-offer')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const press = () => bodyRef.current?.closest('.stage-page')?.querySelector<HTMLButtonElement>('.pp-acts button')?.click()
+    let main: ReactNode = null
+    let act = onlyLeads(offer) ? t('Купить') : t('Играть')
+    if (offer === 'play') main = cta
+    else if (offer === 'install') {
+      act = t('Скачать')
+      main = <PackInstallButton pack={full} label={size ? t('Скачать') + ' · ' + size : t('Скачать')} />
+    } else if (offer === 'signin') {
+      act = t('Войти')
+      main = (
         <button className="btn lg primary pp-cta" data-sound="open" data-track="arcania_signin" data-src="pack_page" onClick={() => openAccountAdd('millida')}>
           <Icon id="i-login" /> {t('Войти')}
         </button>
       )
-    else if (offer === 'loading') arcMain = <span className="skel pp-skel-cta" aria-busy="true" />
-    else if (offer === 'error')
-      arcMain = (
+    } else if (offer === 'loading') main = <span className="skel pp-skel-cta" aria-busy="true" />
+    else if (offer === 'error') {
+      act = t('Повторить')
+      main = (
         <button className="btn lg secondary pp-cta" data-track="arcania_retry" data-src="pack_page" onClick={retryDetail}>
           <Icon id="i-restart" /> {t('Повторить')}
         </button>
       )
-    else if (offer === 'buy')
-      arcMain =
-        detail && hasPlanChoice(detail) ? (
-          <PlanButtons pack={full} plans={detail.plans || []} wrap="pp-cta-wrap" onOwned={reloadDetail} />
-        ) : (
+    } else if (offer === 'buy' && !plansRow) main = <BuyButton pack={full} plan={plan} sub={sub} onOwned={reloadDetail} />
+    return page(
+      'arcania',
+      'Arcania ' + ARCANIA_HEAD.version,
+      [
+        ...ARCANIA_STATS.map((x) => (
           <>
-            <PriceLine pack={full} plan={plan} sub={sub} />
-            <span className="pp-cta-wrap">
-              <BuyButton pack={full} plan={plan} sub={sub} onOwned={reloadDetail} />
-            </span>
+            <b>{fmtNum(x.value)}</b> {t(x.label)}
           </>
-        )
-    return (
-      <div className="ci" data-section="pack_page" data-kind="arcania" data-id={slug || pack.id}>
-        <StickyCta watch={heroEnd} icon={icon} title={'Arcania ' + ARCANIA_HEAD.version}>
-          {arcMain}
-        </StickyCta>
-        <Back label={t('Сборки')} onBack={onBack} />
-        <ArcaniaPage
-          cta={heroOf(arcMain)}
-          extra={
-            <>
+        )),
+        ...(mcVersion ? [(loader ? loader + ' ' : '') + mcVersion] : []),
+        ...(size ? [size] : []),
+      ],
+      main,
+      <ArcaniaPage
+        act={act}
+        onAct={onlyLeads(offer) ? reveal : press}
+        kin={kin}
+        legacy={<ArcaniaLegacy onPlay={onPlayBuild} />}
+        offer={
+          offer === 'play' || offer === 'install' ? null : (
+            <div className="arc-offer">
+              {offer === 'buy' ? plansRow : null}
+              {offer === 'buy' && !plansRow ? <PriceLine pack={full} plan={plan} sub={sub} /> : null}
               {pack.premium ? <PayNote packId={full.id} /> : null}
-              {offer === 'signin' ? (
-                <div className="pkb-key">
-                  <div className="pkb-bought">
-                    <b>
-                      <Icon id="i-key" /> {t('Войдите в аккаунт Millida, чтобы купить или ввести ключ')}
-                    </b>
-                  </div>
-                </div>
-              ) : null}
+              {offer === 'signin' ? <b className="arc-lead">{t('Войдите в аккаунт Millida, чтобы купить или ввести ключ')}</b> : null}
               {offer === 'error' ? <LoadFail shape="inline" manual={false} retryKey={'pack:' + pack.id} onRetry={retryDetail} /> : null}
-              {offer === 'buy' || offer === 'key' ? (
-                <div className="pkb-key">
-                  <PackKeyField
-                    slug={slug}
-                    title={t('Уже купили на arcania.fun? Введите ключ')}
-                    onUnlocked={() => {
-                      showToast(t('Ключ активирован'))
-                      reloadDetail()
-                    }}
-                  />
-                </div>
-              ) : null}
-            </>
-          }
-          legacy={<ArcaniaLegacy onPlay={onPlayBuild} />}
-          installed={!!installed}
-          hero={heroAction(offer)}
-          onPlay={() => installed && onPlay(installed)}
-          heroEnd={heroEnd}
-        />
-        {hostOpen && hostTarget ? <HostInstall target={hostTarget} onClose={() => setHostOpen(false)} /> : null}
-      </div>
+              {offer === 'buy' || offer === 'key' ? keyField : null}
+            </div>
+          )
+        }
+      />,
     )
   }
 
   if (slug === ABONENT_SLUG)
-    return (
-      <div className="ci" data-section="pack_page" data-kind="abonent" data-id={slug}>
-        <StickyCta watch={heroEnd} icon={icon} title={full.title}>
-          {cta}
-        </StickyCta>
-        <Back label={t('Сборки')} onBack={onBack} />
-        <AbonentPage
-          cta={cta}
-          installed={!!installed}
-          onPlay={() => installed && onPlay(installed)}
-          heroEnd={heroEnd}
-          extra={
-            <>
+    return page(
+      'abonent',
+      full.title,
+      inline.length ? inline : [full.tagline],
+      cta,
+      <AbonentPage
+        kin={kin}
+        offer={
+          pack.premium || keyEntry || plansRow ? (
+            <div className="arc-offer">
+              {plansRow}
               {pack.premium ? <PayNote packId={full.id} /> : null}
-              {keyEntry ? (
-                <div className="pkb-key">
-                  <PackKeyField
-                    slug={slug}
-                    title={t('Уже купили на arcania.fun? Введите ключ')}
-                    onUnlocked={() => {
-                      showToast(t('Ключ активирован'))
-                      reloadDetail()
-                    }}
-                  />
-                </div>
-              ) : null}
-            </>
-          }
-        />
-        {hostOpen && hostTarget ? <HostInstall target={hostTarget} onClose={() => setHostOpen(false)} /> : null}
-      </div>
+              {keyEntry ? keyField : null}
+            </div>
+          ) : null
+        }
+      />,
     )
 
-  return (
-    <div className="ci" data-section="pack_page" data-kind={pack.premium ? 'premium' : 'pack'} data-id={slug || pack.id}>
-      <StickyCta watch={heroEnd} icon={icon} title={full.title}>
-        {cta}
-      </StickyCta>
-      <Back label={t('Сборки')} onBack={onBack} />
-      <Hero
-        cover={<Media video={video} cover={cover} ob={slug === ONEBLOCK_PACK} />}
-        badge={<span className="ph-card-tag">{pack.premium ? (view?.protectedContent ? t('Эксклюзив') : t('Премиум')) : mr ? 'Modrinth' : t('Бесплатно')}</span>}
-        icon={icon ? <img src={icon} alt="" draggable={false} /> : null}
-        glow={icon}
-        title={full.title}
-        line={full.tagline}
-        by={author ? t('Собрал {author}', { author }) : null}
-        facts={inline}
-        cta={heroCta}
-      />
-      <div ref={heroEnd} className="pp-hero-end" aria-hidden="true" />
-
+  return createPortal(
+    <StagePage
+      scene={scene}
+      icon={icon ? <img src={icon} alt="" draggable={false} /> : null}
+      title={full.title}
+      line={inline.length ? inline.map((x, i) => <span key={i}>{x}</span>) : full.tagline}
+      acts={<span className="pp-acts">{loading ? <span className="skel pp-skel-cta" aria-busy="true" /> : cta}</span>}
+      onClose={onBack}
+      section="pack_page"
+    >
+    {loading ? (
+      <PackBodySkeleton />
+    ) : (
+    <div className="ci" data-kind={pack.premium ? 'premium' : 'pack'} data-id={slug || pack.id}>
+      {plansRow}
+      {kin}
       <div className="ci-grid">
         <main className="ci-main">
           <Tabs tab={tab} onTab={setTab} gallery={shots.length} versions={updates.length} contents={!!slug} />
@@ -835,99 +767,11 @@ export function PackPage({
 
       {mr ? null : <MorePacks slug={slug} partner={view?.partner ?? detail?.partner ?? null} author={author} />}
 
-      {hostOpen && hostTarget ? <HostInstall target={hostTarget} onClose={() => setHostOpen(false)} /> : null}
     </div>
-  )
-}
-
-/** Ближайший предок с прокруткой. */
-function scrollerOf(el: HTMLElement | null): HTMLElement | null {
-  let box = el ? el.parentElement : null
-  while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement
-  return box
-}
-
-/**
- * Улучшение №9 (владелец 12.10.2026): кнопка шапки ушла за верх окна — сверху тонкая полоса
- * со значком, названием и той же кнопкой.
- *
- * Полоса живёт вне прокручиваемой области (портал в её родителя), а не position: sticky
- * внутри: окно лаунчера (WebKit) прокручивает область отдельно от страницы, и липкая полоса
- * на границе подлагивала, пропадала и появлялась снова. Показ — с запасом в обе стороны,
- * чтобы у самой границы не мигала.
- */
-function StickyCta({ watch, icon, title, children }: { watch: React.RefObject<HTMLDivElement | null>; icon: string | null; title: string; children: ReactNode }) {
-  const [on, setOn] = useState(false)
-  const [host, setHost] = useState<HTMLElement | null>(null)
-  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null)
-  const slot = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const mark = watch.current
-    const anchor = slot.current
-    const page = anchor ? anchor.parentElement : null
-    const sc = scrollerOf(anchor)
-    const parent = sc ? sc.parentElement : null
-    if (!mark || !anchor || !page || !sc || !parent) return
-    setHost(parent)
-    let shown = false
-    let frame = 0
-    const place = () => {
-      const a = parent.getBoundingClientRect()
-      const s = sc.getBoundingClientRect()
-      const c = page.getBoundingClientRect()
-      setBox((b) => {
-        const next = { top: Math.round(s.top - a.top), left: Math.round(c.left - a.left), width: Math.round(c.width) }
-        return b && b.top === next.top && b.left === next.left && b.width === next.width ? b : next
-      })
-    }
-    // Полоса нужна, как только сама кнопка шапки ушла за верх, а не вся шапка.
-    const check = () => {
-      frame = 0
-      const cta = page.querySelector<HTMLElement>('.ci-cta')
-      const edge = cta && cta.offsetHeight ? cta.getBoundingClientRect().bottom : mark.getBoundingClientRect().top
-      const top = sc.getBoundingClientRect().top
-      const next = shown ? edge < top + 24 : edge < top
-      if (next !== shown) {
-        shown = next
-        if (next) place()
-        setOn(next)
-      }
-    }
-    const soon = () => {
-      if (!frame) frame = requestAnimationFrame(check)
-    }
-    place()
-    check()
-    sc.addEventListener('scroll', soon, { passive: true })
-    const ro = new ResizeObserver(() => {
-      place()
-      soon()
-    })
-    ro.observe(sc)
-    return () => {
-      cancelAnimationFrame(frame)
-      sc.removeEventListener('scroll', soon)
-      ro.disconnect()
-    }
-  }, [])
-  const bar =
-    host && box ? (
-      <div
-        className={'pp-stick' + (on ? ' on' : '')}
-        style={{ top: box.top, left: box.left, width: box.width }}
-        aria-hidden={!on}
-        inert={!on || undefined}
-      >
-        {icon ? <img src={icon} alt="" draggable={false} /> : null}
-        <b>{title}</b>
-        <span className="pp-stick-sp" />
-        <div className="pp-stick-cta">{children}</div>
-      </div>
-    ) : null
-  return (
-    <div className="pp-stick-slot" ref={slot}>
-      {bar && host ? createPortal(bar, host) : null}
-    </div>
+    )}
+    {hostOpen && hostTarget ? <HostInstall target={hostTarget} onClose={() => setHostOpen(false)} /> : null}
+    </StagePage>,
+    document.getElementById('win') ?? document.body,
   )
 }
 
@@ -1009,7 +853,7 @@ function MorePacks({ slug, partner, author }: { slug: string; partner: { slug: s
           </button>
         </span>
       </header>
-      <div className="mr-ru-row" ref={row}>
+      <div className="mr-ru-row mr-galgrid is-big" ref={row}>
         {cards.map((p, i) => (
           <SiteGalleryCard key={p.slug} card={ownPackCard(p)} sec={sec} list="pack_more" pos={i} onOpenPack={open} />
         ))}

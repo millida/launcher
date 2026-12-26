@@ -5,7 +5,7 @@ import { RECS_UID_KEY, dayIndex, hashStr } from '../../lib/recsMix'
  * в минуту меняется»). С 25.11.2026 из сборок и серверов в ней только Аркания, она и открывает карусель:
  * Анархию, PrisonRPG и «Абонент» владелец убрал, карточки их слайдов остались в Recommend.tsx.
  */
-export type PromoSlide = 'collection' | 'abonent' | 'discord' | 'telegram' | 'anarchy' | 'arcania' | 'prisonrpg' | 'invite' | 'host'
+export type PromoSlide = 'gift' | 'collection' | 'abonent' | 'discord' | 'telegram' | 'anarchy' | 'arcania' | 'prisonrpg' | 'invite' | 'host'
 
 export const PROMO_ORDER: PromoSlide[] = ['arcania', 'invite', 'discord', 'telegram']
 /** Слайд держится 7 секунд (владелец 11.10.2026: «минута — слишком долго»); наведение держит. */
@@ -23,9 +23,10 @@ export { ARCANIA_SLUG } from '../../lib/arcaniaRelease'
 
 /** Слайды, которые сейчас можно показать: сборка без карточки в каталоге выпадает. */
 /** A running cosmetics collection is the freshest news: it opens the carousel ahead of the owner-ordered slides. */
-export function promoSlides(ready: { arcania: boolean; invite: boolean; collection?: boolean; tgReward?: boolean; host?: boolean }): PromoSlide[] {
+export function promoSlides(ready: { arcania: boolean; invite: boolean; gift?: boolean; collection?: boolean; tgReward?: boolean; host?: boolean }): PromoSlide[] {
+  // Незабранный нимб новичка открывает карусель: первая вещь важнее любой новости (владелец 23.12.2026).
   // «Позови друга в этот мир» после игры — слайд карусели, открывает её (условия показа прежние).
-  const release: PromoSlide[] = [...(ready.collection ? (['collection'] as const) : []), ...(ready.host ? (['host'] as const) : [])]
+  const release: PromoSlide[] = [...(ready.gift ? (['gift'] as const) : []), ...(ready.collection ? (['collection'] as const) : []), ...(ready.host ? (['host'] as const) : [])]
   const order = PROMO_ORDER.filter((s) => (s === 'arcania' ? ready.arcania : s === 'invite' ? ready.invite : true))
   // Воронка «привязка Telegram» (штаб 08.12.2026): незабранная награда идёт вторым слайдом, а не четвёртым, —
   // привязанный Telegram открывает игроку бота: письма о продлении, возвраты, рассылки по цепочкам.
@@ -36,6 +37,13 @@ export function promoSlides(ready: { arcania: boolean; invite: boolean; collecti
   }
   return release.concat(order)
 }
+
+/** Слайды, с которых карусель всегда начинает: у остальных первый показ разложен по дням и игрокам. */
+const LEADS: PromoSlide[] = ['gift', 'collection', 'arcania', 'host']
+export const leadOpens = (slides: PromoSlide[]): boolean => !!slides[0] && LEADS.includes(slides[0])
+
+/** Пока нимб не забран, карусель стоит на нём и сама не листается; стрелками, точками и свайпом — можно (штаб 23.12.2026). */
+export const promoRotates = (slides: PromoSlide[]): boolean => slides[0] !== 'gift'
 
 /** С какого слайда начать: у каждого игрока свой день — так все слайды получают показы поровну. */
 export function promoStart(count: number, day: number, salt: number): number {

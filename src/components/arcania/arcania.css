@@ -5,81 +5,12 @@
   font-display: block;
 }
 
-.arc {
-  position: relative;
-  display: grid;
-  gap: 64px;
-  padding: 8px 0 40px;
-}
-
-.arc-ver {
-  background: linear-gradient(180deg, #ffe08a, #e2a73a);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 18px rgb(226 167 58 / 0.4));
-}
-
-.arc-head {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  margin-top: -36px;
-  text-align: center;
-}
-
-.arc-head h1 {
-  margin: 0;
-  font-family: var(--m-font-brand, sans-serif);
-  font-size: clamp(26px, 3.4vw, 42px);
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  color: #fff;
-}
-
-.arc-head p {
-  margin: 0;
-  max-width: 56ch;
-  font-size: 14.5px;
-  line-height: 1.5;
-  color: rgb(237 239 238 / 0.66);
-}
-
-.arc-cta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.arc-head .pp-hero-end { display: none; }
-
-.arc-final {
-  display: grid;
-  justify-items: center;
-  gap: 16px;
-  padding: 40px 20px;
-  border-radius: 22px;
-  text-align: center;
-  background:
-    radial-gradient(60% 120% at 50% 0%, rgb(123 211 90 / 0.18), transparent 70%),
-    #151615;
-  border: 1px solid rgb(255 255 255 / 0.06);
-}
-
-.arc-final h2 {
-  margin: 0;
-  font-family: var(--m-font-brand, sans-serif);
-  font-size: clamp(20px, 2.4vw, 30px);
-  font-weight: 800;
-  color: #fff;
-}
-
-.arc-legacy {
-  margin-top: 4px;
-}
+.arc { position: relative; display: grid; gap: 44px; padding: 6px 0 40px; }
+.arc-first { display: grid; gap: 14px; }
+.arc-lead { margin: 0; font: 700 17px/1.4 var(--m-font); color: rgb(255 255 255 / .82); }
+/* Тарифы одной строкой сразу под героями, ключ — под ними. */
+.arc-offer { display: grid; gap: 10px; justify-items: start; }
+.arc-legacy { justify-self: start; }
 
 /* Arcania card skin, shared by every place the card shows. While 2.0 is released no other exclusive card keeps its frame. */
 
@@ -222,7 +153,7 @@
 .lobby-arc .lan-foot { z-index: 4; }
 
 .lobby-arc .lan-go {
-  box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.22), 0 0 18px rgb(123 211 90 / 0.5);
+  box-shadow: 0 0 18px rgb(123 211 90 / 0.5);
 }
 
 /* A section off screen keeps its endless animations paused (useOffscreenPause), so they do not

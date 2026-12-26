@@ -1,5 +1,6 @@
 import type { MusicLink } from './musicLinks'
 import { t } from '../i18n'
+import { awakeInterval } from './renderGate'
 
 export interface EmbedNow {
   title: string
@@ -191,7 +192,7 @@ function mount(l: MusicLink) {
     if (frame !== el || ready || l.service !== 'youtube') return
     // The YouTube player answers only after it is told who listens, and it
     // drops the message while it is still booting.
-    handshake = setInterval(() => send({ event: 'listening', ...CHANNEL }), HANDSHAKE_MS)
+    handshake = awakeInterval(() => send({ event: 'listening', ...CHANNEL }), HANDSHAKE_MS)
   })
   el.src = playerUrl(l)
   frame = el

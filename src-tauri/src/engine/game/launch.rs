@@ -332,6 +332,21 @@ fn running_pid(running: &[(String, u32)], profile: &str) -> Option<u32> {
     running.iter().find(|(p, _)| p == profile).map(|(_, pid)| *pid)
 }
 
+/// The build whose game has this process id; without an id, the only one running. The id comes from a
+/// millida:// link any web page can open, so only a game started from this launcher counts and a window
+/// of some other program is never raised.
+pub fn running_profile(pid: Option<u32>) -> Option<String> {
+    RUNNING.lock().ok().and_then(|v| profile_of(&v, pid))
+}
+
+fn profile_of(running: &[(String, u32)], pid: Option<u32>) -> Option<String> {
+    match (pid, running) {
+        (Some(pid), _) => running.iter().find(|(_, id)| *id == pid).map(|(p, _)| p.clone()),
+        (None, [(only, _)]) => Some(only.clone()),
+        (None, _) => None,
+    }
+}
+
 /// Play on a build that is already running does not start another copy: the window of the
 /// running one comes forward. `look_beyond_memory` also looks for a game started before the
 /// launcher restarted, which costs a scan of the process list.
@@ -755,7 +770,7 @@ const SYSTEM_MEMORY_MARKERS: [&str; 4] = [
     "paging file is too small",
 ];
 
-pub(crate) const SYSTEM_MEMORY_REASON: &str = "Компьютеру не хватило памяти: Windows не смогла выдать игре ни ОЗУ, ни файл подкачки. Прибавка ОЗУ в настройках сборки тут сделает только хуже — поставь меньше, чем сейчас, закрой браузер и другие тяжёлые программы и проверь, что файл подкачки Windows включён.";
+pub(crate) const SYSTEM_MEMORY_REASON: &str = "Компьютеру не хватило памяти: её заняли другие программы. Закрой браузер и запусти игру снова.";
 
 fn system_memory_exhausted(low: &str) -> bool {
     SYSTEM_MEMORY_MARKERS.iter().any(|m| low.contains(m))
@@ -773,6 +788,8 @@ fn app_control_blocked(low: &str) -> bool {
             && (l.contains("политика управления приложениями заблокировала") || l.contains("application control policy has blocked"))
     })
 }
+
+pub(crate) const MOD_OFFLINE_REASON: &str = "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.";
 
 const HEAP_EXHAUSTION_MARKERS: [&str; 3] = ["outofmemoryerror", "java heap space", "gc overhead limit exceeded"];
 
@@ -1017,6 +1034,8 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         return verdict(format!("В папке mods лежит мод для другого загрузчика: {}. Поставь версию под загрузчик сборки или убери его.", file), "wrong_loader");
     } else if let Some((a, b)) = package_clash {
         return verdict(format!("Моды «{}» и «{}» не могут стоять вместе: в них одна и та же часть.", a, b), "conflict");
+    } else if super::crashcause::mod_lost_the_network(text) {
+        (MOD_OFFLINE_REASON, "network")
     } else if low.contains("duplicate mod")
         || low.contains("incompatible mods found")
         || low.contains("incompatible mod set")
@@ -1908,7 +1927,7 @@ pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::la
     let logs = game_dir.join("logs");
     std::fs::create_dir_all(&logs).ok();
     let log_path = logs.join("launcher-latest.log");
-    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()]);
+    ansi_safe_args(&mut args, &[game_dir.clone(), game_root(), data_dir()], java_major);
     /*
      * Сборка со своим classpath не влезает в командную строку Windows: четыреста
      * jar дают 80 000 символов при пределе в 32 767, и процесс не стартует
@@ -2199,6 +2218,10 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
         if crashed {
             let verdict = crash_verdict(&log_text);
             let (mut reason, tail, mut kind) = (verdict.reason, verdict.tail, verdict.kind);
+            let memory = matches!(kind, "system_memory" | "oom").then(super::sysmem::SystemMemory::now);
+            if let Some(told) = memory.as_ref().filter(|_| kind == "system_memory").and_then(super::sysmem::reason) {
+                reason = told;
+            }
             let exit = status.as_ref().map(super::earlyexit::exit_of).unwrap_or_default();
             let hs_text = evidence.iter().find(|(n, _)| *n == "hs_err_pid").map(|(_, t)| t.as_str());
             let has_report = hs_text.is_some() || super::crashcause::reports_crash(&log_text);
@@ -2326,6 +2349,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 diagnose(&pname, &reason, &tail, blamed_log).classified(kind, cause).with_stack(stack).with_log_file(log_file)
                     .with_mod_jar(&own_mod_jar)
                     .with_freeze(freeze)
+                    .with_memory(memory)
                     .with_blame(if own_blamed { super::crashcause::scrub_cause(&own_told, home.as_deref(), &crash_nick) } else { String::new() })
                     .with_exit(exit)
                     .with_fixes(fixes)
@@ -2500,7 +2524,7 @@ mod tests {
         // On the way to the process the list passes the chosen Java's filter and the path fixer.
         let mut fitted = args.clone();
         fit_jvm_args(&mut fitted, Some(25));
-        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")]);
+        ansi_safe_args(&mut fitted, &[PathBuf::from("/g/profiles/p")], Some(25));
         assert_eq!(own(&fitted), args, "on Java 25 nothing the manifest lists is lost, reordered or rewritten");
 
         // The older line asks for the flag 26.1 removed: kept on a Java that knows it, taken out on one that does not.
@@ -3036,6 +3060,15 @@ java.lang.IllegalStateException: true
         }
     }
 
+    #[test]
+    fn a_mod_that_lost_the_connection_is_not_offered_for_an_update() {
+        let log = "[main/ERROR]: Mod loading has failed\n---- Minecraft Crash Report ----\nDescription: Initializing game\n\njavax.net.ssl.SSLHandshakeException: Remote host terminated the handshake\n\tat TRANSFORMER/gml@4.0.11/org.groovymc.gml.mappings.MappingsProvider.checkAndUpdateMCPConfigFile(MappingsProvider.java:90)\nCaused by: java.net.SocketException: Connection reset\n\tat java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:328)";
+        let v = crash_verdict(log);
+        assert_eq!((v.kind, v.reason.as_str()), ("network", MOD_OFFLINE_REASON));
+        let kinds: Vec<String> = super::super::crashfix::diagnose("Test-no-such-profile", &v.reason, "", log).actions.into_iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, ["repair", "share-log"], "no button changes the mods of the build");
+    }
+
     /// Частые вылеты 30.11.2026 получают свой класс вместо «unknown», а сетевой шум не становится причиной.
     #[test]
     fn frequent_causes_get_their_own_kind() {
@@ -3371,6 +3404,17 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         for (list, profile, want, why) in cases {
             assert_eq!(running_pid(&list, profile), want, "{profile} with {list:?}: {why}");
         }
+    }
+
+    #[test]
+    fn a_link_finds_only_a_game_of_this_launcher() {
+        let one = [("Create".to_string(), 41)];
+        let two = [("Create".to_string(), 41), ("Vanilla".to_string(), 42)];
+        assert_eq!(profile_of(&two, Some(42)).as_deref(), Some("Vanilla"));
+        assert_eq!(profile_of(&two, Some(7)), None, "a process of some other program is not ours to raise");
+        assert_eq!(profile_of(&one, None).as_deref(), Some("Create"));
+        assert_eq!(profile_of(&two, None), None, "two games and no id: guessing would raise the wrong one");
+        assert_eq!(profile_of(&[], None), None);
     }
 
     #[test]

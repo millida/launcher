@@ -1,0 +1,98 @@
+/*
+ * Движение лаунчера. Один файл вместо 13-motion, 15-ps-focus и 18-tactile. Логика — src/motion, правила — docs/MOTION.md.
+ * Едет только translate / scale / opacity; фильтры, тени, размеры и clip-path не анимируются.
+ */
+:root {
+  /* Две кривые: крупное — пружина с перелётом 3 %, остальное — мягкая. */
+  --mo-soft: cubic-bezier(.2, .8, .2, 1);
+  --mo-spring: cubic-bezier(.3, 1.25, .5, 1);
+  --mo-fly: 160ms;
+  --mo-touch: 90ms;
+  /* Прежнее имя: им пользуются карусели баннеров и карточки магазина. */
+  --ps-ease: var(--mo-soft);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --mo-spring: linear(0, .1 4%, .32 9%, .57 15%, .78 21%, .92 27%, .995 33%, 1.028 40%, 1.031 46%, 1.02 54%, 1.007 64%, 1 76%, .999 88%, 1); }
+}
+
+/* ---------- фон ---------- */
+#mo-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+/* Свой слой обязателен: такой маленький холст WebKit рисует прямо в подложку окна и на каждый кадр волны и прокрутки
+   перекладывал её целиком. Прокрутка магазина, видеокарта: 410 → 160 мс (25.12.2026). */
+.mo-wave { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: auto; will-change: transform; }
+#win { isolation: isolate; }
+:root:root #heroLive.hero-live { background: transparent; }
+
+/* ---------- фигуры со ступенькой, которые меняют размер в полёте (plate.ts) ---------- */
+.mo-shape { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.mo-shape > i { position: absolute; left: 0; top: 0; display: block; transform-origin: 0 0; background: currentColor; }
+.mo-shape > .mo-bar { width: 100px; height: 100px; }
+.mo-shape > .mo-corner { width: var(--mo-c); height: var(--mo-c); }
+.mo-corner.tl { clip-path: polygon(0 var(--mo-n), var(--mo-n) var(--mo-n), var(--mo-n) 0, 100% 0, 100% 100%, 0 100%); }
+.mo-corner.tr { clip-path: polygon(0 0, calc(100% - var(--mo-n)) 0, calc(100% - var(--mo-n)) var(--mo-n), 100% var(--mo-n), 100% 100%, 0 100%); }
+.mo-corner.bl { clip-path: polygon(0 0, 100% 0, 100% 100%, var(--mo-n) 100%, var(--mo-n) calc(100% - var(--mo-n)), 0 calc(100% - var(--mo-n))); }
+.mo-corner.br { clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--mo-n)), calc(100% - var(--mo-n)) calc(100% - var(--mo-n)), calc(100% - var(--mo-n)) 100%, 0 100%); }
+
+/* ---------- рамка выбора ---------- */
+.screen { position: relative; }
+.mo-focus { z-index: 9; color: #fff; }
+:is(.vz-card, .ph-card, .ht, .build-card, .mr-gal, .mr-skin, .hub-grid > *) { transition: scale var(--mo-fly) var(--mo-soft); }
+[data-ps='focus'] { scale: var(--ps-s, 1); z-index: 5; outline: none; }
+[data-ps='focus']:active:not(:has(button:active, a:active)) { scale: calc(var(--ps-s, 1) * .97); transition-duration: var(--mo-touch); }
+
+/* ---------- плитки разделов в лобби ---------- */
+/* Подскок: растёт от левого края с пружиной, соседи стоят, под плиткой остаётся один герой. */
+.ht { transform-origin: 0 50%; }
+/* Последняя в столбце растёт вниз и вправо: вверх Стив закрывал бы подпись соседней плитки. */
+.ht.ht-servers { transform-origin: 0 0; }
+html[data-grow] .ht { transition: scale 260ms var(--mo-spring); }
+html[data-grow]:not([data-motion='full']) .ht { transition: scale 140ms var(--mo-soft); }
+.ht[data-ps='focus'] { z-index: 8; }
+.ht[data-ps='focus']::before, .ht[data-ps='focus']::after { content: ''; position: absolute; z-index: -1; pointer-events: none; clip-path: var(--px-10); }
+.ht[data-ps='focus']::before { inset: -5px; background: #fff; }
+.ht[data-ps='focus']::after { inset: -2px; background: #07140a; }
+.ht .ht-band { transition: opacity 120ms linear; }
+html[data-grow] .ht[data-ps='focus'] .ht-band { opacity: 0; }
+.mo-cap {
+  position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; display: flex; flex-direction: column; gap: 2px;
+  min-width: 130px; max-width: 320px; padding: 8px 14px 10px; color: #fff; background: #07140a; clip-path: var(--px-5); opacity: 0; transition: opacity 120ms linear;
+}
+.mo-cap.on { opacity: 1; }
+.mo-cap b { font: 800 18px/1.2 var(--m-font); white-space: nowrap; }
+.mo-cap span { font: 600 13px/1.3 var(--m-font); color: rgba(255, 255, 255, .72); white-space: nowrap; }
+.mo-cap span:empty { display: none; }
+
+/* ---------- полёт плитки в страницу ---------- */
+/* Лента под открытой страницей: вёрстка хранится, рисовать нечего. */
+.mo-under { visibility: hidden; content-visibility: hidden; height: 0 !important; }
+.mo-air { position: fixed; inset: 0; z-index: 450; overflow: hidden; pointer-events: none; contain: strict; }
+.mo-cover { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; clip-path: var(--px-10); }
+.mo-cover > canvas { position: absolute; left: 0; top: 0; display: block; transform-origin: 0 0; }
+.mo-title { position: absolute; transform-origin: 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- подложка вкладок ---------- */
+[data-mo-slide] { position: relative; isolation: isolate; }
+[data-mo-slide] > .mo-slide { z-index: 0; }
+[data-mo-slide] > :not(.mo-slide) { position: relative; z-index: 1; }
+:root:root [data-mo-slide] > :is(.on, [aria-selected='true'], [aria-current='page']) { background-color: transparent; background-image: none; box-shadow: none; }
+
+/* ---------- кнопки: нажатие — кнопка садится, без яркости и свечения ---------- */
+:root:root :is(button, [role='button'], .btn, .seg, .nav-item):not(:disabled, [aria-disabled='true'], .ph-card, .vz-card, .ht, [data-tile]) { transition: translate var(--mo-touch) var(--mo-soft), color var(--mo-touch) linear, background-color var(--mo-touch) linear; }
+:root:root :is(button, [role='button'], .btn, .seg, .nav-item):not(:disabled, [aria-disabled='true'], .ph-card, .vz-card, .ht, [data-tile]):active { translate: 0 2px; }
+:root:root :is(button, [role='button'], a[href], .btn, .seg):not(:disabled, .ph-card, .vz-card, .ht, [data-tile]):focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* ---------- окна и выпадающие меню ---------- */
+.modal-bg { transition: opacity 140ms linear; }
+.modal { translate: 0 10px; scale: .98; transition: translate 200ms var(--mo-soft), scale 200ms var(--mo-soft); }
+.modal-bg.vis .modal { translate: 0 0; scale: 1; }
+.acc-menu { animation: mo-drop 140ms var(--mo-soft) backwards; }
+@keyframes mo-drop { from { opacity: 0; translate: 0 -8px; } }
+
+/* ---------- уровни ---------- */
+html[data-motion='calm'] :is(.vz-card, .ph-card, .ht, .build-card, .mr-gal, .mr-skin, .hub-grid > *) { transition: none; }
+html[data-motion='off'] :is(.vz-card, .ph-card, .ht, .build-card, .mr-gal, .mr-skin, .hub-grid > *, button, .btn, .seg, .modal) { transition: none !important; }
+html[data-motion='off'] .modal { translate: 0 0; scale: 1; }
+html[data-motion='off'] .acc-menu { animation: none; }
+
+/* Экран входит сбоку: полосы прокрутки вбок от этого не бывает. */
+:root:root .app > .content { overflow-x: hidden; }

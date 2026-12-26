@@ -26,7 +26,7 @@ import {
   setGameDir,
 } from '../ipc/commands'
 import { useMcVersionList } from '../state/mcVersionList'
-import { refreshProfiles, useProfiles } from '../state/profiles'
+import { refreshProfiles, selectedProfile, useProfiles } from '../state/profiles'
 import { openBuildSettings } from '../state/instance'
 import { useLobby } from '../state/lobbyMode'
 import { VISUALS_PRESET_ON, chosenPreset, pickVisuals, resetVisualsPreset, useVisuals, type VisualsPreset } from '../lib/visualsPreset'
@@ -34,14 +34,16 @@ import type { JavaInfo, JavaRuntime, OverlayState } from '../ipc/commands'
 import { CARD_TTL_CHOICES, CARD_TTL_MS } from '../lib/overlayCards'
 import { apiErrorText } from '../lib/apiError'
 import { Icon } from '../components/Icon'
-import { PxIcon } from '../components/PxIcon'
+import { useListShade } from '../stage/scenes'
+import '../screens/settings-stage.css'
 import { Block, Group, Query, Row, Segs, Toggle } from '../components/SetKit'
-import { NY_LAB_PIN, useNyLab } from '../lib/nyLab'
+import { useNyLab } from '../lib/nyLab'
 import { CloudSync } from '../components/CloudSync'
 import { SharedStore } from '../components/SharedStore'
 import { DiskUsage } from '../components/DiskUsage'
 import { BackupsFolderRow } from '../components/BackupsFolderRow'
 import { AmbienceRows } from '../components/lobby/AmbienceRows'
+import { MotionRow } from '../motion/MotionRow'
 import { openMcNews } from '../components/mcNewsStore'
 import { A11yRows } from '../components/A11yRows'
 import { GiftsBlock } from '../components/gifts/GiftsBlock'
@@ -60,8 +62,9 @@ import { shouldOfferReturn } from '../lib/betaReturn'
 import { useUpdate } from '../state/update'
 import { discordPresence } from '../lib/launch'
 import { radioOn, useMusic } from '../state/music'
-import { fetchSounds, playSound, setSoundMode, soundMode, soundVolume } from '../lib/sound'
-import type { SoundMode } from '../lib/sound'
+import { fetchSounds, playSound } from '../lib/sound'
+import { setSoundMode, setSoundVolume, useSoundMode, useSoundVolume, type SoundMode } from '../lib/soundPrefs'
+import { playUiSound } from '../lib/uiSound'
 import { notifyLevel, setNotifyLevel } from '../state/notifyPrefs'
 import { setDesktopToasts } from '../lib/desktopToast'
 import { setStreakRemind, streakRemindOn } from '../lib/streakReminder'
@@ -82,7 +85,7 @@ import { balanceText, openTopup, useMoney } from '../lib/useMoney'
 // (или до входа в аккаунт), навсегда застревала на «Нужен аккаунт Millida».
 import { useHasMillida } from '../state/auth'
 import { setSkinSource, setSkinTarget, skinSource, skinTarget, type SkinTarget } from '../lib/gameProfile'
-import { autoTuneGlobal, millidaModEnabled, setAutoTuneGlobal, setMillidaModEnabled } from '../ipc/commands'
+import { autoTuneGlobal, gameMenu, millidaModEnabled, setAutoTuneGlobal, setGameMenu, setMillidaModEnabled, type GameMenu } from '../ipc/commands'
 import { startTour } from '../state/tour'
 import { buildDiagnostics } from '../lib/diag'
 import { copyText } from '../lib/clipboard'
@@ -111,9 +114,12 @@ import { canPickBackdrop, pickBackdrop } from '../lib/pickBackdrop'
 import { STILLS } from '../lib/wallpaper'
 import { useWallpaper } from '../state/wallpaper'
 import { openWallpaperLibrary } from '../components/wallpaperLibStore'
-import { TAB_MS_DEFAULT, useViewPrefs } from '../state/viewPrefs'
+import { PageHeader } from '../components/v8/PageHeader'
+import { useViewPrefs } from '../state/viewPrefs'
 import type { PerfMode } from '../state/viewPrefs'
 import { explainFolderFailure } from '../lib/folderOpen'
+import { setServerAutoAdd } from '../lib/autoaddSwitch'
+import { autoAddOn } from '../lib/autoaddPref'
 
 /* ============================================================
    НАСТРОЙКИ — упрощены 23.09.2026 по правкам владельца:
@@ -192,7 +198,7 @@ const sections = (): { id: SecId; label: string; icon: string }[] => [
   { id: 'game', label: t('Игра'), icon: 'i-play' },
   { id: 'clips', label: t('Клипы'), icon: 'i-cam' },
   { id: 'files', label: t('Файлы'), icon: 'i-folder' },
-  { id: 'account', label: t('Аккаунт'), icon: 'i-mo-user' },
+  { id: 'account', label: t('Аккаунт'), icon: 'i-users' },
   { id: 'about', label: t('Лаунчер'), icon: 'i-download' },
   // Для тестировщиков, открывается пином; не переводится.
   ...(useNyLab.getState().on ? [{ id: 'newyear' as const, label: 'Новый год · тест', icon: 'i-gift' }] : []),
@@ -206,14 +212,6 @@ function toSec(v: string | null | undefined): SecId | null {
   if (!v) return null
   if (MOVED[v]) return MOVED[v]
   return sections().some((s) => s.id === v) ? (v as SecId) : null
-}
-
-function initialSec(): SecId {
-  try {
-    return toSec(localStorage.getItem('m-set-tab')) || 'look'
-  } catch {
-    return 'look'
-  }
 }
 
 /// Тумблеры приватности профиля. Те же поля правятся на millida.net —
@@ -248,8 +246,6 @@ const LOG_HIDE_NICK_PREF = 'm-log-hide-nick'
 export function Settings({ on }: { on: boolean }) {
   const t = useT()
   const market = useMarket()
-  const [sec, setSecState] = useState<SecId>(initialSec)
-  const [query, setQuery] = useState('')
   const labOn = useNyLab((s) => s.on)
   const [pinAsk, setPinAsk] = useState(false)
   const memProfiles = useProfiles((s) => s.profiles)
@@ -270,6 +266,7 @@ export function Settings({ on }: { on: boolean }) {
     cardMs: CARD_TTL_MS,
   })
   const [modOn, setModOn] = useState(true)
+  const [menu, setMenu] = useState<GameMenu | null>(null)
   const [autoRam, setAutoRam] = useState(true)
   const showSnapshots = useMcVersionList((s) => s.show)
   const [cacheMb, setCacheMb] = useState<number | null>(null)
@@ -277,6 +274,7 @@ export function Settings({ on }: { on: boolean }) {
   const [moving, setMoving] = useState(false)
   const [winMode, setWinMode] = useState<LaunchWindowMode>(launchWindowMode)
   const [trayClose, setTrayCloseOn] = useState(trayCloseEnabled)
+  const [serverAutoAdd, setServerAutoAddOn] = useState(autoAddOn)
   const [logHideNick, setLogHideNick] = useState(() => readPref(LOG_HIDE_NICK_PREF, '0') === '1')
   const [telemetryOn, setTelemetryOn] = useState(telemetryEnabled)
   const [backAfterGame, setBackAfterGame] = useState(restoreOnGameExit)
@@ -286,8 +284,8 @@ export function Settings({ on }: { on: boolean }) {
   const [afford, setAfford] = useState(affordNoticeOn)
   const [discord, setDiscord] = useState(() => localStorage.getItem('m-discord') !== '0')
   const [musicAuto, setMusicAuto] = useState(musicAutostartOn)
-  const [soundMd, setSoundMd] = useState<SoundMode>(soundMode)
-  const [soundVol, setSoundVol] = useState(soundVolume)
+  const soundMd = useSoundMode()
+  const soundVol = useSoundVolume()
   const [soundBusy, setSoundBusy] = useState(false)
   const [notifyLv, setNotifyLv] = useState<Record<NotifyKind, NotifyLevel>>(() => ({
     msg: notifyLevel('msg'),
@@ -316,7 +314,6 @@ export function Settings({ on }: { on: boolean }) {
   const [target, setTarget] = useState<SkinTarget>(skinTarget)
   const charAnim = useViewPrefs((s) => s.charAnim)
   const bgAnim = useViewPrefs((s) => s.bgAnim)
-  const tabMs = useViewPrefs((s) => s.tabMs)
   const perf = useViewPrefs((s) => s.perf)
   const layout = useLayout((s) => s.layout)
   useAccounts()
@@ -359,6 +356,7 @@ export function Settings({ on }: { on: boolean }) {
         .catch(() => setCacheMb(0))
     void overlayState().then(setOverlay).catch(() => {})
     void millidaModEnabled().then(setModOn).catch(() => {})
+    void gameMenu(selectedProfile() ?? '').then(setMenu).catch(() => {})
     void autoTuneGlobal().then(setAutoRam).catch(() => {})
     void listJavaRuntimes().then(setJavas).catch(() => {})
     void defaultJava().then(setJavaDef).catch(() => {})
@@ -370,18 +368,13 @@ export function Settings({ on }: { on: boolean }) {
   useEffect(() => {
     const want = toSec(wantTab as SettingsTab | null)
     if (!want) return
-    setSec(want)
+    goTo(want)
     takeSettingsTab()
   }, [wantTab])
 
-  const setSec = (id: SecId) => {
-    setSecState(id)
-    setQuery('')
-    try {
-      localStorage.setItem('m-set-tab', id)
-    } catch {}
-    const c = document.querySelector('.content')
-    if (c) c.scrollTop = 0
+  // Раздел — блок на странице: прокрутить к нему, когда он уже нарисован.
+  const goTo = (id: SecId) => {
+    setTimeout(() => document.getElementById('set-sec-' + id)?.scrollIntoView({ block: 'start' }), 60)
   }
 
   // Приватность серверная и общая с сайтом: при открытии раздела перечитываем
@@ -712,8 +705,9 @@ export function Settings({ on }: { on: boolean }) {
 
       <A11yRows />
 
-      <Block keys="анимация движение персонаж танцует фон переход между вкладками скорость плавность оптимизация качество слабый пк производительность лаги fps">
+      <Block keys="анимация движение персонаж танцует фон переход между вкладками скорость плавность анимации полные спокойные выключены оптимизация качество слабый пк производительность лаги fps">
         <Group title={t('Анимация')}>
+          <MotionRow />
           <Row title={t('Оптимизация')} keys="оптимизация качество слабый пк производительность лаги fps плавность">
             <Segs<PerfMode>
               value={perf}
@@ -732,18 +726,6 @@ export function Settings({ on }: { on: boolean }) {
             <Toggle label={t('Живой фон')} on={bgAnim} onChange={() => useViewPrefs.getState().setBgAnim(!bgAnim)} />
           </Row>
           <AmbienceRows />
-          <Row title={t('Переход между вкладками')} keys="переход вкладки скорость длительность плавность анимация">
-            <Segs<number>
-              value={tabMs}
-              options={[
-                [0, t('Выкл')],
-                [TAB_MS_DEFAULT, t('Быстро')],
-                [280, t('Обычно')],
-                [640, t('Медленно')],
-              ]}
-              onPick={(v) => useViewPrefs.getState().setTabMs(v)}
-            />
-          </Row>
         </Group>
       </Block>
 
@@ -787,7 +769,7 @@ export function Settings({ on }: { on: boolean }) {
       </Group>
 
       <Group title={t('Звуки')}>
-        <Row title={t('Звуки Minecraft')} keys="звуки интерфейса клики тишина">
+        <Row title={t('Звуки интерфейса')} keys="звуки щелчки клики тишина minecraft">
           <Segs<SoundMode>
             value={soundMd}
             options={[
@@ -796,10 +778,9 @@ export function Settings({ on }: { on: boolean }) {
               ['all', t('Все')],
             ]}
             onPick={(v) => {
-              setSoundMd(v)
               setSoundMode(v)
               if (v === 'notify') playSound('notify')
-              if (v === 'all') playSound('click')
+              else playUiSound('on')
             }}
           />
         </Row>
@@ -811,9 +792,9 @@ export function Settings({ on }: { on: boolean }) {
                 min={0}
                 max={100}
                 onChange={(v) => {
-                  setSoundVol(v)
-                  writePref('m-sound-vol', String(v))
-                  playSound(soundMd === 'all' ? 'click' : 'notify')
+                  setSoundVolume(v)
+                  if (soundMd === 'all') playUiSound('press')
+                  else playSound('notify')
                 }}
               />
               <span className="s2-val">{soundVol + '%'}</span>
@@ -889,6 +870,19 @@ export function Settings({ on }: { on: boolean }) {
           </Row>
         </Group>
       ) : null}
+      <Group title={t('Серверы')}>
+        <Row title={t('Добавлять серверы в список игры')} keys="серверы список автодобавление реклама мультиплеер сетевая игра">
+          <Toggle
+            label={t('Добавлять серверы в список игры')}
+            on={serverAutoAdd}
+            onChange={() => {
+              const next = !serverAutoAdd
+              setServerAutoAddOn(next)
+              setServerAutoAdd(next)
+            }}
+          />
+        </Row>
+      </Group>
       {VISUALS_PRESET_ON ? (
       <Group>
         <Row
@@ -969,6 +963,27 @@ export function Settings({ on }: { on: boolean }) {
             }}
           />
         </Row>
+        {/* Старый мод слушает выключатель только на главном экране: строка появляется, когда сборки получают новый. */}
+        {modOn && menu?.ready ? (
+          <Row title={t('Обычное меню Minecraft')} keys="меню главное обычное ванильное классическое старое menu vanilla classic">
+            <Toggle
+              id="setGameMenu"
+              label={t('Обычное меню Minecraft')}
+              on={menu.vanilla}
+              onChange={() => {
+                const vanilla = !menu.vanilla
+                setMenu({ ...menu, vanilla })
+                setGameMenu(vanilla)
+                  .then(() => showToast(t('Меню сменится при следующем запуске сборки')))
+                  .catch((err) => {
+                    console.error('[settings] game menu', err)
+                    setMenu({ ...menu, vanilla: !vanilla })
+                    showToast(t('Не получилось — попробуй ещё раз'), 'error')
+                  })
+              }}
+            />
+          </Row>
+        ) : null}
       </Group>
 
       <Group title={t('Во время игры')}>
@@ -1011,7 +1026,7 @@ export function Settings({ on }: { on: boolean }) {
             value={winMode}
             options={[
               ['none', t('Оставить')],
-              ['minimize', t('Свернуть')],
+              ['minimize', t('window|Свернуть')],
               ...(tray ? [['tray', t('В трей')] as [LaunchWindowMode, string]] : []),
             ]}
             onPick={(mode) => {
@@ -1329,7 +1344,7 @@ export function Settings({ on }: { on: boolean }) {
             height={48}
             onClick={(e) => {
               if (!import.meta.env.DEV || e.detail !== 7) return
-              if (labOn) setSec('newyear')
+              if (labOn) goTo('newyear')
               else setPinAsk(true)
             }}
           />
@@ -1392,7 +1407,7 @@ export function Settings({ on }: { on: boolean }) {
               onChange={(e) => {
                 if (useNyLab.getState().unlock(e.target.value)) {
                   setPinAsk(false)
-                  setSec('newyear')
+                  goTo('newyear')
                 }
               }}
               onKeyDown={(e) => {
@@ -1548,85 +1563,68 @@ export function Settings({ on }: { on: boolean }) {
       </Suspense>
     ) : null,
   }
-  const q = query.trim()
-  // Раздел спрятали, пока он был открыт, — назад в «Лаунчер».
-  const shown: SecId = sec === 'newyear' && !labOn ? 'about' : sec
+  const blocks = sections().filter((s) => s.id !== 'newyear' || labOn)
+  useListShade('settings', true)
+  const [cur, setCur] = useState<SecId | null>(null)
+  const jump = (id: SecId) => {
+    setCur(id)
+    document.getElementById('set-sec-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  // Подсветка раздела при листании: последний, чей заголовок уже дошёл до липкой навигации.
+  const blockIds = blocks.map((s) => s.id).join(',')
+  useEffect(() => {
+    if (!on) return
+    const ids = blockIds.split(',')
+    let raf = 0
+    const pick = () => {
+      raf = 0
+      const nav = document.querySelector('#s-settings .c6-anchors')
+      const line = (nav?.getBoundingClientRect().bottom ?? 120) + 24
+      let best = ids[0]
+      for (const id of ids) {
+        const el = document.getElementById('set-sec-' + id)
+        if (el && el.getBoundingClientRect().top <= line) best = id
+      }
+      // У дна страницы последний раздел может быть короче экрана и не дойти до линии — он и активен.
+      const sc = document.getElementById('set-sec-' + ids[ids.length - 1])?.closest('.content, .screen') as HTMLElement | null
+      if (sc && sc.scrollHeight > sc.clientHeight && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) best = ids[ids.length - 1]!
+      setCur(best as SecId)
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(pick)
+    }
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    pick()
+    return () => {
+      document.removeEventListener('scroll', onScroll, { capture: true })
+      cancelAnimationFrame(raf)
+    }
+  }, [on, blockIds])
 
   return (
     <section className={'screen' + (on ? ' on' : '')} id="s-settings">
-      <div className="s2">
-        <div className="s2-head">
-          <h1 className="s2-title">{t('Настройки')}</h1>
-          <label className="input sm s2-search">
-            <PxIcon name="search-line" className="icon" />
-            <input
-              value={query}
-              placeholder={t('Найти')}
-              aria-label={t('Найти настройку')}
-              onChange={(e) => {
-                const v = e.target.value
-                // Пин раздела тестировщиков в поиске открывает его, а не ищет.
-                if (import.meta.env.DEV && v.trim() === NY_LAB_PIN && useNyLab.getState().unlock(v)) {
-                  setSec('newyear')
-                  return
-                }
-                setQuery(v)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setQuery('')
-              }}
-            />
-            {query ? (
-              <button className="s2-search-x" aria-label={t('Очистить поиск')} onClick={() => setQuery('')}>
-                <Icon id="i-x" />
-              </button>
-            ) : null}
-          </label>
-        </div>
-        <nav className="set-tabs s2-tabs" role="tablist" aria-label={t('Разделы настроек')}>
-          {sections().map((s) => (
-            <button
-              key={s.id}
-              role="tab"
-              aria-selected={!q && shown === s.id}
-              className={'set-tab' + (!q && shown === s.id ? ' on' : '')}
-              onClick={() => {
-                // Новая вкладка — с начала: иначе страница прыгала на
-                // прокрутку прошлой вкладки (владелец: «настройки дёрганые»).
-                document.querySelector('.content')?.scrollTo({ top: 0 })
-                setSec(s.id)
-              }}
-            >
+      <div className="s2" data-scene-tint="">
+        <PageHeader title={t('Настройки')} />
+        <div className="c6-anchors-wrap">
+        <nav className="c6-anchors" aria-label={t('Разделы настроек')}>
+          <span className="mk-px-ring" />
+          {blocks.map((s) => (
+            <button key={s.id} className={'c6-anchor' + ((cur ?? blocks[0]?.id) === s.id ? ' on' : '')} aria-current={(cur ?? blocks[0]?.id) === s.id ? 'true' : undefined} data-sound="nav" data-track={'settings_open_' + s.id} onClick={() => jump(s.id)}>
               <Icon id={s.icon} flat />
               {s.label}
             </button>
           ))}
         </nav>
+        </div>
 
-        <Query.Provider value={q}>
+        <Query.Provider value="">
           <div className="s2-body">
-            {q ? (
-              <>
-                {sections()
-                  .filter((s) => s.id !== 'newyear')
-                  .map((s) => (
-                  <div className="s2-found" key={s.id}>
-                    <button className="s2-found-sec" onClick={() => setSec(s.id)}>
-                      <Icon id={s.icon} flat />
-                      {s.label}
-                      <Icon id="i-chev-r" />
-                    </button>
-                    {views[s.id]}
-                  </div>
-                ))}
-                <div className="s2-empty">
-                  <Icon id="i-search" />
-                  <b>{t('Ничего не нашлось')}</b>
-                </div>
-              </>
-            ) : (
-              views[shown]
-            )}
+            {blocks.map((s) => (
+              <section className="c6-sec" id={'set-sec-' + s.id} key={s.id} data-section={'settings_' + s.id}>
+                <h2 className="c6-sec-h">{s.label}</h2>
+                {views[s.id]}
+              </section>
+            ))}
           </div>
         </Query.Provider>
       </div>

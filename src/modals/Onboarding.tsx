@@ -1,4 +1,4 @@
-import { ModalX } from '../components/ModalX'
+import { Overlay } from '../components/v8/Overlay'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { MilliSays } from '../components/ogonek/MilliSays'
 import type { OgonekState } from '../components/ogonek/ogonekArt'
@@ -501,9 +501,8 @@ export function OnboardingModal() {
   const last = step === ONBOARDING_STEPS - 1
 
   return (
-    <div className="modal-bg open vis" id="onbModal">
-      <div className={'modal onb-modal has-guide' + (step === GFX_STEP ? ' onb-gfx' : '')}>
-        <ModalX onClick={() => closeOnboardingStep(!hasMillidaAccount())} esc />
+    <Overlay center size={step === GFX_STEP ? 820 : 720} id="onbModal" onClose={() => closeOnboardingStep(!hasMillidaAccount())}>
+      <div className={'onb-modal has-guide' + (step === GFX_STEP ? ' onb-gfx' : '')}>
         <div className="onb-bar">
           {Array.from({ length: ONBOARDING_STEPS }, (_, i) => (
             <span key={i} className={'onb-bar-seg' + (i <= step ? ' on' : '')}></span>
@@ -586,6 +585,6 @@ export function OnboardingModal() {
           </div>
         )}
       </div>
-    </div>
+    </Overlay>
   )
 }

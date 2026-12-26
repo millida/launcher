@@ -1,4 +1,4 @@
-import { ModalX } from './ModalX'
+import { Overlay } from './v8/Overlay'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { hasTauri } from '../ipc/tauri'
@@ -11,7 +11,6 @@ import { NOTHING_TO_REPAIR, markFixApplied, modFixOf, repairChangedFiles, runRep
 import { useCrash } from '../state/crash'
 import { openBisect } from '../state/bisect'
 import { autoSearch, canSearchAlone } from '../lib/bisectAuto'
-import { backdropClose } from '../lib/dismiss'
 import { buildCrashReport, shareCrashLog } from '../lib/crashSupport'
 import { SUPPORT_URL } from '../lib/api'
 import { crashAskBody, crashDisableOffers } from '../lib/crashAi'
@@ -96,13 +95,8 @@ export function CrashModal() {
     })
   }
   return (
-    <div
-      className="modal-bg open vis"
-      style={{ zIndex: 210 }}
-      {...backdropClose(close)}
-    >
-      <div className="modal mw-sm">
-        <ModalX onClick={close} />
+    <Overlay center size={480} label={crashTitle(info.kind)} onClose={close}>
+      <div>
         <div className="crash-head">
           {/* Шапка — наш 3D-значок; Милли только на кнопке «Починить с Милли» (владелец 06.12, третий круг). */}
           <span className="crash-ic">
@@ -212,7 +206,8 @@ export function CrashModal() {
                         manual(info, a.kind, a.arg, true)
                         done(msg, undoDisable(info.profile, a.kind, a.arg))
                         // The main fix is one action for one button: applied, the game starts again by itself.
-                        if (!main) return
+                        // Файл подкачки включают в окне Windows, и нужна перезагрузка: игру сейчас не запускаем.
+                        if (!main || a.kind === 'page-file') return
                         markFixApplied(info.profile, 'crash:' + a.kind)
                         close()
                         void import('../lib/autoHeal').then((h) => h.relaunchAfterFix(info.profile))
@@ -242,6 +237,7 @@ export function CrashModal() {
             <button
               className={'btn lg ' + tone.repair}
               style={lead(tone.repair)}
+              data-enter
               disabled={repairing}
               onClick={() => {
                 if (!hasTauri()) return
@@ -352,7 +348,7 @@ export function CrashModal() {
           </div>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }
 

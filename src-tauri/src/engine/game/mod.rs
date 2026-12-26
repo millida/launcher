@@ -22,6 +22,12 @@ mod ansi_path;
 mod openal;
 mod short_line;
 mod switches;
+
+/// Two window profiles of one PC are left as they are (window_carry.rs).
+#[cfg(target_os = "windows")]
+pub(crate) async fn window_profile_off() -> bool {
+    switches::off(switches::WINDOW_PROFILE).await
+}
 mod pack_keep;
 mod pack_launch;
 mod native_launch;
@@ -45,12 +51,15 @@ mod serversdat;
 mod playtime;
 mod gameserver;
 mod session_kick;
+mod fps_cap;
 mod fpsboost;
 mod shaders;
 mod presets;
 mod perfpins;
 mod common_share;
 mod tuning;
+mod sysmem;
+mod pack_heap;
 mod repair;
 mod gpu;
 mod display;
@@ -78,7 +87,10 @@ pub use launch_guard::*;
 pub use launch_perf::note_launch_prep;
 pub(crate) use own_mod_trial::{forget_own_mod_trial, own_mod_trial_begins, own_mod_trial_due};
 pub(crate) use earlyexit::*;
-pub(crate) use ansi_path::{ansi_readable_as_is, ansi_safe_args, ansi_safe_path, survives_jar_url, GAME_ROOT_WITH_BANG};
+pub(crate) use ansi_path::{
+    ansi_readable_as_is, ansi_safe_args, ansi_safe_path, jvm_opens, jvm_reads_long_name, repoint_args, survives_jar_url, GAME_ROOT_UNREADABLE,
+    GAME_ROOT_WITH_BANG,
+};
 pub use pack_keep::*;
 pub use pack_launch::*;
 pub(crate) use native_launch::*;
@@ -102,6 +114,7 @@ pub use perfpins::pins_exist;
 pub use presets::{apply_gfx_preset, choose_gfx_preset, gfx_preset_state, gfx_unchosen_builds, revert_gfx_preset, FpsRecord, GfxPresetState};
 pub use common_share::*;
 pub use tuning::*;
+pub use pack_heap::refresh_pack_heap;
 pub use repair::*;
 pub use gpu::*;
 pub(crate) use display::apply_display_backend;

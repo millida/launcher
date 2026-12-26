@@ -1,5 +1,6 @@
 import { memo, useState, type CSSProperties } from 'react'
 import { useT } from '../../i18n'
+import { Icon } from '../Icon'
 import { CAST, art, type ClassCard } from './content'
 import { useArcaniaArt } from './useArcaniaArt'
 import { useOffscreenPause } from '../shop/useOffscreen'
@@ -13,24 +14,20 @@ const SPARKS = [
   ['76%', 4, 3.2, 1.3, 20],
 ] as const
 
-export function HeroCast({ installed, onPlay }: { installed: boolean; onPlay: () => void }) {
+/** `act` — слово главной кнопки страницы: средняя буква и любой герой делают то же, что она. */
+export function HeroCast({ act, onAct: onPlay }: { act: string; onAct: () => void }) {
   useArcaniaArt()
-  const t = useT()
   const paused = useOffscreenPause<HTMLDivElement>()
   const [lit, setLit] = useState<number | null>(null)
   const playIndex = CAST.findIndex((c) => 'play' in c)
   const all = lit === playIndex
-  const litCard = lit !== null ? CAST[lit] : undefined
-  const tint = all ? '#7bd35a' : litCard && 'color' in litCard ? litCard.color : 'transparent'
 
   return (
     <div
       ref={paused}
       className="arc-cast"
-      style={{ '--tint': tint, '--glow-x': lit === null ? '50%' : ((lit + 0.5) / CAST.length) * 100 + '%' } as CSSProperties}
       onMouseLeave={() => setLit(null)}
     >
-      <div className="arc-cast-glow" aria-hidden="true" />
       <div className="arc-cast-row">
         {CAST.map((c, i) =>
           'play' in c ? (
@@ -45,16 +42,8 @@ export function HeroCast({ installed, onPlay }: { installed: boolean; onPlay: ()
             >
               <Letter ch={c.letter} />
               <span className="arc-play-body">
-                <span className="arc-play-circle">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M8 5.5v13l11-6.5z" fill="currentColor" />
-                  </svg>
-                </span>
-                <b>
-                  {installed ? t('Играть') : t('Начать')}
-                  <br />
-                  {installed ? t('сейчас') : t('играть')}
-                </b>
+                <Icon id="i-play" flat />
+                <b>{act}</b>
               </span>
             </button>
           ) : (
@@ -95,8 +84,6 @@ const ClassTile = memo(function ClassTile({
       onFocus={() => onEnter(index)}
       onClick={onPlay}
     >
-      <span className="arc-tint" aria-hidden="true" />
-      <span className="arc-beam" aria-hidden="true" />
       <Letter ch={card.letter} />
       <span className="arc-sparks" aria-hidden="true">
         {SPARKS.map(([x, s, dur, d, dx]) => (
@@ -114,12 +101,10 @@ const ClassTile = memo(function ClassTile({
   )
 })
 
-// Two stacked copies of the letter: the fill rises over the outline, so a lit card reads as light filling it.
 function Letter({ ch }: { ch: string }) {
   return (
     <span className="arc-letter" aria-hidden="true">
-      <span className="arc-letter-line">{ch}</span>
-      <span className="arc-letter-fill">{ch}</span>
+      {ch}
     </span>
   )
 }

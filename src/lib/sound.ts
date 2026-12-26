@@ -1,8 +1,12 @@
 // UI sounds. The core downloads the sound files from the Mojang assets and puts them on disk. The UI only plays them through Web Audio.
 import { convertFileSrc, downloadUiSounds, uiSounds } from '../ipc/commands'
 import { hasTauri } from '../ipc/tauri'
-import { writePref } from './prefs'
 import { sharedAudio } from './audioHub'
+import { soundMode, soundVolume, type SoundMode } from './soundPrefs'
+import { initUiSound } from './uiSound'
+
+export { setSoundMode, soundMode, soundVolume } from './soundPrefs'
+export type { SoundMode } from './soundPrefs'
 
 export type SoundEvent =
   | 'click'
@@ -53,48 +57,78 @@ const GAIN: Record<SoundEvent, number> = {
   case_burst: 0.7,
 }
 
-const UI_EVENTS: SoundEvent[] = ['click', 'nav', 'toggle', 'open', 'close']
+/**
+ * Живой набор звуков (millida-ui-live, 16.12.2026): файлы лежат в бандле (public/sounds/ui), не в ассетах Mojang.
+ * Играют без RATE/CLICK_STEPS: сдвиг высоты портит живые записи. Остальные события — по-старому, из Mojang.
+ *
+ *   событие  -> файл            событие  -> файл
+ *   click    -> click           success  -> purchase
+ *   nav      -> swoosh          install  -> purchase-alt
+ *   toggle   -> toggle          launch   -> launch
+ *   open     -> confirm         error    -> error
+ *   close    -> back            login    -> confirm-alt
+ *   notify   -> notify
+ *
+ * Без своих файлов: achievement, delete, crash, chest_*, case_burst.
+ */
+const BUNDLED: Partial<Record<SoundEvent, string>> = {
+  click: 'click',
+  nav: 'swoosh',
+  toggle: 'toggle',
+  open: 'confirm',
+  close: 'back',
+  notify: 'notify',
+  success: 'purchase',
+  install: 'purchase-alt',
+  launch: 'launch',
+  error: 'error',
+  login: 'confirm-alt',
+}
+const bundledUrl = (name: string) => `${import.meta.env?.BASE_URL ?? '/'}sounds/ui/${name}.ogg`
 
-export type SoundMode = 'off' | 'notify' | 'all'
-
-const MODE_KEY = 'm-sound-mode'
-
-export function soundMode(): SoundMode {
-  try {
-    const v = localStorage.getItem(MODE_KEY)
-    if (v === 'off' || v === 'notify' || v === 'all') return v
-    if (localStorage.getItem('m-sound') === '0') return 'off'
-    if (localStorage.getItem('m-sound-ui') === '0') return 'notify'
-    if (localStorage.getItem('m-sound') === '1') return 'all'
-    return 'notify'
-  } catch {
-    return 'notify'
+// Старт лаунчера не ждёт звуков (штаб 16.12 12:25, «пустой экран 60 с»): на старте только адреса,
+// скачивание и декодирование — по первому нажатию мыши или клавиши. До него звук, если понадобится, играет через <audio>.
+let bundledDecoded = false
+function decodeBundled() {
+  if (bundledDecoded) return
+  bundledDecoded = true
+  const ac = audioCtx()
+  if (!ac) return
+  for (const ev of Object.keys(BUNDLED) as SoundEvent[]) {
+    if (buffers.has(ev)) continue
+    const src = bundledUrl(BUNDLED[ev]!)
+    void fetch(src)
+      .then((r) => r.arrayBuffer())
+      .then((raw) => ac.decodeAudioData(raw))
+      .then((buf) => void buffers.set(ev, buf))
+      .catch(() => {})
   }
 }
 
-export function setSoundMode(mode: SoundMode) {
-  writePref(MODE_KEY, mode)
-  try {
-    localStorage.removeItem('m-sound')
-    localStorage.removeItem('m-sound-ui')
-  } catch {}
+async function loadBundled() {
+  for (const ev of Object.keys(BUNDLED) as SoundEvent[]) urls.set(ev, bundledUrl(BUNDLED[ev]!))
+  if (typeof window === 'undefined' || bundledDecoded) return
+  const first = () => {
+    window.removeEventListener('pointerdown', first, true)
+    window.removeEventListener('keydown', first, true)
+    decodeBundled()
+  }
+  window.addEventListener('pointerdown', first, true)
+  window.addEventListener('keydown', first, true)
 }
+
+/** Щелчки интерфейса звучат своим синтезом (uiSound.ts), здесь их не играют: иначе каждое нажатие звучало бы дважды. */
+const UI_EVENTS: SoundEvent[] = ['click', 'nav', 'toggle', 'open', 'close']
+/** Зовут к лаунчеру, когда на него не смотрят: звучат и в режиме «Уведомления». */
+const CALLS: SoundEvent[] = ['notify', 'crash']
 
 export function soundEnabled(): boolean {
   return soundMode() !== 'off'
 }
 
-export function uiClicksEnabled(): boolean {
+/** Щелчки, сундуки, награды: всё, кроме сообщений и звонка. */
+export function effectsEnabled(): boolean {
   return soundMode() === 'all'
-}
-
-export function soundVolume(): number {
-  try {
-    const v = parseInt(localStorage.getItem('m-sound-vol') || '60', 10)
-    return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 60
-  } catch {
-    return 60
-  }
 }
 
 // Decoded into memory once: <audio> refetches through the asset protocol and drops rapid clicks.
@@ -128,7 +162,7 @@ async function collect(list: { event: string; path: string }[]) {
   await Promise.all(
     list.map(async (f) => {
       const ev = f.event as SoundEvent
-      if (!(ev in GAIN) || buffers.has(ev)) return
+      if (!(ev in GAIN) || buffers.has(ev) || ev in BUNDLED) return
       const src = convertFileSrc(f.path)
       urls.set(ev, src)
       if (!ac) return
@@ -143,11 +177,6 @@ async function collect(list: { event: string; path: string }[]) {
 const lastAt: Partial<Record<SoundEvent, number>> = {}
 const MIN_GAP: Partial<Record<SoundEvent, number>> = { click: 45, nav: 45, toggle: 45, open: 90, close: 90 }
 
-const GESTURE_MS = 400
-let gestureUntil = 0
-
-const gestureBusy = () => performance.now() < gestureUntil
-
 /// Only the primary button activates a control, so only it may sound and press
 /// it: a right, middle or thumb click used to play the click and run the :active
 /// animation for an action that never happened on release.
@@ -155,15 +184,10 @@ export function isPrimaryPress(e: { button: number; isPrimary: boolean }): boole
   return e.button === 0 && e.isPrimary
 }
 
-export function soundAllowed(ev: SoundEvent, mode: SoundMode, gestureActive: boolean): boolean {
-  if (mode === 'off') return false
-  if (!UI_EVENTS.includes(ev)) return true
-  return mode === 'all' && !gestureActive
-}
+export const soundAllowed = (ev: SoundEvent, mode: SoundMode): boolean => (mode === 'all' ? !UI_EVENTS.includes(ev) : mode === 'notify' && CALLS.includes(ev))
 
 export function playSound(ev: SoundEvent) {
-  if (!soundAllowed(ev, soundMode(), gestureBusy())) return
-  emit(ev)
+  if (soundAllowed(ev, soundMode())) emit(ev)
 }
 
 /** Высота звука: одна нота нотного блока звучит разными ступенями. */
@@ -196,7 +220,7 @@ function playBuffer(ac: AudioContext, ev: SoundEvent, level: number): boolean {
     const node = ac.createBufferSource()
     const gain = ac.createGain()
     node.buffer = buf
-    node.playbackRate.value = ev === 'click' ? CLICK_STEPS[clickStep++ % CLICK_STEPS.length]! : RATE[ev] ?? 1
+    node.playbackRate.value = ev in BUNDLED ? 1 : ev === 'click' ? CLICK_STEPS[clickStep++ % CLICK_STEPS.length]! : RATE[ev] ?? 1
     gain.gain.value = level
     node.connect(gain)
     gain.connect(ac.destination)
@@ -288,7 +312,7 @@ export const playNotifySound = () => playSound('notify')
 
 /** Звук-образец с высотой (сундук: каждый удар выше). Уважает режим звука. */
 export function playSample(ev: SoundEvent, rate = 1) {
-  if (soundMode() === 'off') return
+  if (!effectsEnabled()) return
   const vol = soundVolume()
   if (vol <= 0) return
   if (hook?.(ev)) return
@@ -310,7 +334,8 @@ export function playSample(ev: SoundEvent, rate = 1) {
 }
 
 async function load(force: boolean): Promise<number> {
-  if (!hasTauri()) return 0
+  await loadBundled()
+  if (!hasTauri()) return urls.size
   const have = await uiSounds().catch(() => [])
   if (have.length) await collect(have)
   if (!force && have.length >= Object.keys(GAIN).length) return ready()
@@ -339,28 +364,9 @@ function onDown(e: PointerEvent) {
   unlockAudio()
   const t = e.target as HTMLElement | null
   if (!t || typeof t.closest !== 'function') return
-  const primary = isPrimaryPress(e)
-  if (primary) gestureUntil = 0
-  const el = t.closest('button, a[href], .tgl, .nav-item, [role="button"], [data-sound]') as HTMLElement | null
-  if (!el) return
-  if (!primary) {
-    // Suppressing the compatibility mouse events is what keeps :active off the
-    // control: nothing happens on release, so nothing may look pressed either.
-    if (e.cancelable) e.preventDefault()
-    return
-  }
-  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return
-  if (t.closest('[data-nosound]')) return
-  if (!soundEnabled() || !uiClicksEnabled()) return
-
-  if (el.classList.contains('nav-item') && el.classList.contains('active')) return
-
-  const marked = el.getAttribute('data-sound') as SoundEvent | null
-  if (marked && marked in GAIN) emit(marked)
-  else if (el.classList.contains('tgl')) emit('toggle')
-  else if (el.classList.contains('nav-item') || el.classList.contains('side-collapse')) emit('nav')
-  else emit('click')
-  gestureUntil = performance.now() + GESTURE_MS
+  // Suppressing the compatibility mouse events is what keeps :active off the
+  // control: nothing happens on release, so nothing may look pressed either.
+  if (!isPrimaryPress(e) && t.closest('button, a[href], .tgl, .nav-item, [role="button"], [data-sound]') && e.cancelable) e.preventDefault()
 }
 
 export function initSounds() {
@@ -369,10 +375,10 @@ export function initSounds() {
   if (w[INIT_FLAG]) return
   w[INIT_FLAG] = true
   void ensure(0)
+  initUiSound()
 
   window.addEventListener('mc-started', onGameStart)
 
-  // Delegated on the document, pointerdown only: playing on release would double every action.
   document.addEventListener('pointerdown', onDown, true)
   document.addEventListener('keydown', unlockAudio, true)
   window.addEventListener('focus', unlockAudio)

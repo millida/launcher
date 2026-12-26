@@ -1,6 +1,7 @@
 // Shared scene of the 3D character (light, pose). Cosmetic models are cached in IndexedDB. In development the local folder /__dev/cosmetic-models is used.
 import { LAUNCHER_API } from './api'
 import { idbGet, idbSet } from './idbCache'
+import { spendWarm } from './warmBudget'
 import type { SkinAnimId } from '../vendor/mine3d'
 import { loadCosmeticModel } from './gameProfile'
 import type { CosmeticModelFile } from './gameProfile'
@@ -35,11 +36,21 @@ export const MILLIDA_LIGHT = {
  */
 export const SHOP_LIGHT = { ...MILLIDA_LIGHT, castShadows: false, ambientIntensity: 0.4, fillIntensity: 0.62 }
 
-/** Витрина, лёгкие движения: оглядеться и помахать — без танцев и облачков. */
+/** Витрина: по кругу танец, поза, победа, взмах, оглядеться — без облачков. Смена раз в SHOP_SHOW_EVERY_MS. */
 export const SHOP_SHOW: { id: SkinAnimId; ms: number }[] = [
-  { id: 'look', ms: 7390 },
+  { id: 'dance', ms: 4245 },
+  { id: 'cool', ms: 4500 },
+  { id: 'victory', ms: 4054 },
   { id: 'wave', ms: 3770 },
+  { id: 'look', ms: 7390 },
 ]
+/** Новое движение витрины начинается раз в 6–8 с; пока клип доиграл, фигура стоит в покое. */
+export const SHOP_SHOW_EVERY_MS: [number, number] = [6000, 8000]
+/** Страница игрока: своя поза раз в 10–15 с. Танец и прыжки сюда не идут — фигура стоит вплотную к краям сцены. */
+export const PORTRAIT_SHOW = SHOP_SHOW.filter((c) => c.id === 'cool' || c.id === 'wave' || c.id === 'look')
+export const PORTRAIT_SHOW_EVERY_MS: [number, number] = [10_000, 15_000]
+/** Показ вещи при примерке: один оборот и взмах. */
+export const SHOP_TRY_SPIN_MS = 1100
 
 export const IDLE_SHOW: { id: SkinAnimId; ms: number }[] = [
   { id: 'wave', ms: 3770 },
@@ -82,6 +93,8 @@ export const MODEL_CACHE = new Map<string, Promise<CosmeticModelFile | null>>()
  * - обновляется в фоне. Новая вещь качается как раньше.
  */
 const MODEL_REFRESH_MS = 6 * 3600_000
+/** Копия, которую греют заранее, терпит дольше: видимых карточек много, а суточный потолок моделей один на игрока. */
+const WARM_REFRESH_MS = 3 * 24 * 3600_000
 // A copy older than this holds a drink that lies in the hand wrongly; the shop stores its shots for
 // good, so such a copy is replaced before it is drawn instead of in the background.
 const MODEL_FIXED_AT: Readonly<Record<string, number>> = {
@@ -89,43 +102,79 @@ const MODEL_FIXED_AT: Readonly<Record<string, number>> = {
   'geometry.boba_sip': Date.UTC(2026, 10, 25, 23),
 }
 
-async function storedModel(modelId: string): Promise<CosmeticModelFile> {
+async function storedModel(modelId: string, warm = false): Promise<CosmeticModelFile> {
   const key = 'cosmetic-model:' + modelId
   const row = await idbGet<CosmeticModelFile>(key)
   if (row && row.value && row.value.geometry && row.at >= (MODEL_FIXED_AT[modelId] ?? 0)) {
-    if (Date.now() - row.at > MODEL_REFRESH_MS) {
+    if (warm ? Date.now() - row.at > WARM_REFRESH_MS && spendWarm() : Date.now() - row.at > MODEL_REFRESH_MS) {
       void loadCosmeticModel(modelId)
         .then((m) => m && m.geometry && idbSet(key, m))
         .catch(() => {})
     }
     return row.value
   }
+  if (warm && !spendWarm()) throw new WarmLimit()
   const fresh = await loadCosmeticModel(modelId)
   if (fresh && fresh.geometry) void idbSet(key, fresh)
   return fresh
 }
 
+/** Суточный запас фоновой загрузки моделей исчерпан: вещь скачается по наведению. */
+class WarmLimit extends Error {}
+
 /** The file of every paired emote: it has no mesh, only clips. */
 const DUO_MODEL = 'geometry.duo'
 
 const MODEL_RETRY_MS = 1500
+const MODEL_GIVE_UP_MS = 15_000
 
 // The API sheds load with a 503 for a few seconds; one late retry keeps a try-on from failing on a blip.
 function storedModelRetried(modelId: string): Promise<CosmeticModelFile> {
   return storedModel(modelId).catch(() => new Promise<void>((ok) => setTimeout(ok, MODEL_RETRY_MS)).then(() => storedModel(modelId)))
 }
 
-export function cosmeticModel(modelId: string): Promise<CosmeticModelFile | null> {
+const MODEL_READY = new Map<string, CosmeticModelFile>()
+/** Модель, если она уже в памяти: примерка ставит вещь в том же кадре, а не после очереди обещаний. */
+export const modelNow = (modelId: string): CosmeticModelFile | undefined => MODEL_READY.get(modelId)
+
+/**
+ * Модель заранее, для карточки на экране: из памяти, с диска, а из сети — в пределах суточного запаса
+ * (lib/warmBudget). Запас вышел или связь сорвалась — в память ничего не попадает, и наведение качает вещь само.
+ */
+export async function warmModel(modelId: string): Promise<void> {
+  if (MODEL_CACHE.has(modelId) || warming.has(modelId)) return
+  if (import.meta.env.DEV && devModels()) return void (await cosmeticModel(modelId))
+  const task = storedModel(modelId, true).catch(() => null)
+  warming.set(modelId, task)
+  const file = await task
+  warming.delete(modelId)
+  if (file) await cosmeticModel(modelId, file)
+}
+/** Модели, которые греются сейчас: наведение ждёт тот же запрос, а не шлёт второй. */
+const warming = new Map<string, Promise<CosmeticModelFile | null>>()
+
+export function cosmeticModel(modelId: string, stored?: CosmeticModelFile): Promise<CosmeticModelFile | null> {
   const ready = MODEL_CACHE.get(modelId)
   if (ready) return ready
   // Неудачу не держим: сорванный запрос иначе запоминал бы вещь как пустую до
   // перезапуска, и примерка у неё не работала бы весь вечер.
-  const asked = (import.meta.env.DEV && devModels() ? devModel(modelId).then((m) => m ?? storedModel(modelId)) : storedModelRetried(modelId))
+  // Запрос без ответа не держит примерку вечно: через MODEL_GIVE_UP_MS вещь считается не загрузившейся (и в память не попадает).
+  const slow = new Promise<null>((ok) => setTimeout(() => ok(null), MODEL_GIVE_UP_MS))
+  const warm = warming.get(modelId)
+  const asked = Promise.race([stored ? Promise.resolve(stored) : import.meta.env.DEV && devModels() ? devModel(modelId).then((m) => m ?? storedModel(modelId)) : warm ? warm.then((m) => m ?? storedModelRetried(modelId)) : storedModelRetried(modelId), slow])
+    .then((m) => {
+      if (!m) MODEL_CACHE.delete(modelId)
+      return m
+    })
     .catch(() => {
       MODEL_CACHE.delete(modelId)
       return null
     })
     .then((m) => (modelId === DUO_MODEL ? import('./duoModel').then((d) => d.withDuoClips(m)).catch(() => m) : m))
+    .then((m) => {
+      if (m && MODEL_CACHE.get(modelId) === asked) MODEL_READY.set(modelId, m)
+      return m
+    })
   MODEL_CACHE.set(modelId, asked)
   return asked
 }

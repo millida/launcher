@@ -1,6 +1,5 @@
 /* Снеговик в шапке магазина (components/shop/ShopSnowman.tsx). Слои 768×768 совмещены пиксель в пиксель,
    точки вращения — % кадра из snowman/layers/pivots.json. Двигается только transform. */
-#s-rubies:has(.shsn) { position: relative; }
 .shsn { position: absolute; z-index: 3; top: 0; right: 20px; width: 0; height: 0; pointer-events: none; --shsn-ease: cubic-bezier(.45, 0, .55, 1); --shsn-up: cubic-bezier(.2, .7, .3, 1); --shsn-down: cubic-bezier(.6, 0, .8, .4); }
 /* Голова в строке заголовка, ступни на баннере в пустом месте строки Diamond (кадр сверху пустой: 200 px не влезают над кромкой). */
 .shsn-fig { position: absolute; top: -45px; right: -100px; width: 200px; height: 200px; }

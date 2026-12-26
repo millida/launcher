@@ -148,12 +148,9 @@ export function PlusChip({ tier, until, onClick, track = 'plus_chip' }: { tier: 
       data-track={track}
       onClick={onClick}
     >
-      <PlusMark tier={tier === 'DIAMOND' ? 'DIAMOND' : 'PLUS'} height={14} shine={!off} />
-      {off ? (
-        <svg className="pc-add" viewBox="0 0 3 3" width={12} height={12} shapeRendering="crispEdges" aria-hidden="true">
-          <path d="M1 0h1v3H1zM0 1h3v1H0z" />
-        </svg>
-      ) : until ? <small>{t('до {date}', { date: until })}</small> : null}
+      {/* Без подписки — словами «Стать PLUS», не значком «+» (владелец 20.12). */}
+      {off ? <b className="pc-word">{t('Стать PLUS')}</b> : <PlusMark tier={tier === 'DIAMOND' ? 'DIAMOND' : 'PLUS'} height={14} shine />}
+      {!off && until ? <small>{t('до {date}', { date: until })}</small> : null}
     </button>
   )
 }

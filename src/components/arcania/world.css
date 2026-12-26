@@ -6,18 +6,11 @@
 }
 
 .arc-world-head {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  margin-bottom: 2px;
-  text-align: center;
 }
 
 .arc-world-head h2 {
   margin: 0;
-  font-family: var(--m-font-brand, sans-serif);
-  font-size: clamp(22px, 2.6vw, 32px);
-  font-weight: 800;
+  font: 800 24px/1.15 var(--m-font);
   color: #fff;
 }
 
@@ -115,9 +108,8 @@
 .arc-world-stage {
   position: relative;
   overflow: hidden;
-  border-radius: 18px;
+  clip-path: var(--px-10);
   background: #151615;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 40px 100px -40px rgb(0 0 0 / 0.9);
 }
 
 .arc-world-shot {
@@ -141,20 +133,13 @@
   to { scale: 1; }
 }
 
-.arc-world-shade {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(to top, rgb(8 10 8 / 0.92) 0%, rgb(8 10 8 / 0.35) 32%, transparent 55%),
-    linear-gradient(to bottom, rgb(8 10 8 / 0.45), transparent 22%);
-}
-
 .arc-world-caption {
   position: absolute;
-  left: clamp(16px, 3cqw, 32px);
-  right: 16px;
-  bottom: clamp(16px, 3cqw, 28px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 12px 20px 16px;
+  background: rgb(14 17 16 / .9);
 }
 
 .arc-world-kind,
@@ -176,12 +161,11 @@
 .arc-world-name {
   margin-top: 6px;
   font-family: var(--m-font-brand, sans-serif);
-  font-size: clamp(26px, 4.4cqw, 48px);
+  font-size: clamp(22px, 3cqw, 34px);
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.03em;
   color: #fff;
-  text-shadow: 0 2px 20px rgb(0 0 0 / 0.6);
   animation-delay: 80ms;
 }
 
@@ -189,7 +173,6 @@
   from {
     opacity: 0;
     translate: 0 12px;
-    filter: blur(5px);
   }
 }
 
@@ -198,8 +181,8 @@
   left: 0;
   bottom: 0;
   width: 100%;
-  height: 2px;
-  background: rgb(255 255 255 / 0.85);
+  height: 4px;
+  background: #fff;
   transform-origin: left;
   animation: arc-world-fill linear both;
 }
@@ -212,9 +195,8 @@
   position: relative;
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: 18px;
+  clip-path: var(--px-10);
   background: #0b1f30;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
 }
 
 .arc-world-map > img {
@@ -223,14 +205,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.arc-world-map::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(to top, rgb(8 10 8 / 0.75), transparent 35%);
 }
 
 .arc-world-dot {
@@ -270,8 +244,8 @@
   content: '';
   position: absolute;
   inset: -30%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--k) 60%, transparent), transparent);
+  background: color-mix(in srgb, var(--k) 34%, transparent);
+  clip-path: var(--px-5);
 }
 
 .arc-world-marker .arc-world-tile {
@@ -288,7 +262,6 @@
 .arc-world-wave {
   position: absolute;
   inset: 0;
-  border-radius: 50%;
   border: 2px solid var(--k);
   opacity: 0;
   animation: arc-world-wave 2s ease-out infinite;
@@ -304,8 +277,6 @@
 .arc-world-strip {
   display: grid;
   gap: 8px;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
-  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
 }
 
 .arc-world-lane { overflow: hidden; }
@@ -338,7 +309,7 @@
   width: 88px;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-radius: 8px;
+  clip-path: var(--px-4);
   background: #151615;
   cursor: pointer;
   opacity: 0.55;
