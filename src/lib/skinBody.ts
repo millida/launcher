@@ -1,11 +1,14 @@
 import { loadMine3d } from './mine3d'
 import { textureSource } from './textureSource'
+import { drawable } from './drawable'
 import { gpuLite, noteContextCreated } from './gpuLite'
 import { releaseEngine } from './characterStage'
 import { withSnapshotGl, type GlHolder } from './glPool'
 import { t } from '../i18n'
+import { encodeBitmap } from './shotEncode'
 
-export const BODY_W = 300
+/** Кадр по нейтральной стойке, а снимается поза с отведённой рукой: в 300 точек кисть не помещалась (владелец 25.12.2026). */
+export const BODY_W = 384
 export const BODY_H = 480
 
 export type BodyModel = 'default' | 'slim' | 'auto-detect'
@@ -21,7 +24,8 @@ let engineFailedAt = 0
 const ENGINE_RETRY_MS = 4000
 let queue: Promise<unknown> = Promise.resolve()
 
-const BODY_CACHE_MAX = 48
+/** Снимок — 8–12 КБ WebP: держим весь пролистанный каталог, назад он показывается сразу. */
+const BODY_CACHE_MAX = 240
 /** The shared renderer holds a WebGL context and its buffers; pictures are rendered in bursts, so it is freed between them. */
 const ENGINE_IDLE_MS = 20_000
 let idleTimer: ReturnType<typeof setTimeout> | null = null
@@ -56,13 +60,35 @@ function enqueue<T>(task: Promise<T>) {
   void queue.then(releaseWhenIdle)
 }
 
+const drop = (key: string) => {
+  const was = cache.get(key)
+  cache.delete(key)
+  if (was?.startsWith('blob:')) URL.revokeObjectURL(was)
+}
+
+/** Кадр с холста — в картинку вне главного потока: toDataURL держал его по 160 мс на карточку, и каталог скинов лагал (владелец 24.12.2026). */
+async function pictureOf(canvas: HTMLCanvasElement): Promise<string> {
+  if (typeof createImageBitmap === 'function') {
+    const blob = await encodeBitmap(await createImageBitmap(canvas)).catch(() => null)
+    if (blob) return URL.createObjectURL(blob)
+  }
+  return canvas.toDataURL('image/png')
+}
+
+/** Кому снимок ещё нужен. Карточку пролистали — снимать её незачем: очередь из пролистанных держала поток, пока человек уже смотрит другие. */
+const wanted = new Map<string, Set<() => boolean>>()
+const stillWanted = (key: string) => {
+  const asks = wanted.get(key)
+  return !asks || [...asks].some((alive) => alive())
+}
+
 function remember(key: string, data: string) {
   cache.delete(key)
   cache.set(key, data)
   while (cache.size > BODY_CACHE_MAX) {
     const oldest = cache.keys().next().value
     if (oldest === undefined) break
-    cache.delete(oldest)
+    drop(oldest)
   }
 }
 
@@ -100,7 +126,8 @@ async function ensureEngine(): Promise<any> {
       preserveDrawingBuffer: true,
     })
     engine.setSize(BODY_W, BODY_H)
-    engine.setContactShadowVisible(true)
+    // Тень сцены шире снимка: её срезало краем, и под фигурой стоял тёмный квадрат. Тень рисует карточка (.skin-body3d-slot).
+    engine.setContactShadowVisible(false)
   } catch (e) {
     engine = null
     engineFailedAt = Date.now()
@@ -128,7 +155,6 @@ export function renderAvatar(url: string, model: BodyModel): Promise<string> {
     e.clearCape()
     try {
       e.setSize(AVATAR_SIZE, AVATAR_SIZE)
-      e.setContactShadowVisible(false)
       e.setAnimation(null)
       e.setBodyPartsVisible(false)
       e.setPlayerYaw(AVATAR_YAW)
@@ -143,7 +169,6 @@ export function renderAvatar(url: string, model: BodyModel): Promise<string> {
       e.setPresentationMode('full')
       e.setAnimation(new m3d.CoolPoseAnimation())
       e.clearCape()
-      e.setContactShadowVisible(true)
       e.resetCamera()
       e.setSize(BODY_W, BODY_H)
     }
@@ -176,20 +201,23 @@ function loadTexture(url: string): Promise<HTMLImageElement> {
           reject(new Error(t('текстура недоступна: {url}', { url })))
         }
         img.src = src
+      }).then(async (img) => {
+        if (await drawable(img)) return img
+        throw new Error(t('текстура недоступна: {url}', { url }))
       }),
   )
 }
 
 /** Забыть отрисованные фигурки текстуры: она сменилась, а ключ кеша остался прежним. */
 export function forgetSkinBody(url: string): void {
-  for (const key of Array.from(cache.keys())) if (key.endsWith('|' + url)) cache.delete(key)
+  for (const key of Array.from(cache.keys())) if (key.endsWith('|' + url)) drop(key)
 }
 
 /**
  * Фигурка в позе CoolPose. yaw — поворот корпуса: карточки образов ставят
  * фигуры под разными углами, иначе ряд одинаковых силуэтов не различить.
  */
-export function renderSkinBody(url: string, model: BodyModel = 'auto-detect', yaw = 0): Promise<string> {
+export function renderSkinBody(url: string, model: BodyModel = 'auto-detect', yaw = 0, alive?: () => boolean): Promise<string> {
   const key = model + '|' + (yaw ? yaw.toFixed(2) + '|' : '') + url
   const hit = cache.get(key)
   if (hit) {
@@ -197,9 +225,13 @@ export function renderSkinBody(url: string, model: BodyModel = 'auto-detect', ya
     return Promise.resolve(hit)
   }
   const running = inflight.get(key)
+  if (!alive) wanted.delete(key)
+  else if (!running) wanted.set(key, new Set([alive]))
+  else wanted.get(key)?.add(alive)
   if (running) return running
   const task = loadTexture(url).then((img) => {
     const gpu = queue.then(() => withSnapshotGl(holder, async () => {
+      if (!stillWanted(key)) throw new Error('пролистали')
       const e = await ensureEngine()
       const m3d = await loadMine3d()
       await e.setSkin(img)
@@ -213,7 +245,7 @@ export function renderSkinBody(url: string, model: BodyModel = 'auto-detect', ya
       e.setPlayerYaw(0)
       // Контекст отобрали посреди кадра — картинка пустая, в кеш её не кладём.
       if (contextLost(e)) throw new Error(t('3D-превью потеряло контекст'))
-      const data = e.canvas.toDataURL('image/png')
+      const data = await pictureOf(e.canvas)
       remember(key, data)
       return data
     }))
@@ -221,9 +253,7 @@ export function renderSkinBody(url: string, model: BodyModel = 'auto-detect', ya
     return gpu
   })
   inflight.set(key, task)
-  void task.then(
-    () => inflight.delete(key),
-    () => inflight.delete(key),
-  )
+  const done = () => (inflight.delete(key), wanted.delete(key))
+  void task.then(done, done)
   return task
 }

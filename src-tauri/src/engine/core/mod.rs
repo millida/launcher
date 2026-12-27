@@ -44,7 +44,7 @@ pub(crate) use doh::internet_answers;
 pub(crate) use pace::{pressure, Pace};
 pub(crate) use pulse::{round_eta, Pulse};
 pub use media::{media_fetch, media_ready};
-pub(crate) use power::low_battery;
+pub(crate) use power::{low_battery, on_battery};
 pub(crate) use archive::*;
 pub(crate) use fsctx::*;
 pub use crash::*;

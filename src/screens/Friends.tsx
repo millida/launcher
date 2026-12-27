@@ -1,493 +1,428 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Icon } from '../components/Icon'
-import { InvisibleToggle } from '../components/friends/InvisibleToggle'
-import { useT } from '../i18n'
+import { ChatThread } from '../components/Chat'
 import { Head } from '../components/Head'
-import { PROFILE_URL, api, openExt } from '../lib/api'
-import { copyText } from '../lib/clipboard'
-import { apiErrorText } from '../lib/apiError'
-import { trackFailure } from '../lib/telemetry'
-import { showLogin } from '../lib/session'
-import { showToast } from '../state/ui'
-import { useHasMillida } from '../state/auth'
-import { refreshGameNick, useGameNick } from '../state/gameNick'
-import { loadFriends, openFriendProfile, unreadTotal, useFriends } from '../state/friends'
-import { loadFriendHours, useFriendHours } from '../state/friendHours'
-import { loadRooms, roomsUnreadTotal, useRooms } from '../state/rooms'
-import { openMessages } from '../state/chatScreen'
-import { useCall } from '../state/call'
-import { uiConfirm } from '../state/confirm'
-import { FriendRow } from '../components/friends/FriendRow'
+import { Icon } from '../components/Icon'
+import { InviteBoard, useInviteData } from '../components/friends/InviteBoard'
 import { AddRows, exactOf, isTechnicalNick, requestFor, sendRequest, useNickLookup } from '../components/friends/FriendSearch'
-import { FriendsEmpty } from '../components/friends/FriendsEmpty'
-import { unreadText } from '../components/friends/ChatRow'
-import { PlayWithFriends } from '../components/friends/PlayWithFriends'
-import { RequestsTab } from '../components/friends/RequestsTab'
-import { InviteTab } from '../components/friends/InviteTab'
+import { ReqRow, SentRow } from '../components/friends/FriendsPage'
+import { BLOCKED_EVENT } from '../components/friends/friendOps'
+import { addCandidate, norm, useFriendsTab } from '../components/friends/friendsView'
+import { tierArts } from '../components/friends/InviteTrack'
+import { MenuButton, type MenuItem } from '../components/messenger/QuietMenu'
+import { GroupHead, PeerHead } from '../components/messenger/TalkHead'
+import { PersonRow, TalkRow } from '../components/messenger/TalkRow'
+import { allTalks, people, talkMatches, type Talk } from '../components/messenger/talks'
+import { PageHeader } from '../components/v8/PageHeader'
+import { Skeleton } from '../components/v8/Skeleton'
+import { api } from '../lib/api'
+import { apiErrorText } from '../lib/apiError'
+import { copyText } from '../lib/clipboard'
+import { chatKey } from '../lib/overlayChats'
+import { loadPrivacy, usePrivacy } from '../lib/privacy'
+import { showLogin } from '../lib/session'
+import { trackFailure } from '../lib/telemetry'
+import { HubStage } from '../stage/HubStage'
+import { useHasMillida } from '../state/auth'
+import { loadLines } from '../state/chatLines'
+import { useChatLocal } from '../state/chatLocal'
+import { closeTalk, useChatFrom } from '../state/chatScreen'
+import { loadFriends, openChat, openRoomChat, useFriends } from '../state/friends'
 import { useFriendStreaks } from '../state/friendStreaks'
-import '../styles/pixel/retention.css'
-import { openTop } from '../state/boards'
-import {
-  addCandidate,
-  loadTab,
-  matchFriend,
-  matchRequest,
-  norm,
-  saveTab,
-} from '../components/friends/friendsView'
-import type { FriendsTab } from '../components/friends/friendsView'
-import { FRIENDS_TAB_EVENT } from '../components/friends/friendsView'
-import type { Friend } from '../state/friends'
+import { refreshGameNick, useGameNick } from '../state/gameNick'
+import { loadRooms, openRoomCreate, useRooms } from '../state/rooms'
+import { useTopBar } from '../state/topbar'
+import { setScreen, showToast } from '../state/ui'
+import { useT } from '../i18n'
+import '../styles/18-v8-servers.css'
 import '../styles/pixel/friends.css'
+import '../styles/pixel/v8-chat.css'
+import '../styles/pixel/go-button.css'
+import './servers-stage.css'
+import './friends-stage.css'
+import '../components/messenger/messenger.css'
 
 interface Blocked {
   blockedId: string
   user?: { id: string; nickname?: string; displayName?: string; avatarUrl?: string | null } | null
 }
 
-/// «Не в сети» длиннее этого можно свернуть вручную; по умолчанию список
-/// открыт (владелец 25.09.2026: «не должны быть скрыты автоматически»).
-const OFFLINE_FOLD = 8
-
-function Skeleton() {
+function Gate({ on }: { on: boolean }) {
+  const t = useT()
   return (
     <>
-      {[0, 1, 2, 3].map((i) => (
-        <div className="fr-row fr-skel" key={i}>
-          <span className="fr-skel-ava" />
-          <span className="fr-body">
-            <span className="fr-skel-line" style={{ width: 120 + i * 24 }} />
-            <span className="fr-skel-line sm" style={{ width: 80 + i * 18 }} />
-          </span>
-        </div>
-      ))}
+      <HubStage
+        screen="friends"
+        on={on}
+        home={null}
+        empty={{
+          title: t('Играй вместе с друзьями'),
+          meta: (
+            <>
+              <span>{t('Кто играет')}</span>
+              <span>{t('Зайти к другу')}</span>
+              <span>{t('Чат')}</span>
+              <span>{t('Звонки')}</span>
+            </>
+          ),
+          play: { label: t('Войти'), run: () => showLogin(), track: 'login', icon: 'i-login' },
+        }}
+      />
+      {/* Свой сервер — то, ради чего офлайн-ник зашёл в «Друзья»: бесплатно, после входа (живой тест 06.12.2026). */}
+      <button className="fps-host" data-scene-tint="" data-tile data-sound="open" data-track="friends_gate_host" onClick={() => showLogin('hosting')}>
+        <img src="/lobby/duo@2x.webp" alt="" draggable={false} />
+        <span>
+          <b>{t('Свой сервер бесплатно')}</b>
+          <span>{t('Позови друзей — запуск за минуту')}</span>
+        </span>
+      </button>
     </>
   )
 }
 
+type Folder = 'all' | 'friends' | 'groups' | 'requests'
+const FOLDER_KEY = 'm-chat-folder'
+const LAST_KEY = 'm-chat-last'
+const FOLDERS: Folder[] = ['all', 'friends', 'groups', 'requests']
+const savedFolder = (): Folder => {
+  const v = localStorage.getItem(FOLDER_KEY) as Folder
+  return FOLDERS.includes(v) ? v : 'all'
+}
+
+/** «+» у поиска: добавить друга, собрать группу, позвать по ссылке; тут же мой ник и невидимка. */
+function PlusMenu({ onAdd, onInvite }: { onAdd: () => void; onInvite: () => void }) {
+  const t = useT()
+  const nick = useGameNick((s) => s.accountNick)
+  const visible = usePrivacy((s) => s.settings.showActivity)
+  const copy = async () => {
+    const ok = await copyText(nick)
+    showToast(ok ? t('Ник скопирован: {nick}', { nick }) : t('Не удалось скопировать ник'), ok ? 'ok' : 'error')
+  }
+  const hide = () =>
+    void usePrivacy
+      .getState()
+      .patch({ showActivity: !visible })
+      .then(() => showToast(visible ? t('Невидимка: друзья видят тебя не в сети') : t('Ты снова в сети для друзей')))
+      .catch(() => showToast(t('Не удалось сменить статус — попробуй ещё раз'), 'error'))
+  const items: MenuItem[] = [
+    { icon: 'i-user', label: t('Добавить друга'), track: 'add_friend_open', run: onAdd },
+    { icon: 'i-users', label: t('Новая группа'), track: 'room_create', run: openRoomCreate },
+    { icon: 'i-gift', label: t('Позвать друга'), track: 'friends_invite_open', run: onInvite },
+    ...(nick && !isTechnicalNick(nick) ? [{ icon: 'i-copy', label: t('Мой ник: {nick}', { nick }), track: 'copy_my_nick', run: () => void copy() }] : []),
+    { icon: 'i-eye', label: visible ? t('Стать невидимкой') : t('Показать, что я в сети'), track: 'friends_invisible', run: hide },
+  ]
+  return <MenuButton icon="i-plus" label={t('Новый чат')} track="chat_plus" items={items} />
+}
+
+/**
+ * «Друзья» — мессенджер, как Telegram (владелец 26.12.2026: «чтобы хотелось туда возвращаться»): слева чаты по времени с
+ * последней строкой, над ними папки Все · Друзья · Группы · Заявки, справа разговор на всю высоту. На узком окне —
+ * одна колонка: список, потом чат, папки внизу.
+ */
 export function Friends({ on }: { on: boolean }) {
   const t = useT()
-  const friends = useFriends((s) => s.friends)
-  const reqIn = useFriends((s) => s.reqIn)
-  const reqOut = useFriends((s) => s.reqOut)
-  const failed = useFriends((s) => s.failed)
-  const rooms = useRooms((s) => s.rooms)
   const millida = useHasMillida()
-  const [tab, setTabState] = useState<FriendsTab>(loadTab)
+  const { friends, reqIn, reqOut, failed, chatOpen, chatWith, chatRoom, chatNick } = useFriends()
+  const rooms = useRooms((s) => s.rooms)
+  const me = useRooms((s) => s.me)
+  const pins = useChatLocal((s) => s.pins)
+  const from = useChatFrom((s) => s.from)
+  const setBack = useTopBar((s) => s.setBack)
+  const setTitle = useTopBar((s) => s.setTitle)
+  const myNick = useGameNick((s) => s.accountNick)
+  const invites = useInviteData(on && millida)
+  const [folder, setFolder] = useState<Folder>(savedFolder)
   const [q, setQ] = useState('')
-  const [view, setView] = useState<'now' | 'hours'>('now')
-  const [showOffline, setShowOffline] = useState(true)
-  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [inviting, setInviting] = useState(false)
   const [blocked, setBlocked] = useState<Blocked[]>([])
   const [ready, setReady] = useState(false)
-  const hoursMap = useFriendHours((s) => s.sec)
-  const callBusy = useCall((s) => s.status) !== 'idle'
-  const findRef = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const booted = useRef(false)
 
-  useEffect(() => {
-    if (on) void useFriendStreaks.getState().load()
-  }, [on])
-
-  const setTab = (t: FriendsTab) => {
-    setTabState(t)
-    saveTab(t)
-    setMenuFor(null)
+  const pick = (f: Folder) => {
+    setFolder(f)
+    setQ('')
+    localStorage.setItem(FOLDER_KEY, f)
   }
 
-  // Уведомление о заявке зовёт сразу на «Заявки».
-  useEffect(() => {
-    const on = (e: Event) => {
-      const t = (e as CustomEvent).detail as FriendsTab
-      if (t) {
-        setTabState(t)
-        setMenuFor(null)
-      }
-    }
-    window.addEventListener(FRIENDS_TAB_EVENT, on)
-    return () => window.removeEventListener(FRIENDS_TAB_EVENT, on)
-  }, [])
+  const loadBlocked = () =>
+    void api('/core/blocks')
+      .then((r) => setBlocked(Array.isArray(r?.items) ? r.items : []))
+      .catch(() => setBlocked([]))
 
-  const loadBlocked = async () => {
-    try {
-      const r = await api('/core/blocks')
-      setBlocked(Array.isArray(r?.items) ? r.items : [])
-    } catch {
-      setBlocked([])
-    }
-  }
   useEffect(() => {
     if (!on || !millida) return
     void Promise.all([loadFriends(), loadRooms()]).finally(() => setReady(true))
-    void loadBlocked()
+    void useFriendStreaks.getState().load()
     void refreshGameNick()
+    void loadPrivacy().catch(() => {})
+    loadBlocked()
+    window.addEventListener(BLOCKED_EVENT, loadBlocked)
+    return () => window.removeEventListener(BLOCKED_EVENT, loadBlocked)
   }, [on, millida])
 
-  // Часы приходят по одному из профиля: список их не отдаёт (см. state/friendHours).
   useEffect(() => {
-    if (!on || !millida || !friends.length) return
-    loadFriendHours(friends.map((f) => f.userId))
-  }, [on, millida, friends])
+    if (on && millida) void loadLines(friends, rooms)
+  }, [on, millida, friends, rooms])
 
+  // Уведомление о заявке открывает папку «Заявки», приглашение — доску наград.
+  const asked = useFriendsTab((s) => s.tab)
   useEffect(() => {
-    if (!menuFor) return
-    const close = () => setMenuFor(null)
-    // Меню висит в корне документа на месте кнопки: прокрутка увела бы строку
-    // из-под него.
-    document.addEventListener('click', close)
-    window.addEventListener('scroll', close, true)
-    window.addEventListener('resize', close)
-    return () => {
-      document.removeEventListener('click', close)
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('resize', close)
+    if (!on || !asked) return
+    useFriendsTab.setState({ tab: null })
+    if (asked === 'invite') return setInviting(true)
+    setInviting(false)
+    pick('requests')
+  }, [on, asked])
+
+  const open = chatOpen && (chatWith || chatRoom) ? chatKey(chatRoom || chatWith, !!chatRoom) : ''
+  useEffect(() => {
+    if (!open) return
+    if (!useFriendsTab.getState().tab) setInviting(false)
+    localStorage.setItem(LAST_KEY, open)
+  }, [open])
+
+  const openTalk = (x: Talk) => void (x.room ? openRoomChat(x.id, x.title) : openChat(x.id, x.title))
+  const talks = useMemo(() => allTalks(friends, rooms, pins, open), [friends, rooms, pins, open])
+
+  // Вход: последний разговор открывается сам, если в нём нет непрочитанного — чужое сообщение не отметится прочитанным без нажатия.
+  useEffect(() => {
+    if (!on || !ready || booted.current) return
+    booted.current = true
+    if (open || window.innerWidth <= 700) return
+    const last = talks.find((x) => x.key === localStorage.getItem(LAST_KEY) && !x.unread)
+    if (last) openTalk(last)
+  }, [on, ready, open, talks])
+
+  // «Назад»: с доски приглашений — к чатам, из разговора, открытого с другого экрана, — туда, откуда пришли.
+  useEffect(() => {
+    if (!on || (!inviting && !from)) return
+    setBack(() => (inviting ? setInviting(false) : setScreen(from!)))
+    return () => setBack(null)
+  }, [on, inviting, from, setBack])
+  useEffect(() => {
+    if (!on || !inviting) return
+    setTitle(t('Позвать друга'))
+    return () => setTitle(null)
+  }, [on, inviting, setTitle, t])
+
+  // Esc закрывает разговор, а не весь экран; открытое меню или окно поверх закрываются первыми.
+  useEffect(() => {
+    if (!on || !open) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.modal-bg.vis, .v8-ov, .msg-menu, .tg-menu, .lightbox')) return
+      const s = useFriends.getState()
+      if (s.chatReplyTo || s.chatEditing) return
+      e.preventDefault()
+      e.stopPropagation()
+      closeTalk()
     }
-  }, [menuFor])
+    document.addEventListener('keydown', key, true)
+    return () => document.removeEventListener('keydown', key, true)
+  }, [on, open])
 
-  // Тост успеха — только после ответа службы: на сбое игрок видел
-  // «заблокирован», а человек оставался в друзьях.
-  const unblock = (b: Blocked) => {
-    const nick = b.user?.nickname || b.user?.displayName || ''
+  const needle = norm(q)
+  const found = useMemo(() => (needle ? talks.filter((x) => talkMatches(x, needle)) : talks), [talks, needle])
+  const persons = useMemo(() => people(friends).filter((f) => !needle || norm(f.nickname).includes(needle) || norm(f.gameNick).includes(needle)), [friends, needle])
+  const candidate = millida ? addCandidate(q, friends, reqOut, isTechnicalNick(myNick) ? '' : myNick) : ''
+  const { list: strangers, done } = useNickLookup(candidate)
+  const clear = () => setQ('')
+
+  if (!millida)
+    return (
+      <section className={'screen' + (on ? ' on' : '')} id="s-friends">
+        <PageHeader title={t('Друзья')} />
+        <Gate on={on} />
+      </section>
+    )
+
+  const peer = friends.find((f) => f.userId === chatWith)
+  const room = chatRoom ? rooms.find((r) => r.id === chatRoom) : undefined
+  const loading = (!ready || failed) && !friends.length && !rooms.length
+  const next = invites.data?.tiers.find((x) => !x.reached)
+  const chatIds = new Set(found.filter((x) => !x.room).map((x) => x.id))
+
+  /** Enter в поиске: первое, что нашлось; ничего — заявка по нику. */
+  const enter = () => {
+    if (!needle) return
+    const first = found[0]
+    if (first) return (openTalk(first), clear())
+    if (persons[0]) return (void openChat(persons[0].userId, persons[0].nickname || ''), clear())
+    if (candidate) void sendRequest(requestFor(candidate, exactOf(candidate, strangers)), clear)
+  }
+  const unblock = (b: Blocked, nick: string) =>
     api('/core/blocks/' + encodeURIComponent(b.blockedId), { method: 'DELETE' })
       .then(() => showToast(t('{nick} разблокирован', { nick })))
       .catch((e) => {
         trackFailure('friends', e, { step: 'unblock' })
         showToast(apiErrorText(e, t('Не удалось разблокировать')), 'error')
       })
-      .finally(() => void loadBlocked())
-  }
+      .finally(loadBlocked)
 
-  const removeFriend = async (f: Friend) => {
-    const nick = f.nickname || ''
-    setMenuFor(null)
-    if (!(await uiConfirm(t('Убрать {nick} из друзей?', { nick }), { confirmLabel: t('Убрать') }))) return
-    api('/friends/remove', { method: 'POST', body: JSON.stringify({ userId: f.userId }) })
-      .then(() => showToast(t('{nick} удалён из друзей', { nick }), 'ok', 'delete'))
-      .catch((e) => {
-        trackFailure('friends', e, { step: 'remove' })
-        showToast(apiErrorText(e, t('Не удалось убрать из друзей')), 'error')
-      })
-      .finally(() => void loadFriends())
-  }
-  const blockFriend = async (f: Friend) => {
-    const nick = f.nickname || ''
-    setMenuFor(null)
-    const ok = await uiConfirm(t('Заблокировать {nick}? Он пропадёт из друзей и не сможет писать.', { nick }), {
-      confirmLabel: t('Заблокировать'),
-    })
-    if (!ok) return
-    try {
-      await api('/friends/block', { method: 'POST', body: JSON.stringify({ userId: f.userId }) })
-    } catch (e) {
-      trackFailure('friends', e, { step: 'block' })
-      showToast(apiErrorText(e, t('Не удалось заблокировать')), 'error')
-      return
-    }
-    // Служба пока только записывает блокировку, дружба остаётся (аудит F1):
-    // убираем из друзей сами, чтобы обещание в вопросе было правдой.
-    await api('/friends/remove', { method: 'POST', body: JSON.stringify({ userId: f.userId }) }).catch(() => {})
-    showToast(t('{nick} заблокирован и убран из друзей', { nick }))
-    void loadFriends()
-    void loadBlocked()
-  }
-
-  const gated = !millida
-  const accountNick = useGameNick((s) => s.accountNick)
-  const myNick = accountNick && !isTechnicalNick(accountNick) ? accountNick : ''
-  const copyNick = async () => {
-    const ok = await copyText(myNick)
-    showToast(ok ? t('Ник скопирован: {nick}', { nick: myNick }) : t('Не удалось скопировать ник'), ok ? 'ok' : 'error')
-  }
-
-  // ── Поиск: одно поле фильтрует вкладку и превращается в заявку ─────────────
-  const needle = norm(q)
-  const visible = useMemo(() => friends.filter((f) => matchFriend(f, needle)), [friends, needle])
-  const inShown = reqIn.filter((r) => matchRequest(r, needle))
-  const outShown = reqOut.filter((r) => matchRequest(r, needle))
-  const candidate = gated ? '' : addCandidate(q, friends, reqOut, myNick)
-  const found = useNickLookup(candidate)
-  const clearQ = () => setQ('')
-
-  const playing = visible.filter((f) => f.playing)
-  const online = visible.filter((f) => f.online && !f.playing)
-  const offline = visible.filter((f) => !f.online)
-  const offlineFolded = !needle && !showOffline && offline.length > OFFLINE_FOLD
-
-  /// Срез «кто больше играет»: те, чьи часы известны, по убыванию; остальные —
-  /// следом, без выдуманного нуля.
-  const byHours = useMemo(() => {
-    const val = (f: Friend) => hoursMap[f.userId] ?? -1
-    return visible.slice().sort((a, b) => val(b) - val(a))
-  }, [visible, hoursMap])
-
-  /// Что сделает Enter: первое, что стоит в списке вкладки. Строка «Добавить»
-  /// первая, только когда совпадений нет — иначе «Kir» + Enter отправлял бы
-  /// заявку незнакомцу вместо того, чтобы открыть Kirpich.
-  const tabHits = tab === 'friends' ? visible.length : inShown.length + outShown.length
-  const addFirst = !!candidate && (!needle || tabHits === 0)
-  const addRows = candidate ? <AddRows nick={candidate} found={found} onSent={clearQ} lead={addFirst} /> : null
-  const enter = () => {
-    if (!needle) return
-    if (tab === 'friends' && visible.length) {
-      const first = view === 'hours' ? byHours[0] : playing[0] || online[0] || offline[0]
-      void openFriendProfile(first.userId, first.nickname || '')
-      return
-    }
-    // На «Заявках» у строки два ответа (принять/отклонить) — Enter не выбирает за человека.
-    if (candidate && addFirst) void sendRequest(requestFor(candidate, exactOf(candidate, found)), clearQ)
-  }
-
-
-  const row = (f: Friend, rank?: number) => (
-    <FriendRow
-      key={f.userId}
-      f={f}
-      rank={rank}
-      hours={hoursMap[f.userId] ?? null}
-      callBusy={callBusy}
-      menuOpen={menuFor === f.userId}
-      onMenu={() => setMenuFor(menuFor === f.userId ? null : f.userId)}
-      onRemove={() => void removeFriend(f)}
-      onBlock={() => void blockFriend(f)}
-    />
+  const talkRows = (list: Talk[]) => list.map((x) => <TalkRow key={x.key} talk={x} on={x.key === open} me={me} onOpen={() => openTalk(x)} />)
+  const personRows = (list: typeof friends) => list.map((f) => <PersonRow key={f.userId} f={f} on={chatKey(f.userId, false) === open} onOpen={() => void openChat(f.userId, f.nickname || '')} />)
+  const add = () => field.current?.focus()
+  const invite = (
+    <button className="tg-row tg-call" data-track="friends_invite_open" onClick={() => setInviting(true)}>
+      <span className="tg-face art">{next ? tierArts(next, 40, t)[0]?.node : <Icon id="i-gift" />}</span>
+      <span className="tg-row-t">
+        <span>
+          <b>{t('Позвать друга')}</b>
+          {next ? (
+            <time>
+              {invites.data!.qualified}/{next.friends}
+            </time>
+          ) : null}
+        </span>
+      </span>
+    </button>
   )
 
-  const section = (title: string, list: Friend[]) =>
-    list.length ? (
-      <>
-        <div className="fr-cap">{title + ' · ' + list.length}</div>
-        {list.map((f) => row(f))}
-      </>
-    ) : null
-
-  const chatUnread = unreadTotal(friends) + roomsUnreadTotal(rooms)
-  const loading = !ready && !friends.length && !rooms.length
-
-  const friendsTab = () => {
-    if (loading) return <Skeleton />
-    if (!friends.length) return needle ? null : failed ? <Skeleton /> : <FriendsEmpty myNick={myNick} onFind={() => findRef.current?.focus()} />
-    if (!visible.length) return needle && !candidate ? <p className="faint-note fr-none">{t('Никого не нашли')}</p> : null
-    if (view === 'hours') return byHours.map((f, i) => row(f, i + 1))
-    return (
-      <>
-        {section(t('Играют сейчас'), playing)}
-        {section(t('В сети'), online)}
-        {offline.length ? (
-          <>
-            <div className="fr-cap">
-              {t('Не в сети · {n}', { n: offline.length })}
-              {offlineFolded ? (
-                <button className="btn sm ghost fr-cap-act" data-track="friends_show_offline" onClick={() => setShowOffline(true)}>
-                  <Icon id="i-chev-d" />
-                  {t('Показать всех')}
+  const listOf = (): React.ReactNode => {
+    if (loading) return <Skeleton kind="row" n={7} />
+    if (needle) {
+      const rest = persons.filter((f) => !chatIds.has(f.userId))
+      return (
+        <>
+          {found.length ? <h3>{t('Чаты')}</h3> : null}
+          {talkRows(found)}
+          {rest.length ? <h3>{t('Друзья')}</h3> : null}
+          {personRows(rest)}
+          {candidate ? <h3>{t('Игроки Millida')}</h3> : null}
+          {candidate ? <AddRows nick={candidate} found={strangers} done={done} onSent={clear} /> : !found.length && !rest.length ? <p className="tg-none">{t('Никого не нашли')}</p> : null}
+        </>
+      )
+    }
+    if (folder === 'friends')
+      return (
+        <>
+          {invite}
+          {personRows(persons)}
+        </>
+      )
+    if (folder === 'groups')
+      return (
+        <>
+          {talkRows(talks.filter((x) => x.room))}
+          <button className="tg-row tg-call" data-track="room_create" onClick={openRoomCreate}>
+            <span className="tg-face plus">
+              <Icon id="i-plus" flat />
+            </span>
+            <span className="tg-row-t">
+              <span>
+                <b>{t('Новая группа')}</b>
+              </span>
+            </span>
+          </button>
+        </>
+      )
+    if (folder === 'requests')
+      return (
+        <>
+          {reqIn.map((r) => (
+            <ReqRow key={r.id} r={r} />
+          ))}
+          {reqOut.map((r) => (
+            <SentRow key={r.id} r={r} />
+          ))}
+          {!reqIn.length && !reqOut.length ? <p className="tg-none">{t('Заявок нет')}</p> : null}
+          {blocked.length ? <h3>{t('Заблокированы')}</h3> : null}
+          {blocked.map((b) => {
+            const nick = b.user?.nickname || b.user?.displayName || t('Пользователь')
+            return (
+              <div className="fp-row req off" key={b.blockedId}>
+                <Head nick={b.user?.nickname} size={40} />
+                <span className="fp-txt">
+                  <b className="fp-nick">
+                    <bdi>{nick}</bdi>
+                  </b>
+                </span>
+                <button className="tg-quiet" data-track="unblock" onClick={() => void unblock(b, nick)}>
+                  {t('Вернуть')}
                 </button>
-              ) : null}
-            </div>
-            {offlineFolded ? null : offline.map((f) => row(f))}
-          </>
-        ) : null}
+              </div>
+            )
+          })}
+        </>
+      )
+    return talks.length ? (
+      talkRows(talks)
+    ) : (
+      <>
+        <p className="tg-none">{t('Чатов пока нет')}</p>
+        {invite}
       </>
     )
   }
 
+  const unread = (list: Talk[]) => list.reduce((n, x) => n + (x.unread ? 1 : 0), 0)
+  const folders: { key: Folder; icon: string; label: string; n: number }[] = [
+    { key: 'all', icon: 'i-msg', label: t('Все'), n: unread(talks) },
+    { key: 'friends', icon: 'i-user', label: t('Друзья'), n: 0 },
+    { key: 'groups', icon: 'i-users', label: t('Группы'), n: unread(talks.filter((x) => x.room)) },
+    { key: 'requests', icon: 'i-inbox', label: t('Заявки'), n: reqIn.length },
+  ]
+
   return (
-    <section className={'screen' + (on ? ' on' : '')} id="s-friends">
-      <div className="page-head">
-        <h1>{t('Друзья')}</h1>
-        {!gated ? (
-          <div className="right">
-            <div className="input sm fr-q">
-              <Icon id="i-search" />
-              <input
-                ref={findRef}
-                id="frQ"
-                dir="auto"
-                placeholder={t('Ник друга')}
-                value={q}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') enter()
-                  else if (e.key === 'Escape') {
-                    e.stopPropagation()
-                    clearQ()
-                  }
-                }}
-              />
-              {q ? (
-                <button className="fr-q-x" aria-label={t('Очистить')} data-track="search_clear" onClick={clearQ}>
-                  <Icon id="i-x" />
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-      </div>
-
-      {gated ? (
-        <div className="card gate-card">
-          <div className="gate-ic">
-            <Icon id="i-users" />
-          </div>
-          <div className="gate-title">{t('Играй вместе с друзьями')}</div>
-          {/* Что даёт вход — значками, а не абзацем. */}
-          <div className="fr-gate-feats">
-            <span>
-              <Icon id="i-play" />
-              {t('Кто играет')}
-            </span>
-            <span>
-              <Icon id="i-login" />
-              {t('Зайти к другу')}
-            </span>
-            <span>
-              <Icon id="i-msg" />
-              {t('Чат')}
-            </span>
-            <span>
-              <Icon id="i-phone" />
-              {t('Звонки')}
-            </span>
-          </div>
-          <button className="btn md primary gate-btn" id="frLoginCta" data-track="login" onClick={() => showLogin()}>
-            <Icon id="i-login" />
-            {t('Войти')}
-          </button>
-        </div>
-      ) : null}
-      {gated ? (
-        // Свой сервер — то, ради чего офлайн-ник зашёл в «Друзья»: бесплатно, после входа (живой тест 06.12.2026).
-        <button className="card fr-gate-host" data-sound="open" data-track="friends_gate_host" onClick={() => showLogin('hosting')}>
-          <img className="fr-gate-host-art" src="/lobby/duo@2x.webp" alt="" draggable={false} />
-          <span className="fr-gate-host-copy">
-            <b>{t('Свой сервер бесплатно')}</b>
-            <span>{t('Позови друзей — запуск за минуту')}</span>
-          </span>
-          <span className="btn md primary">{t('Создать')}</span>
-        </button>
+    <section className={'screen tg' + (on ? ' on' : '') + (open ? ' talking' : '')} id="s-friends">
+      <PageHeader title={t('Друзья')} />
+      {inviting ? (
+        <InviteBoard data={invites.data} setData={invites.setData} retry={invites.retry} />
       ) : (
-        <>
-          <div className="fr-tabbar">
-            <div className="segs fr-tabs" role="tablist">
-              <button
-                className={'seg' + (tab === 'friends' ? ' on' : '')}
-                role="tab"
-                aria-selected={tab === 'friends'}
-                data-track="friends_tab_friends"
-                onClick={() => setTab('friends')}
-              >
-                <Icon id="i-users" />
-                {t('Друзья')}
-                {friends.length ? <span className="fr-tab-n">{friends.length}</span> : null}
-              </button>
-              <button
-                className={'seg' + (tab === 'requests' ? ' on' : '')}
-                role="tab"
-                aria-selected={tab === 'requests'}
-                data-track="friends_tab_requests"
-                onClick={() => setTab('requests')}
-              >
-                <Icon id="i-inbox" />
-                {t('Заявки')}
-                {reqIn.length ? <span className="fr-tab-n hot">{unreadText(reqIn.length)}</span> : null}
-              </button>
-              <button
-                className={'seg' + (tab === 'invite' ? ' on' : '')}
-                role="tab"
-                aria-selected={tab === 'invite'}
-                data-track="friends_tab_invite"
-                onClick={() => setTab('invite')}
-              >
-                <Icon id="i-gift" />
-                {t('Пригласить')}
-              </button>
-              <button className="seg" data-track="friends_tab_top" onClick={() => openTop('week')}>
-                <Icon id="i-trophy" />
-                {t('Топ')}
-              </button>
-            </div>
-            <div className="fr-tabbar-tool">
-              {tab === 'friends' && friends.length > 1 ? (
-                <div className="segs fr-sort">
-                  <button className={'seg' + (view === 'now' ? ' on' : '')} data-track="friends_sort_now" onClick={() => setView('now')}>
-                    {t('Сейчас')}
+        <div className="tg-win">
+          <aside className="tg-side">
+            <div className="tg-top">
+              <label className="tg-find">
+                <Icon id="i-search" flat />
+                <input
+                  ref={field}
+                  id="frQ"
+                  dir="auto"
+                  placeholder={t('Поиск или ник друга')}
+                  value={q}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') enter()
+                    else if (e.key === 'Escape' && q) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      clear()
+                    }
+                  }}
+                />
+                {q ? (
+                  <button aria-label={t('Очистить')} data-track="search_clear" onClick={clear}>
+                    <Icon id="i-x" flat />
                   </button>
-                  <button className={'seg' + (view === 'hours' ? ' on' : '')} data-track="friends_sort_hours" onClick={() => setView('hours')}>
-                    <Icon id="i-clock" />
-                    {t('Часы')}
-                  </button>
-                </div>
-              ) : null}
-              <InvisibleToggle />
-              {/* Переписки и группы — свой экран, как в Telegram (владелец 24.09.2026). */}
-              <button className="btn sm secondary fr-to-chat" data-track="nav_messages" onClick={openMessages}>
-                <Icon id="i-msg" />
-                {t('Сообщения')}
-                {chatUnread ? <span className="fr-tab-n hot">{unreadText(chatUnread)}</span> : null}
-              </button>
+                ) : null}
+              </label>
+              <PlusMenu onAdd={add} onInvite={() => setInviting(true)} />
             </div>
-          </div>
-
-          <div className="stack fr-list" id="frList" data-private data-section="friends_list">
-            {addFirst ? addRows : null}
-            {tab === 'friends' && !needle ? <PlayWithFriends onFind={() => findRef.current?.focus()} /> : null}
-            {tab === 'friends' ? (
-              friendsTab()
-            ) : tab === 'invite' ? (
-              <InviteTab on={on} />
-
-            ) : (
-              <RequestsTab incoming={inShown} outgoing={outShown} />
-            )}
-            {!addFirst && needle ? addRows : null}
-
-            {tab === 'friends' && !needle && blocked.length ? (
+            <nav className="tg-folders" role="tablist">
+              {folders.map((f) => (
+                <button key={f.key} role="tab" aria-selected={!needle && folder === f.key} data-track={'chat_folder_' + f.key} onClick={() => pick(f.key)}>
+                  <Icon id={f.icon} flat />
+                  <span>{f.label}</span>
+                  {f.n ? <em>{f.n}</em> : null}
+                </button>
+              ))}
+            </nav>
+            <div className="tg-list" id="frList" data-section={'chat_list_' + folder}>
+              {listOf()}
+            </div>
+          </aside>
+          <main className="tg-main">
+            {open ? (
               <>
-                <div className="fr-cap">{t('Заблокированные · {n}', { n: blocked.length })}</div>
-                {blocked.map((b) => {
-                  const nick = b.user?.nickname || b.user?.displayName || t('Пользователь')
-                  return (
-                    <div className="fr-row off" key={b.blockedId}>
-                      <Head nick={b.user?.nickname} size={40} style={{ filter: 'grayscale(1)' }} />
-                      <span className="fr-body">
-                        <span className="fr-nick"><bdi>{nick}</bdi></span>
-                        <span className="fr-status">
-                          <Icon id="i-ban" /> {t('Заблокирован')}
-                        </span>
-                      </span>
-                      <button className="btn sm secondary" data-track="unblock" onClick={() => unblock(b)}>
-                        <Icon id="i-check" /> {t('Разблокировать')}
-                      </button>
-                    </div>
-                  )
-                })}
+                {room ? <GroupHead room={room} me={me} onBack={closeTalk} /> : <PeerHead uid={chatWith} nick={chatNick} f={peer} onBack={closeTalk} />}
+                <ChatThread />
               </>
-            ) : null}
-          </div>
-
-          {tab === 'friends' && friends.length && !needle ? (
-            <div className="fr-nick-note">
-              {myNick ? (
-                <p className="faint-note">
-                  {t('Твой ник для друзей:')} <b>{myNick}</b>
-                </p>
-              ) : (
-                <p className="faint-note">{t('Ник служебный — друзья тебя не найдут')}</p>
-              )}
-              {myNick ? (
-                <button className="btn sm ghost" data-track="copy_my_nick" onClick={() => void copyNick()}>
-                  <Icon id="i-copy" />
-                  {t('Скопировать')}
-                </button>
-              ) : (
-                <button className="btn sm ghost" data-track="set_nick" onClick={() => openExt(PROFILE_URL)}>
-                  <Icon id="i-user" />
-                  {t('Задать ник')}
-                </button>
-              )}
-            </div>
-          ) : null}
-        </>
+            ) : (
+              <p className="tg-pick">{t('Выбери, кому написать')}</p>
+            )}
+          </main>
+        </div>
       )}
     </section>
   )

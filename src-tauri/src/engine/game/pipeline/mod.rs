@@ -142,6 +142,8 @@ struct ModsOut {
     own_mod_jar: String,
     /// Why our mod is not in the build, for the launch's statistics.
     no_mod: &'static str,
+    /// The jar is still coming down: said only if it is not there by the start either.
+    fetch_later: bool,
     /// What each step of this node took, for the launch's statistics.
     laps: Vec<(&'static str, u64)>,
 }
@@ -152,6 +154,33 @@ struct ModsAsk {
     game_version: String,
     game_dir: PathBuf,
     pack_slug: Option<String>,
+}
+
+/// The mod did not come in time, but may have since. One that is switched off, quarantined or not made for this game
+/// will not appear while the files come down.
+fn worth_second_look(mods: &ModsOut) -> bool {
+    !mods.own_mod && matches!(mods.no_mod, "error" | "fabric_api")
+}
+
+/// The first launch of a new build takes minutes to download, and our jar gave up after twenty silent seconds of it:
+/// 676 of 944 computers that played without the mod had made the build less than ten minutes before (23.12.2026). The
+/// download goes on in the background, so by the start the jar is often there.
+async fn second_look(app: &AppHandle, profile: &str, who: &Who, skin: &Skin, mods: Arc<ModsOut>) -> Arc<ModsOut> {
+    if !worth_second_look(&mods) {
+        return mods;
+    }
+    if millida_mod_landed(profile).await {
+        let licensed = !skin.auth.token.is_empty() && skin.auth.yggdrasil.is_empty();
+        let mut laps = ModLaps::start();
+        if let Ok(ModPlaced::Jar(jar)) = ensure_millida_mod_with(app, profile, &who.nick, licensed, KillPrefetch::none(), &mut laps).await {
+            forget_no_mod_notice(profile);
+            return Arc::new(ModsOut { own_mod: true, own_mod_jar: jar, laps: mods.laps.clone(), ..Default::default() });
+        }
+    }
+    if mods.fetch_later {
+        warn(app, FETCH_LATER);
+    }
+    mods
 }
 
 /// The mods of the build before the game reads them: our cosmetics mod (or the skin mod where ours
@@ -241,7 +270,7 @@ async fn mods_step(
                 Err(e) => {
                     out.no_mod = "error";
                     if e == FETCH_LATER {
-                        warn(&app, &e);
+                        out.fetch_later = true;
                     } else {
                         warn(&app, &format!("Мод Millida не поставлен: {}", e));
                     }
@@ -647,6 +676,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         perf.fix("packs");
     }
     share_common_before_launch(&profile);
+    if super::fps_cap::fit_fps_cap(&profile) {
+        perf.fix("fps-cap");
+    }
     fit_lang_to_version(&profile, &game_version);
     let game_dir = profile_dir(&profile);
     // the descriptor is a file in the profile folder: it is honoured only for
@@ -743,6 +775,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         done = all => done?,
         stop = until_cancelled() => return Err(stop),
     };
+    let mods = second_look(&app, &profile, &who, &skin, mods).await;
     let done = g.done();
     let own_ms = |name: &str| done.iter().find(|d| d.name == name).map(|d| d.ended_ms.saturating_sub(d.began_ms));
     if super::openal::swapped_in(&ready.classpath, &game_version) {
@@ -888,9 +921,16 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     check_cancel()?;
     let party = mod_token.as_ref().and_then(|_| crate::engine::party_voice::bound_party());
+    if mods.own_mod {
+        crate::engine::carry_game_menu(&profile, &game_dir);
+    }
     // Our mod is the one reader of the account list; a game without it gets no channel back.
     let bridge = if mods.own_mod { AccountBridge::start(&app, &profile, &account_kind, &account_id) } else { None };
-    let env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
+    let mut env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
+    // The mod's own report of frames carries the same fingerprint as the launch event.
+    if mods.own_mod && game_telemetry_enabled() {
+        env.push(("MILLIDA_MODS_SET", crate::engine::mods_set(&profile).set));
+    }
     // ── Start, then Watch (launch.rs) ───────────────────────────────────────────────────────
     start_game(
         app,
@@ -914,4 +954,25 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         &perf,
     )
     .await
+}
+
+#[cfg(test)]
+mod mod_tests {
+    use super::{worth_second_look, ModsOut};
+
+    #[test]
+    fn only_a_late_mod_gets_a_second_look_before_the_start() {
+        let cases = [
+            ("error", false, true, "the jar was still coming down"),
+            ("fabric_api", false, true, "Fabric API was still coming down"),
+            ("off", false, false, "the player switched it off"),
+            ("quarantine", false, false, "it brought this build down"),
+            ("no_variant", false, false, "there is no jar for this game to wait for"),
+            ("pack", false, false, "someone else's build is not touched"),
+            ("", true, false, "the mod is already in the build"),
+        ];
+        for (no_mod, own_mod, want, why) in cases {
+            assert_eq!(worth_second_look(&ModsOut { no_mod, own_mod, ..Default::default() }), want, "{no_mod}: {why}");
+        }
+    }
 }

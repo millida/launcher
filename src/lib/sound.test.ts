@@ -2,20 +2,20 @@ import { expect, test } from 'bun:test'
 import { isPrimaryPress, soundAllowed } from './sound'
 import type { SoundEvent, SoundMode } from './sound'
 
-const cases: Array<[string, SoundEvent, SoundMode, boolean, boolean]> = [
-  ['сообщение друга звучит в режиме по умолчанию', 'notify', 'notify', false, true],
-  ['сообщение друга не глохнет из-за только что нажатой кнопки', 'notify', 'notify', true, true],
-  ['сообщение друга звучит и в режиме "все звуки"', 'notify', 'all', true, true],
-  ['выключенный звук молчит везде', 'notify', 'off', false, false],
-  ['клик не звучит в режиме уведомлений', 'click', 'notify', false, false],
-  ['клик звучит в режиме "все звуки"', 'click', 'all', false, true],
-  ['клик не дублируется собственным жестом', 'click', 'all', true, false],
-  ['падение игры считается уведомлением, а не UI', 'crash', 'notify', true, true],
+const cases: Array<[string, SoundEvent, SoundMode, boolean]> = [
+  ['сообщение друга звучит в режиме уведомлений', 'notify', 'notify', true],
+  ['сообщение друга звучит и в режиме "все звуки"', 'notify', 'all', true],
+  ['выключенный звук молчит везде', 'notify', 'off', false],
+  ['щелчок играет uiSound, второй раз отсюда он не звучит', 'click', 'all', false],
+  ['падение игры зовёт к лаунчеру и в режиме уведомлений', 'crash', 'notify', true],
+  ['удачное действие в режиме уведомлений молчит', 'success', 'notify', false],
+  ['сундук в режиме уведомлений молчит', 'chest_open', 'notify', false],
+  ['эффекты звучат в режиме "все звуки"', 'chest_open', 'all', true],
 ]
 
-for (const [name, ev, mode, gesture, want] of cases) {
+for (const [name, ev, mode, want] of cases) {
   test(name, () => {
-    expect(soundAllowed(ev, mode, gesture)).toBe(want)
+    expect(soundAllowed(ev, mode)).toBe(want)
   })
 }
 

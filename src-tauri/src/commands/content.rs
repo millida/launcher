@@ -469,6 +469,17 @@ pub fn set_millida_mod_enabled(on: bool) -> Result<(), String> {
     engine::set_millida_mod_enabled(on)
 }
 
+/// «Обычное меню Minecraft» as the build `profile` has it, or as it will get it on the next start.
+#[tauri::command(async)]
+pub fn game_menu(profile: String) -> engine::GameMenu {
+    engine::game_menu(&profile)
+}
+
+#[tauri::command(async)]
+pub fn set_game_menu(vanilla: bool) -> Result<(), String> {
+    engine::set_game_menu(vanilla)
+}
+
 #[tauri::command(async)]
 pub fn pvp_hud_default() -> bool {
     engine::pvp_hud_default()

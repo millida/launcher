@@ -1,19 +1,35 @@
-import { useEffect } from 'react'
-import { takeShopSection } from '../state/shopIntent'
-import { ShopSnowman } from '../components/shop/ShopSnowman'
-import { Icon } from '../components/Icon'
-import { intlTag, useT } from '../i18n'
-import { Ruby } from '../components/Ruby'
-import { useBonusInShop } from '../components/daily/calendarAuto'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { ShopFigure } from '../components/shop/ShopFigure'
+import { useShopTab } from '../state/shopTab'
+import { ItemsCatalog } from '../components/shop/ItemsCatalog'
+import { AlmostDoneSection, useAlmostDone } from '../components/shop/AlmostDoneSection'
+import { SaleLine } from '../components/shop/SaleLine'
+import { CollectionsSection } from '../components/shop/Collections'
+import { TopShelves } from '../components/shop/TopShelves'
+import { shelvesOn } from '../components/shop/shelfPicks'
+import { WelcomeGiftPlate } from '../components/shop/WelcomeGiftPlate'
+import { WardrobeBar } from '../components/shop/WardrobeBar'
+import { placeIn } from '../components/shop/placeIn'
+import { dropJump } from '../components/shop/shopJump'
+import { BonusStrip } from '../components/shop/BonusStrip'
 import { DailyPassModal } from '../components/daily/DailyPassModal'
 import { useDaily } from '../state/daily'
-import { TopbarPortal } from '../components/TopbarPortal'
-import { PlusChip } from '../components/shop/PlusBanner'
-import { ShopFeed, ShopOverlays, useShop } from '../components/shop/ShopKit'
+import { ShopSkins } from '../components/shop/ShopSkins'
+import { ShopGridCtx, ShopShelfCtx } from '../components/shop/Today'
+import { ShopFeed, ShopOverlays, useShop, type ShopPart } from '../components/shop/ShopKit'
 import { LoadFail } from '../components/loadfail/LoadFail'
+import { Icon } from '../components/Icon'
+import { showLogin } from '../lib/session'
+import { useT } from '../i18n'
 import '../styles/pixel/shop-juice.css'
 import '../styles/pixel/sets.css'
 import '../styles/pixel/shop2.css'
+import '../styles/19-v8-shop.css'
+
+/**
+ * Порядок ленты (владелец 26.12.2026: «зашёл — сразу видишь, что купить»): сундуки → PLUS → батл-пас → «Почти собрано» →
+ * рубины → лавка PLUS → чаще всего берут → предложения дня → наборы → вещи по разделам. На сайте порядок тот же. Каждое предложение стоит один раз.
+ */
 
 /**
  * Магазин v3 (ТЗ 06.10.2026, «картинка вместо слов»): одна лента — герой
@@ -24,52 +40,155 @@ import '../styles/pixel/shop2.css'
 export function Rubies({ on }: { on: boolean }) {
   const t = useT()
   const s = useShop(on)
-  useBonusInShop(on)
-  const bonus = useDaily((x) => x.modal) && on
-  // millida://shop/<section>: the shop opens scrolled to it (once); «shards» is the block at the very bottom.
+  // Адрес с якорем (#shop-cases) прокручивает к разделу, как открыли бы его из меню (QA-1 п.13).
   useEffect(() => {
     if (!on) return
-    const section = takeShopSection()
-    if (!section) return
-    const id = window.setTimeout(() => s.scrollTo('shop-' + section), 700)
-    return () => window.clearTimeout(id)
+    const h = location.hash.replace(/^#/, '')
+    if (!/^shop-[a-z-]+$/.test(h)) return
+    // A deep link is a one-shot intent, not the destination of every subsequent
+    // visit from the lobby (notably the pass tile after opening #shop-cases).
+    history.replaceState(history.state, '', location.pathname + location.search)
+    void import('../lib/openShopAt').then((m) => m.openShopAt(h))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on])
-  const { signedIn, day, tier, balance, error, bump } = s
-  const { toPacks, doManage, doPlus, reloadShop } = s
-  // Срок подписки чипом в шапке вместо полосы над магазином (владелец 06.10.2026).
-  const until = s.plus?.paidUntil
-    ? new Date(s.plus.paidUntil).toLocaleDateString(intlTag(), { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' })
-    : ''
-  const feed = <ShopFeed s={s} />
+  const { signedIn, day, error } = s
+  const { reloadShop } = s
+  const tab = useShopTab((x) => x.tab)
+  const skins = tab === 'skins'
+  // Полное окно пропуска открывает только нажатие на его карточку; ушёл из магазина — окна нет.
+  useEffect(() => {
+    if (!on) useDaily.getState().setModal(false)
+  }, [on])
+  const bonus = useDaily((x) => x.modal) && on
+  const coll = useShopTab((x) => x.coll)
+  useEffect(() => {
+    if (!on) useShopTab.setState({ coll: '' })
+  }, [on])
+  // Смена кнопки «Гардероба» — новая лента: наверх, фильтры и примерка прошлой ленты сброшены (QA-2 N7).
+  useEffect(() => {
+    useShopTab.getState().setQ('')
+    if (useShopTab.getState().tab === 'skins') {
+      void import('../state/shopLook').then((m) => m.useShopLook.setState({ tried: {} }))
+      void import('../state/shopPick').then((m) => m.useShopPick.getState().set(null))
+    }
+  }, [tab])
+  useLayoutEffect(() => {
+    dropJump()
+    if (on) useShopTab.getState().setAt('')
+    if (on) document.querySelector('.app > .content')?.scrollTo({ top: 0, behavior: 'instant' })
+  }, [tab, on])
+  // Лента под верхней полосой срезается ровной линией над колонкой ленты (19-v8-shop.css, .shop-float).
+  const mainRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = mainRef.current
+    const app = el?.closest<HTMLElement>('.app') ?? null
+    const content = app?.querySelector<HTMLElement>(':scope > .content')
+    if (!el || !app || !content || !on) return
+    app.classList.add('shop-float')
+    // Переменная не наследуется (@property в 19-v8-shop.css): её смена не пересчитывает весь экран.
+    const ro = new ResizeObserver(() => {
+      const main = placeIn(el, app)
+      content.style.setProperty('--shop-cut-x', Math.round(main.x + main.w + 10) + 'px')
+    })
+    ro.observe(el)
+    ro.observe(app)
+    return () => {
+      ro.disconnect()
+      app.classList.remove('shop-float')
+      content.style.removeProperty('--shop-cut-x')
+    }
+  }, [on])
+  // Подарок новичку стоит первым и не ждёт витрину: она может грузиться или не ответить.
+  const gift = tab === 'shop' ? <WelcomeGiftPlate on={on} /> : null
+  const almost = useAlmostDone(s.workshop?.fragments)
+  const part = (k: ShopPart) => (
+    <div key={k} className="v8-shop-panel">
+      <ShopFeed s={s} part={k} />
+    </div>
+  )
+  const feed = (
+    <ShopShelfCtx.Provider value="full">
+      <ShopGridCtx.Provider value>
+        {tab === 'shop' ? <SaleLine /> : null}
+        {tab === 'shop' && coll ? <CollectionsSection acts={s.todayActs} day={day} only={coll} /> : null}
+        {tab === 'shop' ? (
+          <>
+            <BonusStrip on={on} />
+            {part('cases')}
+            {part('plus')}
+            {part('pass')}
+            <AlmostDoneSection s={s} list={almost} />
+            {part('packs')}
+            {part('lavka')}
+            <TopShelves day={day} acts={s.todayActs} skip={almost} onEnd={() => void reloadShop()} />
+            {part('sets')}
+          </>
+        ) : null}
+        {skins ? (
+          <div className="v8-shop-panel">
+            <ShopSkins />
+          </div>
+        ) : null}
+        {skins ? null : (
+          <div className="v8-shop-panel">
+            <ItemsCatalog acts={s.todayActs} day={day} bySales={shelvesOn(day?.experiments)} />
+          </div>
+        )}
+      </ShopGridCtx.Provider>
+    </ShopShelfCtx.Provider>
+  )
 
   return (
-    <section className={'screen' + (on ? ' on' : '')} id="s-rubies">
-      {signedIn ? <ShopSnowman /> : null}
-      {/* Шапка: баланс, «+» к рубинам, корона (золотая — подписка есть). */}
-      {signedIn ? (
-        <TopbarPortal>
-          <div className="tb-actions sh-wallet2">
-            <span className={'sh-bal' + (bump ? ' bump' : '')} data-cur="rubies" data-tip={t('Рубины')}>
-              <Ruby size={20} />
-              <b>{day ? balance.toLocaleString(intlTag()) : '—'}</b>
-            </span>
-            <button className="btn sm primary sh-add" aria-label={t('Пополнить')} data-track="top_up" onClick={toPacks}>
-              <Icon id="i-plus" />
-            </button>
-            <PlusChip tier={tier} until={until} onClick={tier ? doManage : () => doPlus('PLUS')} />
-          </div>
-        </TopbarPortal>
-      ) : null}
-
-      {!signedIn ? (
-        // Без входа: плашка «Войди, чтобы купить» и публичные коллекции (ShopFeed), а не пустые баннеры.
-        feed
-      ) : error && !day ? (
-        <LoadFail shape="page" retryKey="shop" track="retry" onRetry={reloadShop} />
-      ) : (
-        feed
-      )}
+    <section
+      className={'screen v8-shop' + (on ? ' on' : '')}
+      id="s-rubies"
+    >
+      <div className="v8-shop-body">
+        <div className="v8-shop-main" ref={mainRef}>
+          {!signedIn && !skins ? (
+            // Гость: вход, коллекции и вся лента вещей — каталог открыт всем, купить предложит войти.
+            <>
+              {gift}
+              {tab === 'mine' ? (
+                <section className="sv-sec sv-guest" data-section="guest">
+                  <h2>{t('Мои вещи')}</h2>
+                  <button className="btn md primary" data-track="shop_guest_login" onClick={() => showLogin()}>
+                    <Icon id="i-login" />
+                    {t('Войти')}
+                  </button>
+                </section>
+              ) : (
+                <>
+                  <WardrobeBar guest />
+                  <div className="shc-feed">
+                    <SaleLine />
+                    <ShopFeed s={s} />
+                    <ShopGridCtx.Provider value>
+                      <div className="v8-shop-panel">
+                        <ItemsCatalog acts={s.todayActs} day={day} bySales={shelvesOn(day?.experiments)} />
+                      </div>
+                    </ShopGridCtx.Provider>
+                  </div>
+                </>
+              )}
+            </>
+          ) : error && !day && !skins ? (
+            <>
+              {gift}
+              <LoadFail shape="page" retryKey="shop" track="retry" onRetry={reloadShop} />
+            </>
+          ) : (
+            <>
+              <WardrobeBar />
+              <div className="shc-feed">
+                {gift}
+                {feed}
+              </div>
+            </>
+          )}
+        </div>
+        <ShopFigure on={on} />
+      </div>
 
       {bonus ? <DailyPassModal open onClose={() => useDaily.getState().setModal(false)} /> : null}
       <ShopOverlays s={s} />

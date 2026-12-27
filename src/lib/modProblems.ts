@@ -8,16 +8,22 @@ import { t } from '../i18n'
 import { uiChoice } from '../state/confirm'
 import { useMods } from '../state/mods'
 import { openProject } from '../state/project'
-import { setScreen, showToast } from '../state/ui'
+import { openHubBuild, openHubSearch } from '../components/playhub/hubTab'
+import { showToast } from '../state/ui'
 import { realLaunch } from './launch'
+import { findProject, searchText } from './modLookup'
 import { planFor, windowsFor, type ProblemStep } from './modProblemsPlan'
 
 async function run(profile: string, step: ProblemStep): Promise<boolean> {
   if (step.kind === 'find') {
-    // Ушли в каталог: запуск человек повторит сам, когда поставит.
-    setScreen('mods')
+    // Ушли в каталог: запуск человек повторит сам, когда поставит. id из файла мода — не адрес его
+    // страницы: раньше окно открывало пустую страницу, и «Добавить» на ней отвечало ошибкой 404.
+    const slug = await findProject(step.slug)
     useMods.getState().scopeTo(profile)
-    void openProject(step.slug, 'mod')
+    if (slug) {
+      openHubBuild('mod')
+      void openProject(slug, 'mod')
+    } else openHubSearch('mod', searchText(step.slug))
     return false
   }
   try {

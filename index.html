@@ -22,6 +22,10 @@ setTimeout(function () {
 #boot{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;display:grid;place-items:center;background:#161718;transition:opacity .34s ease}
 #boot.gone{opacity:0;pointer-events:none}
 #boot img{width:52px;height:52px;animation:bootPulse 1.8s ease-in-out infinite}
+#boot.has-film{cursor:pointer;background:#000}
+#boot.has-film>img:not(#boot-film){display:none}
+#boot.has-film.gone{transition:opacity .4s ease}
+#boot-film{position:absolute;top:0;left:0;width:100%!important;height:100%!important;object-fit:cover;animation:none!important}
 #boot{flex-direction:column;gap:18px;padding:24px;text-align:center}
 #boot-recovery{max-width:560px;color:#fff;font:16px/1.5 sans-serif}
 @keyframes bootPulse{0%,100%{opacity:.95;transform:scale(1)}50%{opacity:.55;transform:scale(.95)}}
@@ -30,6 +34,7 @@ setTimeout(function () {
 </head>
 <body>
 <div id="boot"><img src="/millida-logo.svg" alt=""></div>
+<script src="/intro.js"></script>
 <div id="root"></div>
 <script type="module" src="/src/main.tsx"></script>
 </body>

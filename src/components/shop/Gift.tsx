@@ -6,6 +6,7 @@ import { Countdown, Shard, toneStyle } from './parts'
 import './gift.css'
 import { plural } from '../../lib/format'
 import { intlTag, t, useT } from '../../i18n'
+import { ItemPic } from '../ItemPic'
 
 const COUNT_MS = 700
 
@@ -59,7 +60,7 @@ export function GiftTile({ gift, busy, onClaim }: { gift: ShopGift; busy: boolea
         <span className="gf-prize">
           {isItem ? (
             gift.item!.preview ? (
-              <img src={gift.item!.preview} alt="" draggable={false} />
+              <ItemPic src={gift.item!.preview} />
             ) : (
               <Icon id="i-gift" />
             )

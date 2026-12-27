@@ -4,9 +4,11 @@ import { create } from 'zustand'
 import { listenGameLogStart, type CrashInfo } from '../ipc/events'
 import { hasTauri } from '../ipc/tauri'
 import { followGameLog } from '../lib/gameLogFeed'
-import { LIVE_LOG_MAX } from '../lib/liveLog'
 import { readPref } from '../lib/prefs'
 import { useCrash } from '../state/crash'
+
+/** Строк держим не больше. Число живёт здесь, а не в lib/liveLog: ради него в стартовый набор ехала вся починка сборок (8 КБ). */
+export const LIVE_LOG_MAX = 1500
 
 export const LIVE_LOG_PREF = 'm-live-log'
 const REDRAW_MS = 150

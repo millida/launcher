@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 import { useAfterGame } from '../../state/afterGame'
 import { openHosting } from '../../state/hostingEntry'
 import { Icon } from '../Icon'
@@ -17,8 +17,8 @@ import { loadCatalogPacks } from '../playhub/data'
 import { PRISON_SLUG } from '../playhub/featured'
 import { PxIcon } from '../PxIcon'
 import { hasMillidaAccount, openExt } from '../../lib/api'
-import { loadDiscordReward, loadTelegramReward } from '../../lib/rubies'
-import { ARCANIA_SLUG, DISCORD_INVITE, PROMO_ROTATE_MS, TELEGRAM_CHAT, promoAt, promoSeed, telegramChat, promoSlides, promoStart } from './promo'
+import { loadDiscordReward, loadTelegramReward, type ItemRef } from '../../lib/rubies'
+import { ARCANIA_SLUG, DISCORD_INVITE, PROMO_ROTATE_MS, TELEGRAM_CHAT, leadOpens, promoAt, promoRotates, promoSeed, telegramChat, promoSlides, promoStart } from './promo'
 import { PRISON_BANNER, PRISON_CO, type PrisonFace } from '../playhub/PrisonTile'
 import { daysText, friendsText, loadInvites } from '../../lib/referrals'
 import { pickFriendsTab } from '../friends/friendsView'
@@ -26,14 +26,18 @@ import { t, useLocale, useMarket, useMarketOffers, useT, type Market } from '../
 import '../../styles/pixel/playhub.css'
 import { arcaniaLead, isArcania2, useArcania2Live } from '../../lib/arcaniaRelease'
 import { ArcaniaCover, ArcaniaFx, ArcaniaName } from '../arcania/ArcaniaCard'
-import { enterArcania } from '../arcania/transition'
 import { liveInterval } from '../../lib/liveInterval'
 import { ABONENT_SLUG } from '../abonent/content'
 import { collectionMembers, loadCollections } from '../shop/collectionData'
 import { Countdown } from '../shop/parts'
 import { loadCosmeticCatalog } from '../../lib/gameProfile'
 import { openShopAt } from '../../lib/openShopAt'
+import { WELCOME_ART, WELCOME_CODE, useGiftPhase } from '../../state/welcomeGift'
+import { openWelcomeGift } from '../../state/welcomeOpen'
 import { useFitText } from '../../lib/useFitText'
+import { ItemPic } from '../ItemPic'
+
+const ChatTaskSheet = lazy(() => import('./ChatTaskSheet'))
 
 type PackFace = PrisonFace
 
@@ -56,28 +60,47 @@ export function Recommend({ on }: { on: boolean }) {
   const [touch, setTouch] = useState(0)
   const hovered = useRef(false)
   const swipe = useRef<{ x: number; moved: boolean } | null>(null)
-  const rewards = useChatRewards(on && shown)
+  const [task, setTask] = useState<'discord' | 'telegram' | null>(null)
+  const rewards = useChatRewards(on && shown, task === null)
   const invite = useInviteOffer(on && shown)
   const afterGameOpen = useAfterGame((s) => s.open)
   const coll = useCollectionPromo(on && shown)
   const ruContent = useMarketOffers('ru-content')
-  const slides = packs ? promoSlides({ arcania: !!packs.arcania, invite: true, collection: !!coll, tgReward: rewards.telegram > 0 && ruContent, host: afterGameOpen }): null
+  const phase = useGiftPhase()
+  const gift = phase === 'claim' || phase === 'login'
+  const giftPending = useGiftPending(phase === 'wait')
+  // Нимб забрали или он только что нашёлся: карусель начинает сначала, а не прыгает на соседний слайд.
+  const [hadGift, setHadGift] = useState(gift)
+  if (hadGift !== gift) {
+    setHadGift(gift)
+    setStep(0)
+  }
+  // Вернулся в лобби, а нимб ещё ждёт: снова он, даже если в прошлый раз листали руками.
+  const [wasOn, setWasOn] = useState(on)
+  if (wasOn !== on) {
+    setWasOn(on)
+    if (on && gift) setStep(0)
+  }
+  const slides = packs && !giftPending ? promoSlides({ arcania: !!packs.arcania, invite: true, gift, collection: !!coll, tgReward: rewards.telegram > 0 && ruContent, host: afterGameOpen }): null
   const seed = promoSeed()
-  const start = slides ? (slides[0] === 'collection' || slides[0] === 'arcania' || slides[0] === 'host' ? 0 : promoStart(slides.length, seed.day, seed.salt)) : 0
+  const start = slides ? (leadOpens(slides) ? 0 : promoStart(slides.length, seed.day, seed.salt)) : 0
   const slide = slides ? promoAt(slides, start, step) : null
+  const rotates = !!slides && promoRotates(slides)
 
   useEffect(() => {
-    if (!on || !shown || !slides) return
+    if (!on || !shown || !rotates) return
     return liveInterval(() => {
       if (hovered.current) return
       setDir(1)
       setStep((s) => s + 1)
     }, PROMO_ROTATE_MS)
-  }, [on, shown, !!slides, touch])
+  }, [on, shown, rotates, touch])
 
   useEffect(() => {
     if (!shown) return
     let alive = true
+    // Каталог молчит (нет сети, служба лежит): карусель идёт со слайдами, которым он не нужен, а не пустым местом.
+    const late = window.setTimeout(() => setPacks((p) => p ?? { prison: null, arcania: null, arcaniaSlug: ARCANIA_SLUG, abonent: null }), PACKS_WAIT_MS)
     const face = (p: { title: string; cover: string | null; online?: number | null } | undefined): PackFace | null =>
       p ? { title: p.title, coverUrl: p.cover, online: typeof p.online === 'number' ? p.online : null } : null
     void loadCatalogPacks().then((list) => {
@@ -88,12 +111,13 @@ export function Recommend({ on }: { on: boolean }) {
     })
     return () => {
       alive = false
+      window.clearTimeout(late)
     }
   }, [shown, arc2, locale])
 
   useEffect(() => {
     if (!on || !shown || !slide) return
-    const id = slide === 'collection' ? 'collection:' + (coll?.id ?? '') : slide === 'anarchy' ? 'own_server:' + ANARCHY.mode : slide === 'abonent' ? 'pack:' + ABONENT_SLUG : slide === 'prisonrpg' || slide === 'arcania' ? 'pack:' + (slide === 'arcania' ? (packs?.arcaniaSlug ?? ARCANIA_SLUG) : PRISON_SLUG) : 'promo:' + slide
+    const id = slide === 'gift' ? 'gift:' + WELCOME_CODE : slide === 'collection' ? 'collection:' + (coll?.id ?? '') : slide === 'anarchy' ? 'own_server:' + ANARCHY.mode : slide === 'abonent' ? 'pack:' + ABONENT_SLUG : slide === 'prisonrpg' || slide === 'arcania' ? 'pack:' + (slide === 'arcania' ? (packs?.arcaniaSlug ?? ARCANIA_SLUG) : PRISON_SLUG) : 'promo:' + slide
     trackImpression('recommend', [id], 'play')
   }, [on, shown, slide])
 
@@ -112,16 +136,23 @@ export function Recommend({ on }: { on: boolean }) {
   }
   const hover: Hover = {}
   let body: ReactNode
-  if (slide === 'collection' && coll) body = <CollectionPromo coll={coll} />
+  if (slide === 'gift') body = <GiftPromo />
+  else if (slide === 'collection' && coll) body = <CollectionPromo coll={coll} />
   else if (slide === 'prisonrpg' && packs?.prison) body = <PrisonRecommend pack={packs.prison} hover={hover} dots={null} />
   else if (slide === 'arcania' && packs?.arcania) body = <PackPromo slug={packs.arcaniaSlug} pack={packs.arcania} hover={hover} dots={null} />
   else if (slide === 'abonent' && packs?.abonent) body = <PackPromo slug={ABONENT_SLUG} pack={{ ...packs.abonent, title: t('Абонент') + ' ' + t('вышел') }} hover={hover} dots={null} />
-  else if (slide === 'discord' || slide === 'telegram') body = <ChatPromo kind={slide} reward={rewards[slide]} joined={rewards.joined[slide]} />
+  else if (slide === 'discord' || slide === 'telegram') body = <ChatPromo kind={slide} reward={rewards[slide]} item={rewards.items[slide]} joined={rewards.joined[slide]} onTask={setTask} />
   else if (slide === 'invite') body = <InvitePromo offer={invite} />
   else if (slide === 'host') body = <HostPromo />
   else if (slide === 'anarchy') body = <AnarchyPromo on={on} hover={hover} dots={null} />
 
   return (
+    <>
+    {task ? (
+      <Suspense fallback={null}>
+        <ChatTaskSheet kind={task} onClose={() => setTask(null)} />
+      </Suspense>
+    ) : null}
     <div
       className="lrec-wrap"
       onPointerEnter={() => {
@@ -166,36 +197,94 @@ export function Recommend({ on }: { on: boolean }) {
       </button>
       <span className="lrec-dots">
         {slides.map((sl, i) => (
-          <button key={sl} className={sl === slide ? 'on' : undefined} aria-label={t('Слайд {n}', { n: i + 1 })} onClick={() => jump(i)} />
+          <button key={sl} className={sl === slide ? 'on' : undefined} aria-label={t('Слайд {n}', { n: i + 1 })} data-notip onClick={() => jump(i)} />
         ))}
       </span>
     </div>
+    </>
+  )
+}
+
+/** Сколько карусель ждёт ответа о подарке: дольше пустого места в лобби не держим. */
+const GIFT_WAIT_MS = 1500
+/** То же про каталог сборок: ради одной Аркании баннер не ждёт дольше. */
+const PACKS_WAIT_MS = 1500
+
+/** Истина, пока о подарке не ответили, но не дольше GIFT_WAIT_MS: иначе первым мелькал чужой слайд. */
+function useGiftPending(waiting: boolean): boolean {
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const id = window.setTimeout(() => setLate(true), GIFT_WAIT_MS)
+    return () => window.clearTimeout(id)
+  }, [waiting])
+  return waiting && !late
+}
+
+/** Первая вещь новичка — «Ангельский нимб»: забирают его в магазине, слайд открывает магазин на плашке подарка. */
+function GiftPromo() {
+  const t = useT()
+  const nameFit = useFitText<HTMLElement>(t('Нимб'), 16)
+  return (
+    <button
+      className="lobby-rec lobby-an lobby-chat is-reward is-gift"
+      data-sound="open"
+      data-track="recommend"
+      data-section="recommend"
+      data-src="recommend"
+      data-kind="promo"
+      data-id={'gift:' + WELCOME_CODE}
+      data-pos={0}
+      aria-label={t('Нимб') + ': ' + t('Бесплатно')}
+      onClick={openWelcomeGift}
+    >
+      <img className="lch-pile lgi-art" src={WELCOME_ART} alt="" draggable={false} />
+      <span className="lan-title lch-reward">
+        <em ref={nameFit}>{t('Нимб')}</em>
+        <small>{t('Бесплатно')}</small>
+      </span>
+      <span className="lan-foot">
+        <span className="lan-go">
+          <Icon id="i-gift" /> {t('Забрать')}
+        </span>
+      </span>
+    </button>
   )
 }
 
 /** Награды за Telegram и Discord из магазина: есть незабранная — слайд зовёт её забрать. */
-type ChatRewards = { telegram: number; discord: number; joined: { telegram: boolean; discord: boolean } }
+type ChatRewards = {
+  telegram: number
+  discord: number
+  /** Вещь-награда каждого задания: картинка слайда. */
+  items: { telegram: ItemRef | null; discord: ItemRef | null }
+  joined: { telegram: boolean; discord: boolean }
+}
 
-function useChatRewards(on: boolean): ChatRewards {
-  const [r, setR] = useState<ChatRewards>({ telegram: 0, discord: 0, joined: { telegram: false, discord: false } })
+/** `idle` гаснет, пока открыто окно задания: закрыли — награда могла уже выдаться, спрашиваем снова. */
+function useChatRewards(on: boolean, idle: boolean): ChatRewards {
+  const [r, setR] = useState<ChatRewards>({ telegram: 0, discord: 0, items: { telegram: null, discord: null }, joined: { telegram: false, discord: false } })
   useEffect(() => {
-    if (!on || !hasMillidaAccount()) return
+    if (!on || !idle || !hasMillidaAccount()) return
     let alive = true
-    type Reward = { available?: boolean; claimed?: boolean; amount?: number } | null
-    const take = (v: Reward) => (v && v.available && !v.claimed && typeof v.amount === 'number' ? v.amount : 0)
+    type Reward = { available?: boolean; claimed?: boolean; item?: ItemRef | null } | null
+    // 1 - награда ждёт (рубинов за неё больше нет), 0 - нечего звать забирать.
+    const take = (v: Reward) => (v && v.available && !v.claimed ? 1 : 0)
+    const itemOf = (s: PromiseSettledResult<Reward>) => (s.status === 'fulfilled' ? s.value?.item ?? null : null)
     const claimed = (s: PromiseSettledResult<Reward>) => s.status === 'fulfilled' && !!s.value?.claimed
     void Promise.allSettled([loadTelegramReward(), loadDiscordReward()]).then(([t, d]) => {
       if (!alive) return
       setR({
         telegram: t.status === 'fulfilled' ? take(t.value) : 0,
         discord: d.status === 'fulfilled' ? take(d.value) : 0,
+        items: { telegram: itemOf(t), discord: itemOf(d) },
         joined: { telegram: claimed(t), discord: claimed(d) },
       })
     })
     return () => {
       alive = false
     }
-  }, [on])
+  }, [on, idle])
   return r
 }
 
@@ -228,12 +317,24 @@ type CollectionFace = { id: string; title: string; to: string; art: string; fall
 
 const INVITE_HERO = '/lobby/invite-hero@2x.webp'
 const SHOP_ART = 'https://millida.net/launcher-app/shop/art-solo/'
+const shopArt = (code: string) => SHOP_ART + encodeURIComponent(code.split('~')[0]!) + '.webp'
+
+/**
+ * Вещь на слайде: рендер магазина (960 px, вид спереди-сверху). Картинка каталога — 160 px и снята снизу,
+ * на слайде у кепки видно дно (владелец 23.12.2026), поэтому она только запасная.
+ */
+function SlideItem({ art, fallback, className }: { art: string; fallback: string; className: string }) {
+  const [flat, setFlat] = useState(false)
+  return flat ? <ItemPic className={className + ' is-flat'} src={fallback} /> : <img key={art} className={className} src={art} alt="" draggable={false} onError={() => setFlat(true)} />
+}
 
 const RARITY_RANK = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
 const MIN_COLLECTION_ITEMS = 3
 
 /** The timed cosmetics collection of the shop: the slide lives only while its clock runs. */
 function useCollectionPromo(on: boolean): CollectionFace | null {
+  // Название приходит от службы уже на языке игрока: сменил язык — спрашиваем заново.
+  const locale = useLocale()
   const [face, setFace] = useState<CollectionFace | null>(null)
   useEffect(() => {
     if (!on) return
@@ -246,7 +347,7 @@ function useCollectionPromo(on: boolean): CollectionFace | null {
           const members = collectionMembers(c, cat.items).filter((i) => i.preview)
           if (members.length < MIN_COLLECTION_ITEMS) return []
           const top = [...members].sort((a, b) => RARITY_RANK.indexOf(b.rarity ?? '') - RARITY_RANK.indexOf(a.rarity ?? ''))[0]
-          return top?.preview ? [{ id: c.id, title: c.title, to: c.to, art: SHOP_ART + encodeURIComponent(top.baseId ?? top.id) + '.webp', fallback: top.preview }] : []
+          return top?.preview ? [{ id: c.id, title: c.title, to: c.to, art: shopArt(top.baseId ?? top.id), fallback: top.preview }] : []
         })[0]
         setFace(pick ?? null)
       })
@@ -254,7 +355,7 @@ function useCollectionPromo(on: boolean): CollectionFace | null {
     return () => {
       alive = false
     }
-  }, [on])
+  }, [on, locale])
   return face
 }
 
@@ -274,15 +375,7 @@ function CollectionPromo({ coll }: { coll: CollectionFace }) {
       aria-label={t('Коллекция') + ' ' + coll.title}
       onClick={() => openShopAt('shop-coll-' + coll.id)}
     >
-      <img
-        className="lch-pile lco-art"
-        src={coll.art}
-        alt=""
-        draggable={false}
-        onError={(e) => {
-          if (e.currentTarget.src !== coll.fallback) e.currentTarget.src = coll.fallback
-        }}
-      />
+      <SlideItem className="lch-pile lco-art" art={coll.art} fallback={coll.fallback} />
       {/* Таймер — в строке «Коллекция», не под названием: название в две строки наезжало на него (баг портала 01.12). */}
       <span className="lco-top">
         <span className="lan-co">{t('Коллекция')}</span>
@@ -300,21 +393,6 @@ function CollectionPromo({ coll }: { coll: CollectionFace }) {
       </span>
     </button>
   )
-}
-
-/** Открыть магазин на задании и подсветить его (блок грузится вместе с магазином — ждём до 4 с). */
-function openShopTask(id: string) {
-  setScreen('rubies')
-  const t0 = Date.now()
-  const find = () => {
-    const el = document.getElementById(id)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      el.classList.add('sh-flash')
-      window.setTimeout(() => el.classList.remove('sh-flash'), 1600)
-    } else if (Date.now() - t0 < 4000) window.setTimeout(find, 150)
-  }
-  window.setTimeout(find, 150)
 }
 
 type Hover = Pick<ComponentProps<'button'>, 'onPointerEnter' | 'onPointerLeave'>
@@ -381,11 +459,11 @@ function AnarchyPromo({ on, hover, dots }: { on: boolean; hover: Hover; dots: Re
   )
 }
 
-// Discord и Telegram: есть награда — «+300 рубинов» и кнопка в задание магазина
-// (владелец 11.10.2026: «мотивация — подпишись, получи»); забрана — просто вход.
+// Discord и Telegram: есть награда — «Вещь за подписку» с картинкой и кнопка в задание магазина
+// (владелец 11.10.2026: «мотивация — подпишись, получи»; с 18.12.2026 награда - вещь, не рубины); забрана — просто вход.
 const CHAT = {
-  discord: { url: DISCORD_INVITE, task: 'shop-discord', icon: 'discord' },
-  telegram: { url: TELEGRAM_CHAT, task: 'shop-telegram', icon: 'telegram' },
+  discord: { url: DISCORD_INVITE, icon: 'discord' },
+  telegram: { url: TELEGRAM_CHAT, icon: 'telegram' },
 } as const
 
 // Abroad the Discord slide is the plain invitation the owner asked for: «Join our Discord».
@@ -396,7 +474,7 @@ const chatCopy = (kind: 'discord' | 'telegram', market: Market) =>
       : { what: t('за Discord'), title: t('Вступай в наш'), where: 'Discord', go: t('Вступить') }
     : { what: t('за Telegram'), title: t('Новости первыми'), where: t('в Telegram'), go: t('Подписаться') }
 
-function ChatPromo({ kind, reward, joined }: { kind: 'discord' | 'telegram'; reward: number; joined: boolean }) {
+function ChatPromo({ kind, reward, item, joined, onTask }: { kind: 'discord' | 'telegram'; reward: number; item: ItemRef | null; joined: boolean; onTask: (kind: 'discord' | 'telegram') => void }) {
   const t = useT()
   const c = CHAT[kind]
   const market = useMarket()
@@ -417,17 +495,22 @@ function ChatPromo({ kind, reward, joined }: { kind: 'discord' | 'telegram'; rew
       data-kind="chat"
       data-id={kind + (paid ? '_reward' : '')}
       data-pos={0}
-      aria-label={paid ? t('+{n} рубинов {what}', { n: reward, what: copy.what }) : copy.title + ' ' + copy.where}
-      onClick={() => (paid ? openShopTask(c.task) : openExt(url))}
+      aria-label={paid ? t('Вещь') + ' ' + copy.what : copy.title + ' ' + copy.where}
+      onClick={() => (paid ? onTask(kind) : openExt(url))}
     >
-      {paid ? <img className="lch-pile" src="/packs/hoard.png" alt="" draggable={false} /> : null}
-      <span className="lch-logo" aria-hidden="true">
-        <PxIcon name={c.icon} />
-      </span>
+      {paid && item?.preview ? <SlideItem className="lch-pile lch-item" art={shopArt(item.code)} fallback={item.preview} /> : null}
+      {paid ? null : (
+        <span className="lch-logo" aria-hidden="true">
+          <PxIcon name={c.icon} />
+        </span>
+      )}
       {paid ? (
         <span className="lan-title lch-reward">
-          <em>+{reward}</em>
-          <small>{t('рубинов {what}', { what: copy.what })}</small>
+          <em>{t('Вещь')}</em>
+          <small>
+            <PxIcon name={c.icon} />
+            {copy.what}
+          </small>
         </span>
       ) : (
         <span className="lan-title" ref={titleFit}>
@@ -525,12 +608,8 @@ function PackPromo({ slug, pack, hover, dots }: { slug: string; pack: PackFace; 
   const t = useT()
   const arc = isArcania2(slug, useArcania2Live())
   const open = () => {
-    const go = () => {
-      useLobby.setState({ hubTarget: { pack: slug } })
-      setScreen('playhub')
-    }
-    if (arc) enterArcania(go)
-    else go()
+    useLobby.setState({ hubTarget: { pack: slug } })
+    setScreen('playhub')
   }
   return (
     <button

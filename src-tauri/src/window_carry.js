@@ -8,7 +8,7 @@ function (mode, given) {
     'm-audio-in', 'm-audio-out', 'm-audio-aec', 'm-audio-agc', 'm-call-camera', 'm-call-camera-quality', 'm-call-mic-gain', 'm-call-noise',
     'm-call-screen-quality', 'm-call-volume', 'm-party-peer-volume', 'm-party-packs', 'm-skin-source', 'm-skin-target', 'm-skin-variant',
     'm-first-skin', 'm-show-snapshots', 'm-content-sort', 'm-feed-sort', 'm-ver-sel', 'm-ver-pick', 'm-visuals-preset', 'm-host-pin',
-    'm-chat-filter', 'm-chat-rules-v1', 'm-cl-side-collapsed', 'm-milli-size', 'milli-enhanced', 'm-rooms-joined', 'm-invite-code', 'm-welcomed',
+    'm-chat-filter', 'm-chat-rules-v1', 'm-cl-side-collapsed', 'm-milli-size', 'milli-enhanced', 'm-rooms-joined', 'm-acc-order', 'm-invite-code', 'm-welcomed',
   ]
   var FAMILIES = [
     'm-outfits:', 'm-note-', 'm-ram-', 'm-last-', 'm-ver-fps:', 'm-server-mods-', 'm-server-pack-', 'm-packwiz-auto-', 'm-shared-', 'm-skip-',

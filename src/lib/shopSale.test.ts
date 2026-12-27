@@ -1,14 +1,18 @@
 import { describe, expect, mock, test } from 'bun:test'
 import type { CosmeticItem } from './gameProfile'
-import { priceCut, quoteCut, saleOver, setSaleClock, settleSale } from './shopSale'
+import type { ShopCard, ShopDay } from './rubies'
+import { cardCut, priceCut, quoteCut, saleLastDay, saleOver, setSaleClock, settleSale } from './shopSale'
 
 let served: { items: unknown[] } = { items: [] }
 mock.module('../state/accounts', () => ({ getAccount: () => null, lookOwner: () => '' }))
 mock.module('./idbCache', () => ({ idbGet: async () => null, idbSet: async () => {} }))
 mock.module('./api', () => ({ hasMillidaAccount: () => false, api: async (path: string) => (path === '/rubies/popularity' ? null : served) }))
 
-const { expandCatalog, loadCosmeticCatalog, refreshCosmeticCatalog } = await import('./gameProfile')
+const { catalogNow, expandCatalog, loadCosmeticCatalog } = await import('./gameProfile')
 const { movedItemPrice } = await import('./rubies')
+const { entriesOf } = await import('../components/shop/catalogEntries')
+const { itemCard } = await import('../components/shop/shelfPicks')
+const { offerBases } = await import('../components/shop/showcase')
 
 const END = '2027-01-02T21:00:00.000Z'
 const during = Date.parse('2026-12-31T12:00:00Z')
@@ -50,8 +54,12 @@ describe('скидка магазина', () => {
     expect(priceCut(settleSale(hat({ priceWas: 100 }), during))).toBeNull()
   })
 
+  test('последний день московский: 2 января, где бы человек ни жил', () => {
+    expect([saleLastDay({ pct: 20, endsAt: END }, 'ru-RU'), saleLastDay({ pct: 20, endsAt: END }, 'en-US')]).toEqual(['2 января', 'January 2'])
+  })
+
   test('отказ «цена изменилась» узнаётся и через ядро, и в браузере; другой отказ — нет', () => {
-    expect([movedItemPrice(new Error('http 400: Цена вещи изменилась: обновите магазин')), movedItemPrice({ message: 'Цена вещи изменилась: обновите магазин' }), movedItemPrice(new Error('http 400: Цена эффекта изменилась: обновите магазин')), movedItemPrice(new Error('http 402')), movedItemPrice(null)]).toEqual([true, true, true, false, false])
+    expect([movedItemPrice(new Error('http 400: Цена вещи изменилась: обновите магазин')), movedItemPrice({ message: 'Цена эффекта изменилась: обновите магазин' }), movedItemPrice(new Error('http 402')), movedItemPrice(null)]).toEqual([true, true, false, false])
   })
 
   test('каталог в памяти: в час конца цены возвращаются сами, без нового ответа службы', async () => {
@@ -61,9 +69,24 @@ describe('скидка магазина', () => {
     const first = await loadCosmeticCatalog()
     expect([first.sale?.pct, first.items[0]!.priceRubies]).toEqual([20, 120])
     now = after
-    const later = await loadCosmeticCatalog()
-    expect([later.sale, later.items[0]!.priceRubies, later.items[0]!.priceWas]).toEqual([undefined, 150, undefined])
+    expect([catalogNow()?.sale, catalogNow()?.items[0]!.priceRubies]).toEqual([undefined, 150])
+    expect((await loadCosmeticCatalog()).items[0]!.priceRubies).toBe(150)
     setSaleClock(() => Date.now())
+  })
+
+  test('карточки: на сетке и на полке одна прежняя цена и один процент', () => {
+    const x = settleSale(hat({ texture: 't', model: 'm', channel: 'SHOP' }), during)
+    const [card] = entriesOf([x], { items: [] } as never, new Set())
+    expect([card!.price, card!.cut]).toEqual([120, { was: 150, pct: 20 }])
+    const shelf = itemCard(x)
+    expect([shelf.price, shelf.basePrice, shelf.discountPct]).toEqual([120, 150, 20])
+  })
+
+  test('начатая вещь: прежняя цена — за те же недостающие фрагменты, а не за целую вещь', () => {
+    // 700 со скидкой 20 % — 560, собрано 28 из 40: служба просит 360 вместо 450.
+    expect(cardCut({ price: 360, basePrice: 700, discountPct: 20, fragments: { have: 28 } })).toEqual({ was: 450, pct: 20 })
+    expect(cardCut({ price: 560, basePrice: 700, discountPct: 20 })).toEqual({ was: 700, pct: 20 })
+    expect(cardCut({ price: 450, basePrice: 700, discountPct: 0, fragments: { have: 28 } })).toBeNull()
   })
 
   test('цена службы ниже карточки (PLUS, фрагменты): прежняя считается от неё; скидка кончилась — её нет', () => {
@@ -71,13 +94,10 @@ describe('скидка магазина', () => {
     expect([quoteCut(x, 120)?.was, quoteCut(x, 108)?.was, quoteCut(x, 150)]).toEqual([150, 140, null])
   })
 
-
-  test('служба скидку не прислала: каталог ровно тот, что приходил раньше', async () => {
-    const old = { id: 'WINGS', name: 'Крылья', slot: 'WINGS', access: 'PURCHASE', priceRubies: 150, priceRise: { at: END, pct: 25 }, variants: [{ name: 'black', price: 150 }, { name: 'gold', price: 700 }] } as CosmeticItem
-    served = { items: [old] }
-    const got = await refreshCosmeticCatalog()
-    expect(got.sale).toBeUndefined()
-    expect(got.items).toEqual(expandCatalog([old]))
-    expect(got.items.some((i) => 'priceWas' in i || 'sale' in i)).toBe(false)
+  test('скидка на весь магазин не делает вещи «предложением дня»: ходовой цвет на карточках остаётся', () => {
+    const day = { day: { featured: null, deal: null, items: [], forYou: [] }, nightMarket: null } as unknown as ShopDay
+    expect(offerBases(day).size).toBe(0)
+    const own = { item: { code: 'CROWN' }, price: 120, basePrice: 150, discountPct: 20, owned: false } as ShopCard
+    expect([...offerBases({ ...day, day: { ...day.day, items: [own] } })]).toEqual(['CROWN'])
   })
 })

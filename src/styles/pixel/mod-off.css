@@ -1,0 +1,29 @@
+/* «Вещи не видно в игре: мод выключен» (components/ModOffNote.tsx): тихая строка без рамки, срез 5px. */
+.mod-off {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(460px, 92vw);
+  padding: 6px 6px 6px 14px;
+  background: #14181a;
+  clip-path: var(--px-5);
+  font: 700 13px/18px var(--m-font);
+  color: var(--m-fg);
+}
+.mod-off > span { min-width: 0; }
+.mod-off > .btn { flex: none; }
+.mod-off-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--m-fg-muted);
+  cursor: pointer;
+}
+.mod-off-x:hover, .mod-off-x:focus-visible { color: var(--m-fg); }
+.mod-off-x .icon { width: 12px; height: 12px; }

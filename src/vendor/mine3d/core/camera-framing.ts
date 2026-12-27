@@ -118,6 +118,17 @@ class PointCloud {
     visit(root);
   }
 
+  /** Вершины одной сетки; её мировая матрица уже посчитана */
+  collectOne(mesh: Mesh): void {
+    this.count = 0;
+    const position = (mesh.geometry as BufferGeometry).getAttribute("position");
+    if (!position) return;
+    for (let i = 0; i < position.count; i++) {
+      POINT.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      this.push(POINT.x, POINT.y, POINT.z);
+    }
+  }
+
   /** Экранные границы облака точек в NDC */
   projectToNdc(camera: PerspectiveCamera): NdcBox {
     const ndc: NdcBox = {

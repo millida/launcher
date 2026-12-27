@@ -3,6 +3,7 @@ import { createBackoff } from './net/backoff'
 import { SESSION_MS, mskDay, shouldCountDay } from './retention'
 import { useDaily } from '../state/daily'
 import { useGame } from '../state/game'
+import { useWelcomeGift } from '../state/welcomeGift'
 
 const TICK_MS = 15_000
 export const STREAK_RETRY_BASE_MS = 30_000
@@ -30,6 +31,8 @@ async function count(gameStarted: boolean) {
     retryAt = 0
     sentDay = mskDay(now)
     void useDaily.getState().load()
+    // Со второго дня служба выдаёт незабранный нимб сама — на этом же заходе.
+    void useWelcomeGift.getState().load()
   } catch (e) {
     // Старая служба ручки не знает и считает день сама — не повторяем.
     if (/\b404\b/.test(String((e as { message?: string } | null)?.message ?? e))) sentDay = mskDay(now)

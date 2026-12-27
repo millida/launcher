@@ -2,8 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Head } from '../Head'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
-import { ChestLive } from '../daily/ChestLive'
-import { CHEST_NAME } from '../daily/rewards'
+import { openChestFlow } from '../daily/ChestOpen'
 import { showReward } from '../reward/RewardReveal'
 import { openExt } from '../../lib/api'
 import { apiErrorText } from '../../lib/apiError'
@@ -17,12 +16,18 @@ import {
   markBonusUsed,
   setCreator,
   SOON,
+  type CreatorBonus,
   type CreatorSupport,
 } from '../../lib/creator'
 import { useDaily } from '../../state/daily'
 import { showToast } from '../../state/ui'
-import { useShopGift } from './giftState'
 import { useT } from '../../i18n'
+
+/** Сундук за код: сначала окно «что внутри», закрыли — ждёт в своих. */
+function openBonusChest(b: CreatorBonus) {
+  void useDaily.getState().load()
+  openChestFlow([{ id: b.chestId, tier: b.tier, source: 'creator', title: '', createdAt: new Date().toISOString() }], true)
+}
 
 /**
  * «Код автора» (Support-a-Creator, задача владельца 24.09.2026): с магазина v2
@@ -81,17 +86,9 @@ export function CreatorCode() {
       markBonusUsed()
       const head = { name: res.name, art: <Head nick={res.name} src={res.avatarUrl} size={128} className="sh-cc-rw-head" /> }
       if (res.bonus) {
-        const tier = res.bonus.tier
-        // Сундук ложится в «Мои сундуки» — они в пассе наверху магазина.
-        void useDaily.getState().load()
-        showReward({
-          kicker: t('Ты поддерживаешь {name}', { name: res.name }),
-          title: t('{name} сундук', { name: CHEST_NAME[tier] }),
-          sub: t('Подарок за первый код автора'),
-          items: [{ name: t('{name} сундук', { name: CHEST_NAME[tier] }), rarity: tier, art: <ChestLive ready tier={tier} size={150} look="model" /> }],
-          doneLabel: t('В сундуки'),
-          onDone: () => useShopGift.getState().setTab('chests'),
-        })
+        // Сундук показывает, что внутри, и открывается здесь же; закрыли окно — он ждёт в «Моих сундуках».
+        openBonusChest(res.bonus)
+        showToast(t('Ты поддерживаешь {name}', { name: res.name }), 'ok')
       } else {
         showReward({
           kicker: t('Код автора'),

@@ -26,7 +26,7 @@ export function RoomCallButton({
   return (
     <button
       className={
-        (row ? 'btn sm secondary' : 'tb-btn') + ' call-start room-call' + (inside.length ? ' live' : '')
+        (row ? 'btn sm secondary call-start room-call' : 'tg-ic') + (inside.length ? ' live' : '')
       }
       title={
         here

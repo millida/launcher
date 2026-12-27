@@ -332,6 +332,21 @@ fn running_pid(running: &[(String, u32)], profile: &str) -> Option<u32> {
     running.iter().find(|(p, _)| p == profile).map(|(_, pid)| *pid)
 }
 
+/// The build whose game has this process id; without an id, the only one running. The id comes from a
+/// millida:// link any web page can open, so only a game started from this launcher counts and a window
+/// of some other program is never raised.
+pub fn running_profile(pid: Option<u32>) -> Option<String> {
+    RUNNING.lock().ok().and_then(|v| profile_of(&v, pid))
+}
+
+fn profile_of(running: &[(String, u32)], pid: Option<u32>) -> Option<String> {
+    match (pid, running) {
+        (Some(pid), _) => running.iter().find(|(_, id)| *id == pid).map(|(p, _)| p.clone()),
+        (None, [(only, _)]) => Some(only.clone()),
+        (None, _) => None,
+    }
+}
+
 /// Play on a build that is already running does not start another copy: the window of the
 /// running one comes forward. `look_beyond_memory` also looks for a game started before the
 /// launcher restarted, which costs a scan of the process list.
@@ -755,7 +770,7 @@ const SYSTEM_MEMORY_MARKERS: [&str; 4] = [
     "paging file is too small",
 ];
 
-pub(crate) const SYSTEM_MEMORY_REASON: &str = "Компьютеру не хватило памяти: Windows не смогла выдать игре ни ОЗУ, ни файл подкачки. Прибавка ОЗУ в настройках сборки тут сделает только хуже — поставь меньше, чем сейчас, закрой браузер и другие тяжёлые программы и проверь, что файл подкачки Windows включён.";
+pub(crate) const SYSTEM_MEMORY_REASON: &str = "Компьютеру не хватило памяти: её заняли другие программы. Закрой браузер и запусти игру снова.";
 
 fn system_memory_exhausted(low: &str) -> bool {
     SYSTEM_MEMORY_MARKERS.iter().any(|m| low.contains(m))
@@ -2203,6 +2218,10 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
         if crashed {
             let verdict = crash_verdict(&log_text);
             let (mut reason, tail, mut kind) = (verdict.reason, verdict.tail, verdict.kind);
+            let memory = matches!(kind, "system_memory" | "oom").then(super::sysmem::SystemMemory::now);
+            if let Some(told) = memory.as_ref().filter(|_| kind == "system_memory").and_then(super::sysmem::reason) {
+                reason = told;
+            }
             let exit = status.as_ref().map(super::earlyexit::exit_of).unwrap_or_default();
             let hs_text = evidence.iter().find(|(n, _)| *n == "hs_err_pid").map(|(_, t)| t.as_str());
             let has_report = hs_text.is_some() || super::crashcause::reports_crash(&log_text);
@@ -2345,6 +2364,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                 diagnose(&pname, &reason, &tail, blamed_log).with_driver_again(driver_again).classified(kind, cause).with_stack(stack).with_log_file(log_file)
                     .with_mod_jar(&own_mod_jar)
                     .with_freeze(freeze)
+                    .with_memory(memory)
                     .with_blame(if own_blamed { super::crashcause::scrub_cause(&own_told, home.as_deref(), &crash_nick) } else { String::new() })
                     .with_exit(exit)
                     .with_fixes(fixes)
@@ -3399,6 +3419,17 @@ Caused by: com.mojang.renderpearl.api.device.GpuOutOfMemoryException: Could not 
         for (list, profile, want, why) in cases {
             assert_eq!(running_pid(&list, profile), want, "{profile} with {list:?}: {why}");
         }
+    }
+
+    #[test]
+    fn a_link_finds_only_a_game_of_this_launcher() {
+        let one = [("Create".to_string(), 41)];
+        let two = [("Create".to_string(), 41), ("Vanilla".to_string(), 42)];
+        assert_eq!(profile_of(&two, Some(42)).as_deref(), Some("Vanilla"));
+        assert_eq!(profile_of(&two, Some(7)), None, "a process of some other program is not ours to raise");
+        assert_eq!(profile_of(&one, None).as_deref(), Some("Create"));
+        assert_eq!(profile_of(&two, None), None, "two games and no id: guessing would raise the wrong one");
+        assert_eq!(profile_of(&[], None), None);
     }
 
     #[test]

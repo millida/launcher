@@ -1,5 +1,6 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import {
+  defaultBuildVersion,
   isKnownVersion,
   pingVersions,
   pickBuildForServer,
@@ -88,4 +89,25 @@ test('версия из пинга берётся только когда она
   for (const [raw, want, why] of PING) {
     expect(pingVersions(raw), why).toEqual(want)
   }
+})
+
+describe('the version a new build starts on', () => {
+  const REL = ['26.4.1', '26.4', '26.3', '26.2', '1.21.11', '1.21.10', '1.21.9', '1.21.8']
+  const only = (...have: string[]) => async (v: string) => have.includes(v)
+  test('the newest release that has the Millida mod, not simply the newest', async () => {
+    expect(await defaultBuildVersion(REL, only('26.3', '26.2', '1.21.11'))).toBe('26.3')
+  })
+  test('the newest one as soon as the mod is out for it', async () => {
+    expect(await defaultBuildVersion(REL, only('26.4.1', '26.3'))).toBe('26.4.1')
+  })
+  test('the mod only on long outdated versions does not drag the default back', async () => {
+    expect(await defaultBuildVersion(REL, only('1.21.8'))).toBe('26.4.1')
+  })
+  test('the list of mods is unavailable or silent: the newest release, without a long wait', async () => {
+    expect(await defaultBuildVersion(REL, async () => Promise.reject(new Error('offline')))).toBe('26.4.1')
+    expect(await defaultBuildVersion(REL, () => new Promise(() => {}), 10)).toBe('26.4.1')
+  })
+  test('no releases at all is an empty choice', async () => {
+    expect(await defaultBuildVersion([], only())).toBe('')
+  })
 })

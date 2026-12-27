@@ -1,0 +1,49 @@
+/* Несколько сундуков подряд: счётчик над роликом и итог — герой слева, всё выпавшее справа (chest/RowEnd). */
+.cst-row-n { position: absolute; z-index: 6; top: 18px; left: 50%; translate: -50% 0; padding: 9px 14px; font: 800 18px/1 var(--m-font); font-variant-numeric: tabular-nums; color: #aab2bf; background: rgb(8 10 14 / .72); --px-n: 5px; clip-path: var(--px-5); }
+.cst-row-n > b { font-size: 24px; color: #fff; }
+
+.cre { position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(300px, 41%) minmax(0, 1fr); background: color-mix(in srgb, var(--rt) 20%, #0b0d12); transition: background-color .16s steps(4, end); animation: cst-in .16s steps(3, end) both; }
+.cre-hero { position: relative; min-width: 0; --say: 118px; cursor: grab; }
+.cre-hero:active { cursor: grabbing; }
+.cre-stage { position: absolute; inset: 0 0 var(--say); }
+.cre-stage .sv-scene { background: color-mix(in srgb, var(--rt) 34%, #11141a); }
+/* Имя — на полке под ногами: на герое и питомце ничего не лежит. */
+.cre-say { position: absolute; z-index: 3; left: 28px; right: 16px; bottom: 0; height: var(--say); display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; pointer-events: none; animation: cst-in .12s steps(2, end) both; }
+.cre-rar { padding: 7px 11px; font: 900 15px/1 var(--m-font); text-transform: uppercase; --px-n: 5px; clip-path: var(--px-5); }
+.cre-name { font: 900 30px/1.05 var(--m-font); color: #fff; text-wrap: balance; text-shadow: 0 4px 0 #050608; }
+
+.cre-side { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 76px 32px 28px 24px; }
+.cre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 12px; min-height: 0; padding: 5px; overflow-y: auto; scrollbar-width: none; }
+.cre-grid::-webkit-scrollbar { display: none; }
+.cre-tile { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; height: 180px; padding: 12px 12px 15px; border: 0; color: #fff; background: color-mix(in srgb, var(--rt) 42%, #14161c); cursor: pointer; --px-n: 10px; clip-path: var(--px-10); }
+.cre-tile > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--rt); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.cre-tile:hover { background: color-mix(in srgb, var(--rt) 62%, #14161c); }
+/* Выбранная: белая толстая рамка и плотный цвет — видно, что на герое именно она. */
+.cre-tile.on { background: color-mix(in srgb, var(--rt) 78%, #14161c); }
+.cre-tile.on > .mk-px-ring { --px-f: #fff; }
+.cre-tile.on::after { content: ''; position: absolute; inset: 3px; pointer-events: none; background: #fff; clip-path: var(--px-ring-10); --px-n: 10px; }
+.cre-tile:focus-visible { outline: none; }
+.cre-tile:focus-visible > .mk-px-ring { --px-f: #fff; }
+.cre-art { flex: 1 1 0; min-height: 0; width: 100%; display: grid; place-items: center; }
+.cre-art .ica { width: 100%; height: 100%; background: none; }
+.cre-art .ica::before { display: none; }
+.cre-art > img { max-width: 78%; max-height: 100%; object-fit: contain; image-rendering: pixelated; }
+.cre-tile > b { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 8px; font: 800 14px/1.15 var(--m-font); text-align: center; text-wrap: balance; }
+.cre-tile.is-coin { cursor: default; --rt: #e2384a; }
+.cre-tile.is-coin.is-shards { --rt: #3fb4ff; }
+.cre-tile.is-coin > b { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.cre-n, .cre-back { position: absolute; z-index: 2; top: 10px; padding: 4px 6px 5px; font: 900 13px/1 var(--m-font); --px-n: 4px; clip-path: var(--px-4); }
+.cre-n { left: 10px; color: #0b0d12; background: #fff; }
+.cre-back { left: 10px; right: auto; top: auto; bottom: 46px; background: #0b0d12; }
+.cre-back .cst-coins { font-size: 13px; gap: 4px; text-shadow: none; }
+.cre-frag { position: absolute; z-index: 2; top: 10px; left: 12px; right: 12px; }
+.cre-on { position: absolute; z-index: 2; top: 10px; right: 10px; display: grid; place-items: center; width: 24px; height: 24px; color: var(--px-on-accent); background: var(--m-accent); --px-n: 4px; clip-path: var(--px-4); }
+.cre-on svg { width: 14px; height: 14px; }
+.cre-why { margin: 0; padding: 10px 14px; font: 800 15px/1.3 var(--m-font); color: #fff; background: #b3202c; --px-n: 5px; clip-path: var(--px-5); }
+.cre-acts { flex: none; margin: 0; justify-content: flex-start; }
+.cre-wear.is-on { background-color: var(--m-accent) !important; color: var(--px-on-accent) !important; cursor: default; }
+.cre-wear.is-on svg { color: inherit !important; }
+@media (max-width: 1200px) { .cre-side { padding-inline: 18px 20px; } .cre-acts { gap: 8px; } .cre-acts .btn.lg { padding-inline: 14px; font-size: 15px; } }
+@media (max-width: 1100px) { .cre-side { padding: 70px 20px 20px 14px; } .cre-grid { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 9px; } .cre-tile { height: 158px; padding-inline: 9px; } .cre-name { font-size: 24px; } }
+@media (max-height: 720px) { .cre-hero { --say: 96px; } .cre-tile { height: 144px; } .cre-side { gap: 12px; padding-top: 64px; } }
+@media (prefers-reduced-motion: reduce) { .cre, .cre-say { animation: none; transition: none; } }

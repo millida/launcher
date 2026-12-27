@@ -784,6 +784,10 @@ export const launchGame = (version: string, nick: string, fabric: boolean, ramMb
 /// "running") comes back, or null when the core does not have that game (Play goes the usual way).
 export const raiseRunning = (profile: string) => invoke<string | null>('raise_running', { profile })
 
+/// The build of a running game by its process id (without one — the only game running), or null: a game this
+/// launcher did not start has no way back.
+export const runningProfile = (pid: number | null) => invoke<string | null>('running_profile', { pid })
+
 export const launchProfile = (profile: string, nick: string, ramMb: number, auth: LaunchAuth, prepMs?: number) =>
   invoke<string>('launch_profile', { profile, nick, ramMb, auth, prepMs })
 
@@ -1476,7 +1480,7 @@ export const hostDownload = (id: string, path?: string) =>
   invoke<string | null>('host_download', { id, path: path ?? null })
 export const hostUpload = (id: string, dir: string) => invoke<string | null>('host_upload', { id, dir })
 
-export interface PingResult { online: number; max: number; motd: string; version: string; favicon: string | null; ms: number }
+export interface PingResult { online: number; max: number; motd: string; version: string; favicon: string | null; ms: number; /** Ники тех, кто сейчас на сервере. */ sample?: string[] }
 export const pingServer = (addr: string) => invoke<PingResult>('ping_server', { addr })
 export interface RepairReport { checked: number; restored: number; broken: string[]; refused: string[] }
 export const repairProfile = (profile: string) => invoke<RepairReport>('repair_profile', { profile })
@@ -1732,6 +1736,9 @@ export const openWorldFolder = (profile: string, folder: string) =>
 export interface PictureRef {
   url?: string
   path?: string
+  /** Картинка, нарисованная в самом лаунчере: байты в base64 и имя файла для «Сохранить». */
+  data?: string
+  name?: string
 }
 
 export const copyPicture = (src: PictureRef) => invoke<void>('copy_picture', { src })
@@ -1833,7 +1840,22 @@ export interface RamCheck {
   packMaxMb: number
   /** Сколько памяти нужно этой сборке каталога по телеметрии, 0 — нет в списке. */
   packNeedMb?: number
+  /** Сколько памяти Windows ещё может выдать программам, 0 — неизвестно. */
+  commitFreeMb?: number
 }
+
+/** Моды каталога в сборке: номера проектов и версий, без имён файлов. */
+export interface ModsSet {
+  /** Отпечаток набора, 16 знаков. */
+  set: string
+  /** `источник:проект:версия`, `:1` в конце — мод поставил сам лаунчер. */
+  items: string[]
+  /** Сколько модов без номера проекта. */
+  unknown: number
+  shader: string
+}
+
+export const modsSet = (profile: string) => invoke<ModsSet>('mods_set', { profile })
 
 export const ramCheck = (profile: string, requested: number) => invoke<RamCheck>('ram_check', { profile, requested })
 
@@ -1957,6 +1979,13 @@ export const millidaModFits = (version: string, loader: string) => invoke<boolea
 export const millidaModInstall = (profile: string) => invoke<MillidaModState>('millida_mod_install', { profile })
 export const millidaModEnabled = () => invoke<boolean>('millida_mod_enabled')
 export const setMillidaModEnabled = (on: boolean) => invoke<void>('set_millida_mod_enabled', { on })
+/** «Обычное меню Minecraft»: `ready` — мод сборок слушает выключатель на всех экранах. */
+export interface GameMenu {
+  vanilla: boolean
+  ready: boolean
+}
+export const gameMenu = (profile: string) => invoke<GameMenu>('game_menu', { profile })
+export const setGameMenu = (vanilla: boolean) => invoke<void>('set_game_menu', { vanilla })
 export const setGameTelemetry = (on: boolean) => invoke<void>('set_game_telemetry', { on })
 export const pvpHudDefault = () => invoke<boolean>('pvp_hud_default')
 export const setPvpHudDefault = (on: boolean) => invoke<void>('set_pvp_hud_default', { on })

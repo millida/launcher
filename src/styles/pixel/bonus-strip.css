@@ -1,0 +1,16 @@
+/* Бонус дня первой строкой магазина (components/shop/BonusStrip). Срез 10 px, рамка — слой .mk-px-ring. */
+.bstrip { position: relative; display: flex; align-items: center; gap: 14px; height: 68px; margin-bottom: 18px; padding: 0 14px 0 12px; color: #fff; background: #4d3305; clip-path: var(--px-10); transition: height 280ms var(--m-ease-smooth), margin 280ms var(--m-ease-smooth), opacity 160ms linear; }
+.bstrip > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: #ffc23a; position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.bstrip.is-gone { height: 0; margin-bottom: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+.bstrip-art { flex: none; display: grid; place-items: center; width: 58px; height: 58px; }
+.bstrip-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bstrip-t > small { font: 800 13px/1 var(--m-font); color: #ffc23a; }
+.bstrip-t > b { font: 900 21px/1.1 var(--m-font); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bstrip-more { display: flex; align-items: center; gap: 10px; margin-left: 6px; }
+.bstrip-more > span { display: flex; align-items: center; gap: 4px; }
+.bstrip-more > span > span { display: grid; place-items: center; width: 36px; height: 36px; }
+.bstrip-more small { font: 800 14px/1 var(--m-font); color: rgb(255 255 255 / .82); }
+.bstrip-more small:empty { display: none; }
+.bstrip-go { flex: none; margin-left: auto; min-width: 150px; }
+.bstrip-fly { position: fixed; z-index: 990; display: grid; place-items: center; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .bstrip { transition: none; } }

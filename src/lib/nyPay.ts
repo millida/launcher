@@ -2,7 +2,7 @@ import { api } from './api'
 import { liveInterval } from './liveInterval'
 import { openPaymentUrl } from './openPayment'
 import { isPaymentUrl, isSbpQrUrl } from './payHosts'
-import { closePayQr, usePayQr } from './payQr'
+import { closePayQr, usePayQr, type PayGoods } from './payQr'
 import { usdCentsCoveringKopecks } from './money'
 import { refreshMoney } from './useMoney'
 
@@ -90,7 +90,8 @@ let stop: (() => void) | null = null
  * Ждёт, пока оплаченное пополнение закончится покупкой. Один ожидатель на лаунчер: новая оплата
  * заменяет прежнюю. Опрос идёт только пока окно видно (liveInterval) и не дольше 20 минут.
  */
-export function watchPay(topupId: string, onDone: () => void, onFail: () => void): void {
+/** `onFail(paid)`: true — деньги пришли, а покупка не прошла (скидка кончилась): рубины остались у человека. */
+export function watchPay(topupId: string, onDone: () => void, onFail: (paid: boolean) => void): void {
   stop?.()
   const until = Date.now() + WATCH_LIMIT_MS
   let busy = false
@@ -121,7 +122,7 @@ export function watchPay(topupId: string, onDone: () => void, onFail: () => void
         } else if (s.failed) {
           end()
           closePayQr(topupId)
-          onFail()
+          onFail(s.paid === true)
         }
       })
       .catch(() => undefined)
@@ -155,13 +156,13 @@ interface SbpInit {
  * валюта не рубли, сбой) — открываем страницу оплаты в браузере, как раньше.
  * 'qr' — показан QR, 'browser' — открыта страница, false — ссылка не прошла проверку.
  */
-export async function startPay(start: Extract<PayStart, { status: 'topup' }>): Promise<'qr' | 'browser' | false> {
+export async function startPay(start: Extract<PayStart, { status: 'topup' }>, goods?: PayGoods): Promise<'qr' | 'browser' | false> {
   const init = await api<SbpInit>(
     '/core/wallet/topups/' + encodeURIComponent(start.topupId) + '/payment-init?method=sbp&qr=1',
   ).catch(() => null)
   const url = init?.sbpQrUrl ?? null
   if (isSbpQrUrl(url)) {
-    usePayQr.getState().open({ topupId: start.topupId, url: url as string, amountKopecks: start.amountKopecks, checkoutUrl: start.checkoutUrl })
+    usePayQr.getState().open({ topupId: start.topupId, url: url as string, amountKopecks: start.amountKopecks, checkoutUrl: start.checkoutUrl, goods })
     return 'qr'
   }
   return openCheckout(start) ? 'browser' : false

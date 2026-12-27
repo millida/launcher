@@ -169,6 +169,9 @@ export const STANDARD_PLAN_ID = 'pack:standard'
 
 export const isBundlePlan = (plan: PremiumPlan) => plan.id !== PACK_PLAN_ID && plan.id !== STANDARD_PLAN_ID
 
+/// План на одну эту сборку: его цена стоит на её плитке, цена всех сборок — только рядом со словами «все сборки».
+export const ownPlan = (detail: PremiumPackDetail | null): PremiumPlan | null => detail?.plans?.find((p) => p.id === PACK_PLAN_ID) ?? null
+
 /// Три тарифа партнёрской сборки, как на сайте: Старт (эта сборка), Стандарт и Премиум (все сборки).
 export function withStandardPlan(detail: PremiumPackDetail): PremiumPackDetail {
   const standard = detail.standardPlan

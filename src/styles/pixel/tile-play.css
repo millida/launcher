@@ -1,0 +1,13 @@
+/* «Играть» прямо на плитке лобби («Мой сервер», «Серверы»): кнопка кита, стоит на плашке справа. */
+/* Зелёная у всех плиток и во все сезоны, при любом цвете кнопок игрока (владелец 26.12.2026). */
+:root:root:root:root .ht .mst-play.btn.primary { background-color: #5ec64d; color: #06200e; }
+:root:root:root:root .ht .mst-play.btn.primary:is(:hover, :focus-visible) { background-color: #7bdc6a; }
+:root:root:root:root .ht .mst-play.btn.primary svg { color: #06200e; }
+.ht .mst-play.btn { position: absolute; z-index: 5; right: 10px; bottom: 10px; display: grid; place-items: center; width: 42px; min-width: 0; height: 40px; min-height: 0; padding: 0 0 4px; }
+.ht .mst-play svg { width: 22px; height: 22px; margin: 0; }
+.ht-servers.has-lead .ht-band { padding-right: 58px; }
+.svt-where { color: #fff; }
+/* Друг и вайп: ярлык над швом, слева от кнопки, лицо друга — на табличке. */
+.ht-servers .svt-call { top: -17px; right: auto; left: 10px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.ht-servers.is-friend .svt-call { background: #6fe05a; color: #06200e; }
+.ht-servers.is-last .svt-call { background: #fff; color: #22084f; }

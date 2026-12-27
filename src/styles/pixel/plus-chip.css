@@ -19,3 +19,4 @@
 @keyframes pc-glow { 50% { filter: drop-shadow(0 0 1px rgba(255, 190, 40, .4)); } }
 @media (prefers-reduced-motion: reduce) { .pc-add { animation: none; } }
 .pk-head .pc { margin-inline-start: auto; margin-right: 8px; }
+.pc-word { font: 900 13px/1 var(--m-font); color: #f5bd2c; white-space: nowrap; }

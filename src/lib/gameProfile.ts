@@ -1,5 +1,6 @@
+import { withSales } from './catalogSales'
 import { saleNow, saleOver, settleSale, type ShopSale } from './shopSale'
-import { splitVariantCode, variantCode, variantTitles } from './variantNames'
+import { fixTitle, splitVariantCode, variantCode, variantTitles } from './variantNames'
 import { idbGet, idbSet } from './idbCache'
 import { api, hasMillidaAccount } from './api'
 import type { Quote } from './money'
@@ -235,7 +236,7 @@ export interface CosmeticItem {
   staffOnly?: boolean
   /// Цена в рубинах. Пусто у бесплатных и у тех, что открывает подписка.
   priceRubies?: number
-  /// Скидка магазина (lib/shopSale): прежняя цена и до какого часа действует новая. Служба не прислала — вид прежний.
+  /// Скидка магазина (lib/shopSale): прежняя цена и до какого часа действует новая.
   priceWas?: number
   sale?: ShopSale
   preview?: string
@@ -247,6 +248,10 @@ export interface CosmeticItem {
   variants?: { name: string; color?: string; texture?: string; emissive?: string; preview?: string; code?: string; title?: string; rarity?: string; price?: number; priceWas?: number }[]
   /// Ранг вещи (у вещи-расцветки — ранг расцветки).
   rarity?: string
+  /// Лавка подписки: вещь продаётся только подписчикам этого тарифа (поле службы).
+  subShop?: 'PLUS' | 'DIAMOND'
+  /// Отдаётся подпиской бесплатно на время подписки.
+  subOnly?: 'PLUS' | 'DIAMOND'
   /// Метки подборок каталога: `TREND` — эмоции из трендов (чип гардероба и раздел магазина).
   tags?: string[]
   priceRise?: { at: string; pct: number }
@@ -268,6 +273,8 @@ export interface CosmeticItem {
   releasedAt?: string
   /// Покупки за 30 дней (служба, PR #289): по ним сортируется «Популярное»; нет поля — порядок службы.
   sales30d?: number
+  /// Покупки за 30 дней (сервер, отдельный PR): «Рекомендуем» и «Популярные»; у эффектов — тоже, у ящиков opened30d.
+  sold30d?: number
 }
 
 /**
@@ -293,7 +300,7 @@ export function expandCatalog(items: CosmeticItem[]): CosmeticItem[] {
       out.push({
         ...item,
         id: v.code || variantCode(item.id, v.name),
-        name: v.title || titles[i] || item.name,
+        name: (v.title ? fixTitle(item.name, v.title, v.name) : '') || titles[i] || item.name,
         variants: [v],
         rarity: v.rarity || item.rarity,
         priceRubies: v.price === undefined ? item.priceRubies : v.price > 0 ? v.price : undefined,
@@ -347,7 +354,7 @@ const CATALOG_FRESH_MS = 60 * 60_000
 const CATALOG_REFRESH_DELAY_MS = 8000
 
 type Catalog = { items: CosmeticItem[]; /** Скидка магазина, которая идёт сейчас. */ sale?: ShopSale }
-let catalogAsk: { at: number; locale: string; p: Promise<Catalog> } | null = null
+let catalogAsk: { at: number; locale: string; p: Promise<Catalog>; ready?: Catalog } | null = null
 let catalogRefresh: { locale: string; p: Promise<Catalog> } | null = null
 let catalogRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -357,23 +364,33 @@ export const catalogPath = (locale: string): string => '/cosmetics/catalog?lang=
 
 async function fetchCatalogRaw(locale: string): Promise<Catalog> {
   const once = () => api<Catalog>(catalogPath(locale))
-  const r = await once().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(once))
+  // Продажи — украшение каталога: не ответили вовремя, каталог их не ждёт.
+  const sales = Promise.race([api<unknown>('/rubies/popularity').catch(() => null), new Promise<null>((ok) => setTimeout(ok, 1500, null))])
+  const r = withSales(await once().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(once)), await sales)
   if (r && Array.isArray(r.items) && r.items.length) void idbSet(catalogStoreKey(locale), r)
   return r
 }
 
+// hidden — платная вещь без текстуры в общем каталоге (служба, 18.12.2026): в магазине её не показываем.
 const settled = (r: Catalog): Catalog => {
-  if (!r.items.some((i) => i.sale)) return r
   const now = saleNow()
   const items = r.items.map((i) => settleSale(i, now))
   return { ...r, items, sale: items.find((i) => i.sale)?.sale }
 }
 const expanded = (r: Catalog): Catalog => {
-  const c = settled({ ...r, items: r.items || [] })
+  const c = settled({ ...r, items: (r.items || []).filter((i) => !(i as { hidden?: boolean }).hidden) })
   return { ...c, items: expandCatalog(c.items) }
 }
-/** Скидка кончилась, пока каталог лежал в памяти: прежние цены возвращаются без нового ответа службы. */
-const asOfNow = (r: Catalog): Catalog => (saleOver(r.sale, saleNow()) ? settled(r) : r)
+
+/** Скидка кончилась, пока каталог лежал в памяти: цены возвращаются здесь, а сеть догоняет следом. */
+function endSale() {
+  const ask = catalogAsk
+  if (!ask?.ready?.sale || !saleOver(ask.ready.sale, saleNow())) return
+  const plain = settled(ask.ready)
+  ask.ready = plain
+  ask.p = Promise.resolve(plain)
+  refreshCatalogLater()
+}
 
 /** Свежий каталог из сети подменяет ответ для следующих запросов; параллельные просьбы ждут один запрос. */
 export function refreshCosmeticCatalog(): Promise<Catalog> {
@@ -381,7 +398,7 @@ export function refreshCosmeticCatalog(): Promise<Catalog> {
   if (catalogRefresh && catalogRefresh.locale === locale) return catalogRefresh.p
   const p = fetchCatalogRaw(locale).then((r) => {
     const fresh = expanded(r)
-    if (fresh.items.length && getLocale() === locale) catalogAsk = { at: Date.now(), locale, p: Promise.resolve(fresh) }
+    if (fresh.items.length && getLocale() === locale) catalogAsk = { at: Date.now(), locale, p: Promise.resolve(fresh), ready: fresh }
     return fresh
   })
   catalogRefresh = { locale, p }
@@ -419,7 +436,7 @@ function previewCatalog(): boolean {
  * в фоне после показа экрана.
  */
 async function fetchCatalog(locale: string): Promise<{ at: number; value: Catalog }> {
-  const cached = import.meta.env.DEV && previewCatalog() ? null : await idbGet<Catalog>(catalogStoreKey(locale))
+  const cached = import.meta.env.DEV && import.meta.hot && previewCatalog() ? null : await idbGet<Catalog>(catalogStoreKey(locale))
   if (cached && Array.isArray(cached.value.items) && cached.value.items.length) {
     return { at: cached.at, value: expanded(cached.value) }
   }
@@ -428,14 +445,16 @@ async function fetchCatalog(locale: string): Promise<{ at: number; value: Catalo
 
 export function loadCosmeticCatalog(): Promise<Catalog> {
   const locale = getLocale()
+  endSale()
   if (catalogAsk && catalogAsk.locale === locale) {
     if (Date.now() - catalogAsk.at >= CATALOG_FRESH_MS) refreshCatalogLater()
-    return catalogAsk.p.then(asOfNow)
+    return catalogAsk.p
   }
-  const mine: { at: number; locale: string; p: Promise<Catalog> } = { at: Date.now(), locale, p: Promise.resolve({ items: [] }) }
+  const mine: { at: number; locale: string; p: Promise<Catalog>; ready?: Catalog } = { at: Date.now(), locale, p: Promise.resolve({ items: [] }) }
   mine.p = fetchCatalog(locale).then((r) => {
     // Возраст копии с диска — её собственный, а не этого запуска.
     if (catalogAsk === mine) mine.at = r.at
+    mine.ready = r.value
     if (Date.now() - r.at >= CATALOG_FRESH_MS) refreshCatalogLater()
     return r.value
   })
@@ -444,6 +463,12 @@ export function loadCosmeticCatalog(): Promise<Catalog> {
     if (catalogAsk === mine) catalogAsk = null
   })
   return mine.p
+}
+
+/** Каталог, если он уже в памяти: примерка берёт его без ожидания. */
+export const catalogNow = (): Catalog | null => {
+  endSale()
+  return (catalogAsk && catalogAsk.locale === getLocale() && catalogAsk.ready) || null
 }
 
 const unknownAfterRefresh = new Set<string>()
@@ -468,8 +493,15 @@ export async function catalogKnowing(ids: readonly string[]): Promise<Catalog> {
 /// На что у игрока есть право. Бесплатное сюда не попадает — оно и так у всех.
 /// v3.1: коды вещей-расцветок. Старая служба не шлёт variants — тогда своя вещь
 /// своя во всех расцветках (так было до v3).
-export async function loadCosmeticOwned(): Promise<{ items: string[] }> {
-  const r = await api<{ items: string[]; variants?: Record<string, string[]> }>('/cosmetics/owned')
+/**
+ * Свои вещи. Вещи подписки служба выдаёт на её срок (владелец 24.12.2026): `until` — до какого числа вещь твоя, `ended` — чей
+ * срок кончился, их в `items` уже нет. Коды в обоих полях базовые. `since` — когда вещь получена, секунды; ключ как у карточки:
+ * «КОД» или «КОД~цвет» (служба с 26.12.2026). Старая служба полей не шлёт.
+ */
+export async function loadCosmeticOwned(): Promise<{ items: string[]; until?: Record<string, string>; ended?: string[]; since?: Record<string, number> }> {
+  const r = await api<{ items: string[]; variants?: Record<string, string[]>; until?: unknown; ended?: unknown; since?: unknown }>('/cosmetics/owned')
+  // Цвета своих вещей собираются по каталогу: ответ, пришедший раньше него, терял бы их.
+  if (r.variants && (r.items || []).some((code) => r.variants![code]?.length && !variantNames.has(code))) await loadCosmeticCatalog().catch(() => null)
   const items: string[] = []
   for (const code of r.items || []) {
     const names = variantNames.get(code)
@@ -480,19 +512,29 @@ export async function loadCosmeticOwned(): Promise<{ items: string[] }> {
     const mine = r.variants ? r.variants[code] || [] : names
     for (const name of mine) items.push(variantCode(code, name))
   }
-  return { items }
+  const until = r.until && typeof r.until === 'object' ? Object.fromEntries(Object.entries(r.until).filter((x): x is [string, string] => typeof x[1] === 'string' && Number.isFinite(Date.parse(x[1])))) : {}
+  const ended = Array.isArray(r.ended) ? r.ended.filter((x): x is string => typeof x === 'string') : []
+  const since = r.since && typeof r.since === 'object' ? Object.fromEntries(Object.entries(r.since).filter((x): x is [string, number] => typeof x[1] === 'number')) : {}
+  return { items, until, ended, since }
 }
 
 /// Что надето прямо сейчас. Адрес общий на всех игроков, поэтому спрашиваем
 /// себя одним uuid.
 export async function loadWornCosmetics(uuid: string): Promise<WornCosmetic[]> {
+  const who = lookOwner()
   const answer = await api<{ players: Record<string, WornCosmetic[]> }>('/cosmetics/equipped', {
     method: 'POST',
     body: JSON.stringify({ players: [uuid] }),
   })
   const key = Object.keys(answer.players || {}).find((k) => k.replace(/-/g, '') === uuid.replace(/-/g, ''))
-  return key ? answer.players[key].map(fromServer) : []
+  const worn = key ? answer.players[key].map(fromServer) : []
+  lastWorn = { who, worn }
+  return worn
 }
+
+let lastWorn: { who: string; worn: WornCosmetic[] } | null = null
+/** Последний ответ о надетом без запроса: экран сразу одет, пока едет свежий. null — этот аккаунт ещё не спрашивали. */
+export const wornBefore = (): WornCosmetic[] | null => (lastWorn?.who === lookOwner() ? lastWorn.worn : null)
 
 /// Гардероб целиком: сервер перезаписывает набор, поэтому шлём всё надетое, а
 /// не разницу.

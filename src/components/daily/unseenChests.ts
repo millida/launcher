@@ -1,6 +1,6 @@
 import type { PendingChest } from '../../lib/rubies'
 import { MILLIDA_USER_KEY } from '../../state/accounts'
-import { isTier } from './chestDrops'
+import { isTier } from './chestTier'
 
 const KEY = 'm-chest-unseen:'
 const KEEP = 20

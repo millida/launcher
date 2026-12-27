@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { PayWait } from '../hosting/PayWait'
+import { StagePage } from '../../stage/StagePage'
+import { versionScene } from '../../lib/sceneArt'
+import { roomModeCode } from '../playhub/roomModeIcon'
+import { modeSceneOf } from '../servers/serverScene'
+import { BalancePill } from '../hosting/HostKit'
+import { Select } from '../Select'
+import '../hosting/create-pages.css'
 import { Icon } from '../Icon'
 import { LangPicker } from '../LangPicker'
 import { hasMillidaAccount, openExt } from '../../lib/api'
@@ -19,11 +25,12 @@ import { track } from '../../lib/telemetry'
 import { planTitle } from '../../lib/planTitle'
 import { quickJoin } from '../../lib/joinServer'
 import { roomNameProfane } from '../../lib/roomName'
+import { ACCESS_OPTIONS, ROOM_ACCESS_STEP, roomAccessFields, type RoomAccess } from './roomAccess'
 import { orderAfter, orderIntent, orderRoomServer, openRoomWhenUp, siteOrderUrl, type OrderedServer, type RoomOrder } from '../../lib/roomOrder'
 import { uiConfirm } from '../../state/confirm'
 import { showToast } from '../../state/ui'
 import { signInForRoom } from '../../lib/roomLink'
-import { AVAILABLE_LOCALES, localeInfo, type Locale } from '../../i18n'
+import { AVAILABLE_LOCALES, type Locale } from '../../i18n'
 import { localeFromSystem } from '../../i18n/locales'
 import { RoomPick, SURVIVAL_ID } from './RoomPick'
 import type { PlayChoice, PlayKind } from '../../lib/roomCatalog'
@@ -53,6 +60,9 @@ export interface WizardPick {
   version: string
   name: string
   lang: string
+  /** Только при включённом ROOM_ACCESS_STEP. */
+  access?: RoomAccess
+  voice?: boolean
 }
 
 /** Версии хостинга по умолчанию — для обычного выживания и случайной карты. */
@@ -72,7 +82,7 @@ export const WIZARD_KEY = 'm-room-wizard'
  * Шаги мастера: во что играем → название и версия → тариф → срок и оплата → сервер встаёт → комната открыта; свой сервер — сбоку.
  * Paying — не хватило денег: ждём оплату недостающего, выбор не теряется.
  */
-const Step = { Kind: 0, Plan: 1, Name: 2, Term: 3, Making: 4, Done: 5, Own: 6, Paying: 7 } as const
+const Step = { Kind: 0, Plan: 1, Name: 2, Term: 3, Making: 4, Done: 5, Own: 6, Paying: 7, Access: 8 } as const
 type Step = (typeof Step)[keyof typeof Step]
 /** Черновик мастера живёт полчаса: вход в Millida на шаге оплаты возвращает ровно туда же. */
 const DRAFT_TTL_MS = 30 * 60_000
@@ -88,6 +98,8 @@ interface Draft {
   planCode: string
   period: 'month' | 'year'
   crossplay?: boolean
+  access?: RoomAccess
+  voice?: boolean
   at: number
 }
 
@@ -96,6 +108,7 @@ function readDraft(): Draft | null {
     const d = JSON.parse(localStorage.getItem(WIZARD_KEY) || 'null') as Draft | null
     if (!d || typeof d.at !== 'number' || Date.now() - d.at > DRAFT_TTL_MS || typeof d.step !== 'number') return null
     if (d.step === Step.Making || d.step === Step.Done) return null
+    if (d.step === Step.Access && !ROOM_ACCESS_STEP) return { ...d, step: Step.Term }
     // Старый шаг «Название и версия» слился с тарифом: черновик с ним открывается на общем экране.
     // Ожидание оплаты черновик не держит: его возвращает сама оплата (useHostPayFor), иначе — срок.
     return d.step === Step.Name ? { ...d, step: Step.Plan } : d.step === Step.Paying ? { ...d, step: Step.Term } : d
@@ -120,11 +133,14 @@ export function RoomWizard({
   create,
   toHosting,
   back,
+  close,
 }: {
   servers: WizardServer[]
   create: (server: WizardServer, pick: WizardPick) => Promise<WizardRoom | null>
   toHosting: () => void
   back: () => void
+  /** Закрыть и список под мастером: комната открыта, идём играть. */
+  close: () => void
 }) {
   const t = useT()
   const own = servers.filter((s) => s.canCreateRoom && !s.isRoom)
@@ -138,8 +154,9 @@ export function RoomWizard({
   const [plans, setPlans] = useState<PlanView[] | null>(null)
   const [period, setPeriod] = useState<'month' | 'year'>(draft?.period ?? 'year')
   const [crossplay, setCrossplay] = useState(draft?.crossplay ?? false)
+  const [access, setAccess] = useState<RoomAccess>(draft?.access ?? 'all')
+  const [voice, setVoice] = useState(draft?.voice ?? true)
   const [planCode, setPlanCode] = useState(draft?.planCode ?? '')
-  const [metaOpen, setMetaOpen] = useState(false)
   const [serverId, setServerId] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -195,18 +212,18 @@ export function RoomWizard({
     setPlanCode(code)
   }
 
-  const pick: WizardPick = { slots, kind, item: picked.target?.slug || picked.id, version, name: name.trim(), lang }
+  const pick: WizardPick = { slots, kind, item: picked.target?.slug || picked.id, version, name: name.trim(), lang, ...roomAccessFields(access, voice) }
   const chosen = plans?.find((p) => p.code === planCode) || null
   const months: 1 | 12 = period === 'year' && chosen?.year ? 12 : 1
-  const order: RoomOrder | null = chosen ? { planCode: chosen.code, months, playKind: kind === 'pack' ? 'modpack' : 'vanilla', name: pick.name, version, target: picked.target, crossplay } : null
+  const order: RoomOrder | null = chosen ? { planCode: chosen.code, months, playKind: kind === 'pack' ? 'modpack' : 'vanilla', name: pick.name, version, target: picked.target, crossplay, ...roomAccessFields(access, voice) } : null
 
   // Черновик: вход в Millida посреди мастера и повторное открытие окна не сбрасывают выбор.
   useEffect(() => {
     if (step === Step.Making || step === Step.Done) return
     try {
-      localStorage.setItem(WIZARD_KEY, JSON.stringify({ step, slots, kind, choice, version, name, lang, planCode, period, crossplay, at: Date.now() } satisfies Draft))
+      localStorage.setItem(WIZARD_KEY, JSON.stringify({ step, slots, kind, choice, version, name, lang, planCode, period, crossplay, access, voice, at: Date.now() } satisfies Draft))
     } catch {}
-  }, [step, slots, kind, choice, version, name, lang, planCode, period, crossplay])
+  }, [step, slots, kind, choice, version, name, lang, planCode, period, crossplay, access, voice])
 
   const finish = async () => {
     const sv = own.find((s) => s.id === (serverId || own[0]?.id))
@@ -232,7 +249,7 @@ export function RoomWizard({
     dropDraft()
     setStep(Step.Making)
     try {
-      const room = await openRoomWhenUp(srv.id, () => alive.current)
+      const room = await openRoomWhenUp(srv.id, () => alive.current, undefined, roomAccessFields(access, voice))
       if (!alive.current) return
       setMade({ address: room.address || srv.address, code: room.code, name: srv.name })
       setStep(Step.Done)
@@ -332,202 +349,235 @@ export function RoomWizard({
   }
   const play = () => {
     const a = made
-    if (a?.address) void quickJoin(a.address, a.name).then(back).catch(() => {})
+    if (a?.address) void quickJoin(a.address, a.name).then(close).catch(() => {})
   }
 
   const nameBad = !!name.trim() && roomNameProfane(name)
-  const canNext = step === Step.Kind ? !!picked : step === Step.Plan ? !!chosen && name.trim().length >= 3 && !nameBad && !!version : true
+  const canNext = step === Step.Plan ? !!chosen && name.trim().length >= 3 && !nameBad && !!version : true
+  const code = roomModeCode(picked.art || picked.title, kind === 'mini' ? 'minigame' : kind === 'pack' ? 'premium' : 'server')
+  const scene = modeSceneOf(code) ?? versionScene(version || '1.14')
+  const what = name.trim() || picked.title
+
   if (step === Step.Done)
     return (
-      <div className="rmw rmw-done">
-        <Icon id="i-check" className="icon rmw-done-ico" />
-        <b className="rmw-h">{t('Комната открыта')}</b>
-        <div className="rmw-acts">
-          <button className="btn md primary" data-track="rooms_wizard_enter" onClick={made ? play : back}>
-            <Icon id="i-play" />
-            {t('Играть')}
-          </button>
-          {made ? (
-            <button className="btn md secondary" data-track="rooms_wizard_invite" onClick={copyInvite}>
-              <Icon id="i-link" />
-              {t('Скопировать приглашение')}
+      <StagePage
+        key="done"
+        scene={scene}
+        title={made?.name || what}
+        line={
+          <span className="svp-live">
+            <i />
+            {t('Комната открыта')}
+          </span>
+        }
+        onClose={back}
+        section="room_done"
+        acts={
+          <>
+            {made ? (
+              <button className="btn lg secondary" data-track="rooms_wizard_invite" onClick={copyInvite}>
+                <Icon id="i-link" flat /> {t('Скопировать приглашение')}
+              </button>
+            ) : null}
+            <button className="btn lg primary sp-play" data-autofocus data-track="rooms_wizard_enter" onClick={made ? play : back}>
+              <Icon id="i-play" flat /> {t('Играть')}
             </button>
-          ) : (
-            <button className="btn md secondary" onClick={back}>
-              {t('К комнатам')}
-            </button>
-          )}
-        </div>
-      </div>
+          </>
+        }
+      >
+        <span className="hcr-wait" />
+      </StagePage>
     )
 
-  if (step === Step.Paying)
-    return createPortal(
-      <div className="rmw-pay-screen">
-        <PayWait
-          pay={hostPay.pay}
-          track="rooms_wizard_pay"
-          onCancel={() => {
-            cancelHostPay()
-            setStep(Step.Term)
-          }}
-        />
-      </div>,
-      document.body,
+  if (step === Step.Paying) {
+    const cancel = () => {
+      cancelHostPay()
+      setStep(Step.Term)
+    }
+    return (
+      <StagePage key="pay" scene={scene} title={what} onClose={cancel} section="room_pay">
+        <div className="hcr-wait">
+          <PayWait pay={hostPay.pay} track="rooms_wizard_pay" onCancel={cancel} />
+        </div>
+      </StagePage>
     )
+  }
 
   if (step === Step.Making)
     return (
-      <div className="rmw rmw-done" aria-busy="true">
-        <Icon id="i-server" className="icon rmw-done-ico" />
-        <b className="rmw-h">{t('Сервер создаётся')}</b>
-        <span className="rmw-seek" aria-hidden="true">
-          <i />
-        </span>
-      </div>
+      <StagePage key="making" scene={scene} title={what} onClose={back} section="room_making">
+        <div className="hcr-wait" aria-busy="true">
+          <span className="pw-spin" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <b className="pw-h">{t('Сервер создаётся')}</b>
+        </div>
+      </StagePage>
+    )
+
+  if (step === Step.Kind)
+    return (
+      <StagePage key="kind" scene={scene} title={t('Во что играем?')} corner={<BalancePill />} onClose={back} section="room_create">
+        <RoomPick
+          picked={picked}
+          onPick={(c) => {
+            setChoice(c)
+            setStep(Step.Plan)
+          }}
+        />
+      </StagePage>
+    )
+
+  if (step === Step.Access)
+    return (
+      <StagePage
+        key="access"
+        scene={scene}
+        title={t('Кто войдёт?')}
+        onClose={() => setStep(Step.Plan)}
+        section="room_create"
+        acts={
+          <button className="btn lg primary sp-play" data-autofocus onClick={() => setStep(Step.Term)}>
+            {t('Дальше')}
+          </button>
+        }
+      >
+        <div className="rmw-servers" role="radiogroup" aria-label={t('Кто войдёт?')}>
+          {ACCESS_OPTIONS.map((o) => (
+            <button key={o.id} type="button" role="radio" aria-checked={access === o.id} className={'card rmw-srv' + (access === o.id ? ' on' : '')} data-sound="nav" onClick={() => setAccess(o.id)}>
+              <Icon id={o.icon} />
+              <b>{o.id === 'all' ? t('Все') : o.id === 'friends' ? t('Друзья') : t('По коду')}</b>
+            </button>
+          ))}
+        </div>
+        <label className="rmw-voice">
+          <Icon id={voice ? 'i-mic' : 'i-mic-off'} />
+          <b>{t('Голос')}</b>
+          <span className={'tgl' + (voice ? ' on' : '')} role="switch" aria-checked={voice} tabIndex={0} onClick={() => setVoice(!voice)} onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), setVoice(!voice))}></span>
+        </label>
+      </StagePage>
+    )
+
+  if (step === Step.Own)
+    return (
+      <StagePage
+        key="own"
+        scene={scene}
+        title={t('Твой сервер')}
+        onClose={() => setStep(Step.Plan)}
+        section="room_create"
+        acts={
+          <button className="btn lg primary sp-play" data-autofocus data-track="rooms_wizard_open" disabled={busy} onClick={() => void finish()}>
+            {t('Открыть комнату')}
+          </button>
+        }
+      >
+        <div className="rmw-servers">
+          {own.map((s) => (
+            <button key={s.id} className={'card rmw-srv' + ((serverId || own[0]!.id) === s.id ? ' on' : '')} onClick={() => setServerId(s.id)}>
+              <Icon id="i-server" />
+              <b>{s.name}</b>
+            </button>
+          ))}
+        </div>
+        {failed ? <p className="rooms-note">{t('Не удалось открыть комнату')}</p> : null}
+      </StagePage>
+    )
+
+  if (step === Step.Term && chosen)
+    return (
+      <StagePage
+        key="term"
+        scene={scene}
+        title={t('Срок и оплата')}
+        line={
+          <>
+            <span>{what}</span>
+            <span>{planTitle(chosen.name, t)}</span>
+            {split.kind === 'short' && split.fromBalance > 0 ? <span>{t('С баланса') + ' ' + (moneyText(split.fromBalance, split.currency) ?? '')}</span> : null}
+          </>
+        }
+        corner={<BalancePill />}
+        onClose={() => setStep(ROOM_ACCESS_STEP ? Step.Access : Step.Plan)}
+        section="room_create"
+        acts={
+          authed ? (
+            <button className="btn lg primary sp-play" data-autofocus data-track="rooms_wizard_pay" disabled={busy} onClick={() => void pay()}>
+              <Icon id="i-wallet" flat /> {t('Оплатить {price}', { price: (split.kind === 'short' ? moneyText(split.due, split.currency) : payText) ?? '' })}
+            </button>
+          ) : (
+            <button className="btn lg primary sp-play" data-autofocus data-track="rooms_wizard_login" onClick={signInForRoom}>
+              <Icon id="i-login" flat /> {t('Войти и оплатить')}
+            </button>
+          )
+        }
+      >
+        <div className="hcr-plan">
+          <TermPick plan={chosen} months={months} onChange={(m) => setPeriod(m === 12 ? 'year' : 'month')} />
+        </div>
+      </StagePage>
     )
 
   return (
-    <div className={'rmw' + (step === Step.Kind ? ' fill' : '')}>
-      {step !== Step.Own ? (
-        <div className="rmw-steps" aria-hidden="true">
-          {[Step.Kind, Step.Plan, Step.Term].map((n) => (
-            <i key={n} className={n === step ? 'now' : n < step ? 'done' : ''} />
-          ))}
-        </div>
-      ) : null}
-
-      {step === Step.Kind ? (
+    <StagePage
+      key="plan"
+      scene={scene}
+      title={picked.title}
+      line={chosen ? <span>{planTitle(chosen.name, t)}</span> : undefined}
+      corner={<BalancePill />}
+      onClose={() => setStep(Step.Kind)}
+      section="room_create"
+      acts={
         <>
-          <b className="rmw-h">{t('Во что играем?')}</b>
-          <RoomPick picked={picked} onPick={setChoice} />
-        </>
-      ) : null}
-
-      {step === Step.Plan ? (
-        <>
-          <PlanFit
-            plans={plans}
-            pickedCode={planCode}
-            onPick={choosePlan}
-            players={slots}
-            onPlayers={setSlots}
-            mode={planMode}
-            onMode={() => {}}
-            lockedMode={planMode}
-            crossplay={crossplay}
-            onCrossplay={setCrossplay}
-            compact
-          />
-          <div className="rmw-one">
-            <label className={'rooms-field rmw-name' + (nameBad ? ' bad' : '')}>
-              <span className="input">
-                <input
-                  value={name}
-                  maxLength={32}
-                  onChange={(e) => {
-                    nameTouched.current = true
-                    setName(e.target.value)
-                  }}
-                  placeholder={t('Название')}
-                  aria-label={t('Название')}
-                  aria-invalid={nameBad}
-                />
-              </span>
-            </label>
-            <div className="rmw-meta">
-              <span>{localeInfo((AVAILABLE_LOCALES.find((l) => l.code === lang)?.code ?? 'en') as Locale).native} · {version}</span>
-              <button className="rmw-link tiny" aria-expanded={metaOpen} onClick={() => setMetaOpen(!metaOpen)}>
-                {t('изменить')}
-              </button>
-              {metaOpen ? (
-                <>
-                  <LangPicker variant="field" className="rmw-roomlang" value={lang} onPick={(c) => setLang(c)} caption={t('Язык')} />
-                  <select aria-label={t('Версия')} value={version} onChange={(e) => setVersion(e.target.value)}>
-                    {versions.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              ) : null}
-            </div>
-          </div>
-          <div className="rmw-links">
-            {own.length ? (
-              <button className="rmw-link" data-track="rooms_wizard_own" onClick={() => setStep(Step.Own)}>
-                {t('На моём сервере ({n})', { n: own.length })}
-              </button>
-            ) : null}
-          </div>
-        </>
-      ) : null}
-
-      {step === Step.Term && chosen ? (
-        <>
-          <b className="rmw-h">{t('Срок')}</b>
-          <TermPick plan={chosen} months={months} onChange={(m) => setPeriod(m === 12 ? 'year' : 'month')} />
-          {split.kind === 'short' && split.fromBalance > 0 ? (
-            <div className="rmw-total is-sub">
-              <span>{t('С баланса')}</span>
-              <b>{'\u2212' + (moneyText(split.fromBalance, split.currency) ?? '')}</b>
-            </div>
-          ) : null}
-          <div className="rmw-total">
-            <span>{t('К оплате')}</span>
-            <b>{split.kind === 'short' ? moneyText(split.due, split.currency) : payText}</b>
-          </div>
-          {authed ? (
-            <button className="btn md primary rmw-pay" data-track="rooms_wizard_pay" disabled={busy} onClick={() => void pay()}>
-              {t('Оплатить')}
-            </button>
-          ) : (
-            <button className="btn md primary rmw-pay" data-track="rooms_wizard_login" onClick={signInForRoom}>
-              <Icon id="i-login" />
-              {t('Войти и оплатить')}
-            </button>
-          )}
-        </>
-      ) : null}
-
-      {step === Step.Own ? (
-        <>
-          <b className="rmw-h">{t('Твой сервер')}</b>
-          <div className="rmw-servers">
-            {own.map((s) => (
-              <button key={s.id} className={'card rmw-srv' + ((serverId || own[0]!.id) === s.id ? ' on' : '')} onClick={() => setServerId(s.id)}>
-                <Icon id="i-server" />
-                <b>{s.name}</b>
-              </button>
-            ))}
-          </div>
-          {failed ? <p className="rooms-note">{t('Не удалось открыть комнату')}</p> : null}
-        </>
-      ) : null}
-
-      <div className="rmw-nav">
-        <button className="btn md secondary" onClick={step === Step.Kind ? back : () => setStep(step === Step.Own || step === Step.Term ? Step.Plan : ((step - 1) as Step))}>
-          <Icon id="i-chev-l" />
-          {t('Назад')}
-        </button>
-        {step === Step.Kind || step === Step.Plan ? (
-          <div className="rmw-nav-end">
-            {step === Step.Plan ? (
-              <button className="btn md secondary" data-track="rooms_wizard_free" onClick={toHosting}>
-                {t('Попробовать бесплатно')}
-              </button>
-            ) : null}
-            <button className="btn md primary" data-track={step === Step.Plan ? 'rooms_wizard_to_pay' : undefined} disabled={!canNext} onClick={() => setStep(step === Step.Plan ? Step.Term : Step.Plan)}>
-              {t('Дальше')}
-            </button>
-          </div>
-        ) : step === Step.Own ? (
-          <button className="btn md primary rmw-next" data-track="rooms_wizard_open" disabled={busy} onClick={() => void finish()}>
-            {t('Открыть комнату')}
+          <button className="btn lg secondary" data-track="rooms_wizard_free" onClick={toHosting}>
+            {t('Попробовать бесплатно')}
           </button>
-        ) : null}
+          <button className="btn lg primary sp-play" data-autofocus data-track="rooms_wizard_to_pay" disabled={!canNext} onClick={() => setStep(ROOM_ACCESS_STEP ? Step.Access : Step.Term)}>
+            {t('Дальше')}
+          </button>
+        </>
+      }
+    >
+      <div className="hcr-plan">
+        <div className="rst-name">
+          <label className={'input' + (nameBad ? ' bad' : '')}>
+            <input
+              value={name}
+              maxLength={32}
+              onChange={(e) => {
+                nameTouched.current = true
+                setName(e.target.value)
+              }}
+              placeholder={t('Название')}
+              aria-label={t('Название')}
+              aria-invalid={nameBad}
+            />
+          </label>
+          <LangPicker variant="field" value={lang} onPick={(c) => setLang(c)} caption={t('Язык')} />
+          <Select width={150} value={version} onChange={setVersion} options={versions.map((v) => ({ value: v, label: v }))} />
+          {own.length ? (
+            <button className="btn md secondary" data-track="rooms_wizard_own" onClick={() => setStep(Step.Own)}>
+              <Icon id="i-server" /> {t('На моём сервере ({n})', { n: own.length })}
+            </button>
+          ) : null}
+        </div>
+        <PlanFit
+          plans={plans}
+          pickedCode={planCode}
+          onPick={choosePlan}
+          players={slots}
+          onPlayers={setSlots}
+          mode={planMode}
+          onMode={() => {}}
+          lockedMode={planMode}
+          crossplay={crossplay}
+          onCrossplay={setCrossplay}
+          compact
+        />
       </div>
-    </div>
+    </StagePage>
   )
 }

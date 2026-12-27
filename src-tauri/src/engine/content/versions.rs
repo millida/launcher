@@ -321,14 +321,28 @@ pub(crate) enum VersionMove {
 
 pub(crate) async fn move_content_to_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<VersionMove, String> {
     assert_not_running(profile, "повтори починку")?;
-    let entry = match sourced_entry(profile, kind, file_name) {
-        Ok(entry) => entry,
+    let from_our_catalogue = sourced_entry(profile, kind, file_name).ok().filter(|e| is_catalog_project(&e.project_id));
+    let moved = move_sourced_to_range(profile, kind, file_name, range).await;
+    // The file stayed: it is still the one our catalogue put in.
+    if let (Some(entry), false) = (from_our_catalogue, matches!(moved, Ok(VersionMove::Swapped(_)))) {
+        manifest_upsert(profile, entry);
+    }
+    moved
+}
+
+/// The manifest entry of a file whose other versions can be listed.
+async fn listed_entry(profile: &str, kind: &str, file_name: &str) -> Result<ContentEntry, String> {
+    match sourced_entry(profile, kind, file_name) {
+        Ok(entry) if !is_catalog_project(&entry.project_id) => return Ok(entry),
+        Ok(_) => find_source_again(profile, kind, file_name).await,
         // The mod came with an imported pack or by hand: the catalogues know the file by its hash.
-        Err(_) => {
-            find_sources(profile, kind, std::slice::from_ref(&file_name.to_string())).await;
-            sourced_entry(profile, kind, file_name)?
-        }
-    };
+        Err(_) => find_sources(profile, kind, std::slice::from_ref(&file_name.to_string())).await,
+    }
+    sourced_entry(profile, kind, file_name)
+}
+
+async fn move_sourced_to_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<VersionMove, String> {
+    let entry = listed_entry(profile, kind, file_name).await?;
     let ctx = ctx_of(profile, kind);
     pinned_refusal(profile, &ctx, &entry)?;
     let title = if entry.title.is_empty() { entry.file_name.clone() } else { entry.title.clone() };
@@ -355,11 +369,10 @@ pub(crate) struct SteppedBack {
 /// the last release before the installed one. `asked` is what the rest of the build wants of the mod.
 pub(crate) async fn step_back(profile: &str, file_name: &str, beside: &str, asked: &str) -> Result<SteppedBack, String> {
     assert_not_running(profile, "повтори починку")?;
-    let (file, other) = (file_name.to_string(), beside.to_string());
-    if [&file, &other].into_iter().any(|f| sourced_entry(profile, "mod", f).is_err()) {
-        find_sources(profile, "mod", &[file, other]).await;
+    if sourced_entry(profile, "mod", beside).is_err() {
+        find_sources(profile, "mod", std::slice::from_ref(&beside.to_string())).await;
     }
-    let entry = sourced_entry(profile, "mod", file_name)?;
+    let entry = listed_entry(profile, "mod", file_name).await?;
     let ctx = ctx_of(profile, "mod");
     pinned_refusal(profile, &ctx, &entry)?;
     let list = candidates(&ctx, &entry.project_id, &entry.version_id).await?;

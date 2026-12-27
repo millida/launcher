@@ -1,0 +1,81 @@
+/* Доска приглашений: слева ссылка, справа места под друзей и призы над ними. */
+.ib { flex: 1; min-height: 0; display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 12px; color: #fff; --ib-bg: hsl(var(--scene-h, 206) 22% 9%); }
+.ib-call, .ib-way { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 20px; background: var(--ib-bg); clip-path: var(--px-10); }
+.ib-duo { align-self: center; height: 190px; margin: -4px 0 -14px; object-fit: contain; }
+.ib-both { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ib-both > span { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #3a2c05; clip-path: var(--px-5); }
+.ib-both small { font: 750 13px/1 var(--m-font); color: #ffe39a; }
+.ib-both b { display: flex; align-items: center; gap: 8px; height: 44px; font: 900 30px/1 var(--m-font); color: #ffd24a; }
+.ib-both i { font: 650 12.5px/1.2 var(--m-font); font-style: normal; color: rgb(255 255 255 / .7); }
+.ib-link { height: 52px; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 750 16px/1 var(--m-font); color: #fff; text-align: center; background: rgb(0 0 0 / .45); border: 0; cursor: copy; clip-path: var(--px-5); }
+.ib-copy { width: 100%; height: 60px; margin-top: -6px; font-size: 20px; }
+.ib-share { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ib-share button { height: 46px; font: 800 14.5px/1 var(--m-font); color: #fff; border: 0; cursor: pointer; clip-path: var(--px-5); }
+.ib-share .tg { background: #2494d6; }
+.ib-share .vk { background: #0a6df0; }
+.ib-share .ds { background: #5260ea; }
+.ib-share button:hover { filter: brightness(1.14); }
+.ib-code { display: flex; gap: 8px; }
+.ib-code .input { flex: 1; min-width: 0; height: 40px; }
+.ib-code .btn { height: 40px; }
+
+.ib-came { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; margin: 0 -8px; padding: 0 8px; overflow-y: auto; list-style: none; }
+.ib-came li { flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 8px; }
+.ib-came img { display: block; width: 40px; height: 40px; image-rendering: pixelated; }
+.ib-came span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ib-came b { overflow: hidden; text-overflow: ellipsis; font: 800 15px/1.1 var(--m-font); }
+.ib-came small { font: 650 13px/1.1 var(--m-font); color: rgb(255 255 255 / .62); }
+.ib-came li > svg { width: 20px; height: 20px; color: #7be36a; }
+.ib-came li.pending small { color: #ffd24a; }
+
+.ib-way > header { display: flex; align-items: baseline; gap: 18px; font: 900 34px/1 var(--m-font); }
+.ib-way > header span { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; color: #ffd24a; }
+/* Лестница: ступени растут слева направо, последние две — самые большие и с сиянием. */
+.ib ol { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1.06fr 1.1fr 1.75fr 2fr 2.3fr; align-items: end; gap: 8px; }
+.ib-way { position: relative; }
+.ib-way > header { position: absolute; left: 20px; top: 20px; flex-direction: column; gap: 8px; }
+.ib-step { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; overflow: hidden; clip-path: var(--px-10); }
+.ib-step.s0 { height: 46%; background: #22303f; }
+.ib-step.s1 { height: 54%; background: #22384d; }
+.ib-step.s2 { height: 62%; background: #1f4663; }
+.ib-step.s3 { height: 73%; background: #12616b; }
+.ib-step.s4 { height: 87%; background: #6a2fb5; }
+.ib-step.s5 { height: 100%; background: #d98a00; }
+.ib-step.got { background: #2a6b2f; }
+.ib-step.next { background: #7a5a08; }
+.ib-rays { position: absolute; left: 50%; top: 42%; width: 1400px; height: 1400px; margin: -700px 0 0 -700px; background: repeating-conic-gradient(rgb(255 255 255 / .16) 0 9deg, transparent 9deg 18deg); animation: ib-turn 60s linear infinite; }
+@keyframes ib-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ib-rays { animation: none; } }
+.ib-arts { position: relative; flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 12px 10px; }
+.ib-art { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.ib-art small { max-width: 104px; font: 700 12px/1.15 var(--m-font); text-align: center; color: #fff; }
+.s4 .ib-art small, .s5 .ib-art small { max-width: 150px; font-size: 14.5px; text-shadow: 0 1px 0 rgb(0 0 0 / .4); }
+.ib-n { position: relative; display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; font: 750 14px/1 var(--m-font); white-space: nowrap; }
+.ib-n strong { font: 900 26px/1 var(--m-font); }
+.s4 .ib-n strong { font-size: 44px; } .s5 .ib-n strong { font-size: 56px; }
+.s4 .ib-n, .s5 .ib-n { font-size: 18px; }
+.ib-n > svg { align-self: center; width: 17px; height: 17px; color: #9df08c; }
+.ib-left { position: absolute; top: 14px; left: 14px; padding: 5px 8px 6px; font: 850 14px/1 var(--m-font); font-style: normal; color: #2a1d00; background: #ffd24a; }
+.s3 .ib-arts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 4px; }
+.s3 .ib-art small { font-size: 11.5px; }
+.ib-seats { position: relative; display: flex; gap: 5px; }
+.ib-seat { position: relative; flex: 0 1 40px; min-width: 0; aspect-ratio: 1; overflow: hidden; background: rgb(0 0 0 / .32); }
+.ib-seat img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.ib-seat.ok { box-shadow: 0 0 0 2px #8be27a; }
+.ib-seat.wait img { opacity: .5; }
+.ib-seat > i { position: absolute; left: 0; bottom: 0; height: 5px; background: #ffd24a; }
+
+@media (max-width: 1180px) {
+  .ib { grid-template-columns: 300px minmax(0, 1fr); }
+  .ib-both .ra { display: none; }
+  .ib ol { grid-template-columns: repeat(6, max-content); overflow-x: auto; }
+  .ib-step { width: 132px; } .ib-step.s3 { width: 200px; } .ib-step.s4 { width: 230px; } .ib-step.s5 { width: 260px; }
+  .ib-way > header { font-size: 26px; }
+}
+@media (max-width: 700px) {
+  .ib { display: flex; flex-direction: column; padding: 10px; overflow-y: auto; }
+  .ib-call, .ib-way { flex: none; padding: 16px; }
+  .ib-way > header { position: static; flex-direction: row; }
+  .ib ol { height: 420px; }
+  .ib-duo { height: 150px; }
+}

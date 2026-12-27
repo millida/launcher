@@ -5,7 +5,6 @@
  */
 @container shop (max-width: 960px) {
   .sv-flow { gap: 22px; }
-  .sv-sec .sh-head h2, .sv-flow .sh-head h2 { font-size: 20px; }
 
   /* Пакеты рубинов: те же 5 в ряд, низкие. */
   :root .pk-wrap .pk-grid { gap: 8px; }
