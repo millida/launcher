@@ -11,6 +11,9 @@ describe('crashWhy: чья поломка', () => {
   test('драйвер видеокарты — не лаунчер', () => {
     expect(crashWhy({ kind: 'gpu_driver' })).toContain('драйвер')
   })
+  test('про драйвер уже советовали — второй раз не повторяем', () => {
+    expect(crashWhy({ kind: 'gpu_driver', driverAgain: true })).toBeNull()
+  })
   test('свою ошибку и память ядро объясняет само — строку не дублируем', () => {
     expect(crashWhy({ kind: 'own_mod' })).toBeNull()
     expect(crashWhy({ kind: 'oom' })).toBeNull()

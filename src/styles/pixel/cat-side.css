@@ -1,0 +1,226 @@
+/* ══ Каталог как на сайте (владелец 16.12.2026) ══
+   Разделы — колонкой слева, как «Разделы» millida.net/katalog; над лентой крупно «Ставим в: сборка»;
+   строка фильтров — лупа, версия, «Ещё» и сортировка. Рамок нет — только заливки, поэтому слой ступенек не нужен. */
+
+.mr-cat.has-side { display: grid; grid-template-columns: 216px minmax(0, 1fr); column-gap: 20px; align-items: start; }
+.mr-cat.has-side > .mr-cat-main { min-width: 0; }
+
+.card.mr-side {
+  position: sticky; top: 12px; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px;
+  /* Каталог сжат zoom .88: 100vh внутри него короче окна, и «Выложить своё» обрезалось на 760 px. */
+  max-height: calc((100vh - 128px) / .88); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  background-color: var(--m-surface);
+}
+
+.card.mr-side, .mr-side-h { text-align: start; }
+.mr-side-list { margin: 0; padding: 0; }
+.mr-side-it { margin: 0; justify-content: flex-start; }
+.mr-side-h { padding: 2px 10px 8px; font: 800 15px/20px var(--m-font); color: var(--m-fg); }
+.mr-side-list { display: flex; flex-direction: column; gap: 2px; }
+.mr-side-sep { display: block; height: 2px; margin: 8px 10px; background: var(--m-surface-2); }
+.mr-side-it {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border: 0; cursor: pointer;
+  font: 600 14px/18px var(--m-font); color: var(--m-fg-muted); text-align: start; background: transparent;
+  --px-n: 4px; clip-path: var(--px-4);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.mr-side-it:hover { color: var(--m-fg); background-color: var(--m-surface-2); }
+.mr-side-it:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
+:root:root .mr-side-it.on { color: var(--m-fg); background-color: color-mix(in srgb, var(--m-accent) 24%, var(--m-surface)); }
+.mr-side-ic { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; }
+.mr-side-ic .icon { width: 15px; height: 15px; }
+.mr-side-t { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mr-side-n { margin-inline-start: auto; font-size: 12px; font-weight: 700; color: var(--m-fg-subtle); font-variant-numeric: tabular-nums; }
+.mr-side-pub { color: var(--m-fg-subtle); }
+
+/* Узкое окно: колонка становится одной строкой разделов над лентой. */
+@media (max-width: 1099px) {
+  .mr-cat.has-side { display: block; }
+  .card.mr-side { position: static; flex-direction: row; align-items: center; gap: 2px; max-height: none; padding: 6px; margin-bottom: 12px; overflow-x: auto; }
+  .mr-side-h { display: none; }
+  .mr-side-list { flex-direction: row; }
+  .mr-side-sep { width: 2px; height: 22px; margin: 0 6px; flex: none; }
+  .mr-side-it { width: auto; flex: none; }
+}
+
+/* «Ставим в: сборка» */
+.mr-cat-main > .cfor-wrap { width: fit-content; max-width: 100%; margin-bottom: 14px; }
+.cfor-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.cfor-lead { font: 700 15px/20px var(--m-font); color: var(--m-fg-muted); white-space: nowrap; }
+.btn.cfor-pick { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 560px; padding-inline: 8px 14px; }
+.btn.cfor-pick .cfor-cover { width: 32px; height: 32px; }
+.cfor-name { min-width: 0; font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfor-meta { font-size: 13px; font-weight: 600; color: var(--m-fg-muted); white-space: nowrap; }
+.btn.cfor-pick > .icon { width: 12px; height: 12px; flex: none; }
+.cfor-none { font: 600 15px/20px var(--m-font); color: var(--m-fg-subtle); }
+.cfor-bar .cfor-fitchip { height: 36px; }
+.mr-cat-main > .cfor-wrap .cfor-pop { right: auto; width: max(100%, 340px); }
+
+/* Лупа и «Ещё» по группам */
+.seg.mr-qlupa { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 32px; padding: 0; flex: none; }
+.seg.mr-qlupa .icon { width: 15px; height: 15px; }
+.cf-group-h { padding: 10px 8px 4px; font: 700 11.5px/14px var(--m-font); color: var(--m-fg-subtle); text-transform: uppercase; letter-spacing: 0.04em; }
+.cf-group-h:first-child { padding-top: 2px; }
+
+.mr-h1.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+.mr-toolbar-one .mr-smart:has(.mr-qlupa) { display: flex; flex: none; }
+
+/* Общие правила .card и кнопок центрируют содержимое — колонка разделов тянется на всю ширину. */
+:root:root .card.mr-side { align-items: stretch; width: auto; justify-self: stretch; }
+:root:root .mr-side-list { align-items: stretch; }
+:root:root .mr-side-it { width: 100%; align-self: stretch; }
+@media (max-width: 1099px) {
+  :root:root .card.mr-side { align-items: center; }
+  :root:root .mr-side-list { align-items: center; }
+  :root:root .mr-side-it { width: auto; }
+}
+
+/* Выбранное в «Ещё» — отдельными плашками с крестиком */
+:root:root .seg.cf-btn.cf-act { width: auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 10px; flex: none; }
+.seg.cf-act .icon { width: 11px; height: 11px; }
+
+/* Карусель наверху каталога: та же, что в Библиотеке, высотой как прежний баннер каталога. */
+.bc.cat-carousel { width: 100%; aspect-ratio: 1190 / 300; min-height: 200px; max-height: 260px; margin-bottom: 14px; }
+
+/* Метки «Установлено»/«Обновить» на карточке ленты (как на проде, без квадратов): угол обложки. */
+.card.mr-gal { position: relative; }
+.card.mr-gal > .cat-tile-mark { position: absolute; z-index: 4; right: 10px; top: 10px; }
+
+/* Шапка страницы раздела: «← Главная», имя раздела, свои места справа. */
+.cat-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 14px; }
+.cat-head-t { margin: 0; font: 750 22px/1.2 var(--m-font); color: var(--m-fg); }
+.cat-head-back { display: inline-flex; align-items: center; gap: 6px; }
+.cat-head-back .icon { width: 12px; height: 12px; }
+.cat-head-own { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; flex-wrap: wrap; }
+.seg.cat-head-it { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; }
+.seg.cat-head-it .icon { width: 13px; height: 13px; }
+.cat-head-ic { display: inline-flex; }
+.cat-head-n { font-size: 12px; font-weight: 700; color: var(--m-fg-subtle); }
+
+/* Колонка разделов (17.12.2026): своё — мелко внизу, «Выложить своё» тихой строкой. */
+.mr-side-it.sm { height: 28px; font-size: 13px; }
+.mr-side-it.sm .mr-side-ic .icon, .mr-side-pub .mr-side-ic .icon { width: 13px; height: 13px; }
+.mr-side-low { gap: 0; }
+.mr-side-pub { height: 28px; font-size: 13px; font-weight: 500; }
+.mr-side-low .mr-side-it:not(.on) { color: var(--m-fg-subtle); }
+@media (max-width: 1099px) { .mr-side-low { flex-direction: row; } }
+
+/* Поиск раздела — видимой плашкой над лентой (как поле над контентом на сайте), вид ленты — мельче. */
+.seg.mr-qlupa.wide { width: auto; gap: 8px; padding: 0 14px 0 10px; font-size: 13px; font-weight: 600; color: var(--m-fg-muted); }
+.mr-toolbar-one .mr-view .seg { width: 30px; height: 28px; }
+.mr-toolbar-one .mr-view { height: 28px; }
+
+/* «Создать сборку» — кнопка кита в высоту строки «Ставим в». */
+:root:root .cfor-bar .btn.cfor-new-btn { height: 36px; padding-inline: 14px; font-size: 13px; }
+
+/* Владелец 18.12 02:06: панель узкая, неудобно тыкать — шире, пункты выше, крупнее, активный плотным акцентом. */
+.mr-cat.has-side { grid-template-columns: 260px minmax(0, 1fr); column-gap: 24px; }
+.mr-side-it { height: 44px; gap: 12px; padding: 0 12px; font-size: 15px; --px-n: 5px; clip-path: var(--px-5); }
+.mr-side-ic { width: 24px; height: 24px; }
+.mr-side-ic .icon, .mr-side-ic svg, .mr-side-ic img { width: 22px; height: 22px; }
+:root:root .mr-side-it.on { color: #06200e; background-color: var(--m-accent); }
+:root:root .mr-side-it.on .mr-side-n { color: #06200e; }
+.mr-side-h { font-size: 16px; padding: 2px 12px 10px; }
+
+/* Владелец 18.12 «побольше, ничего не понятно»: предметы 36px, пункты 54px, текст 17px жирным, панель шире. Рамок нет — слой ступенек не нужен. */
+.mr-cat.has-side { grid-template-columns: 300px minmax(0, 1fr); column-gap: 24px; }
+.mr-side-it, .mr-side-it.sm, .mr-side-pub { height: 54px; gap: 14px; padding: 0 12px; font-size: 17px; line-height: 22px; font-weight: 700; --px-n: 5px; clip-path: var(--px-5); }
+.mr-side-low .mr-side-it:not(.on) { color: var(--m-fg-muted); }
+.mr-side-ic, .mr-side-it.sm .mr-side-ic { width: 36px; height: 36px; }
+.mr-side-ic .icon, .mr-side-ic svg, .mr-side-ic img, .mr-side-it.sm .mr-side-ic .icon, .mr-side-pub .mr-side-ic .icon { width: 36px; height: 36px; }
+.mr-side-img { display: block; width: 36px; height: 36px; object-fit: contain; image-rendering: pixelated; }
+.mr-side-n { font-size: 15px; }
+.card.mr-side { gap: 4px; padding: 12px 10px; }
+@media (max-width: 1099px) {
+  .mr-cat.has-side { display: block; }
+}
+
+/* ══ Владелец 20.12.2026: каталог — просто каталог, плотно, как в Modrinth App ══ */
+
+/* Колонка разделов — по верхнему краю ленты на всех страницах. Липкий отступ 12px сдвигал её вниз
+   только у длинных лент (у «Избранного» и «Покупок» его не было) — колонка прыгала при переходе. */
+.card.mr-side { top: 0; }
+
+/* Лента сборок и модов, «Избранное», «Покупки» — плотные карточки: без обложки, значок слева, имя и
+   «автор · скачивания», одна строка описания, внизу метки и справа кнопка. Колонок — сколько влезает
+   по 270px: 3 на 1280, 4 на широком окне. Рамок своих нет (синяя у переводов и золотая у Arcania — прежние). */
+.mr-galgrid.is-big.is-dense { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 10px; }
+/* Большое окно: названия целиком, а не по шесть обрезанных карточек в ряд. */
+@media (min-width: 1700px) { .mr-galgrid.is-big.is-dense { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); } }
+.mr-galgrid.is-dense .card.mr-gal .mr-gal-cover { display: none; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-body {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; grid-template-areas: 'icon names names' 'icon desc desc' 'tags tags foot';
+  column-gap: 12px; row-gap: 2px; padding: 12px; align-items: center;
+}
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-head { display: contents; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-head > .ph-card-tag { display: none; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-icon { grid-area: icon; align-self: start; width: 52px; height: 52px; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-names { grid-area: names; flex-direction: column; align-items: stretch; gap: 1px; padding-inline-end: 26px; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-title { font-size: 15px; line-height: 19px; -webkit-line-clamp: 1; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-author { font-size: 12px; line-height: 16px; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-summary { grid-area: desc; min-height: 0; font-size: 12.5px; line-height: 17px; -webkit-line-clamp: 1; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-tags.mr-gal-tags { grid-area: tags; align-self: center; margin: 8px 0 0; max-height: 22px; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-foot { grid-area: foot; margin: 8px 0 0; padding: 0; gap: 8px; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-foot .mr-actions .btn { height: 28px; padding: 0 12px; font-size: 12.5px; }
+.mr-galgrid.is-big.is-dense .card.mr-gal > .mr-star { top: 10px; right: 10px; }
+
+/* Метка раздела (RU, Эксклюзив, Новое) — мелко в строке автора, раз обложки нет. */
+.mr-gal-lb { display: none; }
+.mr-galgrid.is-dense .mr-gal-lb { display: inline-flex; flex: none; }
+.mr-galgrid.is-dense .mr-gal-lb > :is(.ph-card-tag, .arc2-tag) { position: static; height: 16px; padding: 0 5px; font-size: 10px; line-height: 1; }
+.mr-galgrid.is-dense .mr-gal-lb > .ph-card-tag.prem { color: #241600; background: var(--m-warning); }
+.mr-galgrid.is-dense .mr-gal-lb > .ph-card-tag.excl { color: var(--m-accent-fg); background: var(--m-rarity-epic); }
+.mr-galgrid.is-dense .mr-gal-lb > .ph-card-tag.ru { gap: 4px; padding-left: 2px; color: #fff; background: color-mix(in srgb, var(--m-rarity-rare) 85%, #000); }
+.mr-galgrid.is-dense .mr-gal-lb .mr-ru-badge { height: 12px; padding: 0 2px; font-size: 8.5px; }
+
+/* «Установлено» — тихий статус кита: галочка акцентом и слово, без плашки и без кнопки. */
+.mr-done { display: inline-flex; align-items: center; gap: 5px; height: 28px; font: 700 12.5px/1 var(--m-font); color: var(--m-fg-muted); white-space: nowrap; }
+.mr-done svg, .mr-done .icon { width: 13px; height: 13px; flex: none; color: var(--m-accent); }
+/* Метка выбранной сборки у кнопки карточки: если кнопка уже говорит то же самое — не повторяем. */
+.mr-gal-foot > .cat-tile-mark { position: static; flex: none; }
+.mr-gal-foot:has(.mr-actions .mr-done, .mr-actions .is-upd) > .cat-tile-mark { display: none; }
+.mr-gal-foot > .mr-gal-stat:empty + .mr-done { margin-inline-end: auto; }
+/* Заглушка размера карточки вне экрана — под плотную высоту (была 330px обложечной: полка «На русском» раздувалась). */
+.mr-galgrid.is-big.is-dense > .card.mr-gal, .mr-galgrid.is-dense .mr-galgrid > .card.mr-gal { contain-intrinsic-size: auto 120px; }
+/* Платная карточка: цена и кнопка — всем низом, метки не теснят цену. */
+.mr-galgrid.is-big.is-dense .card.mr-gal:has(.mr-gal-stat .mr-price) .mr-gal-tags { display: none; }
+.mr-galgrid.is-big.is-dense .card.mr-gal:has(.mr-gal-stat .mr-price) .mr-gal-foot { grid-column: 1 / -1; }
+/* Кнопка — всегда у правого края, даже когда рядом спрятана «На хостинг». */
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-foot { justify-content: flex-end; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-foot > .mr-gal-stat { margin-inline-end: auto; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-foot .mr-actions { display: flex; flex: none; justify-content: flex-end; gap: 4px; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-foot .mr-actions .btn { width: auto; min-width: 0; }
+/* Строка автора: сжимается имя, скачивания и метка раздела видны целиком. */
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-author { gap: 6px; min-width: 0; max-width: 100%; overflow: hidden; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-by { flex: 0 1 auto; min-width: 0; }
+/* Метка выбранной сборки есть, а кнопка о ней не знает («Установить» рядом с «Установлено») — кнопку прячем:
+   в эту сборку ставить нечего, страница материала открывается нажатием на карточку. */
+.mr-gal-foot:has(> .cat-tile-mark):not(:has(.mr-actions .mr-done, .mr-actions .is-upd)) .mr-actions { display: none !important; }
+/* Узкая карточка (меньше 320px): метки раздела нет — автору хотя бы начало имени; рамка перевода остаётся. */
+.mr-galgrid.is-big.is-dense .card.mr-gal { container: dcard / inline-size; }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-by { flex: 0 1 auto; min-width: 48px; text-overflow: ellipsis; }
+@container dcard (max-width: 320px) { .mr-galgrid.is-dense .mr-gal-lb { display: none; } }
+
+/* Узкое окно (24.12.2026): все разделы сразу, предмет над подписью. Одной строкой они не помещались: «Дата-паки»
+   обрывались на краю, а «Серверы», «Избранное» и «Покупки» не было видно вовсе. */
+@media (max-width: 1099px) {
+  :root:root .card.mr-side { align-items: stretch; gap: 2px; padding: 6px; overflow: visible; }
+  :root:root .mr-side-list { flex: 8 1 0; min-width: 0; align-items: stretch; gap: 2px; }
+  :root:root .mr-side-list.mr-side-low { flex: 3 1 0; }
+  :root:root .mr-side-sep { align-self: center; height: 40px; margin: 0 4px; }
+  :root:root :is(.mr-side-it, .mr-side-it.sm, .mr-side-pub) {
+    flex: 1 1 0; width: auto; min-width: 0; height: auto; min-height: 72px; flex-direction: column; justify-content: center; gap: 6px;
+    padding: 8px 2px; font-size: 13px; line-height: 15px; text-align: center;
+  }
+  :root:root .mr-side-t { flex: none; justify-content: center; flex-wrap: wrap; gap: 0 4px; max-width: 100%; white-space: normal; overflow: visible; }
+  :root:root .mr-side-n { margin: 0; font-size: 12px; }
+  :root:root :is(.mr-side-ic, .mr-side-it.sm .mr-side-ic), .mr-side-ic .mr-side-img { width: 28px; height: 28px; }
+}
+/* В плотном ряду у Arcania только ровная рамка: свечение, блик и бегущий свет на карточке в три строки спорили с названием. */
+.mr-galgrid.is-dense .card.mr-gal .arc2-fx > :not(.px-run-ring), .mr-galgrid.is-dense .card.mr-gal .px-run-ring::before { display: none; }
+.mr-galgrid.is-dense .card.mr-gal .px-run-ring { background: var(--run-mid); }
+/* Кнопки над лентой — той же формы, что во всём лаунчере: подложка со срезом угла и нижней гранью. */
+.mr-toolbar-one .seg:is(.mr-qlupa.wide, .cf-btn) { height: 34px; border-radius: 0; --px-n: 5px; clip-path: var(--px-5); box-shadow: inset 0 -3px 0 rgb(0 0 0 / .28); }
+.mr-toolbar-one .seg:is(.mr-qlupa.wide, .cf-btn):not(.on) { background-color: var(--m-surface-2); }
+.mr-galgrid.is-big.is-dense .card.mr-gal .mr-gal-foot .mr-actions .btn { height: 32px; }

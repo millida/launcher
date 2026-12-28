@@ -293,6 +293,14 @@ export function getMillidaAccount(): Account | null {
   return list.find((a) => isMillidaKind(a.kind)) || null
 }
 
+/**
+ * Кто я на Millida: ник вошедшего аккаунта, а не строка, под которой сейчас играют. С офлайн-ником «sixseven67» активным
+ * профиль chief01 подписывался чужим именем (владелец 26.12.2026). Без входа — активная строка.
+ */
+export function ownNick(signedIn: boolean, accountNick = ''): string {
+  return (signedIn && (accountNick || getMillidaAccount()?.nick)) || getAccount()?.nick || ''
+}
+
 /// The Millida game profile carries its own name, and the game uses that one — the site
 /// login is not the in-game nick. Read from cache so callers stay synchronous.
 export const GAME_NICK_KEY = 'm-game-nick'

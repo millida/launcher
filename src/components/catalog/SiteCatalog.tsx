@@ -1,23 +1,25 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { onMediaChange } from '../../lib/mediaQuery'
 import { CatalogFor } from './CatalogTop'
+import { CatalogSide } from './CatalogSide'
 import { CatalogNotice } from './CatalogShell'
 import { HorizonModsPaneLate } from '../horizon/lazy'
-import { FilterGroup, SiteFilters } from './SiteFilters'
+import { FilterBar, SiteFilters, twoSorts } from './SiteFilters'
 import { keepCard, useCatalogHide } from './catalogHide'
 import { librariesLast } from './similar'
 import { smartQuery, type SmartResult } from './smartQuery'
 import { HitRow, MapRow, RowSkeleton, SiteGalleryCard, SiteRow } from './SiteRow'
+import { CatalogBanner } from './CatalogBanner'
+import { CatalogStage } from './CatalogStage'
 import { CapesPane } from './CapesPane'
 import type { MapHit } from './SiteRow'
 import { SERVER_SECTIONS, SITE_SECTIONS, fmtNum, loadSkinTags, loadSkins, materials, peekHit, sectionBySlug, sectionByKind } from './site'
 import { skinTagLabel, useSkinTag } from './skinTag'
 import { skinName } from './SkinPage'
 import type { SiteCard, SkinTile } from './site'
-import { CATALOG_GROUPS, SECTION_VISUAL, groupOf, groupVisual, siteSectionPath } from './sections'
-import type { NavGroup } from './sections'
+import { SECTION_VISUAL, siteSectionPath } from './sections'
 import { PxIcon } from '../PxIcon'
 import { PxArt } from '../milli/px'
 import { installFromCatalog } from '../../lib/catalogInstall'
@@ -45,9 +47,21 @@ import { ANY_LOADER, ANY_VERSION, F_VERS, WORLD_CATS, mapsAppOnlyNotice, useMods
 import { useProfiles } from '../../state/profiles'
 import { track } from '../../lib/telemetry'
 import { ItemPage } from './ItemPage'
-import { dropItem, openItem, scroller, useItem } from './itemStore'
+import { Under } from '../../motion/Under'
+import { dropItem, openItem, scroller, takeEntryItem, useItem } from './itemStore'
+import { isExclusive, isOwnServerPack } from '../playhub/data'
+import { ONEBLOCK_PACK } from '../../lib/ownServer'
+import { ABONENT_SLUG } from '../abonent/content'
+import { openSearchWith, useCatalogSearch } from './catalogSearch'
+import { wireCatalogMarks } from './catalogMarks'
 import '../../styles/pixel/catalog2.css'
+import '../../styles/pixel/cat-side.css'
+import '../../stage/catalog-stage.css'
 import { intlTag, useLocale, useT } from '../../i18n'
+import { searchQ } from '../../lib/searchQuery'
+
+/** Заглушек в хвосте ленты — на экран вперёд: следующая страница грузится за два экрана до низа. */
+const TAIL_SKEL = 18
 
 /*
  * Каталог Millida в лаунчере — страница раздела millida.net один в один
@@ -83,122 +97,130 @@ function useSearchTrack(section: string, q: string, results: number | null) {
     if (q.length < 2 || results === null || sent.current === key) return
     const t = setTimeout(() => {
       sent.current = key
-      track('catalog_search', { section, len: q.length, results })
+      track('catalog_search', { section, ...searchQ(q), len: q.length, results })
     }, 800)
     return () => clearTimeout(t)
   }, [section, q, results])
 }
 
 /** Поиск по разделу: выдача меняется по мере набора (пауза 450 мс, от двух букв). */
+/**
+ * Запрос раздела. Поля в каталоге больше нет: ищут лупой — слой поиска лаунчера (лупа, «/», Ctrl K) кладёт запрос
+ * сюда, в открытый раздел. Здесь — только сам запрос плашкой: нажать — открыть поиск с ним, крестик — сбросить.
+ */
 function SearchField({ value, label, onCommit }: { value: string; label: string; onCommit: (v: string) => void }) {
   const t = useT()
-  const [v, setV] = useState(value)
-  const last = useRef(value)
+  const commit = useRef(onCommit)
+  commit.current = onCommit
   useEffect(() => {
-    setV(value)
-    last.current = value
-  }, [value])
-  useEffect(() => {
-    const q = v.trim()
-    if (q === last.current.trim() || q.length === 1) return
-    const t = setTimeout(() => {
-      last.current = q
-      onCommit(q)
-    }, 450)
-    return () => clearTimeout(t)
-  }, [v])
-  return (
-    <form
-      role="search"
-      className="input mr-search"
-      onSubmit={(e) => {
-        e.preventDefault()
-        last.current = v.trim()
-        onCommit(v.trim())
-      }}
-    >
-      <Icon id="i-search" />
-      {/* Без автозамены macOS: она подсовывала пузырь «Back ×» поверх поля. */}
-      <input type="search" value={v} placeholder={label} aria-label={label} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(e) => setV(e.target.value)} />
-      {v ? (
-        <button
-          type="button"
-          className="mr-search-clear"
-          aria-label={t('Очистить поиск')}
-          data-track="search_clear"
-          onClick={() => {
-            setV('')
-            last.current = ''
-            onCommit('')
-          }}
-        >
-          <Icon id="i-x" />
-        </button>
-      ) : null}
-    </form>
-  )
-}
-
-function Sort({ value, onPick }: { value: 'popular' | 'new'; onPick: (v: 'popular' | 'new') => void }) {
-  const t = useT()
-  return (
-    <div className="segs mr-sort" role="group" aria-label={t('Сортировка')}>
-      <button className={'seg' + (value === 'popular' ? ' on' : '')} aria-pressed={value === 'popular'} data-track="sort_popular" onClick={() => onPick('popular')}>
-        {t('Популярные')}
+    const target = { label, commit: (q: string) => commit.current(q.trim()) }
+    useCatalogSearch.setState({ target })
+    return () => {
+      if (useCatalogSearch.getState().target === target) useCatalogSearch.setState({ target: null })
+    }
+  }, [label])
+  if (!value)
+    return (
+      <button type="button" className="seg mr-qlupa wide" aria-label={label} data-track="search_open" onClick={() => openSearchWith('')}>
+        <Icon id="i-search" />
+        {t('Поиск')}
       </button>
-      <button className={'seg' + (value === 'new' ? ' on' : '')} aria-pressed={value === 'new'} data-track="sort_new" onClick={() => onPick('new')}>
-        {t('Новые')}
+    )
+  return (
+    <div className="mr-qchip" role="search">
+      <button type="button" className="mr-qchip-q" data-track="search_reopen" onClick={() => openSearchWith(value)}>
+        <Icon id="i-search" />
+        <b>«{value}»</b>
+      </button>
+      <button type="button" className="mr-qchip-x" aria-label={t('Очистить поиск')} data-track="search_clear" onClick={() => onCommit('')}>
+        <Icon id="i-x" />
       </button>
     </div>
   )
 }
 
-/** Подгрузка следующей страницы при прокрутке — как `MrAutoMore` сайта. */
+/** Запас подгрузки: два экрана в обе стороны. Проценты считаются от листаемой коробки. */
+const TWO_SCREENS = '200% 0px'
+
+/** Ближайший предок, который сам листается (в лаунчере — `.content`); нет — окно. */
+function scrollRootOf(el: HTMLElement): HTMLElement | null {
+  // Сначала по имени: обход с getComputedStyle посреди отрисовки пересчитывал стили всего каталога (25 мс на слабом ПК).
+  const content = el.closest<HTMLElement>('.content')
+  if (content) return content
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY
+    if (o === 'auto' || o === 'scroll') return p
+  }
+  return null
+}
+
+/**
+ * Подгрузка следующей страницы при прокрутке — как `MrAutoMore` сайта.
+ * Наблюдатель смотрит в ту коробку, что листается (`.content`), а не в окно: с корнем-окном запас
+ * rootMargin не работал, и страница грузилась, когда низ ленты уже упёрся в край. Пока до низа меньше
+ * двух экранов, страницы идут подряд, одна за другой. Хвост ленты держат заглушки плиток
+ * (`TileSkeleton` в сетке), кнопка «Показать ещё» видна только после сбоя — когда страница ничего не принесла.
+ */
 function AutoMore({ onMore, busy, n }: { onMore: () => void; busy: boolean; /** Сколько уже в ленте — сам догружаем, только если прошлый раз что-то пришло. */ n?: number }) {
   const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   const fn = useRef(onMore)
   fn.current = onMore
+  const [stalled, setStalled] = useState(false)
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && fn.current(), { rootMargin: '1400px 0px' })
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && fn.current(), { root: scrollRootOf(el), rootMargin: TWO_SCREENS })
     io.observe(el)
     return () => io.disconnect()
   }, [])
-  // Догрузили, а низ ленты всё ещё на виду (карточек мало для экрана) — грузим дальше сами:
-  // наблюдатель второй раз не срабатывает, и лента «застревала» на «Показать ещё».
   const lastN = useRef(-1)
   useEffect(() => {
     if (busy) return
     const el = ref.current
     if (!el) return
     // Ничего не пришло (сбой сети) — не долбим сервер в цикле: дальше по кнопке.
-    if (n !== undefined && n === lastN.current) return
+    if (n !== undefined && n === lastN.current) {
+      setStalled(true)
+      return
+    }
     lastN.current = n ?? -1
-    const t = window.setTimeout(() => {
-      const r = el.getBoundingClientRect()
-      if (r.top < window.innerHeight + 1400) fn.current()
-    }, 150)
-    return () => window.clearTimeout(t)
+    setStalled(false)
+    // Низ ленты всё ещё ближе двух экранов — берём следующую страницу. Спрашиваем наблюдателя, а не размеры: они заставляют считать раскладку сразу.
+    const once = new IntersectionObserver(
+      (es) => {
+        once.disconnect()
+        if (es.some((e) => e.isIntersecting)) fn.current()
+      },
+      { root: scrollRootOf(el), rootMargin: TWO_SCREENS },
+    )
+    once.observe(el)
+    return () => once.disconnect()
   }, [busy, n])
+  const manual = n === undefined || stalled
   return (
-    <div ref={ref} className="mr-more">
-      <button className={'btn md secondary' + (busy ? ' cat-busy' : '')} disabled={busy} data-track="load_more" onClick={onMore}>
-        {busy ? (
-          <>
-            <span className="mr-spin" aria-hidden="true" />
-            {t('Загружаю…')}
-          </>
-        ) : (
-          t('Показать ещё')
-        )}
-      </button>
+    <div ref={ref} className={manual ? 'mr-more' : 'mr-more is-auto'}>
+      {manual ? (
+        <button className={'btn md secondary' + (busy ? ' cat-busy' : '')} disabled={busy} data-track="load_more" onClick={onMore}>
+          {busy ? (
+            <>
+              <span className="mr-spin" aria-hidden="true" />
+              {t('Загружаю…')}
+            </>
+          ) : (
+            t('Показать ещё')
+          )}
+        </button>
+      ) : null}
     </div>
   )
 }
 
 /** «Для: сборка» — куда ставит «В сборку»; «Только подходящее» сужает выдачу под неё. */
+/** Разделы, что ставятся в сборку: над ними всегда видно «Ставим в: сборка» (владелец 16.12.2026). */
+/** Ставится в сборку игрока. Плагины и серверные сборки живут на сервере: «Ставим в: Fabric» над ними врало. */
+const buildBound = (sec: SiteSection): boolean => sec.source === 'listing' && !['modpack', 'world', 'plugin', 'serverpack'].includes(sec.kind)
+
 function ForBuild({ sec }: { sec: SiteSection }) {
   const { target } = useCatalogCtx()
   if (target.kind === 'server') return null
@@ -222,7 +244,8 @@ function ForBuildInner({ sec }: { sec: SiteSection }) {
   const loader = useSite((s) => s.loader)
   const page = useSite((s) => s.page)
   const total = useSite((s) => s.total)
-  const hidden = !profiles.length || sec.kind === 'modpack' || sec.kind === 'world'
+  const hidden = sec.kind === 'modpack' || sec.kind === 'world'
+  const none = !profiles.length
   const name = pickTargetName(targetBuild, profiles.map((p) => p.name), selected || '')
   const target = profiles.find((p) => p.name === name) || null
   const withLoader = sec.kind === 'mod'
@@ -233,11 +256,12 @@ function ForBuildInner({ sec }: { sec: SiteSection }) {
   // профиль). Версия и ядро ставятся до первого запроса раздела (setSectionScope) — один
   // запрос вместо двух; здесь — только если раздел уже открыт без них.
   useEffect(() => {
-    if (hidden || !target) return
+    if (hidden || none || !target) return
     const t = target
     setSectionScope((slug) => {
-      const kind = sectionBySlug(slug).kind
-      if (!fitPref() || kind === 'modpack' || kind === 'world') return null
+      const s = sectionBySlug(slug)
+      const kind = s.kind
+      if (!fitPref() || !buildBound(s)) return null
       return { version: t.version, loader: kind === 'mod' ? loaderId(t) : null }
     })
     const st = useSite.getState()
@@ -277,11 +301,10 @@ function ForBuildInner({ sec }: { sec: SiteSection }) {
   )
 }
 
-/** Карты — на сайте раздел ещё наполняется, поэтому в лаунчере они из CurseForge (как и раньше). */
+/** Лента CurseForge — запас: каталог Millida по картам ничего не ответил. */
 function MapsPane({ narrow }: { narrow: boolean }) {
   const t = useT()
   const mods = useMods()
-  const [open, setOpen] = useState(false)
   useEffect(() => {
     void mods.load()
     ;(hasTauri() ? listVersions() : Promise.resolve(F_VERS.slice(1)))
@@ -291,28 +314,28 @@ function MapsPane({ narrow }: { narrow: boolean }) {
   const reload = () => void useMods.getState().load()
   useSearchTrack('maps', mods.mq.trim(), mods.hits.length ? mods.hits.length : mods.notice ? 0 : null)
   const filters = (
-    <div className="mr-filters">
-      <FilterGroup
-        title={t('Версия игры')}
-        name="version"
-        opts={mods.vers.map((v) => ({
-          key: v,
-          label: v,
-          active: mods.fVer === v,
-          onPick: () => (mods.set({ fVer: mods.fVer === v ? ANY_VERSION : v }), reload()),
-        }))}
-      />
-      <FilterGroup
-        title={t('Категории')}
-        name="category"
-        opts={WORLD_CATS.filter(([id]) => id).map(([id, label]) => ({
-          key: String(id),
-          label: t(label),
-          active: mods.fWorldCat === id,
-          onPick: () => (mods.set({ fWorldCat: mods.fWorldCat === id ? 0 : id }), reload()),
-        }))}
-      />
-    </div>
+    <FilterBar
+      chips={[
+        {
+          id: 'version',
+          label: t('Версия'),
+          search: true,
+          wide: true,
+          opts: mods.vers.map((v) => ({ key: v, label: v, active: mods.fVer === v, onPick: () => (mods.set({ fVer: mods.fVer === v ? ANY_VERSION : v }), reload()) })),
+        },
+        {
+          id: 'category',
+          label: t('Тема'),
+          opts: WORLD_CATS.filter(([id]) => id).map(([id, label]) => ({
+            key: String(id),
+            label: t(label),
+            active: mods.fWorldCat === id,
+            onPick: () => (mods.set({ fWorldCat: mods.fWorldCat === id ? 0 : id }), reload()),
+          })),
+        },
+      ]}
+      sort={twoSorts(mods.fSort === 'newest' ? 'new' : 'popular', (v) => (mods.set({ fSort: v === 'new' ? 'newest' : 'downloads' }), reload()))}
+    />
   )
   const sec = sectionBySlug('maps')
   return (
@@ -320,12 +343,9 @@ function MapsPane({ narrow }: { narrow: boolean }) {
       sec={sec}
       narrow={narrow}
       filters={filters}
-      active={(mods.fVer !== ANY_VERSION ? 1 : 0) + (mods.fWorldCat ? 1 : 0)}
-      open={open}
-      onOpen={() => setOpen((v) => !v)}
       search={<SearchField value={mods.mq} label={t('Поиск по разделу «{name}»', { name: sec.title })} onCommit={(q) => (mods.set({ mq: q }), reload())} />}
       count={mods.hits.length ? mods.count : null}
-      sort={<Sort value={mods.fSort === 'newest' ? 'new' : 'popular'} onPick={(v) => (mods.set({ fSort: v === 'new' ? 'newest' : 'downloads' }), reload())} />}
+      sort={null}
     >
       {mods.notice && !mods.hits.length ? (
         <CatalogNotice note={{ icon: mods.notice === mapsAppOnlyNotice() ? 'i-download' : 'i-search', title: mods.notice === mapsAppOnlyNotice() ? t('Карты — в приложении') : t('Ничего не нашлось') }} />
@@ -348,9 +368,8 @@ function MapsPane({ narrow }: { narrow: boolean }) {
 }
 
 /**
- * Карты из каталога хостинга (`/hosting/catalog/curseforge?type=map`) — в
- * панели сервера и в браузерном просмотре, где у лаунчера нет CurseForge.
- * Те же рамка, поиск и строки, кнопка — «На сервер».
+ * Карты из каталога хостинга (`/hosting/catalog/curseforge?type=map`) — в панели
+ * сервера: те же рамка, поиск и строки, кнопка — «На сервер».
  */
 function HostMapsPane({ narrow }: { narrow: boolean }) {
   const t = useT()
@@ -360,7 +379,6 @@ function HostMapsPane({ narrow }: { narrow: boolean }) {
   const [next, setNext] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [open, setOpen] = useState(false)
   const seq = useRef(0)
   const load = (offset?: number) => {
     const my = ++seq.current
@@ -383,22 +401,13 @@ function HostMapsPane({ narrow }: { narrow: boolean }) {
   useSearchTrack('maps', q, hits ? hits.length : null)
   const sec = sectionBySlug('maps')
   const filters = (
-    <div className="mr-filters">
-      <FilterGroup
-        title={t('Версия игры')}
-        name="version"
-        opts={F_VERS.slice(1).map((v) => ({ key: v, label: v, active: ver === v, onPick: () => setVer(ver === v ? null : v) }))}
-      />
-    </div>
+    <FilterBar chips={[{ id: 'version', label: t('Версия'), search: true, wide: true, opts: F_VERS.slice(1).map((v) => ({ key: v, label: v, active: ver === v, onPick: () => setVer(ver === v ? null : v) })) }]} />
   )
   return (
     <Frame
       sec={sec}
       narrow={narrow}
       filters={filters}
-      active={ver ? 1 : 0}
-      open={open}
-      onOpen={() => setOpen((v) => !v)}
       search={<SearchField value={q} label={t('Поиск по разделу «{name}»', { name: sec.title })} onCommit={setQ} />}
       count={null}
       sort={null}
@@ -434,14 +443,13 @@ function Frame({
   sort,
   refreshing = false,
   note = null,
+  lead = null,
+  stage = null,
   children,
 }: {
   sec: SiteSection
   narrow: boolean
   filters: React.ReactNode
-  active?: number
-  open?: boolean
-  onOpen?: () => void
   search: React.ReactNode
   count: string | null
   sort: React.ReactNode
@@ -449,6 +457,10 @@ function Frame({
   refreshing?: boolean
   /** Вместо числа в заголовке, пока ждём долгий ответ (место то же — лента не сдвигается). */
   note?: string | null
+  /** Над поиском: баннер главной каталога. */
+  lead?: React.ReactNode
+  /** Сцена каталога: карточка под рамкой — крупно над лентой. */
+  stage?: React.ReactNode
   children: React.ReactNode
 }) {
   // Колонка фильтров не длиннее видимой области прокрутки: высоту шапки над ней
@@ -496,29 +508,31 @@ function Frame({
   return (
     <div className="mr-layout is-bar">
       <div className="mr-main">
+        {lead}
         {/* Одна строка вместо трёх (владелец 06.10.2026: «до карточек полэкрана»): поиск, «Для: сборка»,
             а заголовок раздела — мелкой подписью с числом. */}
+        {/* Одна строка (владелец 15.12.2026): запрос, сборка, фильтры с сортировкой и вид — мгновенно, без «Применить». */}
         <div className="mr-toolbar mr-toolbar-one">
           {search}
-          <ForBuild sec={sec} />
+          {filters}
           <div className="mr-toolbar-row">
-            <span className="mr-count" />
+            {count ? (
+              <span className="mr-count">{count}</span>
+            ) : note ? (
+              <span className="mr-count mr-slow" role="status">
+                <span className="mr-spin" aria-hidden="true" />
+                {note}
+              </span>
+            ) : (
+              <span className="mr-count" />
+            )}
             {sort}
           </div>
         </div>
-        {filters}
+        {stage}
         <div className={'mr-loadbar' + (refreshing ? ' on' : '')} aria-hidden="true" />
-        <h1 className="mr-h1 mr-h1-sm">
-          {sec.h1}
-          {count ? (
-            <span className="mr-h1-n">{count}</span>
-          ) : note ? (
-            <span className="mr-h1-n mr-slow" role="status">
-              <span className="mr-spin" aria-hidden="true" />
-              {note}
-            </span>
-          ) : null}
-        </h1>
+        {/* Заголовок раздела — для чтеца: на экране раздел уже выделен в колонке слева (владелец 16.12.2026: «каждая лишняя строка — вычеркнуть»). */}
+        <h1 className="mr-h1 mr-h1-sm vh">{sec.h1}</h1>
         {children}
       </div>
     </div>
@@ -599,7 +613,7 @@ const SHELF_AT = 6
  * «Сборки на русском» — своя полка внутри ленты «Рекомендуемых», после первых рядов:
  * первым идёт эксклюзив студии, переводы заметны, но не громче премиума (владелец
  * 12.10.2026). Один ряд с прокруткой, как полки
- * магазина. С фильтром «На русском» — одна строка над лентой с возвратом ко всем сборкам.
+ * магазина. С фильтром «На русском» полки нет: фильтр виден плашкой в панели.
  */
 function RuShelf({
   cards,
@@ -622,18 +636,8 @@ function RuShelf({
     const el = row.current
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.9, behavior: 'smooth' })
   }
-  if (only)
-    return (
-      <div className="mr-ru-only" role="status">
-        <i className="mr-ru-badge" aria-hidden="true">
-          RU
-        </i>
-        <span>{t('Только сборки на русском')}</span>
-        <button className="mr-ru-link" data-track="ru_only_off" onClick={onToggle}>
-          {t('Показать все сборки')}
-        </button>
-      </div>
-    )
+  // С фильтром «На русском» строки-статуса нет (20.12): фильтр уже виден в панели плашкой «На русском ×».
+  if (only) return null
   return (
     <section className="mr-ru" aria-label={t('Сборки на русском')}>
       <header className="mr-ru-head">
@@ -656,7 +660,7 @@ function RuShelf({
           </button>
         </span>
       </header>
-      <div className="mr-ru-row" ref={row}>
+      <div className="mr-ru-row mr-galgrid is-big" ref={row}>
         {cards.map((c, i) => (
           <SiteGalleryCard key={'ru:' + c.slug} card={c} sec={sec} list="ru_shelf" pos={i} onOpenPack={onOpenPack} />
         ))}
@@ -665,11 +669,20 @@ function RuShelf({
   )
 }
 
-function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: boolean; onOpenPack?: (slug: string) => boolean | void }) {
+/**
+ * «Добавить на сервер» (владелец 16.12.2026: «OneBlock нельзя поставить на сервер — это же сервер»): без наших
+ * серверов (OneBlock, PrisonRPG, Pixelmon) и без платных сборок, у которых нет серверной версии. Arcania пока остаётся.
+ */
+const fitsServer = (c: SiteCard): boolean => {
+  if (c.slug === ONEBLOCK_PACK || isOwnServerPack(c.slug)) return false
+  if (/^arcania/.test(c.slug)) return true
+  return !(c.premium || c.exclusive || c.premiumCard || isExclusive(c.slug) || c.slug === ABONENT_SLUG)
+}
+
+function SectionPane({ sec, narrow, staged, onOpenPack }: { sec: SiteSection; narrow: boolean; /** Каталог на экране сам по себе, а не внутри сборки или сервера: есть сцена. */ staged: boolean; onOpenPack?: (slug: string) => boolean | void }) {
   const t = useT()
   const store = useCatalogCtx().store
   const s = store()
-  const [open, setOpen] = useState(false)
   const q = s.q.trim()
   useSearchTrack(sec.slug, q, s.page && !s.busy ? s.total : s.failed ? 0 : null)
   const searching = q.length >= 2
@@ -684,11 +697,14 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
   const hideInstalled = useCatalogHide((h) => h.installed)
   const excluded = useCatalogHide((h) => h.excluded)
   const installedIds = useMods((m) => m.installedIds)
-  const keep = (c: SiteCard) => keepCard(c, hideInstalled && store === useSite && SITE_SECTIONS.includes(sec) ? installedIds : null, excluded)
-  const shownItems = items.filter(keep)
+  const keep = (c: SiteCard) => keepCard(c, hideInstalled && store === useSite && SITE_SECTIONS.includes(sec) ? installedIds : null, excluded) && (store === useSite || fitsServer(c))
+  const kept = items.filter(keep)
+  // На сервер Arcania — первой (владелец 16.12.2026: «Arcania можно ставить на сервер, первой или в топе»).
+  const shownItems = store === useSite || searching ? kept : [...kept.filter((c) => /^arcania/.test(c.slug)), ...kept.filter((c) => !/^arcania/.test(c.slug))]
   const shownTail = tail.filter(keep)
   const shownCf = cfRows.filter(keep)
-  const filters = (
+  // Каталог не ответил — фильтровать нечего, а серые чипы без ответа стояли бы вечно.
+  const filters = s.failed && !s.facets ? null : (
     <SiteFilters
       sec={sec}
       facets={s.facets}
@@ -771,16 +787,23 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
     showcase && s.ruShelf.length ? (
       <RuShelf cards={s.ruShelf} total={s.ruTotal} only={false} sec={sec} onOpenPack={onOpenPack} onToggle={() => s.patch({ access: 'ru' })} />
     ) : null
+  // Карточки ленты — как на проде (владелец 16.12.2026: «карточки были охуенные — зачем квадраты?»): сетка вниз.
   const Card = gallery ? SiteGalleryCard : SiteRow
-  const feedClass = gallery ? 'mr-galgrid' + (sec.gallery ? '' : ' is-big') : 'mr-list'
+  // Сборки и моды — плотные карточки как в Modrinth App (владелец 20.12.2026: «по две в ряд — мало»): значок слева, 3–4 в ряд.
+  const feedClass = gallery ? 'mr-galgrid' + (sec.gallery ? '' : ' is-big is-dense') : 'mr-list'
+  // Пока у ленты есть следующая страница, её хвост — заглушки плиток: место под будущие плитки занято
+  // заранее, при быстрой прокрутке пустот нет, а пришедшие плитки встают на их место без сдвига.
+  const tailSkel = gallery && !!nextLoad(s)
+  // Раздел «Все» — обычная лента вниз, как на проде (владелец 16.12.2026: «листается влево, а не списком — странно»).
+  // Ряды вбок — только на главной PS5 (CatalogMain). Баннер сверху — пока нет поиска.
+  const banner = sec.slug === 'all' && store === useSite && !q
+  const onStage = [...shownItems, ...(shelf ? s.ruShelf : []), ...shownTail, ...shownCf]
+  const stage = staged && !horizonOn && !s.failed && (loading || onStage.length > 0)
   return (
     <Frame
       sec={sec}
       narrow={narrow}
       filters={filters}
-      active={activeFilters(s)}
-      open={open}
-      onOpen={() => setOpen((v) => !v)}
       search={
         <div className="mr-smart">
           <SearchField value={s.q} label={sec.kind === 'modpack' ? t('Что ищешь? Например: страшное с другом') : t('Поиск по разделу «{name}»', { name: sec.title })} onCommit={commitSmart} />
@@ -820,6 +843,8 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
         </>
       }
       refreshing={s.busy && s.page > 0}
+      lead={banner ? <CatalogBanner onOpenPack={onOpenPack} /> : null}
+      stage={stage ? <CatalogStage cards={onStage} /> : null}
     >
       {horizonOn ? (
         <HorizonModsPaneLate q={q} />
@@ -852,6 +877,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
                 </Fragment>
               ))}
               {shelf && shownItems.length <= SHELF_AT ? shelf : null}
+              {tailSkel && !shownTail.length && !shownCf.length ? <RowSkeleton gallery={gallery} n={TAIL_SKEL} from={shownItems.length} /> : null}
             </div>
           ) : null}
           {shownTail.length ? (
@@ -863,6 +889,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
                 {shownTail.map((c, i) => (
                   <Card key={'mr:' + c.slug} card={c} sec={sec} pos={s.items.length + i} onOpenPack={onOpenPack} />
                 ))}
+                {tailSkel && !shownCf.length ? <RowSkeleton gallery={gallery} n={TAIL_SKEL} from={shownItems.length + shownTail.length} /> : null}
               </div>
             </>
           ) : null}
@@ -875,6 +902,7 @@ function SectionPane({ sec, narrow, onOpenPack }: { sec: SiteSection; narrow: bo
                 {shownCf.map((c, i) => (
                   <Card key={'cf:' + c.slug} card={c} sec={sec} pos={s.items.length + tail.length + i} onOpenPack={onOpenPack} />
                 ))}
+                {tailSkel ? <RowSkeleton gallery={gallery} n={TAIL_SKEL} from={shownItems.length + shownTail.length + shownCf.length} /> : null}
               </div>
             </>
           ) : null}
@@ -948,7 +976,7 @@ function SkinsPane() {
       <div className="mr-toolbar">
         <SearchField value={q} label={t('Поиск скинов: аниме, в худи, девочка…')} onCommit={setQ} />
         <div className="mr-toolbar-row">
-          <Sort value={sort} onPick={setSort} />
+          <FilterBar chips={[]} sort={twoSorts(sort, setSort)} />
         </div>
       </div>
       {shownTags.length ? (
@@ -1017,7 +1045,7 @@ function SkinCard({ k, pos }: { k: SkinTile; pos: number }) {
       </span>
       <span className="mr-skin-name">{name}</span>
       <button
-        className="btn sm primary"
+        className="btn sm primary wear-on"
         data-track="skin_wear"
         onClick={(e) => {
           e.stopPropagation()
@@ -1060,82 +1088,6 @@ function SitePane({ slug }: { slug: 'seeds' | 'heads' | 'capes' }) {
         </div>
       </div>
     </div>
-  )
-}
-
-/** Ряд групп разделов — шапка каталога сайта: значок и цвет раздела, группа открывает свой первый раздел. */
-function GroupNav({
-  section,
-  own,
-  onPick,
-  extras,
-  onPublish,
-}: {
-  section: string
-  own: boolean
-  onPick: (slug: string) => void
-  extras: ReactNode
-  onPublish: () => void
-}) {
-  const t = useT()
-  const current = groupOf(section)
-  return (
-    <>
-      <div className="mr-groups-row">
-        <nav className="segs mr-types mr-groups" aria-label={t('Разделы каталога')}>
-          {CATALOG_GROUPS.map((g: NavGroup) => {
-            const on = !own && g.key === current.key
-            const vis = groupVisual(g)
-            return (
-              <button
-                key={g.key}
-                className={'seg' + (on ? ' on' : '')}
-                aria-current={on ? 'page' : undefined}
-                data-track={'cat_group_' + g.key}
-                onClick={() => onPick(on ? section : g.tabs[0]!.slug)}
-              >
-                <span className="mr-tab-art" aria-hidden="true">
-                  {g.key === 'packs' ? (
-                    // Сборки — книжная полка Millida вместо сундука (владелец 10.10.2026).
-                    <img className="mr-tab-block" src="/block-icons/Block52Millida.png" alt="" draggable={false} />
-                  ) : GROUP_ART[g.key] ? (
-                    <PxArt name={GROUP_ART[g.key]!} size={32} glint={false} />
-                  ) : (
-                    <PxIcon name={vis.px} size={20} />
-                  )}
-                </span>
-                <span className="mr-tab-label">{g.label}</span>
-              </button>
-            )
-          })}
-          {extras}
-        </nav>
-        <button type="button" className="btn sm secondary mr-publish" aria-label={t('Выложить своё')} data-tip={t('Выложить своё')} data-track="cat_publish" onClick={onPublish}>
-          <Icon id="i-upload" />
-          <span className="mr-publish-t">{t('Выложить своё')}</span>
-        </button>
-      </div>
-      {!own && current.tabs.length > 1 ? (
-        <nav className="segs mr-subtypes" aria-label={t('Разделы группы «{name}»', { name: current.label })}>
-          {current.tabs.map((tab) => {
-            const on = tab.slug === section
-            const vis = SECTION_VISUAL[tab.slug]
-            return (
-              <button key={tab.slug} className={'seg' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined} data-track={'cat_' + tab.slug} onClick={() => onPick(tab.slug)}>
-                <span className="mr-sec-ic" style={{ color: vis.tint }}>
-                  <PxIcon name={vis.px} size={14} />
-                </span>
-                {tab.label}
-              </button>
-            )
-          })}
-        </nav>
-      ) : (
-        // Ряд подвкладок держит место и там, где их нет (владелец 30.09.2026,
-        // 21:04: «меню скачет»): лента не прыгает при смене раздела.
-        <div className="mr-subtypes-gap" aria-hidden="true" />
-      )}
-    </>
   )
 }
 
@@ -1182,6 +1134,10 @@ export function SiteCatalog({
   const tabs = server ? SERVER_SECTIONS : content ? SITE_SECTIONS.filter((x) => x.kind !== 'modpack') : SITE_SECTIONS
   const seq = useHubTab((s) => s.seq)
   const starCount = useCatalogStars((s) => s.items.length)
+  // Метки «Установлено» и «Обновить» — под ту сборку, куда ставит каталог; пересчёт сам при её смене и после установок.
+  useEffect(() => {
+    if (!server) wireCatalogMarks()
+  }, [server])
   const extras: ExtraTab[] = [
     ...(extra || []),
     ...(servers ? [{ id: 'servers', label: t('Серверы'), node: servers, px: 'server', tint: 'var(--m-sec-servers)' }] : []),
@@ -1203,10 +1159,23 @@ export function SiteCatalog({
   const ctx = useMemo(() => ({ store, target }), [store, target])
   const offline = useOffline()
   const item = useItem((s) => s.cur)
+  // Товар открывается страницей поверх окна, и лента под ним не меняется; скин — по-прежнему на месте ленты.
+  const covered = item?.kind === 'skin'
+  // Страница материала открывается сверху, «Назад» возвращает ленту на то же место.
+  const feedY = useRef(0)
+  const hadItem = useRef(false)
+  // До отрисовки: страница складывается обратно в плитку, и плитка к этому мигу уже на своём месте.
+  useLayoutEffect(() => {
+    if (covered === hadItem.current) return
+    const sc = scroller(document.querySelector('.mr-cat'))
+    if (covered) feedY.current = sc ? sc.scrollTop : 0
+    if (sc) sc.scrollTop = covered ? 0 : feedY.current
+    hadItem.current = covered
+  }, [covered])
   // Ушли из каталога или вошли в него снаружи — страница материала закрывается.
-  useEffect(() => () => useItem.setState({ cur: null }), [])
+  useEffect(() => () => dropItem(), [])
   useEffect(() => {
-    if (useItem.getState().cur) useItem.setState({ cur: null })
+    if (useItem.getState().cur) dropItem()
   }, [seq, section])
 
   // Вход снаружи («Все» у полки, плитка категории, «Добавить» в сборке): раздел
@@ -1246,7 +1215,8 @@ export function SiteCatalog({
     dropItem()
     toTop()
     const m = useMods.getState()
-    let sec = firstVisit ? sectionBySlug('modpacks') : sectionByKind(m.modTab)
+    // «Каталог» открывается на сборках модов, не на ленте «всего подряд» (владелец 16.12.2026, 99.0.5).
+    let sec = firstVisit || (m.modTab === 'all' && !content) ? sectionBySlug('modpacks') : sectionByKind(m.modTab)
     if (content && sec.kind === 'modpack') sec = sectionBySlug('mods')
     const st = useSite.getState()
     const scope = firstVisit
@@ -1256,7 +1226,12 @@ export function SiteCatalog({
           loader: sec.loaderAxis && sec.kind !== 'shader' && m.fLoader !== ANY_LOADER && m.fLoader ? m.fLoader : null,
         }
     const clean = !st.category && !st.q && !st.use && !st.price && st.access === 'all' && st.sort === 'recommended'
-    if (st.section !== sec.slug || !st.page || !clean || (sec.kind === 'modpack' && (st.version || st.loader))) {
+    const typed = useHubTab.getState().typed
+    if (typed) {
+      useHubTab.setState({ typed: '' })
+      st.setSection(sec.slug)
+      useSite.getState().patch({ ...scope, q: typed })
+    } else if (st.section !== sec.slug || !st.page || !clean || (sec.kind === 'modpack' && (st.version || st.loader))) {
       st.setSection(sec.slug)
       if (scope.version || scope.loader) useSite.getState().patch(scope)
     } else if ((scope.version || scope.loader) && (scope.version !== st.version || scope.loader !== st.loader)) st.patch(scope)
@@ -1280,6 +1255,16 @@ export function SiteCatalog({
     [],
   )
   const openPack = onOpenPack ? openPackStable : undefined
+  // Next frame: by then the entry above has dropped the old page and switched the section.
+  useEffect(() => {
+    if (server || content) return
+    const id = requestAnimationFrame(() => {
+      const it = takeEntryItem(section)
+      if (!it || (it.card.launcherOnly && openPackRef.current && openPackStable(it.card.slug) !== false)) return
+      openItem(it)
+    })
+    return () => cancelAnimationFrame(id)
+  }, [seq, section, server, content])
   const ownTab = own ? extras.find((x) => x.id === own) || null : null
   const extraBtn = (x: ExtraTab) => (
     <button
@@ -1287,11 +1272,7 @@ export function SiteCatalog({
       className={'seg' + (own === x.id ? ' on' : '')}
       aria-current={own === x.id ? 'page' : undefined}
       data-track={'cat_' + x.id}
-      onClick={() => {
-        dropItem()
-        setOwn(x.id)
-        toTop()
-      }}
+      onClick={() => pickOwn(x.id)}
     >
       <span className="mr-tab-art" aria-hidden="true">
         {GROUP_ART[x.id] ? <PxArt name={GROUP_ART[x.id]!} size={32} glint={false} /> : x.px ? <PxIcon name={x.px} size={20} /> : null}
@@ -1302,14 +1283,19 @@ export function SiteCatalog({
   )
   // Новая вкладка — с самого верха (владелец 10.10.2026: «перекидывает туда, где я был,
   // а верхнюю часть не видно»).
-  // Все прокручиваемые предки — наверх, и ещё раз после отрисовки новой вкладки.
+  // Перед ближайшим кадром и ещё раз после отрисовки новой вкладки: прямо в нажатии прокрутка заставляла считать раскладку всего каталога.
   const toTop = () => {
     const run = () => {
-      for (let n: HTMLElement | null = document.querySelector('.mr-cat'); n; n = n.parentElement)
-        if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) n.scrollTop = 0
+      const el = document.querySelector<HTMLElement>('.mr-cat')
+      const box = el && scrollRootOf(el)
+      if (box) box.scrollTop = 0
     }
-    run()
-    requestAnimationFrame(() => requestAnimationFrame(run))
+    requestAnimationFrame(() => (run(), requestAnimationFrame(run)))
+  }
+  const pickOwn = (id: string) => {
+    dropItem()
+    setOwn(id)
+    toTop()
   }
   const pick = (slug: string) => {
     dropItem()
@@ -1323,7 +1309,7 @@ export function SiteCatalog({
   const grouped = !server && !content
   const body = ownTab ? (
     ownTab.node
-  ) : sec.kind === 'world' && (server || !hasTauri()) ? (
+  ) : sec.kind === 'world' && server ? (
     <HostMapsPane narrow={narrow} />
   ) : sec.kind === 'world' && mapsEmpty ? (
     <MapsPane narrow={narrow} />
@@ -1334,25 +1320,12 @@ export function SiteCatalog({
   ) : sec.source === 'site' ? (
     <SitePane slug={sec.slug as 'seeds' | 'heads' | 'capes'} />
   ) : (
-    <SectionPane key={sec.slug} sec={sec} narrow={narrow} onOpenPack={openPack} />
+    <SectionPane key={sec.slug} sec={sec} narrow={narrow} staged={grouped} onOpenPack={openPack} />
   )
   return (
     <CatalogCtx.Provider value={ctx}>
-      <div className={'mr-cat' + (server ? ' is-server' : '')} id={server ? undefined : 's-mods'} data-section={section} data-src={server ? 'hosting_catalog' : 'catalog'}>
-        {grouped ? (
-          <GroupNav
-            section={section}
-            own={!!own}
-            onPick={pick}
-            onPublish={() => openExt(PUBLISH_URL + '?type=' + encodeURIComponent(section))}
-            extras={
-              <>
-                {extras.filter((x) => x.first).map(extraBtn)}
-                {extras.filter((x) => !x.first).map(extraBtn)}
-              </>
-            }
-          />
-        ) : (
+      <div className={'mr-cat' + (server ? ' is-server' : '') + (grouped ? ' has-head' : '') + (grouped && !covered ? ' has-side' : '')} id={server ? undefined : 's-mods'} data-section={section} data-src={server ? 'hosting_catalog' : 'catalog'}>
+        {grouped ? null : (
           <nav className="segs mr-types" aria-label={t('Разделы каталога')}>
             {extras.filter((x) => x.first).map(extraBtn)}
             {tabs.map((tab) => (
@@ -1369,15 +1342,31 @@ export function SiteCatalog({
             {extras.filter((x) => !x.first).map(extraBtn)}
           </nav>
         )}
+        {grouped && !covered ? (
+          <CatalogSide
+            section={section}
+            sections={HEAD_SECTIONS}
+            own={own}
+            extras={extras}
+            onPick={pick}
+            onOwn={pickOwn}
+            onPublish={() => openExt(PUBLISH_URL + '?type=' + encodeURIComponent(section))}
+          />
+        ) : null}
+        <div className="mr-cat-main">
+        {!covered && !server && (ownTab ? ownTab.id !== 'servers' : buildBound(sec)) ? <ForBuild sec={sec} /> : null}
         {offline ? (
           <div className="cat-offline" role="status">
             <Icon id="i-alert" />
             {t('Нет сети — картинки и свежие данные появятся, когда она вернётся')}
           </div>
         ) : null}
+        {/* Карточка — окном поверх каталога (владелец 15.12.2026): лента, фильтры и место прокрутки под ней не трогаются. */}
+        {/* Карточка — страницей, как в PS Store (владелец 16.12.2026: «попапом некрасиво»); лента под ней не размонтируется. */}
         {item ? <ItemPage it={item} /> : null}
-        <div className="mr-cat-body" hidden={!!item}>
+        <Under className="mr-cat-body" off={covered}>
           {body}
+        </Under>
         </div>
       </div>
     </CatalogCtx.Provider>
@@ -1400,6 +1389,9 @@ function useOffline(): boolean {
 }
 
 const BUILD: CatalogTarget = { kind: 'build' }
+
+/** Разделы вкладки «Каталог» — чипами, как на сайте. */
+const HEAD_SECTIONS: SiteSection[] = (['modpacks', 'mods', 'texture-packs', 'shaders', 'maps', 'plugins', 'data-packs'] as const).map((x) => sectionBySlug(x))
 
 /** Where an author publishes on the site; `type` opens the form for the section the player is in. */
 const PUBLISH_URL = 'https://millida.net/zagruzit'

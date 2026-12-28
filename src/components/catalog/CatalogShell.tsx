@@ -3,6 +3,7 @@ import { MilliSays } from '../ogonek/MilliSays'
 import { Icon } from '../Icon'
 import { CatalogSkeleton } from './CatalogRow'
 import '../../styles/pixel/catalog2.css'
+import '../../styles/pixel/toggles.css'
 import { useT } from '../../i18n'
 import { LoadFail } from '../loadfail/LoadFail'
 

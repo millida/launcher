@@ -16,6 +16,8 @@ import { useEffect, useState } from 'react'
  */
 
 import { hexColor, recolorPixels } from './variantRecolor'
+import { darkPixels } from './darkLook'
+import { usePackedPreview } from './itemPack'
 import { screenSettled } from './screenSettle'
 import { t } from '../i18n'
 
@@ -23,8 +25,9 @@ export { hexColor, recolorPixels }
 
 const cache = new Map<string, Promise<string>>()
 
-type Reply = { id: number; blob?: Blob; error?: string }
-const pending = new Map<number, { ok: (b: Blob) => void; fail: (e: Error) => void }>()
+/** `same` — картинка светлая и без перекраски: остаётся как есть. */
+type Reply = { id: number; blob?: Blob; same?: boolean; error?: string }
+const pending = new Map<number, { ok: (b: Blob | null) => void; fail: (e: Error) => void }>()
 let worker: Worker | null | undefined
 let seq = 0
 
@@ -38,7 +41,7 @@ function recolorWorker(): Worker | null {
       const p = pending.get(e.data.id)
       if (!p) return
       pending.delete(e.data.id)
-      if (e.data.blob) p.ok(e.data.blob)
+      if (e.data.blob || e.data.same) p.ok(e.data.blob ?? null)
       else p.fail(new Error(e.data.error || t('перекраска')))
     }
     w.onerror = () => {
@@ -54,18 +57,18 @@ function recolorWorker(): Worker | null {
   return worker
 }
 
-async function recolorOffThread(img: HTMLImageElement, from: string | null, to: string): Promise<Blob> {
+async function paintOffThread(img: HTMLImageElement, from: string | null, to: string | null): Promise<Blob | null> {
   const w = recolorWorker()
   if (!w) throw new Error(t('перекраска'))
   const bitmap = await createImageBitmap(img)
   const id = ++seq
-  return new Promise<Blob>((ok, fail) => {
+  return new Promise<Blob | null>((ok, fail) => {
     pending.set(id, { ok, fail })
     w.postMessage({ id, bitmap, from, to }, [bitmap])
   })
 }
 
-function recolorHere(img: HTMLImageElement, from: string | null, to: string): Promise<Blob> {
+function paintHere(img: HTMLImageElement, from: string | null, to: string | null): Promise<Blob | null> {
   const c = document.createElement('canvas')
   c.width = img.naturalWidth
   c.height = img.naturalHeight
@@ -73,7 +76,8 @@ function recolorHere(img: HTMLImageElement, from: string | null, to: string): Pr
   if (!g) return Promise.reject(new Error(t('холст')))
   g.drawImage(img, 0, 0)
   const data = g.getImageData(0, 0, c.width, c.height)
-  recolorPixels(data.data, from, to)
+  if (to) recolorPixels(data.data, from, to)
+  if (!darkPixels(data.data, c.width, c.height) && !to) return Promise.resolve(null)
   g.putImageData(data, 0, 0)
   return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error(t('холст')))), 'image/png'))
 }
@@ -90,20 +94,21 @@ async function loadImage(src: string): Promise<HTMLImageElement> {
   return img
 }
 
-function tint(src: string, from: string | null | undefined, to: string): Promise<string> {
-  const key = src + '|' + (from || '') + '|' + to
+/** Перекраска (`to`) и осветление тёмной вещи (darkLook); без `to` — только осветление. */
+function paint(src: string, from: string | null | undefined, to: string | null): Promise<string> {
+  const key = src + '|' + (from || '') + '|' + (to ?? '')
   const known = cache.get(key)
   if (known) return known
   const job = (async () => {
-    if (!hexColor(to)) throw new Error(t('цвет'))
+    if (to && !hexColor(to)) throw new Error(t('цвет'))
     // Recolouring is a per-pixel loop plus PNG encoding: off the transition frames and off the main thread.
     const loading = loadImage(src)
     loading.catch(() => undefined)
     await screenSettled()
     const img = await loading
     const base = from ?? null
-    const blob = await recolorOffThread(img, base, to).catch(() => recolorHere(img, base, to))
-    return URL.createObjectURL(blob)
+    const blob = await paintOffThread(img, base, to).catch(() => paintHere(img, base, to))
+    return blob ? URL.createObjectURL(blob) : src
   })()
   job.catch(() => cache.delete(key))
   cache.set(key, job)
@@ -111,26 +116,28 @@ function tint(src: string, from: string | null | undefined, to: string): Promise
 }
 
 /**
- * Адрес превью своей расцветки. `color` пуст или совпадает с базовой — само
- * превью. Пока перекраска не готова (или не удалась) — тоже превью.
+ * Адрес превью своей расцветки. `color` пуст или совпадает с базовой — само превью: сразу из сборки (itemPack),
+ * а чего в сборке нет — с CDN. `null` — картинка ещё едет. Перекраска не удалась — тоже само превью.
+ * Чёрная вещь не остаётся чёрным пятном: в сборке она уже осветлена, картинка с CDN осветляется здесь.
  */
 export function useVariantPreview(src: string | null | undefined, from?: string | null, color?: string | null): string | null | undefined {
-  const need = !!src && !!color && hexColor(color) !== null && (from || '').toLowerCase().replace('#', '') !== color.toLowerCase().replace('#', '')
-  const [out, setOut] = useState<string | null | undefined>(need ? null : src)
+  const packed = usePackedPreview(src)
+  const tint = !!src && !!color && hexColor(color) !== null && (from || '').toLowerCase().replace('#', '') !== color.toLowerCase().replace('#', '') ? color : null
+  // Перекраске нужна исходная картинка: у чёрной вещи в сборке лежит осветлённая.
+  const base = tint || packed === undefined ? src : packed
+  const [done, setDone] = useState<{ of: string; url: string } | null>(null)
+  const want = src && (tint || packed === undefined) ? src + '|' + (from || '') + '|' + (tint ?? '') : ''
   useEffect(() => {
-    if (!need || !src || !color) {
-      setOut(src)
-      return
-    }
+    if (!want || !src) return
     let alive = true
-    setOut(null)
-    tint(src, from, color).then(
-      (url) => alive && setOut(url),
-      () => alive && setOut(src),
+    paint(src, from, tint).then(
+      (url) => alive && setDone({ of: want, url }),
+      () => alive && setDone({ of: want, url: src }),
     )
     return () => {
       alive = false
     }
-  }, [src, from, color, need])
-  return out
+  }, [want, src, from, tint])
+  if (want && done && done.of === want) return done.url
+  return tint ? null : base
 }

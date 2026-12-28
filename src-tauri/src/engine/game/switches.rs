@@ -26,6 +26,10 @@ pub(crate) const SHORT_LINE: &str = "short-line";
 /// Our mod put back into builds it was taken out of for nothing (`return_wrongly_quarantined_mod`).
 pub(crate) const OWN_MOD_RETURN: &str = "own-mod-return";
 
+/// One window profile on a PC with two of them (window_carry.rs).
+#[cfg(target_os = "windows")]
+pub(crate) const WINDOW_PROFILE: &str = "window-profile";
+
 fn copy_path() -> PathBuf {
     data_dir().join("launcher-switches.json")
 }

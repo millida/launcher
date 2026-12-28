@@ -1,5 +1,7 @@
-import { WebGLRenderer, type Camera, type Scene } from 'three'
+import { WebGLRenderer, type Camera, type Material, type Scene } from 'three'
+import { requestSceneryFrame } from '../../lib/renderGate'
 import { noteContextCreated, noteContextLost } from '../../lib/gpuLite'
+import { trackSharedParts } from '../../vendor/mine3d/core/shared-parts'
 
 /**
  * Один WebGL-контекст на все 3D-сундуки (06.10.2026). Раньше каждый сундук
@@ -15,19 +17,22 @@ import { noteContextCreated, noteContextLost } from '../../lib/gpuLite'
 /** A fresh context recompiles every chest shader, so an emptied shelf keeps it for a minute. */
 const IDLE_DROP_MS = 60_000
 
-const tickers = new Set<(now: number) => void>()
+/** `true` — the chest is being opened: a scrolled feed must not hold it. */
+type Tick = (now: number) => boolean
+const tickers = new Set<Tick>()
 let loopRaf = 0
 
 function loop(now: number) {
   loopRaf = 0
-  for (const tick of [...tickers]) tick(now)
-  if (tickers.size && !loopRaf) loopRaf = requestAnimationFrame(loop)
+  let plays = false
+  for (const tick of [...tickers]) plays = tick(now) || plays
+  if (tickers.size && !loopRaf) loopRaf = plays ? requestAnimationFrame(loop) : requestSceneryFrame(loop)
 }
 
-/** One animation loop for every chest on screen instead of one per chest. */
-export function onChestFrame(tick: (now: number) => void): () => void {
+/** One animation loop for every chest on screen instead of one per chest. While a feed scrolls the resting chests stand still. */
+export function onChestFrame(tick: Tick): () => void {
   tickers.add(tick)
-  if (!loopRaf) loopRaf = requestAnimationFrame(loop)
+  if (!loopRaf) loopRaf = requestSceneryFrame(loop)
   return () => {
     tickers.delete(tick)
     if (!tickers.size && loopRaf) {
@@ -37,7 +42,7 @@ export function onChestFrame(tick: (now: number) => void): () => void {
   }
 }
 
-type Shared = { r: WebGLRenderer; canvas: HTMLCanvasElement; w: number; h: number; onLost: (e: Event) => void }
+type Shared = { r: WebGLRenderer; canvas: HTMLCanvasElement; w: number; h: number; onLost: (e: Event) => void; letGo: () => void }
 let shared: Shared | null = null
 let users = 0
 let idle = 0
@@ -49,10 +54,15 @@ function drop() {
   shared = null
   s.canvas.removeEventListener('webglcontextlost', s.onLost)
   try {
+    // The beams and the glow outlive the context (chestScene, effects): without this they would keep it alive.
+    s.letGo()
     s.r.dispose()
     s.r.forceContextLoss()
   } catch {}
 }
+
+/** Outside `release` on purpose: a timer made in there would hold the last chest, and the shop page around it, for a minute. */
+const dropIfIdle = () => void (!users && drop())
 
 function get(): Shared | null {
   if (shared) return shared
@@ -62,6 +72,7 @@ function get(): Shared | null {
     canvas.width = 2
     canvas.height = 2
     const r = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer: true })
+    r.debug.checkShaderErrors = false
     r.setPixelRatio(1)
     r.setClearColor(0x000000, 0)
     const onLost = (e: Event) => {
@@ -71,14 +82,23 @@ function get(): Shared | null {
       for (const f of [...lostSubs]) f()
     }
     canvas.addEventListener('webglcontextlost', onLost)
-    shared = { r, canvas, w: 2, h: 2, onLost }
+    shared = { r, canvas, w: 2, h: 2, onLost, letGo: trackSharedParts(r) }
     return shared
   } catch {
     return null
   }
 }
 
+/** The shaders of a scene that are still being built; a driver that never answers does not hold the chest longer than this. */
+const BUILD_WAIT_MS = 2500
+const programReady = (r: WebGLRenderer, m: Material) => {
+  const p = (r.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram
+  return !p || p.isReady()
+}
+
 export interface ChestGl {
+  /** Builds the shaders of the scene in the background. `false` — not there yet, ask on the next frame: a draw would stop the window until they are. */
+  ready(scene: Scene, camera: Camera): boolean
   /** Нарисовать сцену в холст сундука размером w×h пикселей. */
   draw(scene: Scene, camera: Camera, target: CanvasRenderingContext2D, w: number, h: number): void
   release(): void
@@ -91,7 +111,15 @@ export function acquireChestGl(onLost: () => void): ChestGl | null {
   users++
   lostSubs.add(onLost)
   let done = false
+  let building: { r: WebGLRenderer; left: Set<Material>; until: number } | null = null
   return {
+    ready(scene, camera) {
+      const s = shared
+      if (!s) return true
+      if (building?.r !== s.r) building = { r: s.r, left: s.r.compile(scene, camera), until: performance.now() + BUILD_WAIT_MS }
+      for (const m of building.left) if (programReady(s.r, m)) building.left.delete(m)
+      return !building.left.size || performance.now() > building.until
+    },
     draw(scene, camera, target, w, h) {
       const s = shared
       if (!s || w < 1 || h < 1) return
@@ -116,7 +144,7 @@ export function acquireChestGl(onLost: () => void): ChestGl | null {
       users = Math.max(0, users - 1)
       if (!users) {
         window.clearTimeout(idle)
-        idle = window.setTimeout(() => !users && drop(), IDLE_DROP_MS)
+        idle = window.setTimeout(dropIfIdle, IDLE_DROP_MS)
       }
     },
   }

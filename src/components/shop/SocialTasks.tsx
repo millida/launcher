@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
-import { Ruby } from '../Ruby'
 import { openExt } from '../../lib/api'
 import { discordLinkUrl, type DiscordReward, type ItemRef, type TelegramReward } from '../../lib/rubies'
-import { ItemShot } from './Today'
 import { intlTag, useT } from '../../i18n'
 import { Head } from './parts'
 import {
@@ -16,7 +14,7 @@ import {
   STEP_FILL,
   taskStep,
   telegramLink,
-  totalReward,
+  openTasks,
   type ShownStep,
   type TaskFailure,
   type TaskKind,
@@ -24,6 +22,7 @@ import {
   type TaskView,
 } from './taskRules'
 import '../../styles/pixel/shop-tasks.css'
+import { ItemPic } from '../ItemPic'
 
 /**
  * Задания «подпишись на Telegram» и «вступи в Discord» (переделка 26.10.2026:
@@ -83,7 +82,6 @@ export function SocialTasks({
   const [phase, setPhase] = useState<Record<TaskKind, Phase>>({ telegram: 'idle', discord: 'idle' })
   const [fail, setFail] = useState<Record<TaskKind, Fail | null>>({ telegram: null, discord: null })
   const [opening, setOpening] = useState<TaskKind | ''>('')
-  const [paid, setPaid] = useState<Record<TaskKind, number>>({ telegram: 0, discord: 0 })
   const timers = useRef<number[]>([])
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])
 
@@ -113,7 +111,6 @@ export function SocialTasks({
       const res = await onClaim(k)
       if ('failure' in res) return failed(k, res.failure, at)
       if (res.granted) {
-        setPaid((was) => ({ ...was, [k]: res.amount }))
         to(k, 'done')
         leave(k, DONE_MS)
       } else leave(k, 0)
@@ -161,7 +158,7 @@ export function SocialTasks({
   }
 
   const folded = shown.every((k) => phase[k] === 'leaving')
-  const total = totalReward(shown.filter((k) => phase[k] === 'idle').map((k) => views[k]))
+  const total = openTasks(shown.filter((k) => phase[k] === 'idle').map((k) => views[k]))
   return (
     <section id="shop-social" className={'sv-sec sq-sec' + (folded ? ' is-fold' : '')} data-section="social_tasks">
       <div className="sq-fold">
@@ -169,7 +166,7 @@ export function SocialTasks({
           <Head title={t('Задания')}>
             {total > 0 ? (
               <span className="sq-total">
-                <Ruby size={20} />+{total.toLocaleString(intlTag())}
+                <Icon id="i-gift" />{total.toLocaleString(intlTag())}
               </span>
             ) : null}
           </Head>
@@ -184,7 +181,6 @@ export function SocialTasks({
                   <Task
                     kind={k}
                     step={s === 'hidden' ? 'check' : s}
-                    amount={p === 'idle' ? view?.amount ?? 0 : paid[k] || view?.amount || 0}
                     item={view?.item ?? null}
                     phase={p}
                     failure={f}
@@ -208,7 +204,6 @@ export function SocialTasks({
 function Task({
   kind,
   step,
-  amount,
   item,
   phase,
   failure,
@@ -221,8 +216,6 @@ function Task({
 }: {
   kind: TaskKind
   step: ShownStep
-  amount: number
-  /** Награда-вещь: показывается вместо суммы рубинов. */
   item: ItemRef | null
   phase: Phase
   failure: TaskFailure | null
@@ -296,20 +289,10 @@ function Task({
           </span>
         )}
       </span>
-      {amount <= 0 && item ? (
-        <span className="sq-prize is-item">
-          <span className="sq-item" aria-hidden="true">
-            <ItemShot item={item} still chip={false} />
-            <span className="mk-px-ring" />
-          </span>
-          <b>{item.name}</b>
-        </span>
-      ) : (
-        <span className="sq-prize">
-          <Ruby size={30} />
-          <b>+{amount.toLocaleString(intlTag())}</b>
-        </span>
-      )}
+      <span className="sq-prize">
+        {item?.preview ? <ItemPic src={item.preview} width={48} height={48} /> : <Icon id="i-gift" />}
+        <b>{item?.name ?? t('Вещь')}</b>
+      </span>
       <span className="sq-foot">
         <span className="sq-bar" aria-hidden="true">
           {Array.from({ length: SEGMENTS }, (_, i) => (

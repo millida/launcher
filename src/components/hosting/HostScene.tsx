@@ -11,7 +11,7 @@ import { formatFixed, t, useT } from '../../i18n'
 // стоит и в списке серверов, и в «Управлять» — человек узнаёт свой сервер.
 
 export const HOST_ST: Record<string, [string, string]> = {
-  get RUNNING(): [string, string] { return [t('Работает'), 'on'] },
+  get RUNNING(): [string, string] { return [t('host|Работает'), 'on'] },
   get STARTING(): [string, string] { return [t('Запускается'), 'warn'] },
   get STOPPING(): [string, string] { return [t('Останавливается'), 'warn'] },
   get STOPPED(): [string, string] { return [t('Остановлен'), 'off'] },

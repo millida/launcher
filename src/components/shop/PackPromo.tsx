@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import { Icon } from '../Icon'
-import { apiErrorText } from '../../lib/apiError'
+import { apiErrorStatus, apiErrorText } from '../../lib/apiError'
+import type { PromoRefusal } from '../../lib/authorCode'
 import { previewPackPromo, type PackPromo } from '../../lib/rubies'
-import { useT } from '../../i18n'
+import { t } from '../../i18n'
+import { AuthorCodeField } from './AuthorCodeField'
 
 /**
  * The code outlives the sheet: a player short of money tops up on the site and
@@ -14,108 +15,41 @@ export const usePackPromo = create<{ code: string | null }>(() => ({ code: null 
 
 export const forgetPackPromo = () => usePackPromo.setState({ code: null })
 
-export function PackPromoField({ pack, applied, onApplied }: { pack: string; applied: PackPromo | null; onApplied: (promo: PackPromo | null) => void }) {
-  const t = useT()
+/** The code field of a ruby pack: a promo code changes the price of the sheet, an author's code only binds the author. */
+export function PackCodeField({ pack, applied, onApplied }: { pack: string; applied: PackPromo | null; onApplied: (promo: PackPromo | null) => void }) {
   const remembered = usePackPromo((s) => s.code)
-  const [open, setOpen] = useState(false)
-  const [code, setCode] = useState('')
-  const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
-  const alive = useRef(true)
+  const [restoring, setRestoring] = useState(false)
 
   useEffect(() => {
-    alive.current = true
+    if (applied || !remembered) return
+    let live = true
+    setRestoring(true)
+    previewPackPromo(pack, remembered)
+      .then(
+        (promo) => live && onApplied(promo),
+        () => live && forgetPackPromo(),
+      )
+      .finally(() => live && setRestoring(false))
     return () => {
-      alive.current = false
+      live = false
     }
   }, [])
 
-  const apply = async (raw: string, quiet: boolean) => {
-    const clean = raw.trim().toUpperCase()
-    if (!clean || busy) return
-    setBusy(true)
-    setErr('')
+  const apply = async (raw: string): Promise<PromoRefusal | null> => {
     try {
-      const promo = await previewPackPromo(pack, clean)
-      if (!alive.current) return
+      const promo = await previewPackPromo(pack, raw.toUpperCase())
       usePackPromo.setState({ code: promo.code })
       onApplied(promo)
+      return null
     } catch (e) {
-      if (!alive.current) return
-      if (quiet) forgetPackPromo()
-      else setErr(apiErrorText(e, t('Промокод не подходит')))
-    } finally {
-      if (alive.current) setBusy(false)
+      return { text: apiErrorText(e, t('Промокод не подходит')), missing: apiErrorStatus(e) === 404 }
     }
   }
 
-  useEffect(() => {
-    if (!applied && remembered) void apply(remembered, true)
-  }, [])
-
-  if (applied) {
-    return (
-      <span className="bs-promo is-on">
-        <Icon id="i-check" />
-        <b>
-          {applied.code} · −{applied.percent}%
-        </b>
-        <button
-          type="button"
-          className="btn sm secondary"
-          aria-label={t('Убрать промокод')}
-          data-track="pack_promo_remove"
-          onClick={() => {
-            forgetPackPromo()
-            onApplied(null)
-          }}
-        >
-          <Icon id="i-x" />
-        </button>
-      </span>
-    )
+  const clear = () => {
+    forgetPackPromo()
+    onApplied(null)
   }
 
-  if (!open && !busy) {
-    return (
-      <button type="button" className="btn md ghost" data-track="pack_promo_open" onClick={() => setOpen(true)}>
-        {t('Есть промокод?')}
-      </button>
-    )
-  }
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    void apply(code, false)
-  }
-
-  return (
-    <>
-      <form className="bs-promo" onSubmit={submit}>
-        <span className={'input' + (err ? ' is-err' : '')}>
-          <input
-            value={code}
-            maxLength={32}
-            autoFocus
-            placeholder={t('Промокод')}
-            aria-label={t('Промокод')}
-            aria-invalid={!!err}
-            spellCheck={false}
-            onChange={(e) => {
-              setCode(e.target.value.toUpperCase())
-              if (err) setErr('')
-            }}
-          />
-        </span>
-        <button type="submit" className="btn md secondary" disabled={!code.trim() || busy} data-track="pack_promo_apply">
-          {busy ? t('Проверяем…') : t('Применить')}
-        </button>
-      </form>
-      {err ? (
-        <span className="bs-promo-err" role="alert">
-          {err}
-        </span>
-      ) : null}
-    </>
-  )
+  return <AuthorCodeField promo={{ applied, apply, clear, busy: restoring }} />
 }

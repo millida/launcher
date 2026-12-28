@@ -1,0 +1,63 @@
+/* Всё, что встаёт поверх экрана, — одним видом (24.12.2026): окна, вопросы, меню, выпадающие списки.
+   Подложка — тёмный тон сцены, панель чуть светлее, строка под рамкой белая, как выбор на консоли. Тон ставит src/lib/layers.ts.
+   Движение окна — src/components/v8/Overlay.tsx; файл подключается последним: он уравнивает стили прежних окон. */
+
+/* ---------- подложка и тон ---------- */
+:is(.v8-ov, .modal-bg:not(.instance-page), .m-select-pop, .ctx-menu, .msg-menu, .mk-menu, .ml-menu, .ii-pop, .bp-pop, .rsel-pop, .wd-menu, .svx-menu, .hsx-more-pop, .inst-menu, .party-pop, .chat-srv-pop) {
+  --m-surface: hsl(var(--scene-h, 220) 18% 15%);
+  --m-surface-2: hsl(var(--scene-h, 220) 16% 20%);
+  --m-raised: hsl(var(--scene-h, 220) 16% 24%);
+  --m-inset: hsl(var(--scene-h, 220) 24% 7%);
+}
+:root:root .v8-ov { background: hsl(var(--scene-h, 220) 26% 6% / .97); }
+:root:root :is(.v8-ov.center, .modal-bg:not(.instance-page)) { background: hsl(var(--scene-h, 220) 30% 4% / .82); }
+
+/* ---------- панель окна ---------- */
+:root:root :is(.v8-dlg, .modal-bg:not(.instance-page) > .modal) { background-color: hsl(var(--scene-h, 220) 20% 11%); --px-f: rgba(255, 255, 255, .13); --px-fw: 2px; }
+:root:root .modal-bg:not(.instance-page) > .modal { transform: translateY(24px); transition: transform 200ms var(--mo-soft, ease-out); }
+:root:root .modal-bg.vis:not(.instance-page) > .modal { transform: none; }
+:root:root .modal-bg:not(.instance-page) { transition-duration: 160ms; }
+.v8-dlg-in { padding: 26px 28px 28px; }
+:root:root .v8-dlg .v8-ov-h { font: 850 26px/1.12 var(--m-font); letter-spacing: -.01em; text-wrap: balance; }
+:root:root .v8-dlg-line { margin-top: -6px; font-size: 15px; line-height: 1.45; color: rgb(255 255 255 / .74); }
+:root:root .v8-dlg-btns { margin-top: 8px; }
+:root:root .v8-dlg-btns > .btn { height: 46px; min-width: 116px; padding: 0 22px; font-size: 15px; }
+:root:root :is(.v8-dlg-x, .btn.mx-close) { width: 38px; height: 38px; color: #fff; background: hsl(var(--scene-h, 220) 16% 20%); }
+:root:root :is(.v8-dlg-x, .btn.mx-close):is(:hover, :focus-visible) { color: #0b0f0d; background: #fff; }
+
+/* ---------- меню и выпадающие списки ---------- */
+:root:root:root :is(.m-select-pop, .ctx-menu, .msg-menu, .mk-menu, .ml-menu, .ii-pop, .rsel-pop, .wd-menu, .svx-menu, .hsx-more-pop, .inst-menu, .party-pop) {
+  padding: 6px; background: hsl(var(--scene-h, 220) 16% 17%); border: 0; border-radius: 0; box-shadow: none; --px-n: 5px; clip-path: var(--px-5);
+}
+:root:root:root :is(.m-select-opt, .msg-menu-item, .ml-menu-item, .hsx-more-item, .svx-menu > button, .inst-menu button, .mk-menu [role='menuitem'], .mk-menu [role='option'], .rsel-pop [role='option'], .wd-menu [role='option'], .ii-pop [role='menuitem'], .party-pop button) {
+  min-height: 38px; padding: 0 12px; gap: 10px; border-radius: 0; clip-path: none; color: rgb(255 255 255 / .88); background: none; font-size: 14px; font-weight: 700; transform: none;
+}
+:root:root:root :is(.m-select-opt, .msg-menu-item, .ml-menu-item, .hsx-more-item, .svx-menu > button, .inst-menu button, .mk-menu [role='menuitem'], .mk-menu [role='option'], .rsel-pop [role='option'], .wd-menu [role='option'], .ii-pop [role='menuitem'], .party-pop button):is(:hover, :focus-visible):not(:disabled) {
+  color: #0b0f0d; background: #fff; outline: none; clip-path: var(--px-4); --px-n: 4px;
+}
+:root:root:root :is(.m-select-opt, .msg-menu-item, .ml-menu-item, .hsx-more-item, .svx-menu > button, .inst-menu button, .party-pop button):is(:hover, :focus-visible):not(:disabled) :is(svg, .m-select-opt-sub) { color: inherit; }
+:root:root .m-select-opt.on { color: #fff; }
+:root:root .m-select-opt-sub { font-weight: 600; }
+:root:root :is(.msg-menu-item, .ml-menu-item, .inst-menu button, .party-pop button).danger { color: #ff8a7a; }
+:root:root:root :is(.msg-menu-item, .ml-menu-item, .inst-menu button, .party-pop button).danger:is(:hover, :focus-visible) { color: #b3261e; }
+:root:root .m-select-search { background: hsl(var(--scene-h, 220) 16% 17%); border-bottom-color: rgb(255 255 255 / .12); }
+
+/* ---------- уведомления о сообщениях и звонках ---------- */
+:root:root .chat-notify { align-items: center; padding: 14px 14px 14px 16px; background: hsl(var(--scene-h, 220) 18% 14%); }
+:root:root .chat-notify-body b { font: 800 16px/1.2 var(--m-font); color: #fff; }
+:root:root .chat-notify-body span { font-size: 14px; color: rgb(255 255 255 / .8); }
+:root:root .chat-notify-body .chat-notify-act { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; color: #fff; }
+.chat-notify-act svg { color: var(--m-accent); }
+:root:root .chat-notify-x { align-self: flex-start; margin: -4px -4px 0 0; }
+:root:root .chat-notify .mk-px-ring { --px-f: transparent; }
+:root:root .chat-notify:is(:hover, :focus-visible) { background: hsl(var(--scene-h, 220) 16% 20%); }
+:root:root .chat-notify:is(:hover, :focus-visible) .mk-px-ring { --px-f: #fff; }
+
+/* ---------- Милли в каталоге: панель в тон сцены ---------- */
+:root:root .ml-panel {
+  --m-surface: hsl(var(--scene-h, 220) 18% 11%); --m-surface-2: hsl(var(--scene-h, 220) 16% 17%); --m-raised: hsl(var(--scene-h, 220) 16% 21%); --m-inset: hsl(var(--scene-h, 220) 24% 6%);
+}
+
+/* ---------- короткие ответы лаунчера ---------- */
+:root:root .toast { padding: 14px 18px; background: hsl(var(--scene-h, 220) 18% 14%); font: 700 14px/1.35 var(--m-font); color: #fff; }
+:root:root .toast > svg { width: 20px; height: 20px; }

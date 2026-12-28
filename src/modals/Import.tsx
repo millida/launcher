@@ -1,18 +1,22 @@
-import { ModalX } from '../components/ModalX'
-import { Fragment, useEffect, useState } from 'react'
+import { Overlay } from '../components/v8/Overlay'
+import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { hasTauri } from '../ipc/tauri'
-import { importExtras, importInstance, importPackFile, importPackwiz, pickImportDir, scanImports } from '../ipc/commands'
+import { closeMoveSources, importExtras, importInstance, importPackFile, importPackwiz, moveBlockers, moveInstance, pickImportDir } from '../ipc/commands'
 import { apiErrorText } from '../lib/apiError'
 import '../styles/pixel/build-extras.css'
 import { FtbBrowser } from '../components/build/FtbBrowser'
 import type { FoundInstance, ImportExtra } from '../ipc/commands'
 import { useProfiles } from '../state/profiles'
-import { closeModal, openModal, showToast, useUi } from '../state/ui'
+import { closeModal, showToast, useUi } from '../state/ui'
+import { uiConfirm } from '../state/confirm'
+import { addFound, freshFound, scanFound, useFoundBuilds } from '../state/foundBuilds'
+import { batchSummary, errorText, launchersText, type RowResult } from '../lib/moves'
+import { versionCover } from '../components/playhub/HubTiles'
+import '../styles/pixel/import-found.css'
 import { track } from '../lib/telemetry'
 import { foundKey, leftBehindNote } from '../lib/imports'
-import { fmtSize } from '../lib/format'
-import { backdropClose } from '../lib/dismiss'
+import { fmtSize, LOADER_NAME } from '../lib/format'
 import { usePackCode } from '../state/packCode'
 import { millidaPackCode } from '../lib/packLink'
 import { showReward } from '../components/reward/RewardReveal'
@@ -27,7 +31,8 @@ const imported = (p: { name: string; icon?: string | null }) =>
 /// Где ищем сборки — показываем значками вместо абзаца со списком.
 const SOURCES = ['Prism', 'MultiMC', 'CurseForge', 'GDLauncher', 'ATLauncher', 'Modrinth App', 'TLauncher']
 
-type RowState = 'idle' | 'busy' | 'done'
+/** С десяти сборок над списком появляется поиск. */
+const SEARCH_FROM = 10
 
 interface ExtrasPick {
   extras: ImportExtra[]
@@ -37,11 +42,17 @@ interface ExtrasPick {
 export function ImportModal() {
   const t = useT()
   const modal = useUi((s) => s.modals.impModal)
+  const close = () => closeModal('impModal')
   const profiles = useProfiles((s) => s.profiles)
-  const [list, setList] = useState<FoundInstance[] | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [rows, setRows] = useState<Record<number, RowState>>({})
-  const [picks, setPicks] = useState<Record<number, ExtrasPick>>({})
+  const { list, failed } = useFoundBuilds()
+  const [off, setOff] = useState<Record<string, boolean>>({})
+  const [picks, setPicks] = useState<Record<string, ExtrasPick>>({})
+  const [openPick, setOpenPick] = useState('')
+  /** Пока идёт перенос, строки стоят на месте: перенесённая уже есть в «Моих сборках» и из свежих выпала бы. */
+  const [batch, setBatch] = useState<FoundInstance[] | null>(null)
+  const [busy, setBusy] = useState('')
+  const [results, setResults] = useState<Record<string, RowResult>>({})
+  const [query, setQuery] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
   const [link, setLink] = useState('')
@@ -116,217 +127,131 @@ export function ImportModal() {
           showToast(t('В этой папке сборок нет'), 'error')
           return
         }
-        setFailed(false)
-        setList((cur) => [...(cur || []), ...l.filter((x) => !(cur || []).some((c) => c.path === x.path))])
+        addFound(l)
       })
       .catch((e) => showToast(t('Папка не открылась: {error}', { error: tx(e) }), 'error'))
   }
 
-  const scan = () => {
-    setList(null)
-    setFailed(false)
-    setRows({})
-    setPicks({})
-    ;(hasTauri() ? scanImports() : Promise.resolve([] as FoundInstance[]))
-      .then((l) => setList(l))
-      .catch((e) => {
-        console.error('scanImports', e)
-        setFailed(true)
-      })
-  }
-
   useEffect(() => {
     if (!modal.open) return
-    scan()
+    setOff({})
+    setPicks({})
+    setResults({})
+    setBatch(null)
+    setQuery('')
+    void scanFound()
   }, [modal.open])
 
-  const existing = new Set(profiles.map((p) => p.name))
+  const rows = batch ?? freshFound(list, profiles)
+  const chosen = rows.filter((it) => !off[foundKey(it)] && results[foundKey(it)]?.kind !== 'ok')
+  const want = query.trim().toLowerCase()
+  const shown = want ? rows.filter((it) => (it.name + ' ' + it.version + ' ' + it.source).toLowerCase().includes(want)) : rows
+  // «Выбрать все» касается того, что на виду: нашёл поиском — отметил или снял найденное.
+  const free = shown.filter((it) => results[foundKey(it)]?.kind !== 'ok')
+  const picked = free.filter((it) => !off[foundKey(it)])
 
-  const dropPick = (i: number) => setPicks((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== String(i))))
+  // В общей .minecraft рядом с игрой лежат чужие папки: предложенные отмечены сами, остальные человек отметит в строке.
+  const copies = rows.filter((it) => !it.movable).map(foundKey).join('\n')
+  useEffect(() => {
+    if (!modal.open || !hasTauri()) return
+    for (const it of rows) {
+      const key = foundKey(it)
+      if (it.movable || picks[key]) continue
+      importExtras(it.path)
+        .then((extras) => extras.length && setPicks((cur) => ({ ...cur, [key]: { extras, chosen: Object.fromEntries(extras.map((x) => [x.name, x.suggested])) } })))
+        .catch((e) => console.warn('[import-extras]', it.name, e))
+    }
+  }, [modal.open, copies])
 
-  const runImport = (i: number, it: FoundInstance, extras?: string[]) => {
-    setRows((r) => ({ ...r, [i]: 'busy' }))
-    importInstance(it.path, it.name, it.version, it.loader, extras)
-      .then(({ profile: p, left_behind }) => {
-        track('build_import', { source: it.source, mc: it.version, loader: it.loader })
-        setRows((r) => ({ ...r, [i]: 'done' }))
-        dropPick(i)
-        useProfiles.getState().setSelected(p.name)
-        void useProfiles.getState().refresh()
-        imported(p)
-        const note = leftBehindNote(left_behind)
-        if (note) showToast(note, 'error')
-      })
-      .catch((err) => {
-        trackImportFailure(it.source, err, it)
-        setRows((r) => ({ ...r, [i]: 'idle' }))
-        showToast('' + err, 'error')
-      })
+  /** Prism, MultiMC и Modrinth App держат файлы открытыми: их закрываем с согласия, игру — никогда. */
+  const freeSources = async (paths: string[]): Promise<boolean> => {
+    if (!paths.length || !hasTauri()) return true
+    const held = await moveBlockers(paths)
+    const names = (l: typeof held) => launchersText(l.map((b) => ({ launcher: tx(b.label) })))
+    const games = held.filter((b) => b.game)
+    if (games.length) {
+      showToast(t('Закрой {where} перед переносом', { where: names(games) }), 'error')
+      return false
+    }
+    if (!held.length) return true
+    if (!(await uiConfirm(t('Закрыть {where} перед переносом', { where: names(held) }), { title: t('Перенести'), confirmLabel: t('Перенести'), danger: false }))) return false
+    const left = await closeMoveSources(paths)
+    if (left.length) showToast(t('Не получилось закрыть {where} — закрой вручную', { where: launchersText(left.map((l) => ({ launcher: tx(l) }))) }), 'error')
+    return !left.length
   }
 
-  /// A shared .minecraft holds folders of mods next to the game's own: the
-  /// player picks them before the copy, the known ones already ticked.
-  const startImport = (i: number, it: FoundInstance) => {
-    setRows((r) => ({ ...r, [i]: 'busy' }))
-    importExtras(it.path)
-      .then((extras) => {
-        if (!extras.length) return runImport(i, it)
-        setRows((r) => ({ ...r, [i]: 'idle' }))
-        setPicks((cur) => ({ ...cur, [i]: { extras, chosen: Object.fromEntries(extras.map((x) => [x.name, x.suggested])) } }))
-      })
-      .catch((err) => {
-        setRows((r) => ({ ...r, [i]: 'idle' }))
-        showToast('' + err, 'error')
-      })
+  const run = async () => {
+    if (busy || !chosen.length) return
+    const take = chosen
+    setBatch(rows)
+    setBusy(foundKey(take[0]!))
+    try {
+      if (!(await freeSources(take.filter((x) => x.movable).map((x) => x.path)))) return setBatch(null)
+      const done: RowResult[] = []
+      const leftBehind: string[] = []
+      let one: { name: string; icon?: string | null } | null = null
+      for (const it of take) {
+        const key = foundKey(it)
+        setBusy(key)
+        let r: RowResult
+        try {
+          let profile
+          if (!hasTauri()) {
+            await new Promise((ok) => setTimeout(ok, 900))
+            profile = { name: it.name, version: it.version, fabric: it.loader === 'fabric', loader: it.loader, icon: null }
+            useProfiles.setState((s) => ({ profiles: [...s.profiles, profile!] }))
+          } else if (it.movable) profile = (await moveInstance(it.path)).profile
+          else {
+            const pick = picks[key]
+            const got = await importInstance(it.path, it.name, it.version, it.loader, pick?.extras.filter((x) => pick.chosen[x.name]).map((x) => x.name))
+            leftBehind.push(...got.left_behind)
+            profile = got.profile
+          }
+          track('build_import', { source: it.source, mc: it.version, loader: it.loader })
+          useProfiles.getState().setSelected(profile.name)
+          one = profile
+          r = { kind: 'ok', outcome: { profile } }
+        } catch (e) {
+          console.error('[import]', it.name, e)
+          trackImportFailure(it.source, e, it)
+          r = { kind: 'error', text: errorText(e) }
+        }
+        done.push(r)
+        setResults((m) => ({ ...m, [key]: r }))
+      }
+      if (hasTauri()) await useProfiles.getState().refresh()
+      const note = leftBehindNote(leftBehind)
+      if (note) showToast(note, 'error')
+      const sum = batchSummary(done)
+      if (sum.kind !== 'ok') return showToast(sum.text, 'error')
+      close()
+      if (take.length === 1 && one) imported(one)
+      else showToast(sum.text, 'ok', 'achievement')
+    } catch (e) {
+      console.error('[import]', e)
+      showToast(errorText(e), 'error')
+    } finally {
+      setBusy('')
+    }
   }
-  const toMove = (list || []).filter((it) => it.movable && !existing.has(it.name))
-  const toCopy = (list || []).filter((it) => !it.movable)
 
   if (!modal.open) return null
-  const close = () => closeModal('impModal')
-
   return (
-    <div
-      className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
-      id="impModal"
-      {...backdropClose(close)}
-    >
-      <div className="modal mw-md">
-        <ModalX onClick={close} />
-        <h3>{t('Импорт сборок')}</h3>
-        <div id="impList" className="imp-list">
-          {failed ? (
-            <div className="bx-mini-empty">
-              <Icon id="i-alert" />
-              <b>{t('Не получилось поискать')}</b>
-              <button className="btn sm secondary" onClick={scan}>
-                <Icon id="i-restart" /> {t('Повторить')}
-              </button>
-            </div>
-          ) : list === null ? (
-            <div className="bx-skel-list" aria-busy="true">
-              <span className="skel" />
-              <span className="skel" />
-              <span className="skel" />
-            </div>
-          ) : toMove.length || toCopy.length ? (
-            <>
-            {toMove.length ? (
-              <div className="mod-line">
-                <span className="mod-mini">
-                  <Icon id="i-download" />
-                </span>
-                <b>{t('Перенести в Millida целиком')}</b>
-                <span className="pill" style={{ marginRight: '6px' }}>
-                  Prism · Modrinth App
-                </span>
-                <span className="pill">{toMove.length}</span>
-                <button
-                  className="btn sm primary"
-                  style={{ marginLeft: '8px' }}
-                  data-sound="open"
-                  onClick={() => {
-                    close()
-                    openModal('mvModal')
-                  }}
-                >
-                  {t('Перенести')}
-                </button>
-              </div>
-            ) : null}
-            {toCopy.map((it, i) => {
-              const state = rows[i] || 'idle'
-              const already = state === 'done' || existing.has(it.name)
-              const pick = picks[i]
-              return (
-                <Fragment key={foundKey(it)}>
-                <div className="mod-line">
-                  <span className="mod-mini">
-                    <Icon id="i-box2" />
-                  </span>
-                  <b>{it.name}</b>
-                  <span className="pill" style={{ marginRight: '6px' }}>
-                    {it.source}
-                  </span>
-                  <span className="pill">{it.loader + ' · ' + it.version}</span>
-                  <button
-                    className={'btn sm imp-go ' + (already ? 'ghost' : 'primary')}
-                    data-i={i}
-                    style={{ marginLeft: '8px' }}
-                    disabled={state !== 'idle' || already || !!pick}
-                    onClick={() => startImport(i, it)}
-                  >
-                    {state === 'busy' ? t('Добавляем…') : already ? <><Icon id="i-check" /> {t('Уже есть')}</> : t('Добавить')}
-                  </button>
-                </div>
-                {pick ? (
-                  <div>
-                    <div className="faint-note">{t('Папки модов в общей .minecraft. Отметь, какие перенести в сборку')}</div>
-                    <div className="onb-scroll" style={{ marginTop: '8px' }}>
-                      {pick.extras.map((x) => (
-                        <label className="onb-row" key={x.name}>
-                          <input
-                            type="checkbox"
-                            checked={!!pick.chosen[x.name]}
-                            onChange={(e) =>
-                              setPicks((cur) => ({ ...cur, [i]: { ...pick, chosen: { ...pick.chosen, [x.name]: e.target.checked } } }))
-                            }
-                          />
-                          <span className="onb-row-main">
-                            <b>{x.name}</b>
-                            {x.bytes ? <small>{fmtSize(x.bytes)}</small> : null}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                    <div className="bx-link-row" style={{ justifyContent: 'flex-end' }}>
-                      <button className="btn sm secondary" disabled={state === 'busy'} onClick={() => dropPick(i)}>
-                        {t('Отмена')}
-                      </button>
-                      <button
-                        className="btn sm primary"
-                        disabled={state === 'busy'}
-                        onClick={() => runImport(i, it, pick.extras.filter((x) => pick.chosen[x.name]).map((x) => x.name))}
-                      >
-                        {t('Добавить')}
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-                </Fragment>
-              )
-            })}
-            </>
-          ) : (
-            <div className="bx-mini-empty">
-              <b>{t('Других лаунчеров не нашли')}</b>
-              <div className="bx-chips">
-                {SOURCES.map((x) => (
-                  <span className="pill" key={x}>
-                    {x}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-        {/* Три других входа — одной строкой, одинаковыми плитками: файл,
-            код от друга. Раньше «По коду» висел отдельной кнопкой на экране
-            «Сборки», а форматы файла объяснял абзац под кнопками. */}
-        <div className="imp-ways">
-          <button className="imp-way" onClick={fromDir}>
+    <Overlay center size={680} id="impModal" title={t('Импорт сборок')} onClose={close}>
+      <div>
+        {/* Другие входы — сверху одной строкой, под ними найденные сборки, снизу всегда видна «Перенести» (владелец 26.12.2026). */}
+        <div className="imf-ways">
+          <button data-track="import_way_folder" onClick={fromDir}>
             <Icon id="i-folder" />
             <b>{t('Из папки')}</b>
-            <span>{t('Другой лаунчер')}</span>
           </button>
-          <button className="imp-way" onClick={fromFile} disabled={fileBusy}>
+          <button data-track="import_way_file" onClick={fromFile} disabled={fileBusy}>
             <Icon id="i-upload" />
-            <b>{fileBusy ? t('Добавляем…') : t('Из файла')}</b>
-            <span>.mrpack · .zip</span>
+            <b>{t('Из файла')}</b>
           </button>
           <button
-            className="imp-way"
             data-sound="open"
+            data-track="import_way_code"
             onClick={() => {
               close()
               usePackCode.getState().show()
@@ -334,32 +259,16 @@ export function ImportModal() {
           >
             <Icon id="i-link" />
             <b>{t('По коду')}</b>
-            <span>AB23-CD45</span>
           </button>
-          <button className={'imp-way' + (linkOpen ? ' on' : '')} onClick={() => setLinkOpen((v) => !v)}>
+          <button className={linkOpen ? 'on' : ''} data-track="import_way_link" aria-expanded={linkOpen} onClick={() => setLinkOpen((v) => !v)}>
             <Icon id="i-globe" />
             <b>{t('По ссылке')}</b>
-            <span>packwiz</span>
           </button>
-          <button className="imp-way" onClick={() => setFtbOpen(true)}>
+          <button data-track="import_way_ftb" onClick={() => setFtbOpen(true)}>
             <Icon id="i-box" />
             <b>FTB</b>
-            <span>Feed The Beast</span>
           </button>
         </div>
-        {ftbOpen ? (
-          <FtbBrowser
-            onClose={() => setFtbOpen(false)}
-            onInstalled={(p) => {
-              track('build_import', { source: 'ftb', mc: p.version, loader: p.loader || 'vanilla' })
-              useProfiles.getState().setSelected(p.name)
-              void useProfiles.getState().refresh()
-              imported(p)
-              setFtbOpen(false)
-              close()
-            }}
-          />
-        ) : null}
         {linkOpen ? (
           <div className="bx-link-row">
             <div className="input sm" style={{ flex: 1 }}>
@@ -377,12 +286,114 @@ export function ImportModal() {
             </button>
           </div>
         ) : null}
-        <div style={{ display: 'flex', marginTop: '14px', justifyContent: 'flex-end' }}>
-          <button className="btn md secondary" id="impClose" data-sound="close" onClick={close}>
-            {t('Закрыть')}
-          </button>
-        </div>
+        {list === null && !failed ? (
+          <div className="bx-skel-list" aria-busy="true">
+            <span className="skel" />
+            <span className="skel" />
+          </div>
+        ) : rows.length ? (
+          <>
+            <div className="imf-tools">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={free.length > 0 && picked.length === free.length}
+                  disabled={!!busy || !free.length}
+                  onChange={(e) => setOff((m) => ({ ...m, ...Object.fromEntries(free.map((it) => [foundKey(it), !e.target.checked])) }))}
+                />
+                <b>{t('Выбрать все')}</b>
+              </label>
+              {rows.length >= SEARCH_FROM ? (
+                <div className="input sm">
+                  <Icon id="i-search" />
+                  <input value={query} spellCheck={false} placeholder={t('Поиск')} aria-label={t('Поиск')} onChange={(e) => setQuery(e.target.value)} />
+                </div>
+              ) : null}
+            </div>
+            <div id="impList" className="imf-list">
+              {shown.map((it) => {
+                const key = foundKey(it)
+                const r = results[key]
+                const pick = picks[key]
+                const on = r?.kind === 'ok' || !off[key]
+                return (
+                  <div className={'imf-row' + (on ? ' is-on' : '')} key={key}>
+                    <label className="imf-main">
+                      <span className="imf-art">
+                        <img src={versionCover(it.version)} alt="" draggable={false} onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                      </span>
+                      <span className="imf-text">
+                        <b>{it.name}</b>
+                        <span>{LOADER_NAME({ name: '', version: it.version, fabric: it.loader === 'fabric', loader: it.loader }) + ' ' + it.version}</span>
+                        {r?.kind === 'error' ? <small>{r.text}</small> : null}
+                      </span>
+                      <span className="pill">{it.source}</span>
+                      {busy === key ? (
+                        <span className="spin" />
+                      ) : r?.kind === 'ok' ? (
+                        <Icon id="i-check" />
+                      ) : (
+                        <input type="checkbox" checked={on} disabled={!!busy} onChange={(e) => setOff((m) => ({ ...m, [key]: !e.target.checked }))} />
+                      )}
+                    </label>
+                    {pick ? (
+                      <button type="button" className="imf-more" aria-expanded={openPick === key} disabled={!!busy} onClick={() => setOpenPick(openPick === key ? '' : key)}>
+                        + {pick.extras.filter((x) => pick.chosen[x.name]).map((x) => x.name).join(', ') || pick.extras.length}
+                      </button>
+                    ) : null}
+                    {pick && openPick === key ? (
+                      <div className="imf-extras">
+                        <div className="faint-note">{t('Папки модов в общей .minecraft. Отметь, какие перенести в сборку')}</div>
+                        {pick.extras.map((x) => (
+                          <label key={x.name}>
+                            <input
+                              type="checkbox"
+                              checked={!!pick.chosen[x.name]}
+                              onChange={(e) => setPicks((cur) => ({ ...cur, [key]: { ...pick, chosen: { ...pick.chosen, [x.name]: e.target.checked } } }))}
+                            />
+                            <b>{x.name}</b>
+                            {x.bytes ? <small>{fmtSize(x.bytes)}</small> : null}
+                          </label>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+            <button className="btn lg primary imf-go" data-track="import_take" disabled={!!busy || !chosen.length} onClick={() => void run()}>
+              {busy ? t('Переносим…') : t('Перенести') + ' ' + chosen.length}
+            </button>
+          </>
+        ) : (
+          <div className="imf-none">
+            <b>{failed ? t('Не получилось поискать') : t('Других лаунчеров не нашли')}</b>
+            <button className="btn lg primary imf-go" data-track="import_folder" onClick={fromDir}>
+              <Icon id="i-folder" /> {t('Выбрать папку')}
+            </button>
+            <div className="bx-chips">
+              {SOURCES.map((x) => (
+                <span className="pill" key={x}>
+                  {x}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {ftbOpen ? (
+          <FtbBrowser
+            onClose={() => setFtbOpen(false)}
+            onInstalled={(p) => {
+              track('build_import', { source: 'ftb', mc: p.version, loader: p.loader || 'vanilla' })
+              useProfiles.getState().setSelected(p.name)
+              void useProfiles.getState().refresh()
+              imported(p)
+              setFtbOpen(false)
+              close()
+            }}
+          />
+        ) : null}
       </div>
-    </div>
+    </Overlay>
   )
 }

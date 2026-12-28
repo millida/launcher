@@ -17,7 +17,7 @@ html[data-sub='diamond'], html[data-ptheme='diamond'] {
 /* Мягкий неподвижный свет от верхнего края — во всём окне при теме,
    в магазине — у любого подписчика. */
 html[data-ptheme] #win,
-html[data-sub] .content:has(> #s-rubies.on) {
+html[data-sub] #scr-app[data-screen='rubies'] > .content {
   background-image: radial-gradient(ellipse 75% 220px at 50% 0, rgba(var(--m-prem-rgb), .10), transparent 100%);
   background-repeat: no-repeat;
 }
@@ -59,6 +59,6 @@ html[data-sub] #s-rubies .sh-head h2 { color: var(--m-prem-hi); text-shadow: 0 2
 }
 @media (hover: hover) and (pointer: fine) { .pt-opt:hover { background: var(--m-raised); color: var(--m-fg); } }
 .pt-opt:active { transform: scale(.97); }
-.pt-opt.on { color: var(--m-fg); box-shadow: inset 0 0 0 2px var(--m-accent); background: var(--m-accent-soft); }
+.pt-opt.on { color: var(--m-fg); --px-ol: var(--m-accent); --px-ol-w: 2px; background-color: var(--m-accent-soft); }
 .pt-opt svg.icon { width: 14px; height: 14px; color: var(--m-fg-faint); }
 .pt-std { width: 14px; height: 14px; background: #5ec64d; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .25); }

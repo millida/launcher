@@ -3,13 +3,15 @@ import { MUSIC_SRC } from '../lib/festiveMusic'
 import { create } from 'zustand'
 import { listenWindowVisibility } from '../ipc/events'
 import { showToast, useUi } from './ui'
+import { introQuiet } from '../lib/boot'
 import { hydratePrefs, readPref, writePref } from '../lib/prefs'
 import { hasTauri } from '../ipc/tauri'
 import { convertFileSrc, mainWindowVisible, musicAdd, musicRemove, musicTracks, openMusicFolder } from '../ipc/commands'
 import { MAX_LINKS, SERVICE_NAME, parseMusicLink, restoreLinks, type MusicLink } from '../lib/musicLinks'
-import { embedKey, embedPause, embedPlay, embedRestart, embedStep, embedStop, type EmbedHooks, type EmbedNow } from '../lib/musicEmbed'
+import type { EmbedHooks, EmbedNow } from '../lib/musicEmbed'
 import { t } from '../i18n'
 import { ensureMedia, mediaUrl } from '../lib/media'
+import { awakeInterval } from '../lib/renderGate'
 
 const DEFAULT_LEVEL = 5
 
@@ -281,7 +283,7 @@ function fadeTo(to: number, ms: number, after?: () => void) {
     return
   }
   const start = Date.now()
-  fadeTimer = setInterval(() => {
+  fadeTimer = awakeInterval(() => {
     const p = Math.min(1, (Date.now() - start) / ms)
     a.volume = clamp01(from + (to - from) * p)
     if (p < 1) return
@@ -289,6 +291,11 @@ function fadeTo(to: number, ms: number, after?: () => void) {
     if (after) after()
   }, FADE_STEP_MS)
 }
+
+/** Плеер YouTube и SoundCloud: нужен только тем, кто добавил свою ссылку, поэтому в старт не входит. */
+let embed: typeof import('../lib/musicEmbed') | null = null
+const embedKey = () => embed?.embedKey() ?? null
+const embedPause = () => embed?.embedPause()
 
 const embedHooks: EmbedHooks = {
   onNow: (now) => useMusic.setState({ now }),
@@ -303,7 +310,7 @@ const embedHooks: EmbedHooks = {
 
 function dropEmbed() {
   if (embedKey() === null) return
-  embedStop()
+  embed?.embedStop()
   useMusic.setState({ now: null })
 }
 
@@ -313,8 +320,14 @@ function applyLink(link: MusicLink) {
   clearFade()
   if (!a.paused) a.pause()
   if (embedKey() !== link.key) useMusic.setState({ now: null })
-  if (s.playing && !s.muted && s.level > 0) embedPlay(link, s.level, embedHooks)
-  else embedPause()
+  if (!s.playing || s.muted || s.level <= 0) return embedPause()
+  if (embed) return embed.embedPlay(link, s.level, embedHooks)
+  void import('../lib/musicEmbed').then((m) => {
+    embed = m
+    // Пока плеер грузился, могли переключить трек или выключить музыку.
+    const { tracks, index } = useMusic.getState()
+    if (tracks[index]?.link?.key === link.key) applyLink(link)
+  })
 }
 
 let wroteWaiting = false
@@ -534,9 +547,9 @@ export const useMusic = create<MusicState>((set, get) => ({
   next: () => {
     const { tracks, index } = get()
     const inLink = Boolean(tracks[index]?.link)
-    if (inLink && embedStep(1)) return
+    if (inLink && embed?.embedStep(1)) return
     if (inLink && tracks.length === 1) {
-      embedRestart()
+      embed?.embedRestart()
       return
     }
     set({ index: tracks.length ? (index + 1) % tracks.length : 0 })
@@ -544,7 +557,7 @@ export const useMusic = create<MusicState>((set, get) => ({
   },
   prev: () => {
     const { tracks, index } = get()
-    if (tracks[index]?.link && embedStep(-1)) return
+    if (tracks[index]?.link && embed?.embedStep(-1)) return
     set({ index: tracks.length ? (index - 1 + tracks.length) % tracks.length : 0 })
     apply(FADE_MS)
   },
@@ -651,7 +664,7 @@ export function initMusic() {
 
   // The store was built from web storage, which can be a start behind the disk
   // copy; the volume the user actually set is applied before anything plays.
-  void Promise.all([hydratePrefs(), startVisibility()]).then(() => {
+  void Promise.all([hydratePrefs(), startVisibility(), introQuiet()]).then(() => {
     useMusic.setState({ level: storedLevel(), muted: storedMuted() })
     apply()
     return boot()
@@ -759,7 +772,8 @@ function autostart() {
 
 export function startMusicAfterLogin() {
   if (!inited) initMusic()
-  autostart()
+  // Музыка не ложится на звук заставки.
+  void introQuiet().then(autostart)
 }
 
 // <html data-radio> — радио слышно сейчас (стили и слой темы читают атрибут, а не импортируют модуль:

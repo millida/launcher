@@ -45,10 +45,11 @@ async function resolve(p: Profile): Promise<string | null> {
   return byTitle ? byTitle.cover : null
 }
 
-export function usePackCover(p: Profile): string | null {
-  const key = p.name
+export function usePackCover(p: Profile | null): string | null {
+  const key = p?.name ?? ''
   const [cover, setCover] = useState<string | null>(() => mem.get(key) ?? null)
   useEffect(() => {
+    if (!p) return setCover(null)
     let alive = true
     if (mem.has(key)) setCover(mem.get(key) ?? null)
     else

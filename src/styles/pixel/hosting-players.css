@@ -1,0 +1,14 @@
+/* Игроки сервера: список с двумя действиями на строке. Подложки 10px-срез, рамка слоем .mk-px-ring не нужна (строки без рамки). */
+.pl { display: flex; flex-direction: column; gap: 14px; }
+.pl-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pl-top h2 { margin: 0; font: 800 22px/1.1 var(--m-font); color: #fff; }
+.pl-top h2 small { font: 700 15px/1 var(--m-font); color: var(--m-fg-muted); margin-inline-start: 6px; }
+.pl-list, .pl-more { display: flex; flex-direction: column; gap: 8px; }
+.pl-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; background: var(--m-surface); clip-path: var(--px-10); }
+.pl-row .btn { flex: none; }
+.pl-dot { width: 10px; height: 10px; flex: none; background: var(--m-fg-subtle); margin-inline-start: -4px; }
+.pl-row.on .pl-dot { background: var(--m-accent); }
+.pl-nick { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 16px/1.2 var(--m-font); color: #fff; }
+.pl-role { font: 600 13px/1.2 var(--m-font); color: var(--m-fg-muted); min-width: 90px; text-align: end; }
+.pl-skel { display: block; height: 56px; }
+@media (max-width: 760px) { .pl-role { display: none; } }

@@ -9,8 +9,6 @@ import { modTitle } from './crashWhy'
 
 export type LineKind = 'culprit' | 'err' | 'warn' | null
 
-export const LIVE_LOG_MAX = 1500
-
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Файлы виновных модов → выражение, которое узнаёт их в строках лога: по имени файла и по имени мода целым словом. */

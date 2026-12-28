@@ -49,6 +49,7 @@ export function gameCrashData(
   if (fixes) data.fixes = fixes.slice(0, 60)
   if (typeof info?.ranS === 'number' && info.ranS >= 0) data.ranS = String(Math.round(info.ranS))
   if (info?.row) data.row = String(info.row)
+  if (info?.driverAgain) data.again = '1'
   const detail = (info?.detail || '').trim()
   if (detail) data.detail = detail.slice(0, LONG_MAX)
   const frame = hide((info?.nativeFrame || '').trim())

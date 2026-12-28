@@ -11,6 +11,7 @@ import { joinAddr } from '../lib/ownServer'
 import { useWakeOnJoin } from '../lib/wakeInfo'
 import { blockFor, serverTint } from './catalog/itemView'
 import { blockArt } from './playhub/data'
+import { useServerMemory } from '../state/serverMemory'
 
 /// Список версий сервера одной строкой-диапазоном: «1.8–26.3» вместо двадцати
 /// чисел через запятую. Нечисловые метки (если сервер пишет «1.8.x» или
@@ -100,6 +101,7 @@ export function useServerJoin(sv: SnapshotServer) {
     busy.current = true
     // Вход на сервер — тоже выбор режима: лобби вернёт на этот сервер.
     useLobby.getState().pick(serverMode(sv))
+    useServerMemory.getState().remember(sv)
     setLabel('Подготовка…')
     quickJoin(joinAddr(sv), sv.name || t('Сервер'), licenseRequired(sv.lic), sv.versions)
       .catch(() => {})

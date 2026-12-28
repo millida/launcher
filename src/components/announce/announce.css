@@ -1,0 +1,16 @@
+/* Окно-объявление при входе (components/announce): картинка, строка, кнопка, крестик. */
+.ann { position: fixed; inset: 0; z-index: 640; display: grid; place-items: center; padding: 24px; background: rgb(6 8 12 / .78); animation: ann-in .18s steps(3, end) both; }
+.ann-box { position: relative; display: flex; flex-direction: column; width: min(720px, 100%); max-height: calc(100vh - 48px); background: var(--m-surface-2, #1b1e24); --px-n: 10px; clip-path: var(--px-10); }
+.ann-box > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: color-mix(in srgb, var(--m-fg) 26%, transparent); position: absolute; inset: 0; z-index: 2; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.ann-art { display: block; width: 100%; min-height: 0; flex: 1 1 auto; aspect-ratio: 16 / 9; object-fit: cover; image-rendering: auto; background: var(--m-inset); }
+.ann-say { flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px 28px 26px; text-align: center; }
+.ann-say h2 { margin: 0; font: 900 32px/1.1 var(--m-font); color: var(--m-fg); text-wrap: balance; }
+.ann-say p { margin: 0; font: 700 16px/1.35 var(--m-font); color: var(--m-fg-muted); text-wrap: balance; }
+.ann-say .btn { min-width: 240px; margin-top: 6px; }
+.ann-x { position: absolute; z-index: 3; top: 14px; right: 14px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; color: #fff; background: #0b0d12; cursor: pointer; --px-n: 5px; clip-path: var(--px-5); }
+.ann-x:hover, .ann-x:focus-visible { color: #0b0d12; background: #fff; outline: none; }
+.ann-x svg { width: 18px; height: 18px; }
+.no-art .ann-say { padding-top: 58px; }
+@keyframes ann-in { from { opacity: 0; } to { opacity: 1; } }
+@media (max-height: 640px) { .ann-art { aspect-ratio: 21 / 9; } .ann-say { padding-block: 16px 18px; } .ann-say h2 { font-size: 26px; } }
+@media (prefers-reduced-motion: reduce) { .ann { animation: none; } }

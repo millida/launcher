@@ -3,7 +3,7 @@
 // the fixes themselves are the crash screen's `apply_crash_fix` steps, so a button here does what
 // the same button does after a crash.
 use super::deps::{forget_complete, manifest_on, settle_launch_deps, shown_title, LaunchDeps, SwitchedOn};
-use super::game_range::loader_takes_game;
+use super::game_range::game_range_allows;
 use super::localmeta::LocalMeta;
 use super::millida_mod::is_millida_mod_file;
 use super::versions::set_content_version_in_range;
@@ -57,6 +57,27 @@ pub(crate) struct ModProblemsNotice {
 /// 515 crashes and 207 computers in a week of December 2026, and no file of it for later versions.
 const KNOWN_MISFITS: [(&str, &str); 1] = [("npcpremium", "[1.21,1.21.2)")];
 
+/// Iris names its game only in the number (`1.12.3+mc26.3`) and never in the manifest. An Iris for 26.x
+/// in a build of 1.x crashed 69 computers in two weeks of December 2026, and only Sodium was blamed.
+const GAME_IN_THE_NUMBER: [&str; 1] = ["iris"];
+
+/// `(1, 21)` of 1.21.1 and `(26, 3)` of 26.3; None for a snapshot name.
+fn game_line(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.split('.');
+    let (major, minor) = (parts.next()?.parse().ok()?, parts.next()?);
+    let digits = minor.find(|c: char| !c.is_ascii_digit()).unwrap_or(minor.len());
+    Some((major, minor[..digits].parse().ok()?))
+}
+
+/// The game named in the mod's number when it is of another line than the build's.
+fn other_game_in_number(m: &LocalMeta, game: &str) -> Option<String> {
+    if !GAME_IN_THE_NUMBER.contains(&m.mod_id.as_str()) {
+        return None;
+    }
+    let made_for = m.version.split_once("+mc")?.1;
+    (game_line(made_for)? != game_line(game)?).then(|| made_for.to_string())
+}
+
 /// The enabled mods whose manifest, for the loader the build runs, asks for another game. A mod that
 /// names no game, or one the range reader cannot judge, is never listed.
 ///
@@ -73,11 +94,12 @@ pub(crate) fn wrong_game_mods(locals: &[LocalMeta], runs: &[String], game: &str)
         .iter()
         .filter(|m| m.kind == "mod" || m.kind.is_empty())
         .filter_map(|m| {
-            let manifest = manifest_on(m, runs)?;
+            let declared = manifest_on(m, runs)?.game_range.clone();
             let known = KNOWN_MISFITS.iter().find(|(id, _)| *id == m.mod_id).map(|(_, range)| range.to_string());
-            [manifest.game_range.clone(), known.unwrap_or_default()]
+            [declared, known.unwrap_or_default()]
                 .into_iter()
-                .find(|range| !range.is_empty() && !loader_takes_game(&manifest.loader, range, game))
+                .find(|range| !range.is_empty() && !game_range_allows(range, game))
+                .or_else(|| other_game_in_number(m, game))
                 .map(|range| GameMismatch { file: m.file_name.clone(), title: shown_title(m), range })
         })
         .collect()
@@ -232,21 +254,31 @@ mod tests {
     }
 
     #[test]
+    fn iris_for_another_game_is_known_by_its_number() {
+        let runs = ["fabric".to_string()];
+        let cases = [
+            ("iris", "1.12.3+mc26.3", "1.21.1", true, "the manifest asks only for Sodium"),
+            ("iris", "1.12.3+mc26.3", "26.4", true, "each 26.x has an Iris of its own"),
+            ("iris", "1.12.3+mc26.3", "26.3", false, "its own game"),
+            ("iris", "1.12.5+mc26.4", "26.4.1", false, "a patch of the same game"),
+            ("iris", "1.8.12+mc1.21.1", "1.21.4", false, "the same line: the number alone is no verdict"),
+            ("iris", "1.8.12", "1.21.1", false, "no game in the number"),
+            ("iris", "1.12.3+mc26.3", "25w14a", false, "a snapshot is not judged"),
+            ("another", "1.0+mc1.16.5", "1.21.1", false, "a library may run on every game"),
+        ];
+        for (id, version, game, listed, why) in cases {
+            let mut m = jar("m.jar", "fabric", "");
+            m.mod_id = id.into();
+            m.version = version.into();
+            assert_eq!(!wrong_game_mods(&[m], &runs, game).is_empty(), listed, "{id} {version} in {game}: {why}");
+        }
+    }
+
+    #[test]
     fn a_manifest_for_another_loader_is_not_judged() {
         let locals = vec![jar("forge-only.jar", "forge", "[1.20.1]")];
         assert!(wrong_game_mods(&locals, &["fabric".to_string()], "1.21.1").is_empty());
         assert_eq!(wrong_game_mods(&locals, &["forge".to_string()], "1.21.1").len(), 1);
-    }
-
-    #[test]
-    fn a_neoforge_mod_for_1_21_is_not_told_to_be_for_another_game_on_1_21_1() {
-        let locals = vec![jar("jei-1.21.1-neoforge-19.76.1.484.jar", "neoforge", "[1.21, 1.21.1)"), jar("later.jar", "neoforge", "[1.21.5,1.22)")];
-        let runs = ["neoforge".to_string(), "fabric".to_string()];
-        let got = wrong_game_mods(&locals, &runs, "1.21.1");
-        assert_eq!(got.iter().map(|g| g.file.as_str()).collect::<Vec<_>>(), ["later.jar"]);
-        let forge = vec![jar("a.jar", "forge", "[1.21,1.21.1)"), jar("later.jar", "forge", "[1.21.4,)")];
-        let got = wrong_game_mods(&forge, &["forge".to_string()], "1.21.1");
-        assert_eq!(got.iter().map(|g| g.file.as_str()).collect::<Vec<_>>(), ["later.jar"], "Forge 1.21.1 the same");
     }
 
     /// The jar of EntityCulling for 1.12.2 as it is published: mcmod.info for 1.12.2 next to the

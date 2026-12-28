@@ -96,6 +96,24 @@ describe('molang carries the variables and live random the particle engine needs
   })
 })
 
+describe('a seeded still is the same frame every time', () => {
+  const at = (seed?: number) => {
+    const show = startParticles(particlePack(BOOK.magma)!, null, 'magma.png', undefined, { still: true, seed })!
+    show.advance(0.5)
+    const spots = (show as unknown as { emitters: { particles: { pos: { x: number; y: number; z: number } }[] }[] }).emitters.flatMap((e) => e.particles.map((p) => [p.pos.x, p.pos.y, p.pos.z]))
+    show.dispose()
+    return JSON.stringify(spots)
+  }
+  it('repeats for one seed and differs for another', () => {
+    expect(at(368)).toBe(at(368))
+    expect(at(368)).not.toBe(at(7))
+  })
+  it('leaves the dice of other effects alone', () => {
+    at(368)
+    expect(at()).not.toBe(at())
+  })
+})
+
 describe('the engine stays within its limits', () => {
   it('caps a runaway emitter at the particle limit', () => {
     const pack = particlePack(flood)

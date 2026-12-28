@@ -1,0 +1,54 @@
+/* Карточки пакетов рубинов (окно пополнения и раздел «Рубины»): высокие, число огромно, цена крупной кнопкой.
+   Срез угла 10px у подложки, 5px у кнопки; рамка — слой .mk-px-ring (сплошная по ступенькам). */
+:root:root:root .pk-grid.rp-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 12px; align-items: stretch; }
+@container shop (max-width: 1100px) { :root:root:root .pk-grid.rp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; } }
+@container shop (max-width: 520px) { :root:root:root .pk-grid.rp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+.rp-grid .pk-skel { height: 340px; }
+.rp {
+  --px-n: 10px; --rp-g: 0; position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+  min-height: 330px; padding: 14px 10px 12px; background: var(--m-surface-2); clip-path: var(--px-10); border-radius: 0;
+}
+.rp > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: color-mix(in srgb, var(--m-fg) 16%, transparent); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.rp.is-best { background: color-mix(in srgb, var(--m-accent) 16%, var(--m-surface-2)); }
+.rp.is-best > .mk-px-ring { --px-f: var(--m-accent); }
+.rp-ribbon {
+  position: absolute; z-index: 3; top: 10px; left: 10px; padding: 4px 8px; font: 900 12px/1 var(--m-font); white-space: nowrap;
+  --px-n: 4px; clip-path: var(--px-4); background: color-mix(in srgb, var(--m-accent) 26%, var(--m-surface-2)); color: var(--m-accent);
+}
+.rp-ribbon.is-best { background: var(--m-accent); color: var(--px-on-accent); }
+.rp-ribbon.is-hit { background: var(--m-rarity-legendary); color: #1d1402; }
+.rp-art { flex: 1; display: grid; place-items: center; min-height: 150px; padding: 18px 0 0; background: none; border: 0; cursor: pointer; }
+.rp-art:hover:not(:disabled) { filter: brightness(1.12); }
+.rp .rp-art .pk-art img, .rp .rp-art .pk-art.is-md img, .rp .rp-art .pk-art.is-lg img { width: calc(72px + 84px * var(--rp-g)); height: calc(72px + 84px * var(--rp-g)); object-fit: contain; image-rendering: pixelated; }
+.rp-count { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 900 34px/1 var(--m-font); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.rp-buy {
+  --px-n: 5px; height: 52px; padding: 0 10px; border: 0; cursor: pointer; clip-path: var(--px-5); border-radius: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 900 19px/1 var(--m-font);
+  background: var(--m-accent); color: var(--px-on-accent); box-shadow: inset 0 -4px 0 rgb(0 0 0 / .25);
+}
+.rp-buy s { font-size: 13px; font-weight: 700; opacity: .7; }
+.rp-buy:hover:not(:disabled) { filter: brightness(1.08); }
+.rp-buy:disabled { opacity: .6; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .rp-art, .rp-buy { transition: none; } }
+
+/* 20.12: пакет — общая карточка магазина (ShopItemCard, shop-card.css). Сетка как у остальных витрин, без сдвига вбок. */
+:root:root:root .pk-wrap .pk-grid.rp-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; gap: 12px !important; justify-content: stretch; }
+:root:root:root .pk-wrap .pk-grid.rp-grid > * { flex: none; min-width: 0; }
+@media (min-width: 1100px) { :root:root:root .pk-wrap .pk-grid.rp-grid { grid-template-columns: repeat(var(--pk-cols, 5), minmax(0, 1fr)) !important; } }
+.rp-grid .pk-skel { height: 260px; }
+.rp-card .rp-art { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; }
+.rp-card .rp-art .pk-art { display: grid; place-items: center; width: 100%; height: 100%; }
+.rp-card .rp-art .pk-art img { width: calc(58% + 30% * var(--rp-g)) !important; height: auto !important; max-height: 100%; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; }
+.rp-card .sic-name { min-height: 0; font-size: 16px; font-weight: 900; }
+.rp-card .rp-price { display: inline-flex; align-items: baseline; gap: 6px; }
+.rp-card .rp-price em { font-style: normal; color: var(--m-accent); }
+.rp-card .rp-price s { font-size: 13px; font-weight: 700; color: var(--m-fg-faint); }
+.rp-card.is-best > .sic-ring { --px-f: var(--m-accent); }
+.rp-card .sic-corner .rp-ribbon { position: static; }
+@container (max-width: 139px) { .rp-card .sic-corner .rp-ribbon { font-size: 11px; padding-inline: 5px; } }
+.rp-card .rp-extra { position: absolute; z-index: 4; top: 8px; right: 8px; pointer-events: none; font-size: 12px; }
+.rp-card[aria-busy="true"] { opacity: .6; }
+/* Пакет рядом по размеру с PLUS: что за те же деньги даёт подписка. */
+.rp-card .rp-extra:has(.rp-plus) { top: auto; right: 7px; bottom: 58px; left: 7px; }
+.rp-plus { display: block; padding: 4px 3px; text-align: center; text-wrap: balance; font: 900 11px/1.15 var(--m-font); color: #1b1300; background: #FFC531; --px-n: 4px; clip-path: var(--px-4); }
+.rp-card:has(.rp-plus) .sic-name { padding-bottom: 30px; }

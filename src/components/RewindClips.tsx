@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Icon } from './Icon'
+import { EmptyState } from './v8/EmptyState'
+import { Section } from './v8/Section'
+import { Tile } from './v8/Tile'
+import { TileGrid } from './v8/TileGrid'
+import { StagePage } from '../stage/StagePage'
+import { PageMenu } from '../stage/PageMenu'
+import { versionScene } from '../lib/sceneArt'
 import { Block, Group, Row, Segs, Toggle } from './SetKit'
 import { agoText, fmtSize } from '../lib/format'
 import { hasTauri, tauri } from '../ipc/tauri'
@@ -78,6 +85,9 @@ export function RewindClips() {
   const [state, setState] = useState<RewindState | null>(null)
   const [clips, setClips] = useState<ClipFile[]>([])
   const [loading, setLoading] = useState(hasTauri)
+  const [open, setOpen] = useState<ClipFile | null>(null)
+  const [all, setAll] = useState(false)
+  const [over, setOver] = useState(false)
   const seq = useRef(0)
   const saveSeq = useRef(0)
 
@@ -132,7 +142,7 @@ export function RewindClips() {
 
   return (
     <>
-      <Group title="Rewind">
+      <Group title={t('clips|Запись')}>
         <Row
           title={t('Запись последних секунд')}
           hint={supported ? (problem ?? <kbd className="s2-kbd">{s?.hotkey ?? 'Alt+F10'}</kbd>) : t('Только Windows')}
@@ -144,6 +154,11 @@ export function RewindClips() {
             disabled={!supported || !s}
             onChange={() => supported && s && save({ enabled: !s.enabled })}
           />
+        </Row>
+        <Row title={t('Папка клипов')} hint={clips.length ? t('{n} в папке', { n: clips.length }) : undefined} keys="клипы видео папка">
+          <button className="btn sm ghost" onClick={() => rewindOpenFolder().catch((e) => showToast('' + e, 'error'))}>
+            <Icon id="i-folder" /> {t('Папка')}
+          </button>
         </Row>
         {s && supported ? (
           <>
@@ -170,73 +185,76 @@ export function RewindClips() {
       </Group>
 
       <Block keys="клипы видео папка">
-        <Group title={t('Клипы')}>
-          <div className="s2-row">
-            <span className="s2-lab">
-              <b>{clips.length ? t('{n} в папке', { n: clips.length }) : 'Millida Clips'}</b>
-            </span>
-            <div className="s2-ctl">
-              <button className="btn sm ghost" onClick={() => rewindOpenFolder().catch((e) => showToast('' + e, 'error'))}>
-                <Icon id="i-folder" /> {t('Папка')}
-              </button>
-            </div>
-          </div>
-          {loading ? (
-            <div className="shot-grid" aria-busy="true">
-              <span className="skel bx-skel-shot" />
-              <span className="skel bx-skel-shot" />
-              <span className="skel bx-skel-shot" />
-            </div>
-          ) : clips.length === 0 ? (
-            <div className="bx-mini-empty">
-              <Icon id="i-play" />
-              <b>{t('Клипов пока нет')}</b>
+        <Section title={t('Папка клипов')} onAll={over ? () => setAll(true) : undefined} track="clips_all">
+          {loading || clips.length ? (
+            <TileGrid
+              all={all}
+              loading={loading}
+              onOverflow={setOver}
+              data="clips"
+              items={clips.map((clip) => (
+                <Tile
+                  key={clip.path}
+                  title={clip.name.replace(/\.mp4$/i, '')}
+                  sub={[agoText(clip.createdAt), clip.durationMs ? clock(clip.durationMs) : ''].filter(Boolean).join(' · ')}
+                  art={<video className="clip-thumb" src={src(clip) + '#t=0.1'} preload="metadata" muted playsInline />}
+                  fallback="i-play"
+                  action={t('Смотреть')}
+                  track="clip_open"
+                  onClick={() => setOpen(clip)}
+                />
+              ))}
+            />
+          ) : (
+            <EmptyState icon="i-play" title={t('Клипов пока нет')}>
               <span>
                 {t('В игре жми')} <kbd className="bx-kbd">{s?.hotkey ?? 'Alt+F10'}</kbd>
               </span>
-            </div>
-          ) : (
-            <div className="shot-grid">
-              {clips.map((clip) => (
-                <figure className="shot-card" key={clip.path}>
-                  <video className="shot-thumb" src={src(clip)} preload="metadata" controls />
-                  <figcaption>
-                    <b>{clip.name.replace(/\.mp4$/i, '')}</b>
-                    <span>
-                      {[agoText(clip.createdAt), clip.durationMs ? clock(clip.durationMs) : '', fmtSize(clip.sizeBytes)]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </figcaption>
-                  <div className="shot-acts">
-                    <button
-                      className="icon-btn"
-                      aria-label={t('Показать в папке')}
-                      onClick={() => rewindRevealClip(clip.name).catch((e) => showToast('' + e, 'error'))}
-                    >
-                      <Icon id="i-folder" />
-                    </button>
-                    <button
-                      className="icon-btn del"
-                      aria-label={t('Удалить')}
-                      onClick={() => {
-                        void uiConfirm(t('Удалить клип «{name}»?', { name: clip.name }), { confirmLabel: t('Удалить') }).then((ok) => {
-                          if (!ok) return
-                          rewindDeleteClip(clip.name)
-                            .then(loadClips)
-                            .catch((e) => showToast('' + e, 'error'))
-                        })
-                      }}
-                    >
-                      <Icon id="i-trash" />
-                    </button>
-                  </div>
-                </figure>
-              ))}
-            </div>
+            </EmptyState>
           )}
-        </Group>
+        </Section>
       </Block>
+      {open ? (
+        <StagePage
+          portal
+          key={open.path}
+          scene={versionScene('26.2')}
+          title={open.name.replace(/\.mp4$/i, '')}
+          line={[agoText(open.createdAt), open.durationMs ? clock(open.durationMs) : '', fmtSize(open.sizeBytes)].filter(Boolean).map((x) => <span key={x}>{x}</span>)}
+          section="clip"
+          onClose={() => setOpen(null)}
+          acts={
+            <>
+              <button className="btn lg secondary" onClick={() => rewindRevealClip(open.name).catch((e) => showToast('' + e, 'error'))}>
+                <Icon id="i-folder" /> {t('В папке')}
+              </button>
+              <PageMenu
+                items={[
+                  {
+                    icon: 'i-trash',
+                    label: t('Удалить'),
+                    
+                    run: () => {
+                      const clip = open
+                      void uiConfirm(t('Удалить клип «{name}»?', { name: clip.name }), { confirmLabel: t('Удалить') }).then((ok) => {
+                        if (!ok) return
+                        rewindDeleteClip(clip.name)
+                          .then(() => {
+                            setOpen(null)
+                            loadClips()
+                          })
+                          .catch((e) => showToast('' + e, 'error'))
+                      })
+                    },
+                  },
+                ]}
+              />
+            </>
+          }
+        >
+          <video className="clip-player" src={src(open)} controls autoPlay />
+        </StagePage>
+      ) : null}
     </>
   )
 }

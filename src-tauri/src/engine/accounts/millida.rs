@@ -890,11 +890,52 @@ pub async fn mod_session_token(budget: std::time::Duration) -> ModToken {
         return ModToken::NoSession;
     }
     lift_refresh_cooldown_for_play();
+    let subject = millida_token().as_deref().and_then(token_subject);
     // Its own task: the budget must not cut a token refresh after the server rotated the pair.
     let call = tauri::async_runtime::spawn(millida_api_auth("/launcher/mod-session".into(), "POST".into(), None));
-    match tokio::time::timeout(budget, call).await {
+    let got = match tokio::time::timeout(budget, call).await {
         Ok(Ok(answer)) => mod_token_of(answer),
         _ => ModToken::Failed,
+    };
+    let mut kept = KEPT_MOD_TOKEN.lock().unwrap_or_else(|e| e.into_inner());
+    or_kept_token(got, subject, &mut kept, std::time::Instant::now())
+}
+
+fn token_subject(jwt: &str) -> Option<String> {
+    token_claims(jwt)?["sub"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// The mod's token of an earlier launch, in memory only. The service issues it for 12 hours, the mod reads it once at
+/// the start of the game, and a launch that did not get one shows none of the player's items until the next start
+/// (2 830 launches of 2 368 computers in three days, 23.12.2026).
+struct KeptModToken {
+    subject: String,
+    token: String,
+    issued: std::time::Instant,
+}
+
+static KEPT_MOD_TOKEN: std::sync::Mutex<Option<KeptModToken>> = std::sync::Mutex::new(None);
+
+/// At least half of the token's life is left for the game it is given to.
+const MOD_TOKEN_REUSE: Duration = Duration::from_secs(6 * 3600);
+
+/// A fresh token is remembered; when none came, the remembered one goes to the game, if it belongs to the same account.
+fn or_kept_token(got: ModToken, subject: Option<String>, kept: &mut Option<KeptModToken>, now: std::time::Instant) -> ModToken {
+    match got {
+        ModToken::Issued(token) => {
+            *kept = subject.map(|subject| KeptModToken { subject, token: token.clone(), issued: now });
+            ModToken::Issued(token)
+        }
+        ModToken::Failed => match kept {
+            Some(k) if Some(&k.subject) == subject.as_ref() && now.saturating_duration_since(k.issued) < MOD_TOKEN_REUSE => {
+                ModToken::Kept(k.token.clone())
+            }
+            _ => ModToken::Failed,
+        },
+        other => {
+            *kept = None;
+            other
+        }
     }
 }
 
@@ -902,6 +943,8 @@ pub async fn mod_session_token(budget: std::time::Duration) -> ModToken {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModToken {
     Issued(String),
+    /// The service did not answer, the token of an earlier launch is still good.
+    Kept(String),
     /// Nobody is signed in to Millida: nothing was lost.
     NoSession,
     Failed,
@@ -911,6 +954,7 @@ impl ModToken {
     pub fn code(&self) -> &'static str {
         match self {
             ModToken::Issued(_) => "issued",
+            ModToken::Kept(_) => "kept",
             ModToken::NoSession => "no_session",
             ModToken::Failed => "failed",
         }
@@ -918,7 +962,7 @@ impl ModToken {
 
     pub fn into_token(self) -> Option<String> {
         match self {
-            ModToken::Issued(token) => Some(token),
+            ModToken::Issued(token) | ModToken::Kept(token) => Some(token),
             _ => None,
         }
     }
@@ -1637,6 +1681,33 @@ mod tests {
         for (answer, expected, why) in cases {
             assert_eq!(mod_token_of(answer), expected, "{}", why);
         }
+    }
+
+    #[test]
+    fn a_launch_without_an_answer_gets_the_token_of_an_earlier_one() {
+        use super::{or_kept_token, KeptModToken, ModToken, MOD_TOKEN_REUSE};
+        use std::time::Duration;
+        let now = std::time::Instant::now();
+        let me = || Some("me".to_string());
+        let keep = || Some(KeptModToken { subject: "me".into(), token: "old".into(), issued: now });
+        let cases = [
+            (ModToken::Failed, me(), Duration::ZERO, ModToken::Kept("old".into()), "the service is silent: the items stay in the game"),
+            (ModToken::Failed, me(), MOD_TOKEN_REUSE, ModToken::Failed, "a token about to run out would drop the items in the middle of the game"),
+            (ModToken::Failed, Some("other".to_string()), Duration::ZERO, ModToken::Failed, "another account must not wear these items"),
+            (ModToken::Failed, None, Duration::ZERO, ModToken::Failed, "an account nobody can name matches no one"),
+            (ModToken::Issued("new".into()), me(), Duration::ZERO, ModToken::Issued("new".into()), "a fresh one is always better"),
+            (ModToken::NoSession, me(), Duration::ZERO, ModToken::NoSession, "signed out is signed out"),
+        ];
+        for (got, subject, age, expected, why) in cases {
+            assert_eq!(or_kept_token(got, subject, &mut keep(), now + age), expected, "{why}");
+        }
+
+        let mut kept = None;
+        assert_eq!(or_kept_token(ModToken::Failed, me(), &mut kept, now), ModToken::Failed, "nothing to fall back on yet");
+        or_kept_token(ModToken::Issued("t".into()), me(), &mut kept, now);
+        assert_eq!(or_kept_token(ModToken::Failed, me(), &mut kept, now), ModToken::Kept("t".into()), "the first answer is what the next launch falls back on");
+        or_kept_token(ModToken::NoSession, me(), &mut kept, now);
+        assert_eq!(or_kept_token(ModToken::Failed, me(), &mut kept, now), ModToken::Failed, "a refusal forgets it");
     }
 
     #[test]

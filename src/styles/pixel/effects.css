@@ -40,3 +40,13 @@
 @container shop (max-width: 760px) {
   .fx-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
 }
+.fx-free { align-self: flex-start; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; font-size: 12px; font-weight: 900; color: #0d2008; background: #86e874; --px-n: 4px; clip-path: var(--px-4); }
+
+/* Эффект убийства в окне примерки: холст прозрачный и рисует только эффект, игрок — 3D-фигура под ним.
+   Масштаб 0.5 от «по высоте сцены»: эффект не шире сцены (≈ 1,5 ширины игрока) и не закрывает лицо; ноги на 86 % высоты. */
+.v8-shop-fig .fg-fx[data-fxkind='kill_effect'] { background: transparent; pointer-events: none; }
+.v8-shop-fig .fg-fx[data-fxkind='kill_effect'] .fx-canvas { object-fit: cover; object-position: 50% 50%; transform: scale(0.5); transform-origin: 50% 86%; }
+/* Сцена убийства — съёмка из игры: ролик на всю плитку и на всю фигуру. */
+.fx-film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; display: block; }
+.v8-shop-fig .fg-fx[data-film] { background: #0b0d0c; }
+.fg-under .si-since { order: 2; flex: 1 0 100%; text-align: center; font-size: 14px; line-height: 18px; color: var(--m-fg-muted); }

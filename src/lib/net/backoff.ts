@@ -144,6 +144,7 @@ const BACKGROUND_ROUTES: readonly BackgroundRoute[] = [
   route('GET', '/realtime/token', 60_000),
   route('POST', '/rubies/daily/active', 30_000),
   route('GET', '/launcher/promo', 180_000),
+  route('GET', '/mod/server-events', 900_000),
   route('GET', '/cosmetics/duo/poll', 15_000),
   route('POST', '/cosmetics/equipped', 15_000),
   route('GET', '/cosmetics/owned', 15_000),

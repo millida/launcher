@@ -1,19 +1,21 @@
-import { ModalX } from '../components/ModalX'
+import { Overlay } from '../components/v8/Overlay'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
 import { PxIcon } from '../components/PxIcon'
 import { closeModal, showToast, useUi } from '../state/ui'
-import { isOfflineNick, pinnedOfflineNick, useAccounts } from '../state/accounts'
+import { getMillidaAccount, isOfflineNick, pinnedOfflineNick, useAccounts } from '../state/accounts'
 import { useGameNick } from '../state/gameNick'
 import { hasMillidaAccount, openExt } from '../lib/api'
 import { useAccountAdd, type AccountAddKind } from '../state/accountAdd'
 import { cancelWebLogin, copyUserCode, copyVerifyLink, startWebLogin, useLogin } from '../state/login'
 import { cancelMsLogin, copyMsCode, copyMsVerifyLink, openMsFixPage, openMsVerifyPage, startMsLogin, useMsLogin } from '../state/msLogin'
 import { enterApp } from '../lib/session'
-import { backdropClose } from '../lib/dismiss'
 import { tx, useMarket, useT, type Vars } from '../i18n'
 import { SecurityInfo } from './SecurityInfo'
-import { AccountChoice, BUY_URL } from '../components/AccountChoice'
+import { AccountChoice, BUY_URL, LicenceBuyLink } from '../components/AccountChoice'
+import { StagePage } from '../stage/StagePage'
+import { versionScene } from '../lib/sceneArt'
+import './account-stage.css'
 
 type Kind = AccountAddKind
 
@@ -38,7 +40,7 @@ export function cancelKindLogin(kind: Kind) {
   if (kind === 'microsoft') cancelMsLogin()
 }
 
-export function KindPanel({ kind, onBack, onDone, onSafety, onSwitch, backless = false }: { kind: Kind; onBack: () => void; onDone: () => void; onSafety: () => void; onSwitch?: (kind: 'offline') => void; backless?: boolean }) {
+export function KindPanel({ kind, onBack, onDone, onSafety, onSwitch, backless = false, bare = false }: { kind: Kind; onBack: () => void; onDone: () => void; onSafety: () => void; onSwitch?: (kind: 'offline') => void; backless?: boolean; /** Название и строка уже в шапке страницы. */ bare?: boolean }) {
   const t = useT()
   const market = useMarket()
   const login = useLogin()
@@ -95,13 +97,15 @@ export function KindPanel({ kind, onBack, onDone, onSafety, onSwitch, backless =
           {t('Назад')}
         </button>
       )}
-      <div className="acc-opt" style={{ cursor: 'default' }}>
-        <span className="acc-opt-ic">{meta.icon}</span>
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <b style={{ display: 'block', fontSize: '13.5px', fontWeight: 650 }}>{meta.title}</b>
-          <span style={{ fontSize: '12px', color: 'var(--m-fg-subtle)' }}>{meta.sub}</span>
-        </span>
-      </div>
+      {bare ? null : (
+        <div className="acc-opt" style={{ cursor: 'default' }}>
+          <span className="acc-opt-ic">{meta.icon}</span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <b style={{ display: 'block', fontSize: '13.5px', fontWeight: 650 }}>{meta.title}</b>
+            <span style={{ fontSize: '12px', color: 'var(--m-fg-subtle)' }}>{meta.sub}</span>
+          </span>
+        </div>
+      )}
 
       {kind === 'offline' ? (
         <div style={{ marginTop: '16px' }}>
@@ -197,7 +201,12 @@ export function KindPanel({ kind, onBack, onDone, onSafety, onSwitch, backless =
                 {ms.err.offline ? (
                   <button className="btn sm primary" data-track="login_err_offline" onClick={() => {
                       cancelMsLogin()
-                      onSwitch?.('offline')
+                      // Вошедшему в Millida ник не нужен: он играет своим аккаунтом, одним нажатием.
+                      const own = getMillidaAccount()
+                      if (!own) return onSwitch?.('offline')
+                      useAccounts.getState().setActive(own.id)
+                      showToast(t('Активный аккаунт: {nick}', { nick: own.nick }))
+                      onDone()
                     }}>
                     {t('Играть без лицензии')}
                   </button>
@@ -220,6 +229,10 @@ export function KindPanel({ kind, onBack, onDone, onSafety, onSwitch, backless =
   )
 }
 
+/**
+ * Без заданного способа — страница на сцене: два способа плитками, с плитки проваливаются во вход. Когда вход попросило
+ * другое место (покупка, сборка) — окно поверх него: человек остаётся там, где был.
+ */
 export function AccountAddModal() {
   const t = useT()
   const modal = useUi((s) => s.modals.accModal)
@@ -237,15 +250,6 @@ export function AccountAddModal() {
     useAccountAdd.setState({ kind: null })
   }, [modal.open, preset])
 
-  useEffect(() => {
-    if (!modal.open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal('accModal')
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [modal.open])
-
   if (!modal.open) return null
   const close = () => closeModal('accModal')
   const goBack = () => {
@@ -255,17 +259,51 @@ export function AccountAddModal() {
     else setKind(null)
   }
 
-  return (
-    <div
-      className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
-      id="accModal"
-      {...backdropClose(close)}
-    >
-      <div className={'modal ' + (safety ? 'mw-md' : 'mw-sm')} style={{ display: 'flex', flexDirection: 'column' }}>
-        <ModalX onClick={close} />
-        <h3>{safety ? t('Как это работает') : t('Добавить аккаунт')}</h3>
+  if (!preset) {
+    const meta = kind ? kindMeta(kind, t) : null
+    return (
+      <>
+        <StagePage scene={versionScene('26.1.2')} title={t('Добавить аккаунт')} section="account_add" onClose={close}>
+          <div className="am-row is-way">
+            <button type="button" className="am-acc" data-tile data-autofocus="" data-sound="open" data-track="account_add_licence" onClick={() => setKind('microsoft')}>
+              <span className="am-fig">
+                <PxIcon name="mc-grass" size={120} />
+              </span>
+              <b>{t('Лицензия')}</b>
+              <small>{t('Вход через Microsoft')}</small>
+            </button>
+            <button type="button" className="am-acc" data-tile data-sound="open" data-track="account_add_offline" onClick={() => setKind('offline')}>
+              <span className="am-fig">
+                <PxIcon name="user" size={104} />
+              </span>
+              <b>{t('Офлайн')}</b>
+              <small>{t('нет Realms и нет лицензионных серверов')}</small>
+            </button>
+          </div>
+          <LicenceBuyLink className="am-buy" track="account_add" />
+        </StagePage>
+        {kind && meta ? (
+          <StagePage key={kind} scene={versionScene(kind === 'offline' ? '1.20.1' : '1.21.5')} icon={<PxIcon name={kind === 'offline' ? 'user' : 'mc-grass'} />} title={meta.title} line={meta.sub} section="account_add" onClose={goBack}>
+            <div className="am-panel" data-scene-tint="">
+              <KindPanel kind={kind} onBack={goBack} backless bare onDone={close} onSafety={() => setSafety(true)} onSwitch={setKind} />
+            </div>
+          </StagePage>
+        ) : null}
+        {safety ? (
+          <StagePage scene={versionScene('1.21.5')} title={t('Как это работает')} section="account_add" onClose={goBack}>
+            <div className="am-panel is-wide" data-scene-tint="">
+              <SecurityInfo />
+            </div>
+          </StagePage>
+        ) : null}
+      </>
+    )
+  }
 
-        <div style={{ marginTop: '18px', display: 'flex', flexDirection: 'column' }}>
+  return (
+    <Overlay center size={safety ? 600 : 480} id="accModal" title={safety ? t('Как это работает') : t('Добавить аккаунт')} onClose={close}>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
           {safety ? (
             <SecurityInfo />
           ) : kind ? (
@@ -290,6 +328,6 @@ export function AccountAddModal() {
           </div>
         ) : null}
       </div>
-    </div>
+    </Overlay>
   )
 }

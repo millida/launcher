@@ -140,7 +140,8 @@ fn mode_after_start(saved: Option<&SavedMode>, rescued: Option<(&str, bool)>, ru
     let saved = saved?;
     // A new build opened with the GPU on: the emergency switch is not needed any more.
     if saved.no_gpu && !running_no_gpu {
-        return Some(SavedMode { no_gpu: false, version: version.to_string(), ..saved.clone() });
+        // The version stays: it says whether the profile was settled (window_carry.rs).
+        return Some(SavedMode { no_gpu: false, ..saved.clone() });
     }
     None
 }
@@ -194,6 +195,11 @@ pub fn apply_saved_mode() {
     }
     let (Some(saved), Some(local)) = (saved_mode(), local_dir()) else { return };
     let (folder, no_gpu) = mode_for_start(&saved, env!("MILLIDA_VERSION"));
+    // Looked at before the window opens its storage and makes the dates useless.
+    if crate::window_carry::from_before(&saved.version) {
+        let (usual, rescue) = (crate::window_carry::last_opened(&local), crate::window_carry::last_opened(&local.join(&folder)));
+        *held(&UNSETTLED) = Some(Unsettled { saved, usual, rescue });
+    }
     std::env::set_var(FOLDER_VAR, local.join(folder));
     if no_gpu {
         std::env::set_var(ARGS_VAR, browser_args(true));
@@ -207,6 +213,113 @@ static MODE_APPLIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 
 #[cfg(not(target_os = "windows"))]
 pub fn apply_saved_mode() {}
+
+/// The profile folder and browser switches of this process when they are not the usual ones. The window is closed in
+/// the tray and built again on the way back: it has to come up on the same profile, or it is a launcher with other data.
+#[cfg(target_os = "windows")]
+static KEPT: Mutex<Option<(std::path::PathBuf, Option<String>)>> = Mutex::new(None);
+
+#[cfg(target_os = "windows")]
+pub fn kept_profile() -> Option<(std::path::PathBuf, Option<String>)> {
+    held(&KEPT).clone()
+}
+
+#[cfg(target_os = "windows")]
+fn held<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    slot.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A rescue profile of an older version, whose windows from the tray came up on the usual one (window_carry.rs).
+#[cfg(target_os = "windows")]
+struct Unsettled {
+    saved: SavedMode,
+    usual: Option<std::time::SystemTime>,
+    rescue: Option<std::time::SystemTime>,
+}
+
+#[cfg(target_os = "windows")]
+static UNSETTLED: Mutex<Option<Unsettled>> = Mutex::new(None);
+/// The folder this page is asked to give its values from.
+#[cfg(target_os = "windows")]
+static LEAVING: Mutex<Option<String>> = Mutex::new(None);
+#[cfg(target_os = "windows")]
+static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_os = "windows")]
+fn tell(app: &tauri::AppHandle, state: &str) {
+    crate::background::send_perf(app, vec![serde_json::json!({ "data": { "what": "webview_profile", "state": state } })]);
+}
+
+/// The page is up: settles which profile a PC with two of them goes on with. Without an answer nothing changes and the
+/// next start asks again. `window-profile` in `launcherOff` leaves everything as it was.
+#[cfg(target_os = "windows")]
+pub fn settle_profile(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+    if CARRYING.swap(false, Ordering::SeqCst) {
+        crate::window_carry::finish();
+    }
+    if RESCUED.swap(false, Ordering::SeqCst) {
+        tell(app, "rescued");
+    }
+    let Some(old) = held(&UNSETTLED).take() else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if crate::engine::window_profile_off().await {
+            return;
+        }
+        if crate::window_carry::usual_in_use(old.usual, old.rescue) {
+            *held(&LEAVING) = Some(old.saved.folder);
+            if let Some(Err(e)) = app.get_webview_window("main").map(|w| w.eval(crate::window_carry::give_script())) {
+                eprintln!("[webview] the page was not asked for its values: {e}");
+            }
+            return;
+        }
+        let Some(local) = local_dir() else { return };
+        let settled = SavedMode { version: env!("MILLIDA_VERSION").to_string(), folder: old.saved.folder, no_gpu: false };
+        if let Err(e) = crate::engine::write_json_atomic(&mode_file(), &settled) {
+            eprintln!("[webview] the profile was not settled: {e}");
+            return;
+        }
+        *held(&KEPT) = Some((local.join(&settled.folder), None));
+        tell(&app, "kept");
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn settle_profile(_app: &tauri::AppHandle) {}
+
+/// The page gave its values. They are on disk before the saved mode goes, so the next window is the usual one.
+#[cfg(target_os = "windows")]
+pub fn leave_profile(app: &tauri::AppHandle, data: std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    let folder = held(&LEAVING).clone().ok_or("nobody asked this window for its values")?;
+    crate::window_carry::put(&folder, data)?;
+    match std::fs::remove_file(mode_file()) {
+        Ok(()) => tell(app, "returned"),
+        // The same page again, on its way out.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("the saved mode was not removed: {e}")),
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn leave_profile(_app: &tauri::AppHandle, _data: std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    Err("Windows only".into())
+}
+
+/// For the next window of the usual profile: the script that brings the values in, once.
+#[cfg(target_os = "windows")]
+pub fn carried_values() -> Option<String> {
+    // The page that was left is gone: a late answer of it must not replace what the new window is about to read.
+    *held(&LEAVING) = None;
+    let script = crate::window_carry::take_script()?;
+    CARRYING.store(true, std::sync::atomic::Ordering::SeqCst);
+    Some(script)
+}
+
+#[cfg(target_os = "windows")]
+static RESCUED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The page reported ready. Keeps what got it there, drops the profiles earlier rescues left, and tells the page
 /// whether it runs without the GPU.
@@ -232,11 +345,16 @@ fn keep_working_mode(no_gpu: bool) {
         }
     }
     let keep = running_folder();
+    RESCUED.store(in_rescue, std::sync::atomic::Ordering::SeqCst);
     // The WebView2 of this process is up and has read them. Children (the relaunch after an update, the game)
     // must not inherit ours: a new version takes the saved mode and tries the GPU again (mode_for_start).
     // Variables the player set by hand are left alone.
     std::env::remove_var(OPEN_TRY_VAR);
     if in_rescue || MODE_APPLIED.load(std::sync::atomic::Ordering::SeqCst) {
+        // Not yet for a profile that is still to be settled: its windows from the tray go on as they did.
+        if let Some(folder) = std::env::var_os(FOLDER_VAR).filter(|_| held(&UNSETTLED).is_none()) {
+            *held(&KEPT) = Some((folder.into(), std::env::var(ARGS_VAR).ok()));
+        }
         std::env::remove_var(FOLDER_VAR);
         std::env::remove_var(ARGS_VAR);
     }
@@ -255,7 +373,7 @@ fn drop_unused_profiles(keep: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(&local) else { return };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if name.starts_with(FOLDER_PREFIX) && Some(name.as_str()) != keep && e.path().is_dir() {
+        if name.starts_with(FOLDER_PREFIX) && Some(name.as_str()) != keep && !crate::window_carry::left_lately(&name) && e.path().is_dir() {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -709,7 +827,7 @@ mod tests {
                 saved: Some(&saved),
                 rescued: None,
                 running_no_gpu: false,
-                want: Some(SavedMode { version: "2.12.0".into(), folder: "webview-nogpu-1".into(), no_gpu: false }),
+                want: Some(SavedMode { version: "2.11.0".into(), folder: "webview-nogpu-1".into(), no_gpu: false }),
             },
             Case { why: "та же версия без GPU: ничего не меняется", saved: Some(&saved), rescued: None, running_no_gpu: true, want: None },
             Case { why: "обычный запуск без спасения: файла нет и не будет", saved: None, rescued: None, running_no_gpu: false, want: None },

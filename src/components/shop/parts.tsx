@@ -6,7 +6,7 @@ import { Ruby } from '../Ruby'
 import { CurrencyIcon } from '../CurrencyIcon'
 import { cosmeticSlotIcon } from '../../lib/cosmeticSlots'
 import type { ItemRef } from '../../lib/rubies'
-import { RARITY_TONE } from './rarity'
+import { RARITY_SOLID, RARITY_TONE } from './rarity'
 import { intlTag, t } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
 
@@ -172,6 +172,7 @@ export function ItemArt({ item, size = 'md', fit }: { item: ItemRef; size?: 'sm'
           src={src}
           alt=""
           loading="lazy"
+          decoding="async"
           draggable={false}
           crossOrigin={fit ? 'anonymous' : undefined}
           style={zoom ? { transform: zoom } : undefined}
@@ -187,6 +188,7 @@ export function ItemArt({ item, size = 'md', fit }: { item: ItemRef; size?: 'sm'
 
 /** Цвет редкости для карточки: --sh-tone читает магазин, --rar — слой эффекта (rarity.css). */
 export const toneStyle = (item: ItemRef): CSSProperties => ({
+  ['--sh-solid' as string]: RARITY_SOLID[item.rarity],
   ['--sh-tone' as string]: RARITY_TONE[item.rarity],
   ['--rar' as string]: RARITY_TONE[item.rarity],
 })

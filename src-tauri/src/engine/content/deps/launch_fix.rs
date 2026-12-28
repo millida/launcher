@@ -37,14 +37,13 @@ impl VersionDemand {
 }
 
 /// The enabled mods of the build whose version another enabled mod refuses. A requirement the range
-/// reader cannot judge exactly, or a mod whose version does not start with a digit, is never listed.
+/// reader cannot judge exactly, or a mod whose version is not known, is never listed.
 pub(crate) fn unmet_launch_demands(locals: &[LocalMeta], runs: &[String]) -> Vec<VersionDemand> {
     let mut out: Vec<VersionDemand> = vec![];
     for by in locals {
         for rule in version_demands(by, runs).iter().filter(|r| exact_range(&r.range)) {
             let Some(on) = locals.iter().find(|o| o.mod_id == rule.id && o.file_name != by.file_name) else { continue };
-            let readable = on.version.starts_with(|c: char| c.is_ascii_digit());
-            if readable && !version_satisfies(&on.version, &rule.range) && !out.iter().any(|d| d.on_file == on.file_name) {
+            if version_known(&on.version) && !version_satisfies(&on.version, &rule.range) && !out.iter().any(|d| d.on_file == on.file_name) {
                 out.push(VersionDemand {
                     on_file: on.file_name.clone(),
                     on_id: on.mod_id.clone(),
@@ -139,8 +138,9 @@ pub(crate) fn demanded_range(locals: &[LocalMeta], runs: &[String], id: &str) ->
 /// One thing the launch did about a dependency, as telemetry sends it: `result` is installed,
 /// enabled (it lay switched off), refitted, not_found, error (the network or the catalogue failed),
 /// timeout (the stage ran out of time), present (on in the build under another id) or kept_off (the
-/// player left it off); `source` is slug_table, modrinth, modrinth_search, curseforge, switched_off
-/// or player.
+/// player left it off) or locked (the player pinned the version); `source` is slug_table, modrinth,
+/// modrinth_search, curseforge, switched_off, player, declared_break (a jar refuses the other) or
+/// known_crash (neither says so, the game does).
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DepStep {
     pub id: String,
@@ -218,6 +218,27 @@ async fn search_slug(ctx: &Ctx, id: &str) -> Option<String> {
         .and_then(|h| h["slug"].as_str().map(String::from))
 }
 
+/// Mods Modrinth does not have and a CurseForge search by id does not find: (mod id, whether the
+/// row is for Fabric and Quilt, project).
+const ID_TO_CURSEFORGE: [(&str, bool, u32); 8] = [
+    ("ftbquests", false, 289412),
+    ("ftbquests", true, 438496),
+    ("ftblibrary", false, 404465),
+    ("ftblibrary", true, 438495),
+    ("ftbteams", false, 404468),
+    ("twilightforest", false, 227639),
+    ("twilightforest", true, 227639),
+    ("codechickenlib", false, 242818),
+];
+
+fn known_curseforge_id(loader_id: &str, id: &str) -> Option<u32> {
+    let fabric = matches!(loader_id, "fabric" | "quilt");
+    ID_TO_CURSEFORGE.iter().find(|(known, f, _)| *f == fabric && known.eq_ignore_ascii_case(id)).map(|(_, _, project)| *project)
+}
+
+/// Projects that carry the same mod id for another loader.
+const OTHER_LOADER_SLUG: [(&str, &str); 1] = [("farmersdelight", "farmers-delight-refabricated")];
+
 /// The same on CurseForge (through the launcher's proxy), for a mod Modrinth does not have.
 async fn search_curseforge_id(ctx: &Ctx, id: &str) -> Option<u32> {
     let query = id.replace(['_', '-'], " ");
@@ -245,6 +266,7 @@ async fn pick_launch_dep_from(ctx: &Ctx, id: &str, range: &str) -> Result<(Pick,
     if !slugs.contains(&dashed) {
         slugs.push(dashed);
     }
+    slugs.extend(OTHER_LOADER_SLUG.iter().filter(|(known, _)| *known == id).map(|(_, slug)| slug.to_string()));
     let mut last = String::new();
     for (i, slug) in slugs.iter().enumerate() {
         match pick_in_range(ctx, slug, range).await {
@@ -257,7 +279,11 @@ async fn pick_launch_dep_from(ctx: &Ctx, id: &str, range: &str) -> Result<(Pick,
             return Ok((p, "modrinth_search"));
         }
     }
-    if let Some(cf) = search_curseforge_id(ctx, id).await {
+    let cf = match known_curseforge_id(&ctx.loader_id, id) {
+        Some(known) => Some(known),
+        None => search_curseforge_id(ctx, id).await,
+    };
+    if let Some(cf) = cf {
         if let Ok(p) = pick_curseforge(ctx, cf, None).await {
             return Ok((p, "curseforge"));
         }
@@ -372,6 +398,27 @@ mod tests {
         ];
         assert_eq!(demanded_range(&locals, &runs, "sodium"), ">=0.9.4 <0.10");
         assert_eq!(demanded_range(&locals, &runs, "iris"), "*");
+    }
+
+    #[test]
+    fn a_mod_only_curseforge_has_is_found_for_the_loader_of_the_build() {
+        assert_eq!(known_curseforge_id("neoforge", "ftbquests"), Some(289412));
+        assert_eq!(known_curseforge_id("fabric", "ftbquests"), Some(438496));
+        assert_eq!(known_curseforge_id("forge", "CodeChickenLib"), Some(242818));
+        assert_eq!(known_curseforge_id("fabric", "sodium"), None);
+    }
+
+    /// 26.12.2026: a build with Moonlight 1.21.1-3.9.6 was asked to move it on every start.
+    #[test]
+    fn a_library_that_fits_is_not_moved_at_launch() {
+        let runs = ["fabric".to_string()];
+        let locals = vec![
+            jar("moonlight.jar", "moonlight", "1.21.1-3.9.6", &[]),
+            jar("amendments.jar", "amendments", "1.0", &[("moonlight", ">=1.21-2.29.0")]),
+            jar("pehkui.jar", "pehkui", "0.0.0+forge", &[]),
+            jar("origins.jar", "origins", "1.0", &[("pehkui", ">=3.4.0")]),
+        ];
+        assert!(unmet_launch_demands(&locals, &runs).is_empty());
     }
 
     #[test]
