@@ -65,56 +65,9 @@ pub(crate) fn game_range_allows(range: &str, game: &str) -> bool {
     range.split("||").any(|alt| alt.split_whitespace().all(|clause| clause_allows(game, clause)))
 }
 
-/// Older games whose mods a Forge-family loader takes on this one: the table compiled into the loader
-/// itself (`VersionSupportMatrix`). Nearly every NeoForge mod for 1.21.1 says `[1.21,1.21.1)`, JEI,
-/// Iris, More Culling and Create among them, and the loader runs it. Judged by the range alone, 60 % of
-/// the players of NeoForge 1.21.1 had their launch stopped over mods that work (27.12.2026).
-fn stands_in_for(loader: &str, game: &str) -> &'static [&'static str] {
-    match (loader, game) {
-        ("neoforge" | "forge", "1.21.1") => &["1.21"],
-        ("neoforge", "1.21.8") => &["1.21.7"],
-        ("forge", "1.19.2") => &["1.19.1"],
-        ("forge", "1.16.5") => &["1.16.4", "1.16.3"],
-        ("forge", "1.16.4") => &["1.16.3"],
-        _ => &[],
-    }
-}
-
-/// Whether `loader`, reading its own manifest, takes a mod that asks for `range` on `game`.
-pub(crate) fn loader_takes_game(loader: &str, range: &str, game: &str) -> bool {
-    game_range_allows(range, game) || stands_in_for(loader, game).iter().any(|older| game_range_allows(range, older))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{game_range_allows, loader_takes_game};
-
-    #[test]
-    fn a_loader_takes_mods_of_the_game_it_stands_in_for() {
-        // (loader, range, game, accepted, why pinned)
-        let cases: &[(&str, &str, &str, bool, &str)] = &[
-            ("neoforge", "[1.21, 1.21.1)", "1.21.1", true, "JEI 19.76.1.484"),
-            ("neoforge", "[1.21,1.21.1)", "1.21.1", true, "Iris 1.8.14, More Culling 1.0.11, Nature's Compass 3.4.0"),
-            ("forge", "[1.21,1.21.1)", "1.21.1", true, "Forge 52 has the same line"),
-            ("neoforge", "[1.21,1.21.1)", "1.21.4", false, "1.21.1 alone stands in for 1.21"),
-            ("fabric", "[1.21,1.21.1)", "1.21.1", false, "Fabric has no such table"),
-            ("neoforge", "[1.21.5,1.22)", "1.21.1", false, "a mod for a later game is still refused"),
-            ("neoforge", "[1.20.1,1.21)", "1.21.1", false, "a mod for an earlier game is still refused"),
-            ("neoforge", "[1.21.4,)", "1.21.1", false, "a mod that starts later is still refused"),
-            ("forge", "[1.21.4,)", "1.21.1", false, "and by Forge the same"),
-            ("forge", "[1.20.1,1.21)", "1.21.1", false, "an earlier one by Forge"),
-            ("neoforge", "[1.21.1]", "1.21.1", true, "exactly this game"),
-            ("neoforge", "[1.21,1.22)", "1.21.1", true, "the whole line"),
-            ("neoforge", "[1.21.7]", "1.21.8", true, "NeoForge 21.8 takes the mods of 21.7"),
-            ("forge", "[1.19.0,1.19.1,1.19.2)", "1.19.2", true, "Entity Texture Features 6.0.1, as it was published"),
-            ("forge", "[1.19,1.19.2)", "1.19.2", true, "Mob Sunscreen 3.0.9"),
-            ("forge", "[1.20,1.20.1)", "1.20.1", false, "Forge 1.20.1 stands in for nothing"),
-            ("forge", "[1.16.4,1.16.5)", "1.16.5", true, "Forge 36"),
-        ];
-        for (loader, range, game, want, why) in cases {
-            assert_eq!(loader_takes_game(loader, range, game), *want, "{loader} {range:?} for {game}: {why}");
-        }
-    }
+    use super::game_range_allows;
 
     #[test]
     fn ranges_as_mods_write_them() {
