@@ -1,6 +1,6 @@
 // List of worlds in a modpack and deleting one world when the player asks. Only files in the saves/ folder of this modpack.
 use crate::engine::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tauri::AppHandle;
 
 #[derive(serde::Serialize)]
@@ -48,29 +48,6 @@ pub fn list_servers(profile: &str) -> Vec<ServerEntry> {
 
 #[cfg(test)]
 #[test]
-fn forgetting_auto_servers_rewrites_only_a_file_that_had_them() {
-    let dir = std::env::temp_dir().join(format!("millida-forget-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("servers.dat");
-    let none = |_: &str| false;
-    let offer = [ServerRecord::new("Offer", "paid.example")];
-    assert!(forget_in_file(&path, &offer, &[], &none).unwrap().is_empty(), "a build that has no list yet does not get one");
-    assert!(!path.exists());
-
-    let own = write_servers(&[ServerRecord::new("Mine", "own.example")]).unwrap();
-    std::fs::write(&path, &own).unwrap();
-    assert!(forget_in_file(&path, &offer, &[], &none).unwrap().is_empty());
-    assert_eq!(std::fs::read(&path).unwrap(), own, "a list with nothing of ours is left byte for byte");
-
-    let mixed = write_servers(&[ServerRecord::new("Offer", "paid.example"), ServerRecord::new("Mine", "own.example")]).unwrap();
-    std::fs::write(&path, mixed).unwrap();
-    assert_eq!(forget_in_file(&path, &offer, &[], &none).unwrap(), ["paid.example"]);
-    assert_eq!(std::fs::read(&path).unwrap(), own, "only the auto-added entry is gone");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[cfg(test)]
-#[test]
 fn unreadable_local_servers_are_never_replaced_with_an_empty_list() {
     let path = std::env::temp_dir().join(format!("millida-invalid-servers-{}.json", std::process::id()));
     std::fs::write(&path, b"[{").unwrap();
@@ -107,15 +84,14 @@ pub fn remove_server(profile: &str, ip: &str) -> Result<Vec<ServerEntry>, String
 }
 
 /// Pins a server to the first slot of the in-game servers.dat list, keeping the
-/// player's other entries and creating the file when missing. `true` — the player already had this address.
-pub fn pin_server_dat(profile: &str, name: &str, ip: &str, auto_add: bool, replaces: &[ServerEntry]) -> Result<bool, String> {
-    if ip.trim().is_empty() { return Ok(false); }
+/// player's other entries and creating the file when missing.
+pub fn pin_server_dat(profile: &str, name: &str, ip: &str, auto_add: bool, replaces: &[ServerEntry]) -> Result<(), String> {
+    if ip.trim().is_empty() { return Ok(()); }
     let path = profile_dir(profile).join("servers.dat");
     let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load_server_file(&path)?.unwrap_or_default();
-    let players = pin_record(&mut list, name, ip, auto_add, &server_records(replaces))?;
-    write_bytes_atomic(&path, &write_servers(&list)?)?;
-    Ok(players)
+    pin_record(&mut list, name, ip, auto_add, &server_records(replaces))?;
+    write_bytes_atomic(&path, &write_servers(&list)?)
 }
 
 fn server_records(entries: &[ServerEntry]) -> Vec<ServerRecord> {
@@ -142,51 +118,6 @@ pub fn unpin_paid_server_dat(profile: &str, paid: &[ServerEntry]) -> Result<(), 
     drop_paid_records(&mut list, &server_records(paid));
     if list.len() == before { return Ok(()); }
     write_bytes_atomic(&path, &write_servers(&list)?)
-}
-
-/// A server switched-off auto-add took out of the list of a build; `profile` is empty for the list the builds share.
-#[derive(serde::Serialize)]
-pub struct ForgottenServer {
-    pub profile: String,
-    pub ip: String,
-}
-
-/// Takes the auto-added servers the player never joined out of every build and out of the shared list, see
-/// `forget_auto_records`. An unreadable list does not stop the others; its error is returned when nothing was taken out.
-pub fn forget_auto_servers(written: &[ServerEntry], listed: &[ServerEntry]) -> Result<Vec<ForgottenServer>, String> {
-    let seen = visited_servers();
-    let visited = |ip: &str| seen.contains(&canon_addr(ip));
-    let (written, listed) = (server_records(written), server_records(listed));
-    let mut files = vec![(String::new(), common_servers_file())];
-    files.extend(load_profiles().into_iter().map(|p| (p.name.clone(), profile_dir(&p.name).join("servers.dat"))));
-    let mut out = Vec::new();
-    let mut failed = None;
-    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    for (profile, path) in files {
-        match forget_in_file(&path, &written, &listed, &visited) {
-            Ok(gone) => out.extend(gone.into_iter().map(|ip| ForgottenServer { profile: profile.clone(), ip })),
-            Err(e) if failed.is_none() => failed = Some(e),
-            Err(_) => {}
-        }
-    }
-    match failed {
-        Some(e) if out.is_empty() => Err(e),
-        _ => Ok(out),
-    }
-}
-
-fn forget_in_file(
-    path: &Path,
-    written: &[ServerRecord],
-    listed: &[ServerRecord],
-    visited: &dyn Fn(&str) -> bool,
-) -> Result<Vec<String>, String> {
-    let Some(before) = load_server_file(path)? else { return Ok(Vec::new()) };
-    let mut list = before.clone();
-    forget_auto_records(&mut list, written, listed, visited);
-    if list.len() == before.len() { return Ok(Vec::new()); }
-    write_bytes_atomic(path, &write_servers(&list)?)?;
-    Ok(before.into_iter().filter(|s| !list.contains(s)).map(|s| s.ip).collect())
 }
 
 /// Quick Play (MC 1.20+): launch straight into a world or server.

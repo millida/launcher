@@ -11,6 +11,7 @@ import { useAccounts } from '../../state/accounts'
 import { isNewYear, nextResetAt, timerText } from '../daily/track'
 import { ladderOf } from '../daily/streak'
 import { useCountdown } from '../daily/useCountdown'
+import { useCalendarAutoOpen } from '../daily/calendarAuto'
 import { calendarTileText } from '../daily/calendarTile'
 import '../../styles/pixel/hubtile.css'
 import { useT } from '../../i18n'
@@ -88,9 +89,9 @@ export interface HubTileDaily {
 
 export function HubTile({ kind, className, daily }: { kind: HubTileKind; className?: string; daily?: HubTileDaily }) {
   const t = useT()
-  const shopGift = useShopGiftReady()
+  const shopGiftRaw = useShopGiftReady()
   const shop = kind === 'shop'
-  // О незабранном бонусе говорит своя плитка (lobby/BonusTile), «Магазин» её не повторяет.
+  // Ежедневный бонус внутри магазина: не забран — «!» и «Бонус ждёт».
   const bonus = useDaily((s) => dailyReady(s.status))
   // Вход и список аккаунтов приходят позже первого кадра: без них бонус не загружался до открытия магазина.
   const logged = useUi((s) => s.logged)
@@ -98,9 +99,11 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
   useEffect(() => {
     if (kind === 'shop' && hasMillidaAccount()) void useDaily.getState().load()
   }, [kind, logged, accounts])
+  const shopGift = shopGiftRaw || bonus
   // Декабрь: пропуск в магазине — новогодний календарь, кнопка магазина зовёт в него (вход один).
   const calStatus = useDaily((s) => (isNewYear(s.status) || ladderOf(s.status) ? s.status : null))
   const calLeft = useCountdown(nextResetAt(calStatus), shop && !!calStatus && !bonus)
+  useCalendarAutoOpen()
   // «Создать сервер», а у кого сервер уже есть — «Мои серверы» (правка 21:24).
   const [servers, setServers] = useState(0)
   const [known, setKnown] = useState(false)
@@ -140,6 +143,8 @@ export function HubTile({ kind, className, daily }: { kind: HubTileKind; classNa
       : shop
       ? calStatus
         ? calendarTileText(calStatus, bonus ? undefined : timerText(calLeft))
+        : bonus
+        ? t('Бонус ждёт')
         : gift
           ? t('Есть новое')
           : null

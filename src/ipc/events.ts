@@ -283,8 +283,6 @@ export interface CrashInfo {
   /// Зависание: сколько стояла игра, сборка мусора и куча — из отчёта мода Millida.
   /// Наш мод выключен (own_mod): строка журнала, по которой его сочли виновным.
   detail?: string
-  /// Обновить драйвер уже советовали, а игра упала в нём снова: каждая кнопка окна сама всё делает и запускает игру.
-  driverAgain?: boolean
 }
 export interface PackAccessLost {
   profile: string

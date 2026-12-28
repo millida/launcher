@@ -101,7 +101,7 @@ import { initAccent } from './lib/accent'
 import { initDensity } from './lib/density'
 import { refreshGameNick } from './state/gameNick'
 import { warmHeads } from './lib/heads'
-import { Guard, WindowGuard } from './components/Guard'
+import { Guard } from './components/Guard'
 import { useUi, closeModal, setScreen as gotoScreen, showToast } from './state/ui'
 import { modalToClose, openLayers } from './lib/escClose'
 import { installModalFocus } from './lib/modalFocus'
@@ -279,7 +279,6 @@ import { frontendReady } from './ipc/commands'
 import { initTelemetry, track, trackAppExit } from './lib/telemetry'
 import { screenPainted } from './lib/screenOpen'
 import { reportWebviewFailure, setLauncherIdleMemory, watchHeap, watchWebviewContext } from './lib/webviewHealth'
-import { noteWindowSize } from './lib/windowSize'
 import { onRenderGate, renderLive } from './lib/renderGate'
 import { currentDeviceTier } from './lib/deviceTier'
 import { liteOn } from './lib/liteMode'
@@ -440,12 +439,9 @@ export function App() {
   const navPending = useUi((s) => s.navPending)
   const setScreen = useUi((s) => s.setScreen)
   const instanceMounted = useUi((s) => s.modals.bsModal.open || s.modals.bsModal.vis)
-  const projectOpen = useUi((s) => s.modals.pjModal.open || s.modals.pjModal.vis)
-  const projectMounted = useEverTrue(projectOpen)
-  const newBuildOpen = useUi((s) => s.modals.nbModal.open || s.modals.nbModal.vis)
-  const newBuildMounted = useEverTrue(newBuildOpen)
-  const onboardingOpen = useOnboarding((s) => s.open)
-  const onboardingMounted = useEverTrue(onboardingOpen)
+  const projectMounted = useEverTrue(useUi((s) => s.modals.pjModal.open || s.modals.pjModal.vis))
+  const newBuildMounted = useEverTrue(useUi((s) => s.modals.nbModal.open || s.modals.nbModal.vis))
+  const onboardingMounted = useEverTrue(useOnboarding((s) => s.open))
 
   useEffect(() => {
     // Until this lands, the native watchdog treats the window as blank and
@@ -616,7 +612,6 @@ export function App() {
         .then((again) => initTelemetry(performance.now(), again))
         .then(reportWebviewFailure)
       watchHeap(readPref('m-beta', '') === '1')
-      noteWindowSize()
     })
     return () => {
             stopRelay()
@@ -1238,11 +1233,9 @@ export function App() {
               if (c) c.scrollTop = 0
             }
             return classic ? (
-              <Guard what="Меню">
-                <Suspense fallback={null}>
-                  <ClassicSidebar onNav={onNav} />
-                </Suspense>
-              </Guard>
+              <Suspense fallback={null}>
+                <ClassicSidebar onNav={onNav} />
+              </Suspense>
             ) : (
               <Sidebar onNav={onNav} />
             )
@@ -1336,9 +1329,9 @@ export function App() {
         </div>
 
         {instanceMounted && (
-          <WindowGuard what="Окно сборки" open={instanceMounted} close={() => closeModal('bsModal')}>
+          <Suspense fallback={null}>
             <InstancePage />
-          </WindowGuard>
+          </Suspense>
         )}
         {/* 3D-персонаж лобби переживает уход с главной: возврат без пересборки сцены. */}
         <LobbyKeeper />
@@ -1346,14 +1339,14 @@ export function App() {
         <ImportModal />
         <MoveBuildsModal />
         {projectMounted && (
-          <WindowGuard what="Окно мода" open={projectOpen} close={() => closeModal('pjModal')}>
+          <Suspense fallback={null}>
             <ProjectModal />
-          </WindowGuard>
+          </Suspense>
         )}
         {newBuildMounted && (
-          <WindowGuard what="Новая сборка" open={newBuildOpen} close={() => closeModal('nbModal')}>
+          <Suspense fallback={null}>
             <NewBuildModal />
-          </WindowGuard>
+          </Suspense>
         )}
         <AccountAddModal />
         <AccountManagerModal />
@@ -1384,9 +1377,9 @@ export function App() {
         <ConfirmModal />
         <ImageLightbox />
         {onboardingMounted && (
-          <WindowGuard what="Знакомство" open={onboardingOpen} close={() => useOnboarding.setState({ open: false })}>
+          <Suspense fallback={null}>
             <OnboardingModal />
-          </WindowGuard>
+          </Suspense>
         )}
         <Tour />
         <Installs />
@@ -1397,11 +1390,9 @@ export function App() {
         <GiftOpenHost />
         <GiftForHost />
         <PayQrHost />
-        <Guard what="Открытие сундука" silent>
-          <Suspense fallback={null}>
-            <ChestOpenHost />
-          </Suspense>
-        </Guard>
+        <Suspense fallback={null}>
+          <ChestOpenHost />
+        </Suspense>
         <PixelTip />
         <WishWatch />
       </div>

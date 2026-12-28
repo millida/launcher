@@ -4,9 +4,6 @@ import { ShopSnowman } from '../components/shop/ShopSnowman'
 import { Icon } from '../components/Icon'
 import { intlTag, useT } from '../i18n'
 import { Ruby } from '../components/Ruby'
-import { useBonusInShop } from '../components/daily/calendarAuto'
-import { DailyPassModal } from '../components/daily/DailyPassModal'
-import { useDaily } from '../state/daily'
 import { TopbarPortal } from '../components/TopbarPortal'
 import { PlusChip } from '../components/shop/PlusBanner'
 import { ShopFeed, ShopOverlays, useShop } from '../components/shop/ShopKit'
@@ -24,8 +21,6 @@ import '../styles/pixel/shop2.css'
 export function Rubies({ on }: { on: boolean }) {
   const t = useT()
   const s = useShop(on)
-  useBonusInShop(on)
-  const bonus = useDaily((x) => x.modal) && on
   // millida://shop/<section>: the shop opens scrolled to it (once); «shards» is the block at the very bottom.
   useEffect(() => {
     if (!on) return
@@ -71,7 +66,6 @@ export function Rubies({ on }: { on: boolean }) {
         feed
       )}
 
-      {bonus ? <DailyPassModal open onClose={() => useDaily.getState().setModal(false)} /> : null}
       <ShopOverlays s={s} />
     </section>
   )
