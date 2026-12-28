@@ -3,7 +3,7 @@
 // the fixes themselves are the crash screen's `apply_crash_fix` steps, so a button here does what
 // the same button does after a crash.
 use super::deps::{forget_complete, manifest_on, settle_launch_deps, shown_title, LaunchDeps, SwitchedOn};
-use super::game_range::game_range_allows;
+use super::game_range::loader_takes_game;
 use super::localmeta::LocalMeta;
 use super::millida_mod::is_millida_mod_file;
 use super::versions::set_content_version_in_range;
@@ -73,11 +73,11 @@ pub(crate) fn wrong_game_mods(locals: &[LocalMeta], runs: &[String], game: &str)
         .iter()
         .filter(|m| m.kind == "mod" || m.kind.is_empty())
         .filter_map(|m| {
-            let declared = manifest_on(m, runs)?.game_range.clone();
+            let manifest = manifest_on(m, runs)?;
             let known = KNOWN_MISFITS.iter().find(|(id, _)| *id == m.mod_id).map(|(_, range)| range.to_string());
-            [declared, known.unwrap_or_default()]
+            [manifest.game_range.clone(), known.unwrap_or_default()]
                 .into_iter()
-                .find(|range| !range.is_empty() && !game_range_allows(range, game))
+                .find(|range| !range.is_empty() && !loader_takes_game(&manifest.loader, range, game))
                 .map(|range| GameMismatch { file: m.file_name.clone(), title: shown_title(m), range })
         })
         .collect()
@@ -236,6 +236,17 @@ mod tests {
         let locals = vec![jar("forge-only.jar", "forge", "[1.20.1]")];
         assert!(wrong_game_mods(&locals, &["fabric".to_string()], "1.21.1").is_empty());
         assert_eq!(wrong_game_mods(&locals, &["forge".to_string()], "1.21.1").len(), 1);
+    }
+
+    #[test]
+    fn a_neoforge_mod_for_1_21_is_not_told_to_be_for_another_game_on_1_21_1() {
+        let locals = vec![jar("jei-1.21.1-neoforge-19.76.1.484.jar", "neoforge", "[1.21, 1.21.1)"), jar("later.jar", "neoforge", "[1.21.5,1.22)")];
+        let runs = ["neoforge".to_string(), "fabric".to_string()];
+        let got = wrong_game_mods(&locals, &runs, "1.21.1");
+        assert_eq!(got.iter().map(|g| g.file.as_str()).collect::<Vec<_>>(), ["later.jar"]);
+        let forge = vec![jar("a.jar", "forge", "[1.21,1.21.1)"), jar("later.jar", "forge", "[1.21.4,)")];
+        let got = wrong_game_mods(&forge, &["forge".to_string()], "1.21.1");
+        assert_eq!(got.iter().map(|g| g.file.as_str()).collect::<Vec<_>>(), ["later.jar"], "Forge 1.21.1 the same");
     }
 
     /// The jar of EntityCulling for 1.12.2 as it is published: mcmod.info for 1.12.2 next to the

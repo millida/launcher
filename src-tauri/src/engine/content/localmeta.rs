@@ -18,7 +18,8 @@ const NESTED_DEPTH: u32 = 3;
 /// Bumped whenever the parser starts extracting a new field: cache entries are
 /// keyed by (size, mtime), so without it an old cache would keep answering with
 /// fields the previous version never filled in.
-const META_REV: u32 = 15;
+// 17 and 18 belong to 2.29.x, which reads more fields: a number of its own keeps this cache from standing in for theirs.
+const META_REV: u32 = 116;
 
 /// A `breaks` entry as the mod author wrote it: which mod, and under what
 /// version range. `"breaks": {"fabric-api": "<0.144.3+26.1"}` means "needs a
@@ -503,24 +504,31 @@ fn toml_sections(text: &str) -> Vec<(String, HashMap<String, String>)> {
     chunks.into_iter().map(|(h, body)| (h, toml_values(&body.join("\n")))).collect()
 }
 
+/// The `[[dependencies.<id>]]` blocks the loader reads: those named after a mod of this same file. A
+/// block left from the MDK template (`[[dependencies.examplemod]]` in Spore, `[[dependencies.template]]`
+/// in DeltaForce Melee Pack) belongs to nobody, and Forge and NeoForge never look at it. A file that
+/// names no mod at all is read whole.
+fn forge_dependencies(text: &str) -> Vec<HashMap<String, String>> {
+    let sections = toml_sections(text);
+    let own: Vec<String> = sections.iter().filter(|(header, _)| header == "mods").filter_map(|(_, kv)| kv.get("modId").cloned()).collect();
+    sections
+        .into_iter()
+        .filter_map(|(header, kv)| {
+            let of = header.strip_prefix("dependencies.")?.trim().trim_matches(['"', '\'']).to_string();
+            (own.is_empty() || own.contains(&of)).then_some(kv)
+        })
+        .collect()
+}
+
 /// Returns (own mod id, hard dependencies, incompatible mods). Forge marks a
 /// dependency with `mandatory`, NeoForge switched to `type`, and files in the
 /// wild carry either — a missing marker means required in both. An
 /// `incompatible` block keeps its `versionRange`: most of them only reject old
 /// releases ("[,2.1.0)" = "update Inventory Interactions"), not the mod itself.
 fn forge_relations(text: &str) -> (String, Vec<String>, Vec<BreakRule>) {
-    let mut own = String::new();
+    let own = toml_sections(text).into_iter().filter(|(header, _)| header == "mods").find_map(|(_, kv)| kv.get("modId").cloned()).unwrap_or_default();
     let (mut requires, mut breaks) = (vec![], vec![]);
-    for (header, kv) in toml_sections(text) {
-        if header == "mods" {
-            if own.is_empty() {
-                own = kv.get("modId").cloned().unwrap_or_default();
-            }
-            continue;
-        }
-        if !header.starts_with("dependencies.") {
-            continue;
-        }
+    for kv in forge_dependencies(text) {
         let Some(id) = kv.get("modId") else { continue };
         if server_only(&kv) {
             continue;
@@ -561,10 +569,7 @@ fn takes_no_version(range: &str) -> bool {
 /// are left out: those are the loader's to judge.
 fn forge_require_ranges(text: &str) -> Vec<BreakRule> {
     let mut out: Vec<BreakRule> = vec![];
-    for (header, kv) in toml_sections(text) {
-        if !header.starts_with("dependencies.") {
-            continue;
-        }
+    for kv in forge_dependencies(text) {
         let Some(id) = kv.get("modId") else { continue };
         let ty = kv.get("type").map(|s| s.to_ascii_lowercase()).unwrap_or_default();
         // `discouraged` only prints a warning.
@@ -601,22 +606,20 @@ fn shared_toml_is_neoforge(text: &str) -> bool {
 /// dependency to install, so `forge_relations` drops it with the other
 /// environment ids; this is the one place its version survives.
 fn forge_loader_range(text: &str, loader: &str) -> String {
-    toml_sections(text)
+    forge_dependencies(text)
         .into_iter()
-        .filter(|(header, _)| header.starts_with("dependencies."))
-        .find(|(_, kv)| kv.get("modId").is_some_and(|id| id == loader) && kv.get("type").is_none_or(|t| !t.eq_ignore_ascii_case("incompatible")))
-        .and_then(|(_, kv)| kv.get("versionRange").cloned())
+        .find(|kv| kv.get("modId").is_some_and(|id| id == loader) && kv.get("type").is_none_or(|t| !t.eq_ignore_ascii_case("incompatible")))
+        .and_then(|kv| kv.get("versionRange").cloned())
         .map(|r| r.trim().to_string())
         .unwrap_or_default()
 }
 
 /// What a mods.toml asks of the game itself: the `minecraft` dependency, when it is a range.
 fn forge_game_range(text: &str) -> String {
-    toml_sections(text)
+    forge_dependencies(text)
         .into_iter()
-        .filter(|(header, _)| header.starts_with("dependencies."))
-        .find(|(_, kv)| kv.get("modId").is_some_and(|id| id == "minecraft") && kv.get("type").is_none_or(|t| !t.eq_ignore_ascii_case("incompatible")))
-        .and_then(|(_, kv)| kv.get("versionRange").cloned())
+        .find(|kv| kv.get("modId").is_some_and(|id| id == "minecraft") && kv.get("type").is_none_or(|t| !t.eq_ignore_ascii_case("incompatible")))
+        .and_then(|kv| kv.get("versionRange").cloned())
         .map(|r| r.trim().to_string())
         .filter(|r| r.starts_with(['[', '(']))
         .unwrap_or_default()
@@ -1190,6 +1193,25 @@ mod tests {
         assert_eq!(forge_game_range(toml), "[1.21,1.22)");
         let bare = "[[dependencies.sodium]]\nmodId=\"minecraft\"\nversionRange=\"1.20.1\"\n";
         assert_eq!(forge_game_range(bare), "", "a bare version is only «recommended» to Forge");
+    }
+
+    /// Spore 2.2.1c for Forge 1.20.1 as it is published: its author never renamed the template's block,
+    /// and Forge reads only the blocks named after the mods of the file.
+    #[test]
+    fn a_block_left_from_the_template_asks_for_nothing() {
+        let block = |of: &str, id: &str, range: &str| format!("[[dependencies.{of}]]\nmodId=\"{id}\"\nmandatory=true\nversionRange=\"{range}\"\nside=\"BOTH\"\n");
+        let spore = "[[mods]]\nmodId=\"spore\"\n".to_string()
+            + &block("examplemod", "minecraft", "[1.20,1.20.1)")
+            + &block("examplemod", "forge", "[99,)")
+            + &block("examplemod", "geckolib", "[9,)");
+        assert_eq!(forge_game_range(&spore), "");
+        assert_eq!(forge_loader_range(&spore, "forge"), "");
+        assert!(forge_require_ranges(&spore).is_empty());
+        let (own, requires, _) = forge_relations(&spore);
+        assert_eq!((own.as_str(), requires.len()), ("spore", 0));
+        let two = "[[mods]]\nmodId=\"a\"\n[[mods]]\nmodId=\"b\"\n".to_string() + &block("b", "minecraft", "[1.20.1]") + &block("\"a\"", "geckolib", "[4,)");
+        assert_eq!(forge_game_range(&two), "[1.20.1]", "the second mod of the file is its own too");
+        assert_eq!(forge_relations(&two).1, ["geckolib"], "a quoted id is the same id");
     }
 
     /// The bridge is recognised by file name too, because a jar the metadata
