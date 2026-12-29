@@ -4,6 +4,7 @@ import { cfFiles, cfProject } from '../ipc/commands'
 import { hasTauri } from '../ipc/tauri'
 import { fmt } from '../lib/format'
 import { MODRINTH_API, mirrorAsset, sharedFetch } from '../lib/api'
+import { searchText } from '../lib/modLookup'
 import { blocksToMarkdown, catalog, cleanTitle, sitePage } from '../lib/millidaCatalog'
 import { openModal } from './ui'
 import { useMods } from './mods'
@@ -104,6 +105,8 @@ interface ProjectState {
   game: string | null
   /** Загрузка не удалась — окно показывает «Повторить». */
   failed: boolean
+  /** Источник ответил, что такой страницы нет: повторять и ставить нечего. */
+  gone: boolean
   /** Короткое описание автора (одна строка под названием). */
   summary: string
   author: string
@@ -130,6 +133,7 @@ interface ProjectState {
 const FRESH = (): Partial<ProjectState> => ({
   projectId: '',
   failed: false,
+  gone: false,
   summary: '',
   author: '',
   authorUrl: '',
@@ -167,6 +171,7 @@ export const useProject = create<ProjectState>((set) => ({
   loading: false,
   game: null,
   failed: false,
+  gone: false,
   summary: '',
   author: '',
   authorUrl: '',
@@ -340,8 +345,12 @@ export async function openProject(slug: string, kind?: string, game?: string | n
   openModal('pjModal')
   // Окно могли успеть открыть на другом моде: ответ старого запроса не пишем поверх.
   const still = () => useProject.getState().slug === slug && useProject.getState().source === 'modrinth'
+  let gone = false
   try {
-    const p = await sharedFetch(MODRINTH_API + '/v2/project/' + encodeURIComponent(slug)).then((r) => r.json())
+    const p = await sharedFetch(MODRINTH_API + '/v2/project/' + encodeURIComponent(slug)).then((r) => {
+      gone = r.status === 404
+      return r.json()
+    })
     if (!still()) return
     if (!p || !p.id) throw new Error('no project')
     useProject.getState().set({
@@ -409,7 +418,7 @@ export async function openProject(slug: string, kind?: string, game?: string | n
       }),
     })
   } catch {
-    if (still()) useProject.getState().set({ title: t('Не удалось загрузить'), loading: false, failed: true })
+    if (still()) useProject.getState().set({ title: gone ? searchText(slug) : t('Не удалось загрузить'), loading: false, failed: true, gone })
   }
 }
 

@@ -21,11 +21,11 @@ export function ShotImg({ shot, play }: { shot: OutfitShot; play?: boolean }) {
     io.observe(el)
     return () => io.disconnect()
   }, [loop])
-  if (!loop) return <img src={shot.url} alt="" draggable={false} />
+  if (!loop) return <img src={shot.url} alt="" loading="lazy" decoding="async" draggable={false} />
   const style = { ['--n' as string]: shot.frames, ['--dur' as string]: (shot.seconds || 1) + 's' } as CSSProperties
   return (
     <span ref={ref} className={'sv-loop' + (seen && (play ?? dance) ? ' is-on' : '')} style={style}>
-      <img src={shot.url} alt="" draggable={false} />
+      <img src={shot.url} alt="" loading="lazy" decoding="async" draggable={false} />
     </span>
   )
 }

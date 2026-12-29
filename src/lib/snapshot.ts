@@ -25,4 +25,6 @@ export interface SnapshotServer {
   boost?: number
   /** Первая строка MOTD с §-кодами, без эмодзи. */
   motdLine?: string
+  /** Рынок сервера из рейтинга: RU — русскоязычный. */
+  market?: string
 }

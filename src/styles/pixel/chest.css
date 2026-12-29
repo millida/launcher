@@ -74,9 +74,9 @@
   font-size: 11px; font-weight: 900; letter-spacing: 0.01em; white-space: nowrap; pointer-events: none;
   background: var(--rar); color: #0b0d0c; --px-n: 4px; clip-path: var(--px-4);
 }
-.rar-chip[data-rar='EPIC'], .rar-chip[data-rar='MYTHIC'] { color: #fff; }
+/* Тёмный текст на всех редкостях: эпическая 5,45:1, мифическая 5,23:1 (белый давал 3,6:1). */
 /* Невозможная: жемчужный цвет — светлый, поэтому плашка тёмная, как у .rar-plate (белое на светло-сером не читалось). */
-.rar-chip[data-rar='RELIC'] { background: #060608; color: var(--rar); }
+.rar-chip[data-rar='RELIC'] { background: #120B1A; color: var(--rar); }
 .ch-tile-art { position: relative; }
 .mc-art { display: grid; place-items: center; }
 
@@ -116,9 +116,9 @@
 .cs3-guar {
   position: absolute; z-index: 4; top: 150px; left: 16px; max-width: calc(100% - 32px); padding: 4px 8px;
   font-size: 12px; font-weight: 900; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #111;
-  background: var(--g); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25); --px-n: 4px; clip-path: var(--px-4); pointer-events: none;
+  background-color: var(--g); background-image: linear-gradient(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.25)); background-size: 100% 3px; background-position: 0 100%; background-repeat: no-repeat; --px-n: 4px; clip-path: var(--px-4); pointer-events: none;
 }
-.cs3-guar[data-rar='COMMON'] { background: color-mix(in srgb, var(--m-fg) 82%, transparent); }
+.cs3-guar[data-rar='COMMON'] { background-color: color-mix(in srgb, var(--m-fg) 82%, transparent); }
 
 /* Счётчик гарантии: подпись с числами и полоса по делениям (одно деление — одно открытие). */
 .cs3-pity2 { display: flex; flex-direction: column; gap: 5px; margin: -2px 4px 0; }
@@ -144,13 +144,6 @@
 @media (prefers-reduced-motion: reduce) { .cs3-free::before, .cs3-pity2.is-now .cs3-segs > i { animation: none; } }
 .cs3-look > svg.icon { width: 16px; height: 16px; }
 
-/* Сундуки за игру: «●●○ 3 в день» в строке под «Играть». */
-.pc-pips { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
-.pc-pips > i { width: 8px; height: 8px; background: rgba(255, 255, 255, 0.22); }
-.pc-pips > i.on { background: var(--m-rarity-legendary); }
-.play-chest.go .pc-pips > i.on { background: #1d1402; }
-.pc-pips > small { margin-left: 4px; font-size: 11px; font-weight: 800; opacity: 0.75; }
-
 /* «Набор дня» / «Ящик дня» — подпись на картинке героя. */
 .sv-daytag {
   display: inline-flex; align-items: center; height: 30px; padding: 0 12px; font-size: 15px; font-weight: 900;
@@ -160,3 +153,5 @@
 /* 07.10.2026: гарантия — не поверх сундука, а под ним по центру; цены ×10 на узких карточках — второй строкой. */
 .cs3-guar { position: relative; top: auto; left: auto; align-self: center; margin: -4px auto 2px; max-width: calc(100% - 16px); }
 @media (max-width: 1240px) { .cs3-foot { flex-direction: column; } }
+/* «Открыть бесплатно» целиком в узкой карточке: подпись мельче, отступы уже. */
+.cs3-free > .btn.md { font-size: 13px; padding-inline: 6px; gap: 5px; min-width: 0; }

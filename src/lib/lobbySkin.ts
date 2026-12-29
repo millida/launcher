@@ -4,7 +4,8 @@ import { lookHint } from './lookHint'
 import { lookOwner } from '../state/accounts'
 import { detectSlimFromUrl, slimDrawnFromUrl } from './skinArms'
 import { answerOr, type Wait } from './lobbyLook'
-import { MANNEQUIN_URL, noteBareSkin } from '../state/bareSkin'
+import { noteBareSkin } from '../state/bareSkin'
+import { MAIN_HERO, guestLook } from './guestHero'
 
 /** Скин, плащ и тип рук игрока: то, во что одета фигура на главной до косметики. */
 export interface LookSkin {
@@ -49,7 +50,7 @@ export async function nickLookSkin(nick: string, wait?: Wait): Promise<LookSkin>
 }
 
 export async function loadLookSkin(nick: string, signedIn: boolean): Promise<LookSkin> {
-  if (!signedIn) return nickLookSkin(nick)
+  if (!signedIn) return guestLook(signedIn) ?? nickLookSkin(nick)
   // Скин только что применили здесь же (lib/lookHint) — берём ответ применения, гардероб не спрашиваем.
   const applied = lookHint(lookOwner())?.texture
   let wardrobeFailed = false
@@ -64,10 +65,10 @@ export async function loadLookSkin(nick: string, signedIn: boolean): Promise<Loo
   // вещей скин не меняет, и картинка берётся из памяти (lib/textureSource).
   const fresh = (u: string) => (textureVersion && !/^(data|blob):/i.test(u) ? u + (u.includes('?') ? '&' : '?') + 'v=' + textureVersion : u)
   const cape = active?.capeUrl ? fresh(active.capeUrl) : null
-  // Гардероб ответил и своего скина нет: серый манекен вместо Стива, чтобы его хотелось сменить.
+  // Гардероб ответил и своего скина нет: стоит главная героиня, а не манекен и не Стив (владелец 26.12.2026).
   if (active && !active.skinUrl) {
     noteBareSkin(true)
-    return { skin: MANNEQUIN_URL, slim: false, cape }
+    return { ...MAIN_HERO, cape }
   }
   if (active?.skinUrl) noteBareSkin(false)
   if (active?.skinUrl) {

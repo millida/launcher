@@ -20,7 +20,8 @@ const lastWarm = new Map<string, number>()
 const installing = () => Object.values(useInstalls.getState().tasks).some((t) => t.state === 'run')
 
 function warmAuth(): LaunchAuth {
-  return { kind: launchAuthKind(getAccount(), hasMillidaAccount(), false, millidaGameNick()) }
+  const acc = getAccount()
+  return { kind: launchAuthKind(acc, hasMillidaAccount(), false, millidaGameNick()), ...(acc?.kind === 'offline' && acc.uuid ? { uuid: acc.uuid } : null) }
 }
 
 /**

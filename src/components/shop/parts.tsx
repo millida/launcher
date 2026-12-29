@@ -6,9 +6,12 @@ import { Ruby } from '../Ruby'
 import { CurrencyIcon } from '../CurrencyIcon'
 import { cosmeticSlotIcon } from '../../lib/cosmeticSlots'
 import type { ItemRef } from '../../lib/rubies'
-import { RARITY_TONE } from './rarity'
+import { RARITY_SOLID, RARITY_TONE } from './rarity'
 import { intlTag, t } from '../../i18n'
 import { liveInterval } from '../../lib/liveInterval'
+import { onRenderGate, renderLive } from '../../lib/renderGate'
+import { saleNow } from '../../lib/shopSale'
+import '../../styles/pixel/countdown.css'
 
 /**
  * Осколок — вторая валюта. Рисунок, а не значок: как рубин, это предмет,
@@ -70,20 +73,34 @@ export function leftLabel(ms: number): string {
   return t('{m} мин', { m })
 }
 
-/** Живой отсчёт до `to`. Дошёл до нуля — один раз зовёт `onEnd` (обновить витрину). */
-export function Countdown({ to, onEnd }: { to: string; onEnd?: () => void }) {
-  const ticked = useNow()
-  const now = Math.max(ticked, Date.now())
-  const left = new Date(to).getTime() - now
+/**
+ * Живой отсчёт до `to` по часам службы. Строкой — «15д 8ч»; `tiles` — плитками с секундами, каждая меняется ровно на своей
+ * секунде. Дошёл до нуля — один раз зовёт `onEnd` (обновить витрину).
+ */
+export function Countdown({ to, onEnd, tiles }: { to: string; onEnd?: () => void; tiles?: boolean }) {
+  useNow()
+  const left = new Date(to).getTime() - saleNow()
   const fired = useRef(false)
   const [, wake] = useState(0)
-  // Часы тикают раз в 20 с — к нулю будим точно в срок, чтобы витрина
-  // сменилась сразу, а не через 20 секунд.
+  // Общие часы тикают раз в 20 с — к нулю будим точно в срок, а плитки ещё и на каждой секунде.
   useEffect(() => {
-    if (left <= 0) return
-    const t = window.setTimeout(() => wake((n) => n + 1), Math.min(left + 50, 2_147_000_000))
-    return () => window.clearTimeout(t)
-  }, [to])
+    let id = 0
+    const arm = () => {
+      window.clearTimeout(id)
+      const ms = new Date(to).getTime() - saleNow()
+      if (ms > 0 && renderLive()) id = window.setTimeout(step, tiles ? (ms % 1000 || 1000) + 4 : Math.min(ms + 4, 2_147_000_000))
+    }
+    const step = () => {
+      wake((n) => n + 1)
+      arm()
+    }
+    arm()
+    const off = onRenderGate(step)
+    return () => {
+      window.clearTimeout(id)
+      off()
+    }
+  }, [to, tiles])
   useEffect(() => {
     if (left <= 0 && !fired.current) {
       fired.current = true
@@ -93,7 +110,20 @@ export function Countdown({ to, onEnd }: { to: string; onEnd?: () => void }) {
   useEffect(() => {
     fired.current = false
   }, [to])
-  return <>{leftLabel(Math.max(0, left))}</>
+  if (!tiles) return <>{leftLabel(Math.max(0, left))}</>
+  const s = Math.ceil(Math.max(0, left) / 1000)
+  const cells: [number, string][] = [[Math.floor(s / 86_400), t('дни')], [Math.floor(s / 3600) % 24, t('часы')], [Math.floor(s / 60) % 60, t('минуты')], [s % 60, t('секунды')]]
+  return (
+    <span className="ctd" role="timer">
+      {cells.map(([n, word]) => (
+        <span key={word}>
+          <b>{String(n).padStart(2, '0')}</b>
+          <small>{word}</small>
+          <span className="mk-px-ring" aria-hidden="true" />
+        </span>
+      ))}
+    </span>
+  )
 }
 
 /** Плашка-таймер: часы, подпись, время. Спокойная, без красного. */
@@ -172,6 +202,7 @@ export function ItemArt({ item, size = 'md', fit }: { item: ItemRef; size?: 'sm'
           src={src}
           alt=""
           loading="lazy"
+          decoding="async"
           draggable={false}
           crossOrigin={fit ? 'anonymous' : undefined}
           style={zoom ? { transform: zoom } : undefined}
@@ -187,6 +218,7 @@ export function ItemArt({ item, size = 'md', fit }: { item: ItemRef; size?: 'sm'
 
 /** Цвет редкости для карточки: --sh-tone читает магазин, --rar — слой эффекта (rarity.css). */
 export const toneStyle = (item: ItemRef): CSSProperties => ({
+  ['--sh-solid' as string]: RARITY_SOLID[item.rarity],
   ['--sh-tone' as string]: RARITY_TONE[item.rarity],
   ['--rar' as string]: RARITY_TONE[item.rarity],
 })

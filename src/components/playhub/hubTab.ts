@@ -14,7 +14,7 @@ import { ALL_CATEGORIES, ANY_LOADER, ANY_VERSION, useMods } from '../../state/mo
  */
 export type HubTab = 'catalog' | 'builds'
 /** Раздел, к которому прокрутить при входе снаружи («add» — полный каталог с модами). */
-export type HubSection = 'server' | 'try' | 'builds' | 'foryou' | 'packs' | 'modes' | 'servers' | 'add' | 'categories' | 'together'
+export type HubSection = 'server' | 'try' | 'builds' | 'foryou' | 'packs' | 'modes' | 'servers' | 'add' | 'categories' | 'together' | 'maps'
 
 interface HubTabState {
   tab: HubTab
@@ -24,6 +24,8 @@ interface HubTabState {
   section: HubSection | null
   /** Растёт при каждом входе в каталог снаружи: каталог по нему перечитывает выдачу. */
   seq: number
+  /** Что вписать в поиск каталога при этом входе; каталог забирает один раз. */
+  typed: string
   setTab: (t: HubTab) => void
   setAll: (v: boolean) => void
   /** Хаб закрыли — следующий заход снова сверху. */
@@ -35,6 +37,7 @@ export const useHubTab = create<HubTabState>((set) => ({
   all: false,
   section: null,
   seq: 0,
+  typed: '',
   setTab: (t) => set({ tab: t, all: false, section: t === 'builds' ? 'builds' : null }),
   setAll: (v) => set({ all: v }),
   reset: () => set({ tab: 'catalog', all: false, section: null }),
@@ -51,13 +54,19 @@ export function openHubBuild(modTab?: string) {
   setScreen('playhub')
 }
 
+/** Каталог на разделе `modTab` с уже вписанным поиском. */
+export function openHubSearch(modTab: string, typed: string) {
+  useHubTab.setState({ typed })
+  openHubBuild(modTab)
+}
+
 /**
- * Вход в каталог «с порога» — вкладкой «Каталог» или первым заходом: всегда «Сборки»
- * без фильтров, первой — Arcania (владелец 10.10.2026: «так специально продумано»).
+ * Вход в каталог «с порога» — вкладкой «Каталог» или первым заходом: всегда главная каталога
+ * без фильтров: баннер и полки, как у millida.net/katalog (первой в «Сборках» по-прежнему Arcania).
  * Возврат со страницы сборки сюда не ведёт — там лента остаётся как была.
  */
 export function openCatalogHome() {
-  useMods.getState().set({ modTab: 'modpack', mq: '', fCats: [], fCat: ALL_CATEGORIES, fVer: ANY_VERSION, fLoader: ANY_LOADER, count: '' })
+  useMods.getState().set({ modTab: 'all', mq: '', fCats: [], fCat: ALL_CATEGORIES, fVer: ANY_VERSION, fLoader: ANY_LOADER, count: '' })
   useHubTab.setState((s) => ({ tab: 'catalog', all: true, section: null, seq: s.seq + 1 }))
 }
 

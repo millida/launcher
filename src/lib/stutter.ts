@@ -1,6 +1,7 @@
 import { openSettings, showToast, type ScreenId } from '../state/ui'
 import { track } from './telemetry'
 import { perfOverride } from './deviceTier'
+import { firstDay } from './firstDay'
 import { SLOW_LITE_KEY, STUTTER_GRACE_MS, slowLite } from './slowLite'
 import { t } from '../i18n'
 
@@ -64,6 +65,8 @@ export function demoteSlowPc(screen: ScreenId): void {
   // liteMode recalculates on this event, as after a change in Settings.
   window.dispatchEvent(new Event('m-view-prefs'))
   track('perf', { what: 'slow_demote', screen })
+  // Новичку графику подбираем молча: первый день без подсказок.
+  if (firstDay()) return
   showToast(t('Включили облегчённую графику: лаунчер тормозил на этом ПК'), 'ok', undefined, {
     label: t('Настроить'),
     run: () => openSettings('look'),

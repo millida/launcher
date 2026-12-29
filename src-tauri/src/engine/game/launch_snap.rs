@@ -47,10 +47,10 @@ pub(super) const WIN: Platform = Platform { os: "windows", arch: "x86_64", bits:
 pub(super) const MAC: Platform = Platform { os: "osx", arch: "arm64", bits: "64" };
 pub(super) const LINUX: Platform = Platform { os: "linux", arch: "x86_64", bits: "64" };
 
-const MACHINE_16: Machine = Machine { total_mb: 16384, available_mb: 9000, shared_gpu: false };
-const MACHINE_8: Machine = Machine { total_mb: 8192, available_mb: 3500, shared_gpu: false };
-const MACHINE_4: Machine = Machine { total_mb: 4096, available_mb: 1500, shared_gpu: false };
-const MACHINE_32: Machine = Machine { total_mb: 32768, available_mb: 20000, shared_gpu: false };
+const MACHINE_16: Machine = Machine { total_mb: 16384, available_mb: 9000, shared_gpu: false, commit_free_mb: 0 };
+const MACHINE_8: Machine = Machine { total_mb: 8192, available_mb: 3500, shared_gpu: false, commit_free_mb: 0 };
+const MACHINE_4: Machine = Machine { total_mb: 4096, available_mb: 1500, shared_gpu: false, commit_free_mb: 0 };
+const MACHINE_32: Machine = Machine { total_mb: 32768, available_mb: 20000, shared_gpu: false, commit_free_mb: 0 };
 
 pub(super) const MILLIDA_UUID: &str = "c6d9db59f6fc4b81a447cd6b60936a6f";
 pub(super) const MS_UUID: &str = "069a79f444e94726a5befca90e38aaf5";

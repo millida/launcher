@@ -1,5 +1,6 @@
 // Загрузка PNG-скина: remote — через CORS, local/blob/data — без crossOrigin
 import { loadImage } from "skinview-utils";
+import { drawable } from "../../../lib/drawable";
 
 /** URL внешнего ресурса (нужен crossOrigin для canvas) */
 export function isRemoteSkinUrl(source: string): boolean {
@@ -7,7 +8,13 @@ export function isRemoteSkinUrl(source: string): boolean {
 }
 
 /** Загрузка изображения скина с корректным режимом CORS */
-export function loadSkinImage(source: string): Promise<HTMLImageElement> {
+export async function loadSkinImage(source: string): Promise<HTMLImageElement> {
+  const image = await loadOnce(source);
+  await drawable(image);
+  return image;
+}
+
+function loadOnce(source: string): Promise<HTMLImageElement> {
   if (isRemoteSkinUrl(source)) {
     return loadImage(source);
   }

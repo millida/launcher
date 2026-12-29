@@ -6,7 +6,7 @@ import { useRatingFeed } from '../../state/ratingFeed'
 import { openExt } from '../../lib/api'
 import { remoteUiEnabled } from '../../lib/remoteUi'
 import { makeRemoteBridge } from '../../lib/remoteUiBridge'
-import { RATING_ADD_URL, RATING_BOOST_URL, REMOTE_DEADLINE_MS, joinFromRating, openServerPage } from '../../screens/Servers'
+import { ratingAddUrl, ratingBoostUrl, REMOTE_DEADLINE_MS, joinFromRating, openServerPage } from '../../screens/Servers'
 import { useT } from '../../i18n'
 
 const STEP = 10
@@ -39,11 +39,11 @@ export function OwnerSlot({ src }: { src: string }) {
         <Icon id="i-plus" />
       </span>
       <b className="rt-slot-t">{t('Размести свой сервер здесь')}</b>
-      <button className="btn sm secondary" data-sound="open" data-track="rating_add_server" onClick={() => openExt(RATING_ADD_URL)}>
+      <button className="btn sm secondary" data-sound="open" data-track="rating_add_server" onClick={() => openExt(ratingAddUrl())}>
         <Icon id="i-plus" /> {t('Добавить сервер')}
       </button>
-      <button className="btn sm primary" data-sound="open" data-track="rating_boost_server" onClick={() => openExt(RATING_BOOST_URL)}>
-        <Icon id="i-rocket" /> {t('Раскрутить сервер')}
+      <button className="btn sm primary" data-sound="open" data-track="rating_boost_server" onClick={() => openExt(ratingBoostUrl())}>
+        <Icon id="i-zap" /> {t('Раскрутить сервер')}
       </button>
     </div>
   )

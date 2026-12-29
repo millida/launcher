@@ -3,6 +3,7 @@
 // five minutes). The rest of the document is for the game mod.
 // The return of our mod goes out by steps: `"launcherShare": {"own-mod-return": 5}` is the whole percent of
 // computers that have it, nobody while there is no number. Testers need no number, `launcherOff` stops them too.
+// The update without the installer goes by steps for testers as well: `fast-update-beta` is their number.
 //
 // Read when a game starts, at most once in ten minutes, and the names are kept on disk. No network
 // keeps the last answer; no answer yet leaves the fixes on.
@@ -25,6 +26,13 @@ pub(crate) const STEADY_OPENAL: &str = "steady-openal";
 pub(crate) const SHORT_LINE: &str = "short-line";
 /// Our mod put back into builds it was taken out of for nothing (`return_wrongly_quarantined_mod`).
 pub(crate) const OWN_MOD_RETURN: &str = "own-mod-return";
+/// The exe of the launcher swapped in place, without the installer (core/selfdelta.rs).
+pub(crate) const FAST_UPDATE: &str = "fast-update";
+const FAST_UPDATE_BETA: &str = "fast-update-beta";
+
+/// One window profile on a PC with two of them (window_carry.rs).
+#[cfg(target_os = "windows")]
+pub(crate) const WINDOW_PROFILE: &str = "window-profile";
 
 fn copy_path() -> PathBuf {
     data_dir().join("launcher-switches.json")
@@ -69,8 +77,12 @@ pub(crate) async fn off(name: &str) -> bool {
 
 /// The place in the queue hangs on the fix, not on the version: an update moves nobody in or out.
 fn closed(list: &Value, name: &str, tester: bool, seed: impl Fn() -> String) -> bool {
-    let by_steps = name == OWN_MOD_RETURN && !tester;
-    listed(list, name) || by_steps && place(&seed(), name) >= share_of(&json!({ "share": list["share"][name] }))
+    let step = match name {
+        OWN_MOD_RETURN if !tester => Some(name),
+        FAST_UPDATE => Some(if tester { FAST_UPDATE_BETA } else { name }),
+        _ => None,
+    };
+    listed(list, name) || step.is_some_and(|step| place(&seed(), step) >= share_of(&json!({ "share": list["share"][step] })))
 }
 
 #[cfg(test)]
@@ -104,6 +116,20 @@ mod tests {
         assert!([json!(0), json!("5"), json!(101), Value::Null].into_iter().all(|slip| at(slip).is_empty()));
         assert!(open(Value::Null, true).len() == 2000 && open(json!({ "off": ["own-mod-return"] }), true).is_empty(), "testers");
         assert!(!closed(&Value::Null, SHORT_LINE, false, || panic!("only the return goes by steps")));
+    }
+
+    #[test]
+    fn the_update_without_the_installer_is_closed_until_the_server_opens_it() {
+        let open = |list: Value, tester| (0..2000).filter(|n| !closed(&list, FAST_UPDATE, tester, || format!("pc-{n}"))).count();
+        for nothing in [Value::Null, json!({ "off": [], "share": null }), json!({ "share": { "own-mod-return": 100 } }), json!({ "share": { "fast-update": "100", "fast-update-beta": 101 } })] {
+            assert_eq!((open(nothing.clone(), true), open(nothing.clone(), false)), (0, 0), "{nothing}");
+        }
+        let testers = json!({ "share": { "fast-update-beta": 100 } });
+        assert_eq!((open(testers.clone(), true), open(testers, false)), (2000, 0), "testers first");
+        let some = json!({ "share": { "fast-update": 25 } });
+        assert!(open(some.clone(), true) == 0 && (440..560).contains(&open(some, false)), "the number of everybody is not the testers'");
+        let stopped = json!({ "off": ["fast-update"], "share": { "fast-update": 100, "fast-update-beta": 100 } });
+        assert_eq!((open(stopped.clone(), true), open(stopped, false)), (0, 0), "one word stops both");
     }
 
     #[test]

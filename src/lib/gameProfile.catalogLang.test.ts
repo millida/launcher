@@ -15,6 +15,7 @@ mock.module('./idbCache', () => ({
 mock.module('./api', () => ({
   hasMillidaAccount: () => false,
   api: async (path: string) => {
+    if (path === '/rubies/popularity') return { days: 30, counts: { HEDGEHOG: 7 } }
     asked.push(path)
     return { items: [{ id: 'HEDGEHOG', name: path.endsWith('lang=de') ? 'Igel' : 'Hedgehog', slot: 'PET', access: 'FREE' }] }
   },
@@ -27,6 +28,7 @@ describe('the cosmetics catalog is asked in the interface language', () => {
     const en = await loadCosmeticCatalog()
     expect(asked, 'the store must name its language or the API answers in Russian').toEqual(['/cosmetics/catalog?lang=en'])
     expect(en.items[0]?.name).toBe('Hedgehog')
+    expect(en.items[0]?.sold30d, 'the bestseller shelf reads sales from their own route').toBe(7)
 
     await loadCosmeticCatalog()
     expect(asked.length, 'the same language is served from memory, not 1.5 MB again').toBe(1)

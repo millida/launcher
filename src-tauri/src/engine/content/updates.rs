@@ -1,4 +1,5 @@
 // Mod update check and install: the sha1 of installed files goes to Modrinth, the new version is downloaded and checked by hash. The old file is deleted only after the swap worked.
+use super::versions::is_catalog_project;
 use crate::engine::*;
 use futures::StreamExt;
 use md5::Digest;
@@ -72,6 +73,21 @@ fn per_project_lookup(e: &ContentEntry, resolved: &std::collections::HashMap<Str
     !resolved.contains_key(&e.file_name) && is_modrinth_project(&e.project_id)
 }
 
+// A file may also be published on Modrinth under the same hash. Its catalogue
+// version id is not a Modrinth version id and must not be compared to one.
+fn update_source(project: &str) -> Result<(), &'static str> {
+    if is_catalog_project(project) {
+        return Err("Мод из каталога Millida так не обновить — переустанови его со страницы в каталоге");
+    }
+    Ok(())
+}
+
+fn update_entries(entries: Vec<ContentEntry>, kind: &str) -> Vec<ContentEntry> {
+    entries.into_iter()
+        .filter(|e| e.kind == kind && !e.project_id.is_empty() && update_source(&e.project_id).is_ok())
+        .collect()
+}
+
 /// Resolves the update of every file in two bulk sha1 requests; entries without
 /// a stored hash, and the few whose channel decides the answer, fall back to
 /// per-project lookups. An update stays on the channel the file is on, see
@@ -131,10 +147,7 @@ pub async fn check_updates(profile: String, kind: String) -> Result<Vec<UpdateIn
     let loader_id = prof.map(|p| p.loader_id()).unwrap_or_else(|| "vanilla".into());
     let loaders = modrinth_loaders(&loader_id, &kind);
     let bridge = bridge_loaders(&profile, &loader_id, &kind);
-    let entries: Vec<ContentEntry> = load_content_manifest(&profile)
-        .into_iter()
-        .filter(|e| e.kind == kind && !e.project_id.is_empty())
-        .collect();
+    let entries = update_entries(load_content_manifest(&profile), &kind);
     if entries.is_empty() {
         return Ok(vec![]);
     }
@@ -212,6 +225,7 @@ pub async fn update_content(profile: String, kind: String, file_name: String) ->
     let entry = load_content_manifest(&profile).into_iter()
         .find(|e| e.kind == kind && e.file_name == file_name)
         .ok_or("Запись в манифесте не найдена")?;
+    update_source(&entry.project_id)?;
     if entry.project_id.is_empty() { return Err("Файл не привязан к Modrinth".into()); }
     let prof = load_profiles().into_iter().find(|p| p.name == profile);
     let gv = prof.as_ref().map(|p| p.version.clone()).unwrap_or_default();
@@ -239,10 +253,7 @@ pub async fn update_all(profile: String, kind: String) -> Result<u32, String> {
     let loader_id = prof.map(|p| p.loader_id()).unwrap_or_else(|| "vanilla".into());
     let loaders = modrinth_loaders(&loader_id, &kind);
     let bridge = bridge_loaders(&profile, &loader_id, &kind);
-    let entries: Vec<ContentEntry> = load_content_manifest(&profile)
-        .into_iter()
-        .filter(|e| e.kind == kind && !e.project_id.is_empty())
-        .collect();
+    let entries = update_entries(load_content_manifest(&profile), &kind);
     if entries.is_empty() {
         return Ok(0);
     }
@@ -388,6 +399,19 @@ mod channel_tests {
         assert_eq!(steady_update("b1", Some(&beta), None), Some(Step::Take(&beta)), "no release for this build: the project ships betas only");
         assert_eq!(steady_update("x", None, Some(&old)), Some(Step::Take(&old)));
         assert_eq!(steady_update("x", None, None), None, "Modrinth does not know the file: per-project lookup");
+    }
+
+    #[test]
+    fn catalogue_ids_do_not_enter_modrinth_updates_even_when_the_hash_is_known() {
+        let error = update_source("millida:nimble-forge").unwrap_err();
+        assert!(error.contains("Millida") && !error.contains("404"));
+        let entry = |id: &str| ContentEntry {
+            kind: "mod".into(), project_id: id.into(), sha1: "a".repeat(40), ..Default::default()
+        };
+        let entries = update_entries(vec![entry("millida:nimble-forge"), entry("AANobbMI")], "mod");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].project_id, "AANobbMI");
+        assert!(update_source("cf:238222").is_ok(), "keep existing hash-based lookup for CurseForge");
     }
 
     /// (manifest entry, settled by the bulk answer) -> asked for its version list.

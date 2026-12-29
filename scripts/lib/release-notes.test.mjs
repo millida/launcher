@@ -35,6 +35,12 @@ describe('changesFromCommits', () => {
     expect(changesFromCommits([{ subject: 'fix: sign-in', body: 'Changelog: вход' }])).toEqual([])
   })
 
+  test('a skip marker never reaches the public commit: GitHub would build no installers', () => {
+    const commits = ['fix: a closed scene frees its memory [skip ci]', { subject: 'fix: вход', body: 'Changelog: Faster sign-in [CI skip]' }]
+    expect(changesFromCommits(commits)).toEqual(['A closed scene frees its memory', 'Faster sign-in'])
+    expect(publicCommitBody({ changes: changesFromCommits(commits), source: 'abc1234' })).not.toMatch(/skip ci|ci skip/i)
+  })
+
   test('internal commits stay out even with a trailer', () => {
     expect(changesFromCommits([{ subject: 'chore: cache', body: 'Changelog: faster builds' }])).toEqual([])
   })

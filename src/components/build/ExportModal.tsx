@@ -1,12 +1,10 @@
-import { ModalX } from '../ModalX'
-import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Overlay } from '../v8/Overlay'
+import { useState } from 'react'
 import { exportPack } from '../../ipc/commands'
 import type { ExportFormat } from '../../ipc/commands'
 import { hasTauri } from '../../ipc/tauri'
 import { apiErrorText } from '../../lib/apiError'
 import { openFolderAction } from '../../lib/savedFile'
-import { backdropClose } from '../../lib/dismiss'
 import { showToast } from '../../state/ui'
 import { useProfiles } from '../../state/profiles'
 import { copyModList } from '../../lib/copyModList'
@@ -27,14 +25,6 @@ export function ExportModal({ profile, ramGb, onClose }: { profile: string; ramG
   const [lock, setLock] = useState(false)
   const [busy, setBusy] = useState(false)
   const pr = useProfiles((s) => s.profiles.find((p) => p.name === profile) || null)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose, busy])
 
   const run = () => {
     if (!hasTauri()) {
@@ -58,10 +48,8 @@ export function ExportModal({ profile, ramGb, onClose }: { profile: string; ramG
     </label>
   )
 
-  return createPortal(
-    <div className="modal-bg open vis" style={{ zIndex: 970 }} {...backdropClose(() => !busy && onClose())}>
-      <div className="modal mw-sm">
-        <ModalX onClick={onClose} disabled={busy} />
+  return (
+    <Overlay center size={480} z={970} backdrop closable={!busy} onClose={onClose}>
         <h3>{t('Экспорт сборки')}</h3>
         <div className="bx-formats" role="radiogroup" aria-label={t('Формат')}>
           {FORMATS.map(([id, label]) => (
@@ -78,15 +66,10 @@ export function ExportModal({ profile, ramGb, onClose }: { profile: string; ramG
               <Icon id="i-copy" /> {t('Скопировать список модов')}
             </button>
           ) : null}
-          <button className="btn md secondary" disabled={busy} onClick={onClose}>
-            {t('Отмена')}
-          </button>
           <button className="btn md primary" disabled={busy} onClick={run}>
             <Icon id="i-download" /> {busy ? t('Собираем…') : t('Экспортировать')}
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Overlay>
   )
 }

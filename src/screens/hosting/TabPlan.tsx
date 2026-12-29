@@ -131,7 +131,7 @@ export function TabPlan({
       <Panel
         title={t('Тариф')}
         action={
-          <button className="btn sm primary" onClick={onUpgrade}>
+          <button className="btn sm secondary" onClick={onUpgrade}>
             <Icon id="i-arrow-up" /> {t('Сменить тариф')}
           </button>
         }

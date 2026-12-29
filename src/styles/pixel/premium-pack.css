@@ -15,7 +15,7 @@
   --ppx-gold-lo: #b8862b;
   --ppx-ink: #2a1a00;
   --ppx-hair: color-mix(in srgb, var(--ppx-gold) 30%, transparent);
-  --ppx-glass: rgba(12, 11, 10, 0.52);
+  --ppx-glass: rgba(12, 11, 10, 0.78);
   container-type: inline-size;
   container-name: ppx;
   display: flex;
@@ -163,11 +163,6 @@
   gap: 12px;
   max-width: 640px;
   min-width: 0;
-  animation: ppx-rise 600ms var(--m-ease-out) both;
-}
-@keyframes ppx-rise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
 }
 .ppx-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ppx-badge-wrap {
@@ -188,9 +183,7 @@
   font: 800 11px/1 var(--m-font);
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  background: rgba(14, 12, 8, 0.74);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: rgba(14, 12, 8, 0.88);
   isolation: isolate;
   --px-n: 4px; clip-path: var(--px-4);
 }
@@ -221,8 +214,6 @@
   font: 700 11.5px/1 var(--m-font);
   color: rgba(255, 255, 255, 0.88);
   background: rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
   font-variant-numeric: tabular-nums;
   --px-n: 4px; clip-path: var(--px-4);
 }
@@ -271,9 +262,6 @@
   align-self: end;
   padding: 14px 4px;
   background: var(--ppx-glass);
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
-  backdrop-filter: blur(14px) saturate(1.2);
-  animation: ppx-rise 700ms 120ms var(--m-ease-out) both;
   --px-n: 10px; clip-path: var(--px-10);
 }
 .ppx-facts > div { display: flex; flex-direction: column-reverse; gap: 5px; padding: 0 18px; min-width: 0; }
@@ -353,9 +341,7 @@
   padding: 0 10px 0 11px;
   font: 650 13px/1 var(--m-font);
   color: rgba(255, 255, 255, 0.72);
-  background-color: rgba(0, 0, 0, 0.45);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background-color: rgba(0, 0, 0, 0.62);
   cursor: pointer;
   --px-n: 5px; clip-path: var(--px-5);
   --px-ol: rgba(255, 255, 255, 0.32); --px-ol-w: 1px;
@@ -497,9 +483,7 @@ div.ppx-frame { cursor: default; }
   width: 44px;
   height: 44px;
   color: #fff;
-  background: rgba(10, 10, 12, 0.55);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  background: rgba(10, 10, 12, 0.72);
   opacity: 0;
   transform: translateY(-50%);
   transition: opacity var(--m-t-base), background-color var(--m-t-fast);
@@ -587,19 +571,12 @@ div.ppx-frame { cursor: default; }
 
 
 /* ---------- окно «Все сборки студии» ---------- */
-.ppx-studio-bg { z-index: 420; }
-.modal.ppx-studio-modal {
+.ppx-studio-modal {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  width: 880px;
-  max-width: calc(100% - 48px);
-  max-height: 84%;
-  padding: 22px 22px 18px;
+  max-height: calc(100vh - 120px);
   overflow: hidden;
-  border-radius: 0;
-  background: var(--m-raised);
-  --px-n: 10px; clip-path: var(--px-10);
 }
 .ppx-sm-head { display: flex; align-items: center; gap: 14px; }
 .ppx-sm-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -609,8 +586,6 @@ div.ppx-frame { cursor: default; }
 .ppx-sm-kicker svg.icon { width: 11px; height: 11px; stroke-width: 3; }
 .ppx-sm-head h3 { font: 800 22px/1.1 var(--m-font); letter-spacing: -0.02em; color: var(--m-fg); }
 .ppx-sm-sub { font-size: 12.5px; color: var(--m-fg-subtle); }
-.ppx-sm-x { display: grid; place-items: center; width: 36px; height: 36px; color: var(--m-fg-subtle); background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); }
-.ppx-sm-x:hover { color: var(--m-fg); background: var(--m-surface); }
 .ppx-sm-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .ppx-sm-chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
 .ppx-sm-chip {
@@ -788,10 +763,8 @@ div.ppx-frame { cursor: default; }
 .ppx-feats { display: flex; flex-wrap: wrap; gap: 8px; }
 .ppx-feat {
   display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px 8px; cursor: pointer; border: 0;
-  font: 750 13px/1 var(--m-font); color: #fff; background: rgba(10, 9, 8, 0.62);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  font: 750 13px/1 var(--m-font); color: #fff; background: rgba(10, 9, 8, 0.78);
   --px-n: 4px; clip-path: var(--px-4); transition: background-color var(--m-t-fast), transform var(--m-t-fast);
-  animation: ppx-rise 520ms var(--m-ease-out) both; animation-delay: 160ms;
 }
 .ppx-feat svg.icon { width: 14px; height: 14px; color: var(--ppx-gold); }
 .ppx-feat:hover { background-color: rgba(30, 24, 12, 0.78); transform: translateY(-1px); }

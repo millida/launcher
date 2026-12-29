@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { contentWidthCss } from './scripts/content-width-css.mjs'
+import { keyedCss } from './scripts/keyed-css.mjs'
 import { oldWebKitCss } from './scripts/old-webkit-css.mjs'
 import { devCosmeticModels } from './scripts/dev-cosmetic-models.mjs'
 
@@ -59,6 +60,25 @@ function devMedia(): Plugin {
   }
 }
 
+/// Dev only: /dev-renders/<CODE>.png - готовые превью вещей из render-kit (глазами смотреть новые рендеры в карточках).
+function devRenders(): Plugin {
+  const dir = process.env.DEV_RENDERS_DIR || join(process.env.HOME || '', 'Documents/Claude/Работа/Проекты/millida/штаб/_сейчас/ps-style/v10/render-kit/renders')
+  return {
+    name: 'dev-renders',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/dev-renders', (req, res, next) => {
+        const name = decodeURIComponent((req.url || '').split('?')[0]!).replace(/^\/+/, '')
+        const file = join(dir, name)
+        if (!/^[A-Za-z0-9_]+\.png$/.test(name) || !existsSync(file)) return next()
+        res.setHeader('Content-Type', 'image/png')
+        res.setHeader('Cache-Control', 'no-store')
+        createReadStream(file).pipe(res)
+      })
+    },
+  }
+}
+
 const MIME: Record<string, string> = {
   '.mp3': 'audio/mpeg',
   '.mp4': 'video/mp4',
@@ -72,8 +92,8 @@ export default defineConfig(({ mode }) => {
   // Тестовая Милли (milli-server): адрес и токен только из .env.local, в сборку не попадают.
   const env = loadEnv(mode, process.cwd(), 'MILLI_TEST_')
   return {
-  plugins: [react(), oldWebKitCss(), devCosmeticModels(), devMedia(), bundledMedia()],
-  css: { postcss: { plugins: [contentWidthCss()] } },
+  plugins: [react(), oldWebKitCss(), devCosmeticModels(), devMedia(), devRenders(), bundledMedia()],
+  css: { postcss: { plugins: [contentWidthCss(), keyedCss()] } },
   clearScreen: false,
   define: {
     __BUNDLED_VIDEOS__: JSON.stringify(bundledVideos),
@@ -111,6 +131,9 @@ export default defineConfig(({ mode }) => {
         target: 'https://api.millida.net',
         changeOrigin: true,
         secure: true,
+        // Mac→прод иногда не соединяется (ETIMEDOUT): без срока экран висел на запросе до минуты (18.12).
+        proxyTimeout: 6000,
+        timeout: 6000,
         rewrite: (p) => p.replace(/^\/papi/, ''),
         bypass: (req, res) => {
           if (/\/launcher\/(telemetry|heartbeat)/.test(req.url || '') && res) {

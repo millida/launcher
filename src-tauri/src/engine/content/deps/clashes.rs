@@ -24,20 +24,48 @@ pub(crate) struct Clash {
     pub on: Side,
     /// The versions of `on` that `by` refuses.
     pub range: String,
+    /// Written in the jar of `by`. When it is not, only `on` is moved: which other version of `by` would
+    /// run nobody has tried.
+    pub declared: bool,
 }
 
-/// The pairs of enabled mods the loader will refuse for a version. A mod refused in every version is not
-/// here: no other file of it helps.
+/// A pair that crashes although neither jar says so.
+struct Unsaid {
+    by: &'static str,
+    version: &'static str,
+    on: &'static str,
+    range: &'static str,
+    /// Only for a build where no other mod needs `on`: the version left is far back and breaks them.
+    alone: bool,
+}
+
+/// Found by their crashes and proven in the game, one start for every version named here.
+const UNSAID: [Unsaid; 2] = [
+    // Shine hooks a method of Sodium that 0.9.4-beta.1 changed, and the game dies as it joins a world:
+    // 114 computers on 26.2 in the 14 days to 25.12.2026. There is no newer Shine for 26.2; with Sodium
+    // 0.9.1 and 0.9.2 it runs, with 0.9.4-beta.1 and 0.9.4 it does not.
+    Unsaid { by: "shine", version: "3.1.1+26.2", on: "sodium", range: ">=0.9.4-beta.1", alone: false },
+    // The same on 26.1.2: runs with Sodium 0.8.11, 0.8.12 and 0.9.0-beta.1, dies with 0.9.1 and later; the
+    // betas of 0.9.1 were not tried. With a Sodium that old Iris 1.11.4 dies before the menu and Sodium
+    // Extra is refused by the loader: a crash in the world would become a game that does not start.
+    Unsaid { by: "shine", version: "2.0.0+26.1.x", on: "sodium", range: ">=0.9.1-beta.2", alone: true },
+];
+
+/// The pairs of enabled mods the loader will refuse for a version, and the ones known to crash. A mod
+/// refused in every version is not here: no other file of it helps.
 pub(crate) fn declared_clashes(locals: &[LocalMeta], runs: &[String]) -> Vec<Clash> {
     let side = |m: &LocalMeta| Side { file: m.file_name.clone(), id: m.mod_id.clone(), title: shown_title(m) };
     let mut out = vec![];
     for by in locals {
         let Some((_, breaks)) = relations_on(by, runs) else { continue };
-        for rule in breaks.iter().filter(|b| exact_range(&b.range)) {
+        let said = breaks.iter().filter(|b| exact_range(&b.range)).map(|b| (b.id.as_str(), b.range.as_str(), true));
+        let needed = |on: &str| locals.iter().any(|m| m.file_name != by.file_name && relations_on(m, runs).is_some_and(|(asks, _)| asks.iter().any(|id| id == on)));
+        let known = UNSAID.iter().filter(|u| u.by == by.mod_id && u.version == by.version && !(u.alone && needed(u.on))).map(|u| (u.on, u.range, false));
+        for (id, range, declared) in said.chain(known) {
             let refused = locals.iter().find(|o| {
-                o.mod_id == rule.id && o.file_name != by.file_name && o.version.starts_with(|c: char| c.is_ascii_digit()) && version_satisfies(&o.version, &rule.range)
+                o.mod_id == id && o.file_name != by.file_name && o.version.starts_with(|c: char| c.is_ascii_digit()) && version_satisfies(&o.version, range)
             });
-            out.extend(refused.map(|on| Clash { by: side(by), on: side(on), range: rule.range.clone() }));
+            out.extend(refused.map(|on| Clash { by: side(by), on: side(on), range: range.to_string(), declared }));
         }
     }
     out
@@ -85,7 +113,8 @@ pub(super) async fn settle_clashes(profile: &str, runs: &[String]) -> (Vec<Strin
         }
         let Some(c) = clashes.into_iter().find(|c| !given_up.contains(&pair(c))) else { break };
         let started = std::time::Instant::now();
-        let step = |id: &str, result| DepStep { id: id.to_string(), result, source: "declared_break", ms: started.elapsed().as_millis() as u64 };
+        let source = if c.declared { "declared_break" } else { "known_crash" };
+        let step = |id: &str, result| DepStep { id: id.to_string(), result, source, ms: started.elapsed().as_millis() as u64 };
         if !moved.contains(&c.on.id) && !is_file_locked(profile, "mod", &c.on.file) {
             if let Some(range) = outside(&c.range) {
                 if let Ok(VersionMove::Swapped(_)) = move_content_to_range(profile, "mod", &c.on.file, &range).await {
@@ -96,7 +125,9 @@ pub(super) async fn settle_clashes(profile: &str, runs: &[String]) -> (Vec<Strin
                 }
             }
         }
-        if !moved.contains(&c.by.id) && !is_file_locked(profile, "mod", &c.by.file) {
+        if !c.declared {
+            steps.push(step(&c.on.id, if is_file_locked(profile, "mod", &c.on.file) { "locked" } else { "not_found" }));
+        } else if !moved.contains(&c.by.id) && !is_file_locked(profile, "mod", &c.by.file) {
             let asked = demanded_range(&locals, runs, &c.by.id);
             match step_back(profile, &c.by.file, &c.on.file, &asked).await {
                 Ok(b) => {
@@ -144,9 +175,15 @@ mod tests {
         let culling_184 = jar("moreculling", "1.8.4", &[("sodium", "<=0.9.3")]);
         let culling_182 = jar("moreculling", "1.8.2", &[("sodium", "<=0.6.6")]);
         let canvas = jar("canvas", "1.0.0", &[]);
+        let sodium_beta = jar("sodium", "0.9.4-beta.1+mc26.2", &[]);
+        let shine = jar("shine", "3.1.1+26.2", &[("vulkanmod", "*")]);
+        let shine_old = jar("shine", "2.0.1+26.2", &[]);
+        let sodium_261 = jar("sodium", "0.9.4+mc26.1.2", &[]);
+        let shine_261 = jar("shine", "2.0.0+26.1.x", &[]);
+        let iris_261 = LocalMeta { requires: vec!["sodium".into()], ..jar("iris", "1.11.4+mc26.1", &[]) };
         // (mods of the build, who refuses whom, why)
         type Case<'a> = (&'a [&'a LocalMeta], &'a [(&'a str, &'a str)], &'a str);
-        let cases: [Case; 7] = [
+        let cases: [Case; 13] = [
             (&[&sodium_094, &iris], &[("sodium", "iris")], "the update of 08.12.2026"),
             (&[&sodium_092, &iris], &[], "the pair Iris was made with"),
             (&[&sodium_094, &culling_184], &[], "More Culling already knows the new Sodium"),
@@ -154,6 +191,12 @@ mod tests {
             (&[&sodium_092, &culling_182, &iris], &[], "all three as they were in November"),
             (&[&sodium_094, &canvas], &[], "refused in every version: no file helps"),
             (&[&sodium_094], &[], "nobody to refuse"),
+            (&[&sodium_094, &shine], &[("shine", "sodium")], "no jar says so, the game does: it dies as it joins a world"),
+            (&[&sodium_beta, &shine], &[("shine", "sodium")], "since the first beta of 0.9.4"),
+            (&[&sodium_092, &shine, &iris], &[], "what it comes to: all three run"),
+            (&[&sodium_094, &shine_old], &[], "another Shine: nobody has seen it crash"),
+            (&[&sodium_261, &shine_261], &[("shine", "sodium")], "26.1.2, and nobody else needs Sodium"),
+            (&[&sodium_261, &shine_261, &iris_261], &[], "Iris needs it, and dies before the menu with a Sodium that old"),
         ];
         for (mods, want, why) in cases {
             let locals: Vec<LocalMeta> = mods.iter().map(|m| (*m).clone()).collect();
@@ -177,5 +220,13 @@ mod tests {
         }
         assert!(!version_satisfies("1.11.4+mc26.2", &outside("<=1.11.4").unwrap()), "the refused version itself is not outside");
         assert!(version_satisfies("1.12.3+mc26.3", &outside("<=1.12.0").unwrap()), "26.3 has a newer Iris: it moves, Sodium stays");
+        let beside_shine = outside(UNSAID[0].range).unwrap();
+        for (sodium, runs) in [("0.9.1+mc26.2", true), ("0.9.2+mc26.2", true), ("0.9.4-beta.1+mc26.2", false), ("0.9.4+mc26.2", false)] {
+            assert_eq!(version_satisfies(sodium, &beside_shine), runs, "Sodium {sodium} beside Shine");
+        }
+        let beside_shine = outside(UNSAID[1].range).unwrap();
+        for (sodium, runs) in [("0.8.12+mc26.1.2", true), ("0.9.0-beta.1+mc26.1.2", true), ("0.9.1+mc26.1.2", false), ("0.9.4+mc26.1.2", false)] {
+            assert_eq!(version_satisfies(sodium, &beside_shine), runs, "Sodium {sodium} beside Shine on 26.1.2");
+        }
     }
 }

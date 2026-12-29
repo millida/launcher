@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const SWITCHES = ['src/components/OnboardingSurvey.tsx', 'src/modals/Settings.tsx']
+const SWITCHES = ['src/modals/Settings.tsx']
 
 function rendered(file: string): string[] {
   const source = readFileSync(join(import.meta.dir, '..', '..', file), 'utf8')

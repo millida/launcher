@@ -61,11 +61,70 @@ const TITLE_WORDS: [RegExp, string][] = [
 
 const TITLE_SPARE = ['рассвета', 'бури', 'тумана', 'прилива', 'полуночи', 'грёз', 'вьюги', 'зари', 'миража', 'эха', 'бездны', 'зенита']
 
+// Слова-хвосты, которые служба дописывает расцветке («Простой плащ глубин», «Броня рыцаря заката»): красивая
+// цепочка исчерпывается, и «синий» читается как «глубин». Для цвета, который мы знаем, хвост заменяется прилагательным.
+const GENERATED_TAIL = new Set([...TITLE_WORDS.map(([, w]) => w), ...TITLE_SPARE])
+
+/** Основные цвета: мужской род; женский и средний образуются окончанием. */
+const COLOR_ADJ: Record<string, string> = {
+  black: 'чёрный', white: 'белый', red: 'красный', blue: 'синий', green: 'зелёный', yellow: 'жёлтый', orange: 'оранжевый',
+  purple: 'фиолетовый', violet: 'фиолетовый', pink: 'розовый', brown: 'коричневый', gray: 'серый', grey: 'серый', gold: 'золотой',
+  golden: 'золотой', silver: 'серебристый', navy: 'тёмно-синий', beige: 'бежевый', cyan: 'бирюзовый', teal: 'бирюзовый',
+  lime: 'салатовый', magenta: 'малиновый', rainbow: 'радужный', iron: 'серебристый',
+}
+const SHADE: Record<string, string> = { dark: 'тёмно-', light: 'светло-', pastel: 'светло-' }
+
+type Gender = 'm' | 'f' | 'n'
+/** Род названия вещи по первому слову: «Простой плащ» — м., «Броня» — ж., «Тело», «Платье» — ср. */
+export function genderOf(baseName: string): Gender {
+  const w = baseName.trim().split(/\s+/)[0]!.toLowerCase().replace(/[^а-яёa-z]/g, '')
+  if (/(ая|яя)$/.test(w)) return 'f'
+  if (/(ое|ее)$/.test(w)) return 'n'
+  if (/(ый|ой|ий)$/.test(w)) return 'm'
+  if (/(тело|платье|пальто|кигуруми)$/.test(w)) return w.endsWith('кигуруми') ? 'm' : 'n'
+  if (/[ая]$/.test(w)) return 'f'
+  if (/[оеё]$/.test(w)) return 'n'
+  return 'm'
+}
+
+const inflect = (masc: string, g: Gender): string => {
+  if (g === 'm') return masc
+  const soft = masc.endsWith('ий')
+  const stem = masc.slice(0, -2)
+  return g === 'f' ? stem + (soft ? 'яя' : 'ая') : stem + (soft ? 'ее' : 'ое')
+}
+
+/** Цвет расцветки словом в роде вещи; null — цвет не из основных, имя остаётся как есть. */
+export function colorWord(variant: string, baseName: string): string | null {
+  const parts = variant.toLowerCase().split(/[_\-\s]+/).filter(Boolean)
+  const g = genderOf(baseName)
+  if (parts.length === 1 && COLOR_ADJ[parts[0]!]) return inflect(COLOR_ADJ[parts[0]!]!, g)
+  if (parts.length === 2 && SHADE[parts[0]!] && COLOR_ADJ[parts[1]!]) return SHADE[parts[0]!] + inflect(COLOR_ADJ[parts[1]!]!, g)
+  return null
+}
+
+/**
+ * Название расцветки, пришедшее от службы: хвост-«существительное» вроде «Простой плащ глубин» заменяется
+ * на «Простой плащ — синий», если цвет известен. Остальные имена (в том числе уже с тире) не трогаем.
+ */
+export function fixTitle(baseName: string, title: string, variant: string): string {
+  if (!title.startsWith(baseName + ' ')) return title
+  const tail = title.slice(baseName.length + 1)
+  if (!GENERATED_TAIL.has(tail)) return title
+  const color = colorWord(variant, baseName)
+  return color ? baseName + ' — ' + color : title
+}
+
 /** Имена всех расцветок вещи по порядку; уникальны внутри вещи. */
 export function variantTitles(baseName: string, names: string[]): string[] {
   const used = new Set<string>()
   return names.map((name, index) => {
     if (index === 0) return baseName
+    const color = colorWord(name, baseName)
+    if (color && !used.has(color)) {
+      used.add(color)
+      return baseName + ' — ' + color
+    }
     const text = name.toLowerCase()
     const words = TITLE_WORDS.filter(([re]) => re.test(text)).map(([, w]) => w)
     const spare = [...TITLE_SPARE.slice(index % TITLE_SPARE.length), ...TITLE_SPARE]

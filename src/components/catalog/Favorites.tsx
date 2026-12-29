@@ -38,7 +38,7 @@ export function FavoritesPane({ onOpenPack, onBrowse }: { onOpenPack?: (slug: st
           ))}
         </nav>
       ) : null}
-      <div className="mr-galgrid">
+      <div className="mr-galgrid is-big is-dense">
         {shown.map((e, i) => (
           <SiteGalleryCard key={e.section + '/' + e.card.slug} card={e.card} sec={sectionBySlug(e.section)} list="favorites" pos={i} onOpenPack={onOpenPack} />
         ))}

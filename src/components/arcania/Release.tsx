@@ -11,8 +11,6 @@ const ROWS = [...NEWS, ...NEWS, ...NEWS]
 // With four items a five-row drum would show the top row twice, so it shows three.
 const VISIBLE = N >= 5 ? 5 : 3
 
-const glowOf = (n: News) => art('image' in n ? n.image : 'video' in n ? n.poster : 'boss-malora.webp')
-
 export function Release() {
   const t = useT()
   useArcaniaArt()
@@ -60,11 +58,6 @@ export function Release() {
       </div>
 
       <div className="arc-rel-stage">
-        <div className="arc-rel-glow" aria-hidden="true">
-          {NEWS.map((n, i) => (
-            <img key={n.title} src={glowOf(n)} alt="" loading="lazy" decoding="async" data-on={i === active || undefined} />
-          ))}
-        </div>
         <div className="arc-rel-frame">
           {NEWS.map((n, i) => (
             <Frame key={n.title} news={n} on={i === active} />

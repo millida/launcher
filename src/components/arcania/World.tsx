@@ -224,13 +224,7 @@ export function World() {
   return (
     <section ref={rootRef} className="arc-world" data-idle={!visible || undefined}>
       <header className="arc-world-head">
-        <span className="arc-eyebrow">{t('Мир')}</span>
         <h2>{t('Мир, построенный вручную')}</h2>
-        <p>
-          {t(
-            'Не случайная генерация, а своя карта: каждая деревня, подземелье и логово босса поставлены руками. Сюжет ведёт по ним от первой главы.',
-          )}
-        </p>
       </header>
 
       <div className="arc-world-stats">
@@ -262,7 +256,6 @@ export function World() {
               </div>
             ) : null,
           )}
-          <div className="arc-world-shade" aria-hidden />
           <div key={cur.p} className="arc-world-caption">
             <p className="arc-world-kind" data-boss={cur.k === 'boss'}>
               {t(SINGLE[cur.k])} · {t(REGION[cur.r])}
