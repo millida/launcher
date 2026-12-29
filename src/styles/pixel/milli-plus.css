@@ -14,6 +14,8 @@
 .ml-panel.tier-diamond { background-color: color-mix(in srgb, var(--mp-dia) 5%, var(--m-surface)); }
 .ml-panel.tier-plus .ml-head { border-bottom-color: hsl(42 70% 35% / 0.6); }
 .ml-panel.tier-diamond .ml-head { border-bottom-color: hsl(186 70% 35% / 0.6); }
+.ml-panel.tier-plus .ml-bg i { background: hsl(46 95% 62% / 0.55); }
+.ml-panel.tier-diamond .ml-bg i { background: hsl(186 95% 72% / 0.6); }
 .ml-panel.tier-plus .ml-bg::before { background: linear-gradient(180deg, hsl(42 90% 55% / 0.06) 0 40%, hsl(42 90% 55% / 0.025) 40% 70%, transparent 70%); }
 .ml-panel.tier-diamond .ml-bg::before { background: linear-gradient(180deg, hsl(186 90% 60% / 0.07) 0 40%, hsl(186 90% 60% / 0.03) 40% 70%, transparent 70%); }
 
@@ -28,6 +30,8 @@
 }
 @keyframes ml-shine { 0%, 55% { background-position: 150% 0, 0 0; } 100% { background-position: -50% 0, 0 0; } }
 /* Пыль крупнее и ярче: золото / алмазные искры */
+.ml-panel.tier-plus .ml-bg i, .ml-panel.tier-diamond .ml-bg i { width: 4px; height: 4px; box-shadow: 0 0 0 2px hsl(46 95% 62% / 0.15); }
+.ml-panel.tier-diamond .ml-bg i { box-shadow: 0 0 0 2px hsl(186 95% 72% / 0.18); }
 /* Реплики Милли: тонкий свет по верхнему краю в цвет тарифа */
 .ml-panel.tier-plus .ml-msg:not(.me) .ml-bubble { --px-ft: hsl(46 90% 60% / 0.22); }
 .ml-panel.tier-diamond .ml-msg:not(.me) .ml-bubble { --px-ft: hsl(186 90% 70% / 0.24); }
@@ -120,7 +124,7 @@
 .mps-perks .sh-perk-art .icon { width: 34px; height: 34px; color: var(--lp-gold); }
 .mps-buy { width: 100%; justify-content: center; }
 .mps-more { width: 100%; justify-content: center; }
-.mps.is-diamond .lp-aiex-card.is-on .mk-px-ring { --px-f: var(--mp-dia) !important; }
+.mps.is-diamond .lp-aiex-card.is-on { box-shadow: inset 0 0 0 2px var(--mp-dia); }
 .mps.is-diamond .lp-bars span.is-plus, .mps.is-diamond .lp-kinds span { background: var(--mp-dia); color: hsl(195 70% 10%); }
 .mps.is-diamond .mps-title em { color: var(--mp-dia); }
 

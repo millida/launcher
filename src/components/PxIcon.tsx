@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { usePxArt } from './pxArtLoad'
+import { pxRects, pxSize, PX_NAMES } from './pxArt'
 import { Icon } from './Icon'
 import { volFor } from './px3d/px3d'
 
@@ -25,12 +25,11 @@ export function PxIcon({
   style?: CSSProperties
   title?: string
 }) {
-  const art = usePxArt()
   // Есть объёмный рисунок (как на сайте) — он, если коробка даёт клетку от 2; иначе плоский.
   if (!title && volFor('i-' + name)) {
     return <Icon id={'i-' + name} className={className} style={size ? { width: size, height: size, ...style } : style} />
   }
-  const { w, h } = art ? art.pxSize(name) : { w: 12, h: 12 }
+  const { w, h } = pxSize(name)
   return (
     <svg
       className={className}
@@ -43,27 +42,16 @@ export function PxIcon({
       role={title ? 'img' : undefined}
     >
       {title ? <title>{title}</title> : null}
-      {art ? <PxBody name={name} art={art} /> : null}
+      <PxBody name={name} />
     </svg>
   )
 }
 
-/**
- * Один контур на цвет. Прямоугольник на каждую строку клеток давал в спрайте 4600 узлов — три четверти документа,
- * и каждый общий пересчёт стилей шёл по ним: 170 мс на слабом ПК.
- */
-function PxBody({ name, art }: { name: string; art: typeof import('./pxArt') }) {
-  const tones = new Map<string, { fill: string; op?: number; d: string }>()
-  for (const r of art.pxRects(name)) {
-    const key = r.fill + (r.op ?? '')
-    const t = tones.get(key) ?? { fill: r.fill, op: r.op, d: '' }
-    t.d += `M${r.x} ${r.y}h${r.w}v1h-${r.w}z`
-    tones.set(key, t)
-  }
+function PxBody({ name }: { name: string }) {
   return (
     <g stroke="none">
-      {[...tones].map(([key, t]) => (
-        <path key={key} fill={t.fill} fillOpacity={t.op} d={t.d} />
+      {pxRects(name).map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} fillOpacity={r.op} />
       ))}
     </g>
   )
@@ -75,15 +63,13 @@ function PxBody({ name, art }: { name: string; art: typeof import('./pxArt') }) 
  * без правки разметки.
  */
 export function PxSymbols() {
-  const art = usePxArt()
-  if (!art) return null
   return (
     <>
-      {art.PX_NAMES.map((n) => {
-        const { w, h } = art.pxSize(n)
+      {PX_NAMES.map((n) => {
+        const { w, h } = pxSize(n)
         return (
           <symbol key={n} id={'i-' + n} viewBox={'0 0 ' + w + ' ' + h} shapeRendering="crispEdges">
-            <PxBody name={n} art={art} />
+            <PxBody name={n} />
           </symbol>
         )
       })}

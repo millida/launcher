@@ -3,7 +3,7 @@
 // жмёт игрок. Ход поиска хранится в ядре, окно можно закрыть и вернуться из вкладки модов.
 // Сборка, которая падает на старте сама, ищется без вопросов (auto, lib/bisectAuto.ts): лаунчер сам
 // запускает, сам закрывает игру, пережившую свою секунду, и в конце выключает виновника.
-import { Overlay } from '../components/v8/Overlay'
+import { ModalX } from '../components/ModalX'
 import { useEffect, useRef, useState } from 'react'
 import { stopGame, toggleContent, updateContent, type BisectView } from '../ipc/commands'
 import { bisectAnswer, bisectFinish, bisectStart, bisectVerify } from '../ipc/modTools'
@@ -11,9 +11,9 @@ import { hasTauri } from '../ipc/tauri'
 import { tx, useT } from '../i18n'
 import { apiErrorText } from '../lib/apiError'
 import { autoStep, minutesLeft, NO_GAME_MS } from '../lib/bisectAuto'
+import { backdropClose } from '../lib/dismiss'
 import { realLaunch } from '../lib/launch'
 import { namesText } from '../lib/modsOff'
-import { awakeInterval } from '../lib/renderGate'
 import { announceBisectMods, useBisect } from '../state/bisect'
 import { uiConfirm } from '../state/confirm'
 import { useGame } from '../state/game'
@@ -99,11 +99,11 @@ export function BisectWizard() {
   useEffect(() => {
     playingSince.current = running ? Date.now() : 0
   }, [running])
-  // awakeInterval: остальные таймеры окна стоят, пока поверх идёт игра, а секунды в игре и есть ответ.
+  // Не liveInterval: он стоит, пока поверх идёт игра, а секунды в игре и есть ответ.
   useEffect(() => {
     if (!auto) return
-    const id = awakeInterval(() => tick((n) => n + 1), 1000)
-    return () => clearInterval(id)
+    const id = window.setInterval(() => tick((n) => n + 1), 1000)
+    return () => window.clearInterval(id)
   }, [auto])
 
   const playerTakesOver = (why: string) => {
@@ -202,8 +202,9 @@ export function BisectWizard() {
   if (!profile) return null
   const culprit = view?.culprit
   return (
-    <Overlay center size={480} label={t('Поиск мода-виновника')} onClose={() => void abort()}>
-      <div data-bisect={view?.phase ?? 'start'}>
+    <div className="modal-bg open vis" style={{ zIndex: 215 }} {...backdropClose(() => void abort())}>
+      <div className="modal mw-sm" data-bisect={view?.phase ?? 'start'}>
+        <ModalX onClick={() => void abort()} esc />
         <div className="crash-head">
           <span className="crash-ic">
             <Icon id="i-search" />
@@ -331,6 +332,6 @@ export function BisectWizard() {
           </>
         )}
       </div>
-    </Overlay>
+    </div>
   )
 }

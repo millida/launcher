@@ -1,4 +1,4 @@
-// "Clips": keeps the last seconds of the game window in memory and writes them to mp4 in "Millida Clips" on a hotkey.
+// "Clips": keeps the last seconds of the game window in memory and writes them to mp4 in "Videos\Millida Clips" on a hotkey.
 // Off by default, the microphone is off too. Recording runs only while the game runs, and only of that game's window.
 // Video and sound do not go to the network. They are written to disk only when you press the key.
 //! Rewind: the last seconds of a running game, kept encoded in memory and
@@ -9,14 +9,12 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod clips;
-mod folder;
 mod mp4;
 mod ring;
 mod settings;
 #[cfg(windows)]
 mod win;
 
-use folder::Folder;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -47,7 +45,6 @@ pub struct RewindState {
     pub settings: RewindSettings,
     pub status: Status,
     pub folder: String,
-    pub custom_folder: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -99,17 +96,11 @@ fn status() -> Status {
 }
 
 pub fn state() -> RewindState {
-    // A damaged preference still needs the Reset button, not a silent fallback.
-    let (folder, custom_folder) = match Folder::current() {
-        Ok(f) => (f.path.to_string_lossy().into_owned(), f.custom),
-        Err(_) => (String::new(), true),
-    };
     RewindState {
         supported: supported(),
         settings: settings::load(),
         status: status(),
-        folder,
-        custom_folder,
+        folder: clips::folder().to_string_lossy().into_owned(),
     }
 }
 
@@ -329,10 +320,7 @@ pub fn save_now(app: &AppHandle) {
                 .video_problem
                 .clone()
                 .unwrap_or_else(|| "Записи пока нет: окно игры было свёрнуто или только что открылось".into())),
-            Some(clip) => Folder::current().and_then(|folder| {
-                folder.check()?;
-                clips::save(&folder.path, &session.profile, &stamp(), &clip, settings::AUDIO_BITRATE)
-            }),
+            Some(clip) => clips::save(&clips::folder(), &session.profile, &stamp(), &clip, settings::AUDIO_BITRATE),
         };
         session.saving.store(false, Ordering::SeqCst);
         let saved = match outcome {
@@ -357,29 +345,20 @@ pub fn save_now(app: &AppHandle) {
     });
 }
 
-pub fn change_folder(app: &AppHandle, parent: Option<std::path::PathBuf>) -> Result<RewindState, String> {
-    folder::change(parent)?;
-    let next = state();
-    let _ = app.emit(STATE_EVENT, &next);
-    Ok(next)
+pub fn list_clips() -> Vec<ClipFile> {
+    clips::list(&clips::folder())
 }
 
-pub fn list_clips() -> Result<Vec<ClipFile>, String> {
-    clips::list(&Folder::current()?)
+pub fn delete_clip(name: &str) -> Result<(), String> {
+    clips::delete(&clips::folder(), name)
 }
 
-pub fn delete_clip(name: &str, folder_id: &str) -> Result<(), String> {
-    clips::delete(&Folder::current()?.for_clip(folder_id)?, name)
-}
-
-pub fn clip_path(name: &str, folder_id: &str) -> Result<std::path::PathBuf, String> {
-    clips::resolve(&Folder::current()?.for_clip(folder_id)?, name)
+pub fn clip_path(name: &str) -> Result<std::path::PathBuf, String> {
+    clips::resolve(&clips::folder(), name)
 }
 
 pub fn open_folder() -> Result<(), String> {
-    let folder = Folder::current()?;
-    folder.check()?;
-    open_clips_with(&folder.path, |path| {
+    open_clips_with(&clips::folder(), |path| {
         #[cfg(target_os = "linux")]
         if crate::engine::is_flatpak() {
             return crate::engine::core::open_with_host_opener_checked(path)
@@ -390,6 +369,7 @@ pub fn open_folder() -> Result<(), String> {
 }
 
 fn open_clips_with(folder: &std::path::Path, open: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
+    // The Millida Clips folder inside the system "Videos" folder.
     std::fs::create_dir_all(folder).map_err(|e| format!("Не удалось создать папку клипов: {}", e))?;
     open(&folder.to_string_lossy())
 }

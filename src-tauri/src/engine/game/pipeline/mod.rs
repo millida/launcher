@@ -142,8 +142,6 @@ struct ModsOut {
     own_mod_jar: String,
     /// Why our mod is not in the build, for the launch's statistics.
     no_mod: &'static str,
-    /// The jar is still coming down: said only if it is not there by the start either.
-    fetch_later: bool,
     /// What each step of this node took, for the launch's statistics.
     laps: Vec<(&'static str, u64)>,
 }
@@ -154,33 +152,6 @@ struct ModsAsk {
     game_version: String,
     game_dir: PathBuf,
     pack_slug: Option<String>,
-}
-
-/// The mod did not come in time, but may have since. One that is switched off, quarantined or not made for this game
-/// will not appear while the files come down.
-fn worth_second_look(mods: &ModsOut) -> bool {
-    !mods.own_mod && matches!(mods.no_mod, "error" | "fabric_api")
-}
-
-/// The first launch of a new build takes minutes to download, and our jar gave up after twenty silent seconds of it:
-/// 676 of 944 computers that played without the mod had made the build less than ten minutes before (23.12.2026). The
-/// download goes on in the background, so by the start the jar is often there.
-async fn second_look(app: &AppHandle, profile: &str, who: &Who, skin: &Skin, mods: Arc<ModsOut>) -> Arc<ModsOut> {
-    if !worth_second_look(&mods) {
-        return mods;
-    }
-    if millida_mod_landed(profile).await {
-        let licensed = !skin.auth.token.is_empty() && skin.auth.yggdrasil.is_empty();
-        let mut laps = ModLaps::start();
-        if let Ok(ModPlaced::Jar(jar)) = ensure_millida_mod_with(app, profile, &who.nick, licensed, KillPrefetch::none(), &mut laps).await {
-            forget_no_mod_notice(profile);
-            return Arc::new(ModsOut { own_mod: true, own_mod_jar: jar, laps: mods.laps.clone(), ..Default::default() });
-        }
-    }
-    if mods.fetch_later {
-        warn(app, FETCH_LATER);
-    }
-    mods
 }
 
 /// The mods of the build before the game reads them: our cosmetics mod (or the skin mod where ours
@@ -270,7 +241,7 @@ async fn mods_step(
                 Err(e) => {
                     out.no_mod = "error";
                     if e == FETCH_LATER {
-                        out.fetch_later = true;
+                        warn(&app, &e);
                     } else {
                         warn(&app, &format!("Мод Millida не поставлен: {}", e));
                     }
@@ -359,24 +330,19 @@ const DEPS_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) -> Result<u32, String> {
     mods.get().await?;
     work_begins();
-    undo_asked(&profile);
-    begin_swaps(&profile);
     match tokio::time::timeout(DEPS_BUDGET, settle_launch_deps(&app, &profile, true)).await {
         Ok(found) if !found.removed_required.is_empty() => {
-            end_swaps(&profile);
             let details = found.removed_required.iter()
                 .map(|(id, by)| format!("«{}» нужен моду «{}»", id, by))
                 .collect::<Vec<_>>().join("; ");
             Err(format!("Нельзя запустить сборку после удаления мода: {}. Отключи зависящий мод или установи удалённый снова.", details))
         }
-        Ok(mut found) => {
+        Ok(found) => {
+            report_dep_steps(&app, &found.steps);
             // A mod built for another game is moved to its version for this one before the start, and
             // what was put right goes to the player in one notice. What is left the loader will refuse:
             // the window offers to find the mod or switch it off. Asked once; Play again starts it as it is.
-            let mut refits = refit_wrong_game(&profile, found.problems()).await;
-            settle_after_refit(&app, &profile, true, &mut found, &mut refits).await;
-            report_dep_steps(&app, &found.steps);
-            let healed = BuildHealed::of(&profile, &found, refits, end_swaps(&profile));
+            let healed = BuildHealed::of(&profile, &found, refit_wrong_game(&profile, found.problems()).await);
             if healed.changed() {
                 tell_build_healed(&app, &healed);
             }
@@ -396,11 +362,6 @@ async fn deps_step(app: AppHandle, profile: String, mods: Node<Arc<ModsOut>>) ->
             Ok(found.installed.len() as u32)
         }
         Err(_) => {
-            // A mod may have been moved before the time ran out: that is told and can be undone as well.
-            let swaps = end_swaps(&profile);
-            if !swaps.is_empty() {
-                tell_build_healed(&app, &BuildHealed { profile: profile.clone(), moved: swaps.iter().map(|s| s.title.clone()).collect(), swaps, ..Default::default() });
-            }
             // Out of time: what was written ahead of the network is good for two minutes, so the next
             // Play looks again instead of waiting a day.
             retry_soon(&profile);
@@ -686,12 +647,6 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         perf.fix("packs");
     }
     share_common_before_launch(&profile);
-    if super::fps_cap::fit_fps_cap(&profile) {
-        perf.fix("fps-cap");
-    }
-    if super::empty_configs::drop_empty_configs(&profile, &loader_id) {
-        perf.fix("empty-config");
-    }
     fit_lang_to_version(&profile, &game_version);
     let game_dir = profile_dir(&profile);
     // the descriptor is a file in the profile folder: it is honoured only for
@@ -788,7 +743,6 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         done = all => done?,
         stop = until_cancelled() => return Err(stop),
     };
-    let mods = second_look(&app, &profile, &who, &skin, mods).await;
     let done = g.done();
     let own_ms = |name: &str| done.iter().find(|d| d.name == name).map(|d| d.ended_ms.saturating_sub(d.began_ms));
     if super::openal::swapped_in(&ready.classpath, &game_version) {
@@ -829,13 +783,13 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     }
     let platform = Platform::host();
     let quick_server = quick.server.clone();
-    let java_major = runtime_major(&ready.java);
-    let runtime = if skin.agent.is_some() || java_major.is_some_and(|m| m <= 8) {
+    let runtime = if skin.agent.is_some() {
         let bin = ready.java.clone();
-        tokio::task::spawn_blocking(move || runtime_for_agent(&bin, java_major)).await.map_err(|e| e.to_string()).and_then(|made| made)
+        tokio::task::spawn_blocking(move || runtime_for_agent(&bin)).await.map_err(|e| e.to_string()).and_then(|made| made)
     } else {
         Ok(ready.java.clone())
     };
+    let java_major = java_major_of_bin(&ready.java);
     // Java 8 takes the agent only from a plain ASCII path (authlib.rs, needs_ascii_agent).
     let java8_copy = match skin.held.as_ref().filter(|h| skin.agent.is_some() && needs_ascii_agent(&h.path, java_major)) {
         Some(h) => {
@@ -869,22 +823,6 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         Some(sv) => Some(server_join_target(&game_version, sv).await),
         None => None,
     };
-    let natives_dir = if ready.natives_dir == game_dir {
-        ready.natives_dir.clone()
-    } else {
-        let laid_out = ready.natives_dir.clone();
-        match tokio::task::spawn_blocking(move || natives_for_java(&laid_out, java_major)).await.map_err(|e| e.to_string()).and_then(|made| made) {
-            Ok(dir) => dir,
-            Err(e) => {
-                eprintln!("[launch] {e}");
-                warn(&app, GAME_ROOT_UNREADABLE);
-                ready.natives_dir.clone()
-            }
-        }
-    };
-    if ![game_dir.clone(), game_root()].iter().all(|dir| jvm_opens(dir, java_major)) {
-        warn(&app, GAME_ROOT_UNREADABLE);
-    }
     let mut args = jvm_args(&ArgsInput {
         v: &ready.v,
         main_class: &ready.main_class,
@@ -892,7 +830,7 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         nick: &who.nick,
         game_dir: &game_dir,
         assets_root: &ready.assets_root,
-        natives_dir: &natives_dir,
+        natives_dir: &ready.natives_dir,
         libraries_dir: &ready.libraries_dir,
         auth: &auth,
         agent,
@@ -906,9 +844,6 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         java_major,
         platform: &platform,
     });
-    if natives_dir != ready.natives_dir {
-        repoint_args(&mut args, &ready.natives_dir, &natives_dir);
-    }
     // The class archive of the JVM (Java 19+): the game reads it on every start after the first.
     // A catalogue pack keeps its own arguments and is left alone.
     if pack.is_none()
@@ -934,16 +869,9 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     };
     check_cancel()?;
     let party = mod_token.as_ref().and_then(|_| crate::engine::party_voice::bound_party());
-    if mods.own_mod {
-        crate::engine::carry_game_menu(&profile, &game_dir);
-    }
     // Our mod is the one reader of the account list; a game without it gets no channel back.
     let bridge = if mods.own_mod { AccountBridge::start(&app, &profile, &account_kind, &account_id) } else { None };
-    let mut env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
-    // The mod's own report of frames carries the same fingerprint as the launch event.
-    if mods.own_mod && game_telemetry_enabled() {
-        env.push(("MILLIDA_MODS_SET", crate::engine::mods_set(&profile).set));
-    }
+    let env = game_env(mod_token.as_deref(), party.as_deref(), game_telemetry_enabled(), bridge.as_ref().map(|b| b.link()));
     // ── Start, then Watch (launch.rs) ───────────────────────────────────────────────────────
     start_game(
         app,
@@ -967,25 +895,4 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
         &perf,
     )
     .await
-}
-
-#[cfg(test)]
-mod mod_tests {
-    use super::{worth_second_look, ModsOut};
-
-    #[test]
-    fn only_a_late_mod_gets_a_second_look_before_the_start() {
-        let cases = [
-            ("error", false, true, "the jar was still coming down"),
-            ("fabric_api", false, true, "Fabric API was still coming down"),
-            ("off", false, false, "the player switched it off"),
-            ("quarantine", false, false, "it brought this build down"),
-            ("no_variant", false, false, "there is no jar for this game to wait for"),
-            ("pack", false, false, "someone else's build is not touched"),
-            ("", true, false, "the mod is already in the build"),
-        ];
-        for (no_mod, own_mod, want, why) in cases {
-            assert_eq!(worth_second_look(&ModsOut { no_mod, own_mod, ..Default::default() }), want, "{no_mod}: {why}");
-        }
-    }
 }

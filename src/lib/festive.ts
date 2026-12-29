@@ -1,4 +1,3 @@
-import { isLinuxDesktop } from './renderGate'
 import { seasonOf } from './ambience'
 import { hydratePrefs, readPref } from './prefs'
 import { loadRules } from './rubies'
@@ -131,21 +130,17 @@ function writeUntil(until: number) {
 }
 
 /** Время службы: ответ плюс ход процесса. Часы ПК не участвуют, поэтому перевод даты его не сдвигает. */
-let server: { at: number; tick: number; wall: number } | null = null
+let server: { at: number; tick: number } | null = null
 const serverNow = () => (server ? server.at + (performance.now() - server.tick) : null)
 
 /** Время для экранов события: служба, а пока она не ответила — часы ПК. */
 export const festiveNow = (): number => serverNow() ?? Date.now()
 
-const DRIFT_MS = 2_000
-/** Времени службы ещё нет, или ПК спал: ход процесса во сне стоит, а часы ПК ушли вперёд. Пора спросить службу заново. */
-export const serviceTimeStale = (): boolean => !server || Math.abs(Date.now() - server.wall - (performance.now() - server.tick)) > DRIFT_MS
-
 /** Служба назвала время: сезон подтверждён — запоминаем конец, не идёт — забываем. */
 export function noteServerTime(iso: string | undefined): boolean {
   const at = iso ? Date.parse(iso) : NaN
   if (!Number.isFinite(at)) return false
-  server = { at, tick: performance.now(), wall: Date.now() }
+  server = { at, tick: performance.now() }
   writeUntil(festiveSeason(mskDay(at)) ? seasonEnd(at) : 0)
   return true
 }
@@ -159,8 +154,7 @@ function paint() {
     else delete root.dataset.festive
   }
   const fade = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition
-  // WebKitGTK can abort in the compositor before the transition returns a promise.
-  if (fade && !isLinuxDesktop() && !document.hidden && !calmMotion()) {
+  if (fade && !document.hidden && !calmMotion()) {
     // A transition skipped by the page (hidden window, a newer transition) rejects its promises:
     // the theme is applied either way, so the rejection is not an error worth a crash report.
     const vt = fade.call(document, apply) as { ready?: Promise<unknown>; finished?: Promise<unknown>; updateCallbackDone?: Promise<unknown> } | undefined

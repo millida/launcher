@@ -223,7 +223,7 @@
    ============================================================ */
 
 /* Цвета загрузчиков — как на сайте. */
-.mr-cat, .mr-cats, .hub-cat, .v8-ov {
+.mr-cat, .mr-cats, .hub-cat {
   --m-ld-forge: #9aa3f5; --m-ld-fabric: #d7b99a; --m-ld-neoforge: #f3a06f; --m-ld-quilt: #c99af5;
   --m-ld-legacy-fabric: #d7b99a; --m-ld-ornithe: #9fc7e8; --m-ld-liteloader: #7fb2f0; --m-ld-paper: #f09a9a;
   --m-ld-folia: #8fce74; --m-ld-spigot: #f0a24a; --m-ld-bukkit: #f09474; --m-ld-purpur: #b49af0;
@@ -304,17 +304,43 @@
 .btn.mr-fbtn { gap: 8px; }
 .mr-fbtn-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; font-size: 12px; font-weight: 800; color: var(--px-on-accent); background: var(--m-accent); --px-n: 4px; clip-path: var(--px-4); }
 .mr-sheet { margin: 0 0 16px; }
+.mr-sheet .mr-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); align-items: start; }
 
 /* ── Фильтры (mk-mr-group / mk-mr-opt) ── */
+.mr-filters { display: flex; flex-direction: column; gap: 8px; }
+.card.mr-group { padding: 4px 8px 8px; background-color: var(--m-surface); }
+.mr-group-head {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; height: 44px; padding: 0 8px;
+  font: 700 15px/1 var(--m-font); color: var(--m-fg); background: none; border: 0; cursor: pointer; text-align: start;
+}
+.mr-group-head svg { width: 14px; height: 14px; color: var(--m-fg-subtle); transition: transform var(--m-t-fast) ease; }
+.mr-group.is-open .mr-group-head svg { transform: rotate(180deg); }
+.mr-opts { display: flex; flex-direction: column; }
+.mr-opt {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 8px;
+  font: 600 14px/1 var(--m-font); color: var(--m-fg-muted); text-align: start; background: transparent; border: 0; cursor: pointer;
+  --px-n: 5px; clip-path: var(--px-5);
+  transition: background-color var(--m-t-fast) ease, color var(--m-t-fast) ease;
+}
+.mr-opt:hover { background: var(--m-surface-2); color: var(--m-fg); }
+.mr-opt.is-on { color: var(--m-fg); }
+.mr-opt-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mr-opt-ic { display: inline-flex; flex: none; color: var(--m-fg-muted); }
+.mr-opt.is-on .mr-opt-ic { color: var(--m-fg); }
+.mr-opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr-opt-cnt { font-size: 12px; font-weight: 600; color: var(--m-fg-subtle); font-variant-numeric: tabular-nums; }
 /* Пиксельная галочка: квадрат без среза (рамка по прямоугольнику не рвётся), у выбранной — заливка и тёмный квадрат внутри. */
 .mr-check { position: relative; width: 16px; height: 16px; background: var(--m-surface-2); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--m-fg) 26%, transparent); }
+.mr-opt:hover .mr-check:not(.is-on) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--m-fg) 45%, transparent); }
 .mr-check.is-on { background: var(--m-accent); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.28); }
 .mr-check.is-on::after { content: ''; position: absolute; inset: 5px; background: var(--px-on-accent); }
+.mr-more-btn { display: flex; align-items: center; justify-content: flex-end; height: 36px; padding: 0 8px; font: 700 13px/1 var(--m-font); color: var(--m-accent); background: none; border: 0; cursor: pointer; }
 .mr-reset { display: flex; align-items: center; height: 40px; padding: 0 12px; font: 700 14px/1 var(--m-font); color: var(--m-accent); background: var(--m-surface); border: 0; cursor: pointer; --px-n: 5px; clip-path: var(--px-5); }
 @media (max-width: 1023px) { .mr-opt, .mr-more-btn { height: 44px; } }
 
 /* ── Панель-ключи (как mk-fbox сайта, 30.09.2026): всё в одной коробке, чипы со счётчиками ── */
 .card.mr-fbox { display: flex; flex-direction: column; gap: 12px; padding: 12px; background-color: var(--m-surface); }
+.mr-sheet .mr-filters.mr-fbox { display: flex; }
 .mr-fsec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mr-fsec-t { font: 600 12px/16px var(--m-font); color: var(--m-fg-subtle); }
 .mr-keys { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
@@ -430,15 +456,14 @@
 .mr-ru-arrow { display: grid; place-items: center; width: 30px; height: 30px; color: var(--m-fg-muted); background: var(--m-surface-2); --px-n: 4px; clip-path: var(--px-4); }
 .mr-ru-arrow:hover { color: var(--m-fg); }
 .mr-ru-arrow svg.icon { width: 14px; height: 14px; }
-.mr-ru-row.mr-galgrid.is-big {
-  grid-template-columns: none;   display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 10px) / 2); gap: 10px;
+.mr-ru-row {
+  display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 3 * 12px) / 4); gap: 12px;
   overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
 }
 .mr-ru-row::-webkit-scrollbar { display: none; }
 .mr-ru-row > .card { scroll-snap-align: start; }
-@container feed (min-width: 820px) { .mr-ru-row.mr-galgrid.is-big { grid-auto-columns: calc((100% - 20px) / 3); } }
-@container feed (min-width: 1300px) { .mr-ru-row.mr-galgrid.is-big { grid-auto-columns: calc((100% - 30px) / 4); } }
-@container feed (max-width: 520px) { .mr-ru-row.mr-galgrid.is-big { grid-auto-columns: 100%; } }
+@media (max-width: 1279px) { .mr-ru-row { grid-auto-columns: calc((100% - 2 * 12px) / 3); } }
+@media (max-width: 899px) { .mr-ru-row { grid-auto-columns: calc((100% - 12px) / 2); } }
 
 /* Фильтр «На русском» включён: одна строка над лентой. */
 .mr-ru-only {
@@ -620,7 +645,7 @@
 /* Шапка каталога по центру (владелец 30.09.2026): второй уровень — группы,
    третий — разделы группы; первый («Библиотека | Ресурсы») уже по центру. */
 .segs.mr-groups, .segs.mr-subtypes { justify-content: center; }
-.mr-cat, .v8-ov { --m-sec-servers: #6fc6de; --m-sec-purchases: #f5c542; }
+.mr-cat { --m-sec-servers: #6fc6de; --m-sec-purchases: #f5c542; }
 
 /* ── Значки меток квадратной плашкой (30.09.2026, как `.mk-mr-tg` сайта) ── */
 .mr-tg { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; background: var(--m-raised); color: var(--m-fg); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .28); }
@@ -657,11 +682,11 @@
 .card.mr-gal .mr-gal-cover > img { transform: none !important; }
 .mr-gal-foot .mr-actions .btn { height: 30px; }
 @media (hover: hover) and (pointer: fine) {
-  :root:root .card.mr-gal:not([data-ps='focus']) .mr-gal-foot .btn.primary:not(:disabled) {
+  :root:root .card.mr-gal:not(:hover) .mr-gal-foot .btn.primary:not(:disabled) {
     color: var(--m-accent); background-color: var(--m-surface-2);
     --px-img: none; --px-ol: rgba(0, 0, 0, 0.45); --px-ft: rgba(255, 255, 255, 0.06); --px-fb: rgba(0, 0, 0, 0.3); --px-fl: transparent; --px-fr: transparent;
   }
-  :root:root .card.mr-gal:not([data-ps='focus']) .mr-gal-foot .btn.primary:not(:disabled) svg { color: var(--m-accent); }
+  :root:root .card.mr-gal:not(:hover) .mr-gal-foot .btn.primary:not(:disabled) svg { color: var(--m-accent); }
 }
 
 /* ── Плитка ленты, 3 в ряд (06.10.2026): значок с названием, описание в две строки, метки, низ ── */
@@ -730,10 +755,7 @@
 .mr-side .mr-upd { font-size: 12px; }
 .mr-side .mr-actions { margin: 0; }
 .card.mr-row .mr-actions .btn { height: 32px; padding: 0 14px; font-size: 13px; }
-/* Вторая кнопка карточки прячется, единственная — нет: у плагина «На хостинг» и есть всё действие. */
-.mr-list .btn.secondary.mr-host:not(:only-child), .mr-galgrid .btn.secondary.mr-host:not(:only-child) { display: none; }
-/* Вторая кнопка спрятана — первая занимает всю ширину карточки, а не половину с пустотой справа. */
-.mr-galgrid .mr-gal-foot .mr-actions:has(> .mr-host:not(:only-child)) { grid-template-columns: 1fr; }
+.mr-list .btn.secondary.mr-host, .mr-galgrid .btn.secondary.mr-host { display: none; }
 @media (max-width: 639px) { .card.mr-row { grid-template-columns: 48px minmax(0, 1fr); } .mr-icon { width: 48px; height: 48px; } }
 
 .mr-galgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

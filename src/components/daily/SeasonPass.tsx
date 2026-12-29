@@ -1,5 +1,4 @@
-import { useDaily } from '../../state/daily'
-import { memo, useCallback, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
+import { useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
@@ -10,9 +9,9 @@ import { eventLeft, milestonesOf, TRACK_DAYS, timerText, type CellState, type Pa
 import { useRail } from './useRail'
 import { fragmentCount, rarityTone, rewardLabel, rewardRarity, rewardTitle, RewardArt } from './rewards'
 import type { Rarity } from '../../lib/rubies'
-import { PassPrize } from './PassPrize'
 import '../../styles/pixel/pass.css'
 import { intlTag, useT } from '../../i18n'
+import { plusPrice, useMoney } from '../../lib/useMoney'
 import { Ruby } from '../Ruby'
 import type { DailyPass } from '../../lib/rubies'
 import { liteOn as liteNow } from '../../lib/liteMode'
@@ -108,39 +107,22 @@ function glowOf(list: TrackReward[]): Glow | undefined {
   return best
 }
 
-/** Секундный таймер «через N»: перерисовывает только себя. `reload` — по нулю обновить календарь (раньше это делал родитель). */
-function Ticker({ at, reload }: { at: number; reload?: boolean }) {
-  const left = useCountdown(at, at > 0, reload ? () => void useDaily.getState().load() : undefined)
-  return <>{timerText(left)}</>
-}
-
-/** День начала по Москве: там граница суток службы, у игрока может быть ещё вчера. */
-export const startDay = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })
-
-/** Время до конца новогоднего сезона или до начала следующего: тикает только этот узел. */
-function EventLeft({ at, on }: { at: number; on: boolean }) {
-  return <>{eventLeft(useCountdown(at, on))}</>
-}
-
-const Card = memo(function Card({
+function Card({
   col,
   row,
   state,
-  soonAt,
+  soon,
   big,
   own,
   fin,
   daysLeft,
-  fresh,
-  main,
   onClaim,
   onLocked,
 }: {
   col: PassCol
   row: Row
   state: CellState
-  /** Когда откроется эта клетка (мс): секунды считает сам тег, карточка и пропуск целиком раз в секунду не перерисовываются. */
-  soonAt: number | null
+  soon: string | null
   big: boolean
   /** Есть подписка PLUS: тогда пропущенная клетка PLUS сгорела, а не «только для PLUS». */
   own: boolean
@@ -148,12 +130,7 @@ const Card = memo(function Card({
   fin: 0 | 1 | 2
   /** Дней до этого дня календаря; 0 — сегодня или уже было. */
   daysLeft: number
-  /** Обычный сезон: награда крупнее, в новогодней сетке прежняя. */
-  fresh: boolean
-  /** Последняя клетка сезона: главная награда, со своим именем. */
-  main: boolean
-  /** Один обработчик на все клетки (день и ряд приходят аргументами): иначе каждая перерисовка пропуска будила все 62 карточки. */
-  onClaim: (day: number, row: Row, el: HTMLElement) => void
+  onClaim: (el: HTMLElement) => void
   onLocked: () => void
 }) {
   const t = useT()
@@ -172,14 +149,7 @@ const Card = memo(function Card({
   const onlyTier = only && only.kind === 'ITEM' ? only.only : undefined
   const tag = (r: TrackReward) => (state === 'claimed' && r.kind === 'FRAGMENTS' && r.assembles ? t('Собрано!') : rewardLabel(r))
   // PLUS — крупнее и богаче, бесплатная — скромнее (владелец 06.10.2026).
-  // Вещь одна в клетке: рендер на всю ширину клетки, слово редкости внутри картинки, подписи под ней нет.
-  const solo = !many && !counted && first?.kind === 'ITEM' && !!first.item?.code
-  const money = !many && (first?.kind === 'RUBIES' || first?.kind === 'SHARDS')
-  const size = solo
-    ? row === 'plus' ? (big ? 132 : 120) : big ? 100 : 92
-    : money
-      ? fresh ? (row === 'plus' ? 168 : 132) : row === 'plus' ? 124 : 104
-      : counted
+  const size = counted
     ? many
       ? 44
       : row === 'plus'
@@ -187,27 +157,25 @@ const Card = memo(function Card({
         : exclusive
           ? 36
           : 56
-    : (row === 'plus' ? (fresh ? 158 : big ? 116 : 104) : fresh ? 104 : big ? 76 : 68) - (many ? (row === 'plus' ? 56 : 24) : 0)
+    : (row === 'plus' ? (big ? 116 : 104) : big ? 76 : 68) - (many ? (row === 'plus' ? 56 : 24) : 0)
   const title = list.map(rewardTitle).join(', ') + (exclusive ? '. ' + t('Эксклюзив') : '') + (onlyTier ? '. ' + (onlyTier === 'DIAMOND' ? t('Только Diamond') : t('Только PLUS')) : '')
   const label = list.map(tag).join(' + ')
   // Новогодний календарь: день прошёл, забрать нельзя. Бесплатная клетка и клетка подписчика сгорели (пламя);
   // у игрока без PLUS пропущенная клетка PLUS остаётся «только для PLUS» (корона).
   const burned = state === 'missed' && (row === 'free' || own)
-  const cls = 'bp-card ' + row + ' ' + state + (big ? ' ms' : '') + (built ? ' built' : '') + (burned ? ' burned' : '') + (fin ? ' fin' + fin : '') + (solo ? ' solo' : '') + (main && solo ? ' is-prize' : '') + (money ? ' money' : '')
+  const cls = 'bp-card ' + row + ' ' + state + (big ? ' ms' : '') + (built ? ' built' : '') + (burned ? ' burned' : '') + (fin ? ' fin' + fin : '')
   const inner = (
     <>
-      {row === 'plus' && state !== 'claimed' ? <i className={main && solo ? 'bp-rays' : 'bp-shine'} aria-hidden="true" /> : null}
+      {row === 'plus' && state !== 'claimed' ? <i className="bp-shine" aria-hidden="true" /> : null}
       <span className={'bp-art' + (many ? ' many' : '')}>
         {list.map((r, i) =>
           counted ? (
             <span key={i} className="bp-part">
-              <RewardArt reward={r} size={size} cell />
+              <RewardArt reward={r} size={size} />
               <small>{tag(r)}</small>
             </span>
-          ) : main && solo && r.kind === 'ITEM' ? (
-            <PassPrize key={i} reward={r} size={size} />
           ) : (
-            <RewardArt key={i} reward={r} size={size} cell />
+            <RewardArt key={i} reward={r} size={size} />
           ),
         )}
       </span>
@@ -217,13 +185,13 @@ const Card = memo(function Card({
       {onlyTier ? <span className="bp-excl">{onlyTier === 'DIAMOND' ? t('Только Diamond') : t('Только PLUS')}</span> : null}
       {state === 'ready' ? (
         <b className="bp-take">{t('Забрать')}</b>
-      ) : soonAt ? (
+      ) : soon ? (
         <b className="bp-tag soon">
           <Icon id="i-clock" />
-          <Ticker at={soonAt} />
+          {soon}
         </b>
-      ) : counted || (solo && !main) ? null : (
-        <b className={'bp-tag' + (many ? ' many' : solo || first?.kind === 'CHEST' || first?.kind === 'FRAGMENTS' ? ' word' : '')}>{label || '—'}</b>
+      ) : counted ? null : (
+        <b className={'bp-tag' + (many ? ' many' : '')}>{label || '—'}</b>
       )}
       {burned ? (
         <span className="bp-mark burn">
@@ -249,13 +217,13 @@ const Card = memo(function Card({
       <span className={slot} data-glow={glowAttr}>
         <button
           type="button"
-          className={cls} data-slot={solo && first?.kind === 'ITEM' ? first.item?.slot : undefined}
+          className={cls}
           style={style}
           aria-label={state === 'ready' ? t('Забрать — {what}', { what: aria }) : t('Только с PLUS — {what}', { what: aria })}
           data-track={state === 'ready' ? 'daily_claim_cell' : 'daily_locked_cell'}
           data-kind="pass_cell"
           data-id={row + ':' + col.n}
-          onClick={(e) => (state === 'ready' ? onClaim(col.n, row, e.currentTarget) : onLocked())}
+          onClick={(e) => (state === 'ready' ? onClaim(e.currentTarget) : onLocked())}
         >
           {inner}
         </button>
@@ -264,12 +232,12 @@ const Card = memo(function Card({
   }
   return (
     <span className={slot} data-glow={glowAttr}>
-      <span className={cls} data-slot={solo && first?.kind === 'ITEM' ? first.item?.slot : undefined} style={style} aria-label={aria} title={burned ? t('Сгорело') : state === 'missed' ? t('Сейчас не открыть') : undefined}>
+      <span className={cls} style={style} aria-label={aria} title={burned ? t('Сгорело') : state === 'missed' ? t('Сейчас не открыть') : undefined}>
         {inner}
       </span>
     </span>
   )
-})
+}
 
 /** Искры над сценой: позиции заданы заранее, чтобы кадр не прыгал между рендерами. */
 const EMBERS = Array.from({ length: 18 }, (_, i) => ({
@@ -290,14 +258,6 @@ const sceneDir = (newyear: boolean) => (newyear ? '/season/newyear/' : '/season/
  */
 export function SeasonScene({ newyear }: { newyear: boolean }) {
   const dir = sceneDir(newyear)
-  if (!newyear)
-    return (
-      <span className="bp-scene" aria-hidden="true">
-        {['sky', 'clouds', 'peaks', 'hills', 'snow-far', 'near', 'snow-near'].map((n) => (
-          <i key={n} className={'bp-w ' + n} />
-        ))}
-      </span>
-    )
   return (
     <span className="bp-scene" aria-hidden="true">
       <img className="bp-l sky" src={dir + 'sky.png'} alt="" draggable={false} />
@@ -345,11 +305,12 @@ const parallaxOff = (e: RPointerEvent<HTMLDivElement>) => {
 export function SeasonPass({
   cols,
   own,
-  nextAt,
+  left,
   busy,
   focus,
   endsAt,
   streak,
+  price,
   compact,
   newyear = false,
   extra,
@@ -358,20 +319,22 @@ export function SeasonPass({
   onClaim,
   onClaimAll,
   onPlus,
+  onClose,
   below,
   tier = null,
   paidUntil = null,
   onRenew,
-  startsAt = null,
 }: {
   cols: PassCol[]
   own: boolean
   /** Мс до открытия следующей клетки. */
-  nextAt: number
+  left: number
   busy: boolean
   focus: unknown
   endsAt: string | null
   streak: number
+  /** Цена PLUS в копейках (0 — не показывать). */
+  price: number
   /** Магазин: ниже герой и карточки. */
   compact?: boolean
   /** Новогодний сезон: зимняя сцена и своё название. */
@@ -384,6 +347,7 @@ export function SeasonPass({
   onClaim: (day: number, row: Row) => void
   onClaimAll: () => void
   onPlus: () => void
+  onClose?: () => void
   below?: ReactNode
   /** Купленный уровень: плашка «Ты в PLUS / Diamond» в шапке. */
   tier?: 'PLUS' | 'DIAMOND' | null
@@ -391,11 +355,10 @@ export function SeasonPass({
   paidUntil?: string | null
   /** Продление: тот же путь, что у кнопок PLUS в магазине. */
   onRenew?: () => void
-  /** Сезон объявлен, но ещё не начался (ISO): вместо «Забрать» — сколько до начала. */
-  startsAt?: string | null
 }) {
   const t = useT()
-  const { ref, edge, page, ahead } = useRail(focus, 0, '.bp-col.focus')
+  useMoney()
+  const { ref, edge, page } = useRail(focus, 3 * (compact ? 136 : 152), '.bp-col.focus')
   const { launch, layer } = useFlights()
   const ready = cols.flatMap((c) => [
     ...(c.freeState === 'ready' ? [{ day: c.n, row: 'free' as Row }] : []),
@@ -405,9 +368,6 @@ export function SeasonPass({
   const nextN = cols.find((c) => c.freeState === 'future')?.n ?? 0
   const focusN =
     (cols.find((c) => c.freeState === 'ready' || c.plusState === 'ready') ?? cols.find((c) => c.n === nextN) ?? cols[cols.length - 1])?.n
-  // Главная награда обычного сезона стоит отдельно от ленты: между ними видно, сколько дней впереди (владелец 27.12.2026).
-  const main = newyear || cols.length < 2 ? null : cols[cols.length - 1]!
-  const lane = main ? cols.slice(0, -1) : cols
   const total = cols.length || TRACK_DAYS
   const marks = milestonesOf(cols)
   // Новогодний календарь: 29, 30 и 31 декабря — финал, крупные клетки.
@@ -416,6 +376,7 @@ export function SeasonPass({
   const can = ready.length > 0 || !!extra
   const end = endsAt ? new Date(endsAt) : null
   const endMs = end && Number.isFinite(end.getTime()) ? end.getTime() : seasonEnd(Date.now())
+  const untilEnd = useCountdown(endMs, newyear)
   const endText = end && Number.isFinite(end.getTime()) ? end.toLocaleDateString(intlTag(), { day: 'numeric', month: 'long' }) : ''
 
   const claimCell = (day: number, row: Row, el: HTMLElement) => {
@@ -425,12 +386,6 @@ export function SeasonPass({
     if (reward) launch([{ el, reward }])
     onClaim(day, row)
   }
-  const claimCellRef = useRef(claimCell)
-  claimCellRef.current = claimCell
-  const claimOne = useCallback((day: number, row: Row, el: HTMLElement) => claimCellRef.current(day, row, el), [])
-  const lockedRef = useRef(onPlus)
-  lockedRef.current = onPlus
-  const lockedOne = useCallback(() => lockedRef.current(), [])
   const claimAll = () => {
     if (busy) return
     if (!ready.length) return extra?.onClaim()
@@ -452,67 +407,20 @@ export function SeasonPass({
   const badge = !newyear && own && tier ? tier : null
   const ending = !!badge && tierDays !== null && tierDays <= 3
   const tierName = tier === 'DIAMOND' ? 'Diamond' : 'PLUS'
+  const renewPrice = tier ? plusPrice(tier) : null
   const paidText = paidEnd && paidMs !== null ? paidEnd.toLocaleDateString(intlTag(), { day: 'numeric', month: 'long' }) : ''
 
-  const column = (c: PassCol) => {
-    const done = c.n <= open
-    return (
-      <div
-        key={c.n}
-        className={
-          'bp-col' +
-          (c.n === Math.min(focusN ?? 1, lane.length) ? ' focus' : '') +
-          (c.n === open ? ' today' : '') +
-          (done ? ' done' : '') +
-          (c.n === open + 1 || c.n === 1 ? ' edge' : '') +
-          (marks.has(c.n) ? ' ms' : '')
-        }
-      >
-        <Card
-          col={c}
-          row="free"
-          state={c.freeState}
-          soonAt={c.n === nextN && !startsAt ? nextAt : null}
-          big={marks.has(c.n)}
-          own={own}
-          fin={finOf(c.n)}
-          daysLeft={Math.max(0, c.n - open)}
-          fresh={!newyear}
-          main={!newyear && c.n === cols.length}
-          onClaim={claimOne}
-          onLocked={lockedOne}
-        />
-        <span className={'bp-node' + (done ? ' done' : '') + (c.n < open ? ' past' : '')}>
-          <b className="bp-day">{c.n}</b>
-        </span>
-        <Card
-          col={c}
-          row="plus"
-          state={c.plusState}
-          soonAt={null}
-          big={marks.has(c.n)}
-          own={own}
-          fin={finOf(c.n)}
-          daysLeft={Math.max(0, c.n - open)}
-          fresh={!newyear}
-          main={!newyear && c.n === cols.length}
-          onClaim={claimOne}
-          onLocked={lockedOne}
-        />
-      </div>
-    )
-  }
-
   return (
-    <div className={'bp' + (compact ? ' compact' : '') + (own ? ' own' : '') + (badge ? ' tier-' + badge.toLowerCase() : '') + (newyear ? ' newyear' : ' fresh')}>
+    <div className={'bp' + (compact ? ' compact' : '') + (own ? ' own' : '') + (badge ? ' tier-' + badge.toLowerCase() : '') + (newyear ? ' newyear' : '')}>
       <div className="bp-stage" onPointerMove={parallax} onPointerLeave={parallaxOff}>
+        {/* Героя сезона нет (замечания по магазину 13.11.2026): его колонна отдана ленте наград. */}
         <SeasonScene newyear={newyear} />
         <div className="bp-main">
       <div className="bp-hero">
         <div className="bp-hero-main">
           <span className="bp-kicker">
             {t('Сезон')}
-            {startsAt ? <i>{t('С {date}', { date: startDay(startsAt) })}</i> : endText && !badge ? <i>{t('до {date}', { date: endText })}</i> : null}
+            {endText && !badge ? <i>{t('до {date}', { date: endText })}</i> : null}
             {streak > 0 ? (
               <i className="bp-streak">
                 <Icon id="i-flame" />
@@ -531,13 +439,11 @@ export function SeasonPass({
               ) : null}
             </div>
           ) : null}
-          <h2 className="bp-title">{newyear ? t('Новогодний календарь') : t('Батл-пас')}</h2>
+          <h2 className="bp-title">{newyear ? t('Новогодний календарь') : t('Пропуск сезона')}</h2>
           {newyear ? (
             <p className="bp-left">
               <span>{t('До конца события')}</span>
-              <b>
-                <EventLeft at={endMs} on={newyear} />
-              </b>
+              <b>{eventLeft(untilEnd)}</b>
             </p>
           ) : null}
           <div className="bp-progress" aria-label={t('Открыто дней: {n} из {total}', { n: open, total })}>
@@ -573,7 +479,7 @@ export function SeasonPass({
           ) : (
             <b className="bp-timer">
               <Icon id="i-clock" />
-              {startsAt ? <EventLeft at={nextAt} on /> : <Ticker at={nextAt} reload />}
+              {timerText(left)}
             </b>
           )}
           {!own && pass && !pass.owned && onBuyPass ? (
@@ -587,7 +493,7 @@ export function SeasonPass({
           {ending && onRenew ? (
             <button className={'bp-plus bp-renew ' + (badge === 'DIAMOND' ? 'diamond' : '')} data-track="plus_renew" onClick={onRenew}>
               <Icon id="i-crown" />
-              <span>{t('Продлить')}</span>
+              <span>{renewPrice ? t('Продлить · {price}', { price: renewPrice }) : t('Продлить')}</span>
             </button>
           ) : null}
           {own && !badge && pass?.includedInPlus && pass.via !== 'pass' ? <b className="bp-incl">{t('Входит в PLUS')}</b> : null}
@@ -595,9 +501,15 @@ export function SeasonPass({
             <button className="bp-plus" data-track="plus_subscribe" onClick={onPlus}>
               <Icon id="i-crown" />
               <span>{t('Открыть PLUS')}</span>
+              {price && plusPrice('PLUS') ? <small>{t('{price}/мес', { price: plusPrice('PLUS') ?? '' })}</small> : null}
             </button>
           ) : null}
         </div>
+        {onClose ? (
+          <button className="icon-btn bp-x" aria-label={t('Закрыть')} data-track="close" onClick={onClose}>
+            <Icon id="i-x" />
+          </button>
+        ) : null}
       </div>
 
       <div className="bp-rail">
@@ -610,38 +522,60 @@ export function SeasonPass({
           </span>
         </div>
         <div className="bp-view">
-          <div className="bp-run">
-            <div className="bp-scroll" ref={ref}>
-              <div className="bp-track">{lane.map(column)}</div>
+          <div className="bp-scroll" ref={ref}>
+            <div className="bp-track">
+              {cols.map((c) => {
+                const done = c.n <= open
+                return (
+                  <div
+                    key={c.n}
+                    className={
+                      'bp-col' +
+                      (c.n === focusN ? ' focus' : '') +
+                      (c.n === open ? ' today' : '') +
+                      (done ? ' done' : '') +
+                      (c.n === open + 1 || c.n === 1 ? ' edge' : '') +
+                      (marks.has(c.n) ? ' ms' : '')
+                    }
+                  >
+                    <Card
+                      col={c}
+                      row="free"
+                      state={c.freeState}
+                      soon={c.n === nextN && left > 0 ? timerText(left) : null}
+                      big={marks.has(c.n)}
+                      own={own}
+                      fin={finOf(c.n)}
+                      daysLeft={Math.max(0, c.n - open)}
+                      onClaim={(el) => claimCell(c.n, 'free', el)}
+                      onLocked={onPlus}
+                    />
+                    <span className={'bp-node' + (done ? ' done' : '') + (c.n < open ? ' past' : '')}>
+                      <b className="bp-day">{c.n}</b>
+                    </span>
+                    <Card
+                      col={c}
+                      row="plus"
+                      state={c.plusState}
+                      soon={null}
+                      big={marks.has(c.n)}
+                      own={own}
+                      fin={finOf(c.n)}
+                      daysLeft={Math.max(0, c.n - open)}
+                      onClaim={(el) => claimCell(c.n, 'plus', el)}
+                      onLocked={onPlus}
+                    />
+                  </div>
+                )
+              })}
             </div>
-            {main ? (
-              <>
-                <span className={'bp-gap' + (ahead ? ' skip' : '') + (main.n <= open ? ' done' : '')} aria-hidden="true">
-                  <i />
-                </span>
-                {column(main)}
-              </>
-            ) : null}
           </div>
           <button type="button" className="bp-arrow l" aria-label={t('Раньше')} disabled={!edge.l} onClick={() => page(-1)}>
             <Icon id="i-chev-l" />
           </button>
-          {main ? (
-            ahead ? (
-              <button type="button" className="bp-arrow bp-more" onClick={() => page(1)}>
-                <span aria-hidden="true">
-                  <Icon id="i-chev-r" />
-                  <Icon id="i-chev-r" />
-                  <Icon id="i-chev-r" />
-                </span>
-                {t('Ещё {n}', { n: ahead })}
-              </button>
-            ) : null
-          ) : (
-            <button type="button" className="bp-arrow r" aria-label={t('Дальше')} disabled={!edge.r} onClick={() => page(1)}>
-              <Icon id="i-chev-r" />
-            </button>
-          )}
+          <button type="button" className="bp-arrow r" aria-label={t('Дальше')} disabled={!edge.r} onClick={() => page(1)}>
+            <Icon id="i-chev-r" />
+          </button>
         </div>
       </div>
         </div>

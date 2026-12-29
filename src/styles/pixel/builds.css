@@ -224,7 +224,6 @@
 
 /* ---------- Окно краша: точная починка — во всю ширину ---------- */
 .crash-fixes.has-main .crash-main-fix { flex: 1 0 100%; }
-.crash-fixes.has-main .btn.sm { flex: 1 1 auto; }
 :root:root :is(.crash-reason, .crash-ic, .share-code) { border-radius: 0; --px-n: 10px; clip-path: var(--px-10); }
 :root:root .crash-ic { --px-n: 5px; clip-path: var(--px-5); }
 /* У «Поделиться», «По коду» и «Проверки модов» значок был красным, как у

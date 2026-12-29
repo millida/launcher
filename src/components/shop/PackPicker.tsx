@@ -2,11 +2,10 @@ import { ModalX } from '../ModalX'
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Ruby } from '../Ruby'
-import type { FragmentCard, ItemRef, ShopDay } from '../../lib/rubies'
+import type { ShopDay } from '../../lib/rubies'
 import { rubyPackPrice, useMoney } from '../../lib/useMoney'
 import { track } from '../../lib/telemetry'
 import { intlTag, useT } from '../../i18n'
-import { AlmostItem, useAlmostDone } from './AlmostDoneSection'
 import { PackArt, PctBadge } from './Packs'
 import { Timer } from './parts'
 import { word } from './rarity'
@@ -29,19 +28,11 @@ const nf = (n: number) => n.toLocaleString(intlTag())
  * хватит на следующую вещь, «до „X" не хватит M». Подтверждение покупки — в
  * общем окне покупки (ShopKit).
  */
-export function PackPicker({ day, busy, onBuy, fragments, onFinish }: {
-  day: ShopDay
-  busy: string
-  onBuy: (option: PickOption, need: PackNeed, recommended: boolean) => void
-  /** Начатые вещи: те, что можно собрать прямо сейчас на имеющиеся рубины, стоят рядом с пакетами. */
-  fragments?: FragmentCard[]
-  onFinish: (f: { item: ItemRef; topUp: number; have: number; need: number }) => void
-}) {
+export function PackPicker({ day, busy, onBuy }: { day: ShopDay; busy: string; onBuy: (option: PickOption, need: PackNeed, recommended: boolean) => void }) {
   const t = useT()
   useMoney()
   const need = usePackNeed((s) => s.need)
   const close = usePackNeed((s) => s.close)
-  const almost = useAlmostDone(need ? fragments : undefined)
 
   useEffect(() => {
     if (need) track('pack_picker_open', { from: need.from, target: need.target })
@@ -65,8 +56,6 @@ export function PackPicker({ day, busy, onBuy, fragments, onFinish }: {
   const rest = options.filter((o) => o.code !== rec?.code).sort((a, b) => a.kopecks - b.kopecks)
   const ordered = rec ? [rec, ...rest] : rest
   const title = need.title ?? (need.item ? t('на «{name}»', { name: need.item.card.item.name }) : t('до цели'))
-
-  const ready = almost.flatMap((x) => (x.way.kind === 'buy' && x.way.price <= held ? [{ x, price: x.way.price }] : [])).slice(0, 2)
 
   const pick = (o: PickOption) => {
     onBuy(o, need, o.code === rec?.code)
@@ -121,20 +110,6 @@ export function PackPicker({ day, busy, onBuy, fragments, onFinish }: {
             )
           })}
         </div>
-        {ready.length ? (
-          <div className="pp-almost">
-            <b className="pp-almost-t">{t('Почти собрано')}</b>
-            <div className="al-list one" role="list">
-              {ready.map(({ x, price }) => (
-                <AlmostItem key={x.card.item.code} x={x} busy={busy === x.card.item.code}
-                  onBuy={() => {
-                    close()
-                    onFinish({ item: x.card.item, topUp: price, have: x.card.have, need: x.card.need })
-                  }} />
-              ))}
-            </div>
-          </div>
-        ) : null}
       </div>
     </div>,
     document.body,

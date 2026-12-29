@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
-import { Overlay } from './v8/Overlay'
+import { backdropClose } from '../lib/dismiss'
 import { hasTauri } from '../ipc/tauri'
 import { redeemPackKey } from '../ipc/commands'
 import { openExt } from '../lib/api'
@@ -133,6 +134,12 @@ export function PackKeyModal({ slug, title, onClose, onUnlocked }: Props) {
     }
   }, [slug])
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   const name = view?.title || lobbyPack?.title || title
   const cover = view?.banner || view?.cover || lobbyPack?.coverUrl || view?.gallery?.[0] || null
   const plans = offer && hasPlanChoice(offer) ? offer.plans || [] : []
@@ -159,14 +166,17 @@ export function PackKeyModal({ slug, title, onClose, onUnlocked }: Props) {
     openExt(packBuyLink(buyUrl, slug))
   }
 
-  return (
-    <Overlay center size={720} backdrop label={name} onClose={onClose}>
-      <div className="pkb">
+  return createPortal(
+    <div className="modal-bg open vis" {...backdropClose(onClose)}>
+      <div className="modal pkb" role="dialog" aria-label={name}>
         <div className="pkb-art">
           {cover ? <img src={cover} alt="" draggable={false} /> : <span className="pkb-art-ph skel" aria-hidden="true"></span>}
           <span className="pkb-tag">
             <Icon id="i-crown" /> {t('Премиум')}
           </span>
+          <button className="btn sm secondary pkb-x" aria-label={t('Закрыть')} data-track="pack_key_close" onClick={onClose}>
+            <Icon id="i-x" />
+          </button>
         </div>
 
         <div className="pkb-body">
@@ -242,6 +252,7 @@ export function PackKeyModal({ slug, title, onClose, onUnlocked }: Props) {
           ) : null}
         </div>
       </div>
-    </Overlay>
+    </div>,
+    document.body,
   )
 }

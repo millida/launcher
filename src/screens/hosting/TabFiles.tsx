@@ -169,7 +169,7 @@ export function TabFiles({ serverId, full, onTariff }: { serverId: string; full:
           </button>
           <span className="host-files-path">{editing.path}</span>
           <span style={{ flex: 1 }}></span>
-          <button className="btn sm secondary" disabled={busy === 'save' || draft === editing.content} onClick={() => void saveFile()}>
+          <button className="btn sm primary" disabled={busy === 'save' || draft === editing.content} onClick={() => void saveFile()}>
             {t('Сохранить')}
           </button>
         </div>
@@ -236,7 +236,7 @@ export function TabFiles({ serverId, full, onTariff }: { serverId: string; full:
             />
           </div>
           <button
-            className="btn sm secondary"
+            className="btn sm primary"
             disabled={!ask.value.trim()}
             onClick={() => {
               const { kind, from, value } = ask

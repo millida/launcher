@@ -23,7 +23,7 @@ export interface HostNewChoice {
   playKind: string
   crossplay?: boolean
   /** Мастер комнат: сервер сразу становится комнатой с этим названием и языком. */
-  room?: { name: string; lang: string; access?: 'all' | 'friends' | 'code'; voice?: boolean }
+  room?: { name: string; lang: string }
 }
 
 /**
@@ -41,9 +41,6 @@ export function hostingNewIntent(c: HostNewChoice): HostIntent {
     // Служба берёт две латинские буквы: pt-BR — это pt.
     const lang = c.room.lang.toLowerCase().slice(0, 2)
     if (ROOM_LANG.test(lang)) meta.roomLang = lang
-    // Шаг «Кто войдёт и голос» (за флагом): значения по умолчанию в намерение не кладём.
-    if (c.room.access && c.room.access !== 'all') meta.roomAccess = c.room.access
-    if (c.room.voice === false) meta.roomVoice = 'n'
   }
   return { kind: 'hosting-new', ref: c.planCode, meta }
 }

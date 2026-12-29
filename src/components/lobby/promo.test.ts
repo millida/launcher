@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { PROMO_ORDER, TELEGRAM_CHAT, TELEGRAM_CHAT_EN, leadOpens, promoAt, promoRotates, promoSlides, promoStart, telegramChat } from './promo'
+import { PROMO_ORDER, TELEGRAM_CHAT, TELEGRAM_CHAT_EN, promoAt, promoSlides, promoStart, telegramChat } from './promo'
 
 test('Arcania opens the carousel and is the only pack in it', () => {
   expect(promoSlides({ arcania: true, invite: true })).toEqual(PROMO_ORDER)
@@ -53,18 +53,4 @@ test('an unclaimed Telegram reward moves its slide right behind Arcania', () => 
 test('«Позови друга» after a game is the first slide of the carousel, and absent otherwise', () => {
   expect(promoSlides({ arcania: true, invite: true, host: true })[0]).toBe('host')
   expect(promoSlides({ arcania: true, invite: true })).not.toContain('host')
-})
-
-test('the carousel stands on the unclaimed gift and turns again once it is gone', () => {
-  const all = { arcania: true, invite: true, collection: true }
-  expect([promoRotates(promoSlides({ ...all, gift: true })), promoRotates(promoSlides(all))]).toEqual([false, true])
-})
-
-test('the newcomer gift opens the carousel ahead of everything and is absent once claimed', () => {
-  const all = { arcania: true, invite: true, collection: true, host: true, tgReward: true }
-  expect(promoSlides({ ...all, gift: true }).slice(0, 3)).toEqual(['gift', 'collection', 'host'])
-  expect(promoSlides({ ...all, gift: false })).not.toContain('gift')
-  expect(leadOpens(promoSlides({ ...all, gift: true })), 'the carousel starts on the gift, not on a slide picked by the day').toBe(true)
-  expect(leadOpens(promoSlides({ arcania: false, invite: true }))).toBe(false)
-  expect(leadOpens([])).toBe(false)
 })

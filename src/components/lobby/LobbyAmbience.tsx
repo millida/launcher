@@ -4,8 +4,6 @@ import { useAmbience } from '../../state/ambience'
 import { useViewPrefs } from '../../state/viewPrefs'
 import { useLiteMode } from '../../lib/liteMode'
 import { liveInterval } from '../../lib/liveInterval'
-import { requestSceneryFrame } from '../../lib/renderGate'
-import { onStrain, strained } from '../../lib/strain'
 import { drawScene, makeScene, stepScene, type Scene } from '../../lib/seasonParticles'
 import { festiveActive, useFestive } from '../../lib/festiveStore'
 
@@ -51,20 +49,18 @@ function SeasonLayer({ season, on }: { season: Season; on: boolean }) {
       const sc = fit()
       stepScene(sc, style, dt, t)
       drawScene(g, sc, style, season)
-      raf = requestSceneryFrame(tick)
+      raf = requestAnimationFrame(tick)
     }
-    if (!strained()) raf = requestSceneryFrame(tick)
+    raf = requestAnimationFrame(tick)
     const onVisible = () => {
       cancelAnimationFrame(raf)
-      if (!document.hidden && !strained()) {
+      if (!document.hidden) {
         last = performance.now()
-        raf = requestSceneryFrame(tick)
+        raf = requestAnimationFrame(tick)
       }
     }
     document.addEventListener('visibilitychange', onVisible)
-    const offStrain = onStrain(onVisible)
     return () => {
-      offStrain()
       cancelAnimationFrame(raf)
       document.removeEventListener('visibilitychange', onVisible)
     }

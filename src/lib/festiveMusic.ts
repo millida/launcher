@@ -1,5 +1,3 @@
-import { awakeInterval } from './renderGate'
-
 /**
  * Музыка новогоднего лобби: оригинальный 8-bit трек «Бубенцы» (tools/chiptune), OGG в public/music.
  * Обычный <audio> с петлёй — без декодирования в память и без синтеза.
@@ -24,7 +22,7 @@ export function createMusicPlayer(): MusicPlayer {
   let el: HTMLAudioElement | null = null
   let want = false
   let vol = 0
-  let ramp: ReturnType<typeof setInterval> | undefined
+  let ramp = 0
   let level = 0
 
   const audio = () => {
@@ -43,7 +41,7 @@ export function createMusicPlayer(): MusicPlayer {
     clearInterval(ramp)
     const from = level
     const t0 = performance.now()
-    ramp = awakeInterval(() => {
+    ramp = window.setInterval(() => {
       const k = Math.min(1, (performance.now() - t0) / ms)
       level = from + (target - from) * k
       a.volume = Math.max(0, Math.min(1, level))

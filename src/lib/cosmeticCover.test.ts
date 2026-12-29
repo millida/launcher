@@ -6,10 +6,8 @@ import {
   hiddenBones,
   hiddenJoints,
   hidesRegularCape,
-  maskParts,
   maskUrls,
   pieceCover,
-  uncover,
   type CoverBone,
   type CoverItem,
   type Pixels,
@@ -218,40 +216,4 @@ test('на фигуре: нимб прячет капюшон кигуруми, 
   expect(joint(withHalo, 'body')?.visible, 'тело кигуруми нимб не трогает').toBe(true)
   const alone = buildCosmetic(ONESIE_MODEL, 'x.png', 'SUIT', undefined, undefined, undefined, pieceCover([ONESIE], ONESIE))
   expect(joint(alone, 'head')?.visible, 'кигуруми одно - капюшон на месте').toBe(true)
-})
-
-const mask = (id: string) => ({ steve: id })
-const JERSEY: CoverItem = { id: 'BASKETBALL_JERSEY', slot: 'TOP', masks: mask('jersey') }
-const HOODIE: CoverItem = { id: 'HOODIE', slot: 'TOP', masks: mask('hoodie') }
-const JESTER: CoverItem = { id: 'JESTER_HAT', slot: 'HAT', masks: mask('jester'), hides: { BASKETBALL_JERSEY: ['arms', 'body', 'legs'] } }
-const ARMOR: CoverItem = { id: 'HACKER_ARMOR', slot: 'FULL_BODY', masks: mask('armor'), hides: { BASKETBALL_JERSEY: ['arms', 'body'], GLOVES: ['arm_left'] } }
-const GLOVES: CoverItem = { id: 'GLOVES', slot: 'ARMS', masks: mask('gloves') }
-
-const holes: { why: string; outfit: CoverItem[]; masks: string[] }[] = [
-  { why: 'шляпа шута снимает с майки туловище: скин там остаётся, а не дыра', outfit: [JERSEY, JESTER], masks: ['jersey#keep=BODY+JACKET', 'jester'] },
-  { why: 'худи шляпа не трогает: его маска режет как раньше', outfit: [HOODIE, JESTER], masks: ['hoodie', 'jester'] },
-  { why: 'костюм поверх майки: туловище режет маска костюма', outfit: [JERSEY, ARMOR], masks: ['armor', 'jersey#keep=BODY+JACKET'] },
-  { why: 'модель костюма не пришла, в наборе его нет: майка целая', outfit: [JERSEY], masks: ['jersey'] },
-  { why: 'закрыта одна рука из двух: вторую маска режет', outfit: [GLOVES, ARMOR], masks: ['armor', 'gloves#keep=LEFT_ARM+LEFT_SLEEVE'] },
-]
-for (const row of holes) {
-  test('дыра в теле: ' + row.why, () => {
-    expect(maskUrls(row.outfit, false), row.why).toEqual(row.masks)
-  })
-}
-
-test('маска, которой велено не трогать туловище, режет руки и ноги, а туловище оставляет', () => {
-  const full = (value: number): Pixels => ({ width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).map((_, i) => (i % 4 === 3 ? 255 : value)) })
-  const { url, keep } = maskParts('jersey#keep=BODY+JACKET')
-  expect(url).toBe('jersey')
-  const skin = full(200)
-  cutSkin(skin, [uncover(full(0), keep)], false)
-  const alpha = (x: number, y: number) => skin.data[(y * 64 + x) * 4 + 3]
-  expect([alpha(22, 24), alpha(22, 40)]).toEqual([255, 255])
-  expect([alpha(45, 24), alpha(5, 24), alpha(10, 10)]).toEqual([0, 0, 0])
-})
-
-test('движение никого не раздевает', () => {
-  const dance: CoverItem = { id: 'DANCE', slot: 'EMOTE', hides: { BASKETBALL_JERSEY: ['body'] } }
-  expect([...hiddenBones([JERSEY, dance], JERSEY)]).toEqual([])
 })

@@ -13,8 +13,6 @@ mock.module('./api', () => ({
   hasMillidaAccount: () => true,
 }))
 mock.module('../state/daily', () => ({ useDaily: { getState: () => ({ load: async () => {} }) } }))
-let giftAsked = 0
-mock.module('../state/welcomeGift', () => ({ useWelcomeGift: { getState: () => ({ load: async () => void giftAsked++ }) } }))
 mock.module('../state/game', () => ({
   useGame: {
     getState: () => ({ list: [] }),
@@ -64,7 +62,6 @@ test('после сбоя день не шлётся каждый тик: пау
   answer = () => Promise.reject(new Error('http 503'))
   await startGame()
   expect(calls.length, 'the game start asks at once').toBe(1)
-  expect(giftAsked, 'a day that was not counted grants nothing').toBe(0)
 
   const blocked: Array<[number, string]> = [
     [T0 + 5_000, 'a tick right after the failure must not repeat into a failing API'],
@@ -90,7 +87,6 @@ test('после сбоя день не шлётся каждый тик: пау
   setSystemTime(t2)
   await tick()
   expect(calls.length, 'the second pause is at most four times the base').toBe(3)
-  expect(giftAsked, 'the counted day may have granted the newcomer halo: the slide must learn about it').toBe(1)
 
   setSystemTime(t2 + 15_000)
   await tick()

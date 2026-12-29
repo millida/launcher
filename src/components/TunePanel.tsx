@@ -56,7 +56,7 @@ export function TunePanel({ profile, manualGb }: Props) {
                 : t('Выключен — половина ОЗУ')}
         </small>
       </span>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', width: '320px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '320px' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span
             className={'tgl' + (on && globalOn ? ' on' : '')}
@@ -75,21 +75,15 @@ export function TunePanel({ profile, manualGb }: Props) {
             }}
           ></span>
         </span>
+        <ul className="tune-why">
+          {tuning.reasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
         <button className="crash-toggle" onClick={() => setShowFlags((v) => !v)}>
           <Icon id={showFlags ? 'i-chev-d' : 'i-chev-r'} /> {showFlags ? t('Скрыть флаги') : t('Флаги JVM')}
         </button>
-        {showFlags ? (
-          <>
-            <ul className="tune-why" style={{ width: '100%' }}>
-              {tuning.reasons.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-            <pre className="host-console crash-tail" style={{ width: '100%' }}>
-              {tuning.flags.join('\n')}
-            </pre>
-          </>
-        ) : null}
+        {showFlags ? <pre className="host-console crash-tail">{tuning.flags.join('\n')}</pre> : null}
       </div>
     </div>
   )

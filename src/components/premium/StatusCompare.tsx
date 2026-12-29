@@ -1,11 +1,9 @@
-import { ownLook } from '../../lib/ownLook'
-import { hasMillidaAccount } from '../../lib/api'
-import { MillidaLogo } from '../MillidaLogo'
 import { useEffect, useState } from 'react'
 import { LOOK_EVENT } from '../../lib/gameProfile'
 import { useLookTick } from '../../lib/useLookTick'
 import { SkinBody } from '../SkinBody'
 import { loadWardrobe } from '../../lib/gameProfile'
+import { nickSkinUrl } from '../../lib/characterStage'
 import { getAccount } from '../../state/accounts'
 import { useGameNick } from '../../state/gameNick'
 import { useFestive } from '../../lib/festiveStore'
@@ -41,8 +39,7 @@ type BadgeTier = keyof typeof SNOW_COLOR
 export function BadgeGlyph({ plus, diamond, size = 16 }: { plus?: boolean; diamond?: boolean; size?: number }) {
   const tier: BadgeTier = diamond ? 'diamond' : plus ? 'plus' : 'launcher'
   const snow = useFestive((s) => s.season !== null)
-  // Снежинка вместо знака тира отменена (владелец 18.12.2026): всегда логотип в цвет тира.
-  if (snow && false) {
+  if (snow) {
     const [color, shadow] = SNOW_COLOR[tier]
     return (
       <svg className="mc-badge" viewBox="0 0 9 9" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">
@@ -51,10 +48,11 @@ export function BadgeGlyph({ plus, diamond, size = 16 }: { plus?: boolean; diamo
       </svg>
     )
   }
-  // Официальный пиксельный логотип в цвет тира, без скруглённых png (владелец 18.12.2026).
+  const src = '/plus/badge-' + tier + '.png'
   return (
     <span className="mc-badge is-img" style={{ width: size, height: size }} aria-hidden="true">
-      <MillidaLogo tone={tier === 'diamond' ? 'diamond' : tier === 'plus' ? 'plus' : 'green'} size={size} />
+      <img className="mc-badge-shade" src={src} alt="" draggable={false} />
+      <img src={src} alt="" draggable={false} />
     </span>
   )
 }
@@ -74,7 +72,7 @@ function useOwnSkin(): string {
           skinAsked = null
           return null
         })
-    void skinAsked.then(async (u) => u || (await ownLook(nick, hasMillidaAccount())).skin).then((u) => alive && setUrl(u))
+    void skinAsked.then((u) => alive && setUrl(u || nickSkinUrl(nick)))
     return () => {
       alive = false
     }

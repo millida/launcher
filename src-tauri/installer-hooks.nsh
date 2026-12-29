@@ -1,11 +1,10 @@
 !include LogicLib.nsh
 
 !ifdef MAINBINARYNAME
-  !define MILLIDA_MAIN_NAME "${MAINBINARYNAME}"
+  !define MILLIDA_MAIN_EXE "${MAINBINARYNAME}.exe"
 !else
-  !define MILLIDA_MAIN_NAME "millida-launcher"
+  !define MILLIDA_MAIN_EXE "millida-launcher.exe"
 !endif
-!define MILLIDA_MAIN_EXE "${MILLIDA_MAIN_NAME}.exe"
 
 !define MILLIDA_ASIDE ".millida-old"
 !define MILLIDA_STAGED ".millida-setup"
@@ -14,7 +13,6 @@ Var MillidaAttempt
 Var MillidaProbe
 Var MillidaAside
 Var MillidaExitCode
-Var MillidaReopen
 Var MillidaGameRoot
 Var MillidaIndex
 Var MillidaName
@@ -35,11 +33,6 @@ Var MillidaWv2Entry
 ; the app asked to quit, then forced, and as a last resort the locked file is
 ; renamed aside — Windows allows renaming a running image — and removed on the
 ; next reboot. The installer writes a fresh binary either way.
-;
-; Updates are silent (/S), and the launcher keeps its own update screen until this very request
-; to close (selfupdate.rs, outlive_installer). A copy that was running here comes back after the
-; install: when the player pressed the button, /R does it; a launcher opened by hand while the
-; update of the last quit was still going in has nobody else to open it again.
 !macro MillidaFreeFile _file
   ${If} ${FileExists} "${_file}"
     SetFileAttributes "${_file}" NORMAL
@@ -54,13 +47,10 @@ Var MillidaWv2Entry
       ${If} $MillidaAttempt == 0
         nsExec::Exec 'taskkill /IM "${MILLIDA_MAIN_EXE}"'
         Pop $MillidaExitCode
-        ${If} $MillidaExitCode == 0
-          StrCpy $MillidaReopen "1"
-        ${EndIf}
-      ${ElseIf} $MillidaAttempt == 6
+      ${ElseIf} $MillidaAttempt == 2
         nsExec::Exec 'taskkill /F /IM "${MILLIDA_MAIN_EXE}"'
         Pop $MillidaExitCode
-      ${ElseIf} $MillidaAttempt == 12
+      ${ElseIf} $MillidaAttempt == 4
         StrCpy $MillidaAside "${_file}${MILLIDA_ASIDE}"
         Delete "$MillidaAside"
         ClearErrors
@@ -69,7 +59,7 @@ Var MillidaWv2Entry
           Delete /REBOOTOK "$MillidaAside"
           ${Break}
         ${EndIf}
-      ${ElseIf} $MillidaAttempt == 15
+      ${ElseIf} $MillidaAttempt == 5
         StrCpy $MillidaAside "${_file}${MILLIDA_ASIDE}2"
         Delete "$MillidaAside"
         ClearErrors
@@ -79,7 +69,7 @@ Var MillidaWv2Entry
         ${EndIf}
         ${Break}
       ${EndIf}
-      Sleep 200
+      Sleep 600
       IntOp $MillidaAttempt $MillidaAttempt + 1
     ${Loop}
   ${EndIf}
@@ -234,14 +224,6 @@ Var MillidaWv2Entry
   !endif
 !macroend
 
-; What an update without the installer keeps beside the exe: the previous one, one that did not open, one half laid.
-!macro MillidaDropSwapFiles
-  Delete "$INSTDIR\${MILLIDA_MAIN_NAME}.prev.exe"
-  Delete "$INSTDIR\${MILLIDA_MAIN_NAME}.bad.exe"
-  Delete "$INSTDIR\${MILLIDA_MAIN_EXE}.millida-prev"
-  Delete "$INSTDIR\${MILLIDA_MAIN_EXE}.millida-new"
-!macroend
-
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro MillidaStageMainExe
   !insertmacro MillidaFreeInstallDir
@@ -249,25 +231,9 @@ Var MillidaWv2Entry
   !insertmacro MillidaEnsureWebView2
 !macroend
 
-; Update mode only: a silent install by a package manager opens nothing. With /R the template starts the launcher.
-!macro MillidaReopenLauncher
-  ${If} ${Silent}
-  ${AndIf} $UpdateMode = 1
-  ${AndIf} $MillidaReopen == "1"
-    ${GetParameters} $MillidaEntry
-    ClearErrors
-    ${GetOptions} $MillidaEntry "/R" $MillidaName
-    ${If} ${Errors}
-      nsis_tauri_utils::RunAsUser "$INSTDIR\${MILLIDA_MAIN_EXE}" ""
-    ${EndIf}
-  ${EndIf}
-!macroend
-
 !macro NSIS_HOOK_POSTINSTALL
   Delete /REBOOTOK "$INSTDIR\*${MILLIDA_ASIDE}*"
   Delete "$INSTDIR\${MILLIDA_MAIN_EXE}${MILLIDA_STAGED}"
-  !insertmacro MillidaDropSwapFiles
-  !insertmacro MillidaReopenLauncher
 !macroend
 
 ; The game folder the player picked lives in game-root.txt inside the app data,
@@ -407,7 +373,6 @@ Var MillidaWv2Entry
   ${EndIf}
   !insertmacro MillidaReadGameRoot
   !insertmacro MillidaFreeInstallDir
-  !insertmacro MillidaDropSwapFiles
   ${If} ${FileExists} "$INSTDIR\${MILLIDA_MAIN_EXE}"
     nsExec::Exec /TIMEOUT=10000 '"$INSTDIR\${MILLIDA_MAIN_EXE}" --report-uninstall'
     Pop $MillidaExitCode

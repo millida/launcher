@@ -12,8 +12,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 // Окна, которые правит другой агент (комнаты, хостинг «Новый сервер») или у которых свой выход.
-// InstancePage, StagePage и ItemPage — страницы во весь экран: выход у них стрелкой слева, как у остальных экранов.
-const SKIP = ['rooms/', 'HostPlanPicker', 'ItemPage', 'InstancePage', 'StagePage', 'SetsV2', 'ModalX']
+const SKIP = ['rooms/', 'HostPlanPicker', 'ItemPage', 'SetsV2', 'ModalX']
 
 describe('окна лаунчера: крестик справа сверху', () => {
   const files = walk(join(import.meta.dir, '..')).filter((f) => !SKIP.some((s) => f.includes(s)))

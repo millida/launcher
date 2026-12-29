@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Overlay } from '../v8/Overlay'
+import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { PxIcon } from '../PxIcon'
 import type { CfFileInfo, ModFile, PlanItem, Profile } from '../../ipc/commands'
@@ -14,7 +14,6 @@ import { blocksToMarkdown } from '../../lib/millidaCatalog'
 import { displayName, loadItem, loadListing } from '../catalog/site'
 import type { SiteSlug } from '../catalog/site'
 import { pickFile } from '../catalog/paid'
-import { byKind, catalogReqs, kindOfProject, type CatalogReq } from '../../lib/downloadDeps'
 import { installCatalogFile } from '../../ipc/commands'
 import '../../styles/pixel/moddl.css'
 import { t, tx, useT } from '../../i18n'
@@ -33,11 +32,10 @@ type Source = 'millida' | 'modrinth' | 'curseforge'
 /** pids — как вещь записана в сборке (`millida:slug`, `cf:id`, id Modrinth): по ним «уже в сборке». */
 type Hit = { id: string; slug: string; title: string; author: string; desc: string; icon: string | null; downloads: number; pids: string[] }
 /** deps — Modrinth id обязательных зависимостей; reqs — обязательные из нашего каталога (slug). */
-type Ver = { id: string; name: string; file: string; deps: string[]; date: string; type: string; pid?: string; sha1?: string | null; reqs?: CatalogReq[]; fits?: boolean }
+type Ver = { id: string; name: string; file: string; deps: string[]; date: string; type: string; pid?: string; sha1?: string | null; reqs?: { slug: string; title: string }[] }
 type Queued = { source: Source; id: string; slug: string; title: string; icon: string | null; ver: Ver }
 type Fit = { ver: boolean; loader: boolean }
-/** kind — что это за вещь сама по себе: ресурс-паку обычно нужны моды. */
-type Dep = { source: Source; kind: string; id: string; title: string; icon: string | null; ver: Ver | null; by: string; on: boolean }
+type Dep = { source: Source; id: string; title: string; icon: string | null; ver: Ver | null; by: string; on: boolean }
 
 const MR = 'https://api.modrinth.com/v2'
 const PT: Record<string, string> = { mod: 'mod', resourcepack: 'resourcepack', shader: 'shader', datapack: 'datapack' }
@@ -104,8 +102,6 @@ async function mrVersions(id: string, kind: string, build: Profile, fit: Fit): P
     name: string
     date_published: string
     version_type: string
-    game_versions?: string[]
-    loaders?: string[]
     files: { filename: string; primary: boolean }[]
     dependencies: { project_id: string | null; dependency_type: string }[]
   }[]
@@ -117,29 +113,10 @@ async function mrVersions(id: string, kind: string, build: Profile, fit: Fit): P
     date: v.date_published,
     type: v.version_type,
     pid: v.project_id,
-    fits: fitsBuild(v.game_versions, v.loaders, kind, build),
   }))
 }
 
-/** Файл под версию игры и загрузчик сборки. Quilt грузит моды Fabric. */
-const fitsBuild = (versions: string[] | undefined, loaders: string[] | undefined, kind: string, build: Profile): boolean => {
-  const loader = loaderId(build)
-  return !!versions?.includes(build.version) && (kind !== 'mod' || !!loaders?.includes(loader) || (loader === 'quilt' && !!loaders?.includes('fabric')))
-}
-
-/** Со снятым фильтром версии в списке все файлы мода, но выбран всё равно тот, что подходит сборке. */
-const preferred = (list: Ver[]): Ver | undefined => list.find((v) => v.fits) ?? list[0]
-
-/** Загрузчик у файлов CurseForge назван не всегда: безымянный считаем подходящим. */
-const cfVer = (f: CfFileInfo, kind: string, build: Profile): Ver => ({
-  id: String(f.id),
-  name: f.name || f.file_name,
-  file: f.file_name,
-  deps: [],
-  date: f.date,
-  type: f.release === 1 ? 'release' : f.release === 2 ? 'beta' : 'alpha',
-  fits: fitsBuild(f.game_versions, f.loaders?.length ? f.loaders.map((l) => l.toLowerCase()) : [loaderId(build)], kind, build),
-})
+const cfVer = (f: CfFileInfo): Ver => ({ id: String(f.id), name: f.name || f.file_name, file: f.file_name, deps: [], date: f.date, type: f.release === 1 ? 'release' : f.release === 2 ? 'beta' : 'alpha' })
 
 const SECTION: Record<string, SiteSlug> = { mod: 'mods', resourcepack: 'texture-packs', shader: 'shaders', datapack: 'data-packs' }
 const CAT_SORT: Record<string, 'recommended' | 'popular' | 'new'> = { relevance: 'recommended', downloads: 'popular', follows: 'popular', newest: 'new', updated: 'new' }
@@ -186,7 +163,7 @@ async function inBatches<T, R>(list: T[], n: number, fn: (x: T) => Promise<R>): 
 /** Файлы материала из нашего каталога — версии для выбора; первая — подходящая сборке. */
 async function catVersions(slug: string, kind: string, build: Profile, fit: Fit): Promise<{ body: string; vers: Ver[] }> {
   const it = await loadItem(slug)
-  const reqs = catalogReqs(it.dependencies?.requires).map((d) => ({ ...d, title: displayName(d.title) }))
+  const reqs = (it.dependencies?.requires || []).filter((d) => d.slug).map((d) => ({ slug: d.slug!, title: displayName(d.title) }))
   const files = (it.files || []).filter(
     (f) => (!fit.ver || !f.gameVersions?.length || f.gameVersions.includes(build.version)) && (!fit.loader || kind !== 'mod' || !f.loaders?.length || f.loaders.includes(loaderId(build))),
   )
@@ -302,7 +279,7 @@ export function ModDownloader({
         .then((v) => {
           if (!live) return
           setVers(v)
-          setVerId(queue.get(qkey(cur))?.ver.id || preferred(v)?.id || '')
+          setVerId(queue.get(qkey(cur))?.ver.id || v[0]?.id || '')
         })
         // Modrinth не ответил — «нет версии», а не вечное «Загружаем версии» с выключенной кнопкой.
         .catch(() => live && setVers([]))
@@ -311,9 +288,9 @@ export function ModDownloader({
       void cfFiles(Number(cur.id), fit.ver ? build.version : '')
         .then((files) => {
           if (!live) return
-          const v = files.map((f) => cfVer(f, kind, build))
+          const v = files.map(cfVer)
           setVers(v)
-          setVerId(queue.get(qkey(cur))?.ver.id || preferred(v)?.id || '')
+          setVerId(queue.get(qkey(cur))?.ver.id || v[0]?.id || '')
         })
         .catch(() => live && setVers([]))
     }
@@ -342,9 +319,10 @@ export function ModDownloader({
   /* Ticking a row picks the same version the details pane marks as recommended. */
   const bestVer = async (src: Source, h: Hit): Promise<Ver | null> => {
     if (src === 'millida') return (await catVersions(h.slug, kind, build, fit)).vers[0] ?? null
-    if (src === 'modrinth') return preferred(await mrVersions(h.id, kind, build, fit)) ?? null
+    if (src === 'modrinth') return (await mrVersions(h.id, kind, build, fit))[0] ?? null
     const files = await cfFiles(Number(h.id), fit.ver ? build.version : '')
-    return preferred(files.map((f) => cfVer(f, kind, build))) ?? null
+    const first = files[0]
+    return first ? cfVer(first) : null
   }
 
   const pickMany = async (src: Source, list: Hit[]) => {
@@ -396,26 +374,25 @@ export function ModDownloader({
     for (const x of queue.values()) for (const d of x.ver.deps) if (!have.has(d) && !inQueue.has(d) && !need.has(d)) need.set(d, x.title)
     let deps: Dep[] = []
     // Наш каталог: обязательные из карточки материала, файл — под сборку.
-    const catNeed = new Map<string, { title: string; kind: string; by: string }>()
+    const catNeed = new Map<string, { title: string; by: string }>()
     for (const x of queue.values())
-      for (const d of x.ver.reqs || []) if (!have.has('millida:' + d.slug) && !haveTitle.has(norm(d.title)) && !inQueue.has(d.slug) && !catNeed.has(d.slug)) catNeed.set(d.slug, { title: d.title, kind: d.kind, by: x.title })
+      for (const d of x.ver.reqs || []) if (!have.has('millida:' + d.slug) && !haveTitle.has(norm(d.title)) && !inQueue.has(d.slug) && !catNeed.has(d.slug)) catNeed.set(d.slug, { title: d.title, by: x.title })
     // Разом, а не по одному: у пятидесяти модов проверка шла полминуты (10.10.2026).
     deps.push(
       ...(await inBatches([...catNeed], 6, async ([slug, d]) => {
-        const [r, it] = await Promise.all([catVersions(slug, d.kind, build, { ver: true, loader: true }).catch(() => null), loadItem(slug).catch(() => null)])
-        return { source: 'millida' as Source, kind: d.kind, id: slug, title: d.title, icon: it?.icon || null, ver: r?.vers[0] || null, by: d.by, on: !!r?.vers[0] }
+        const [r, it] = await Promise.all([catVersions(slug, kind, build, { ver: true, loader: true }).catch(() => null), loadItem(slug).catch(() => null)])
+        return { source: 'millida' as Source, id: slug, title: d.title, icon: it?.icon || null, ver: r?.vers[0] || null, by: d.by, on: !!r?.vers[0] }
       })),
     )
     if (need.size) {
       try {
         const r = await fetch(MR + '/projects?ids=' + encodeURIComponent(JSON.stringify([...need.keys()])))
-        const list = r.ok ? ((await r.json()) as { id: string; title: string; icon_url: string | null; project_type?: string }[]) : []
+        const list = r.ok ? ((await r.json()) as { id: string; title: string; icon_url: string | null }[]) : []
         deps.push(
           ...(await Promise.all(
             list.map(async (p) => {
-              const own = kindOfProject(p.project_type)
-              const v = await mrVersions(p.id, own, build, { ver: true, loader: true }).catch(() => [])
-              return { source: 'modrinth' as Source, kind: own, id: p.id, title: p.title, icon: p.icon_url, ver: v[0] || null, by: need.get(p.id) || '', on: !!v[0] }
+              const v = await mrVersions(p.id, 'mod', build, { ver: true, loader: true }).catch(() => [])
+              return { source: 'modrinth' as Source, id: p.id, title: p.title, icon: p.icon_url, ver: v[0] || null, by: need.get(p.id) || '', on: !!v[0] }
             }),
           )),
         )
@@ -458,25 +435,18 @@ export function ModDownloader({
     }
     setBusy(true)
     try {
-      const mr = byKind([
-        ...picks.filter((x) => x.source === 'modrinth').map((x) => ({ kind, id: x.id, ver: x.ver.id })),
-        ...deps.filter((d) => d.source === 'modrinth').map((d) => ({ kind: d.kind, id: d.id, ver: d.ver!.id })),
-      ])
-      const failed: string[] = []
-      const cat = [
-        ...picks.filter((x) => x.source === 'millida').map((x) => ({ kind, slug: x.id, title: x.title, ver: x.ver })),
-        ...deps.filter((d) => d.source === 'millida').map((d) => ({ kind: d.kind, slug: d.id, title: d.title, ver: d.ver! })),
+      const mr: PlanItem[] = [
+        ...picks.filter((x) => x.source === 'modrinth').map((x) => ({ source: 'modrinth', project_id: x.id, version_id: x.ver.id })),
+        ...deps.filter((d) => d.source === 'modrinth').map((d) => ({ source: 'modrinth', project_id: d.id, version_id: d.ver!.id })),
       ]
+      const failed: string[] = []
+      const cat = [...picks.filter((x) => x.source === 'millida').map((x) => ({ slug: x.id, title: x.title, ver: x.ver })), ...review.filter((d) => d.on && d.ver && d.source === 'millida').map((d) => ({ slug: d.id, title: d.title, ver: d.ver! }))]
       // Три источника — одновременно, внутри каждого — по нескольку файлов разом
       // (было строго по одному: пятьдесят модов ставились полминуты, владелец 10.10.2026).
       const cfPicks = picks.filter((p) => p.source === 'curseforge')
       await Promise.all([
-        inBatches(cat, 6, (c) => installCatalogFile(build.name, c.kind, c.slug, c.ver.id, c.title, c.ver.sha1).catch((e) => void failed.push(c.title + ': ' + e))),
-        ...mr.map(([own, list]) =>
-          installDepItems(build.name, own, list.map((x): PlanItem => ({ source: 'modrinth', project_id: x.id, version_id: x.ver })))
-            .then((r) => void failed.push(...r.failed))
-            .catch((e) => void failed.push('' + e)),
-        ),
+        inBatches(cat, 6, (c) => installCatalogFile(build.name, kind, c.slug, c.ver.id, c.title, c.ver.sha1).catch((e) => void failed.push(c.title + ': ' + e))),
+        mr.length ? installDepItems(build.name, kind, mr).then((r) => void failed.push(...r.failed)).catch((e) => void failed.push('' + e)) : null,
         inBatches(cfPicks, 4, (x) => cfInstall(Number(x.id), build.version, build.name, kind, Number(x.ver.id)).catch((e) => void failed.push(x.title + ': ' + e))),
       ])
       if (failed.length) showToast(t('Не встало: {list}', { list: failed.join('; ') }), 'error')
@@ -490,18 +460,34 @@ export function ModDownloader({
     }
   }
 
+  useEffect(() => {
+    // Перехват до общего Esc окна сборки (App.tsx): иначе Esc закрывал страницу сборки целиком.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (review) setReview(null)
+      else onClose()
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [review, onClose])
+
   // «[![картинка](src)](ссылка)» — баннер-ссылка: парсер описаний её не знает, оставляем картинку.
   const md = useMemo(() => (body ? renderMarkdown(tidyBody(body.replace(/\[(!\[[^\]]*\]\([^)]*\))\]\([^)]*\)/g, '$1'))) : null), [body])
   const kt = KIND_TITLE[kind] || t('моды')
 
-  return (
-    <Overlay center size={1240} z={900} label={t('Добавить {kind}', { kind: kt })} onClose={() => (review ? setReview(null) : onClose())}>
-      <div className="mdl">
+  return createPortal(
+    <div className="mdl-back" role="dialog" aria-modal="true" aria-label={t('Добавить {kind}', { kind: kt })}>
+      <div className="card mdl">
         <div className="mdl-top">
           <b className="mdl-title">
             {t('Добавить {kind}', { kind: kt })} <span>{t('в «{name}»', { name: build.name })}</span>
           </b>
           <span className="mdl-for">{[build.version, kind === 'mod' ? LOADER_NAME(build) : ''].filter(Boolean).join(' · ')}</span>
+          <button type="button" className="btn sm ghost mdl-x" aria-label={t('Закрыть')} onClick={onClose}>
+            <Icon id="i-x" />
+          </button>
         </div>
 
         <div className="mdl-grid">
@@ -750,6 +736,7 @@ export function ModDownloader({
           </div>
         ) : null}
       </div>
-    </Overlay>
+    </div>,
+    document.body,
   )
 }

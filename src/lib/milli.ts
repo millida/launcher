@@ -614,7 +614,7 @@ export function withPreset(text: string, preset: { mcVersion?: string; loader?: 
 /** Адрес сайта для путей из ответа (`/maps/x`) и готовых ссылок. */
 export const siteUrl = (path: string) => (/^https?:\/\//.test(path) ? path : 'https://millida.net' + (path.startsWith('/') ? '' : '/') + path)
 
-/** «Объяснить вылет» в окне вылета: что знает ядро и моды сборки (файл и название). */
+/** «Спросить ИИ» в окне вылета: что знает ядро и моды сборки (файл и название). */
 export interface CrashAskBody {
   reason: string
   cause?: string

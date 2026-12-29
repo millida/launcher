@@ -1,4 +1,4 @@
-import { playSample, effectsEnabled, soundVolume } from '../../lib/sound'
+import { playSample, soundEnabled, soundVolume } from '../../lib/sound'
 import { sharedAudio } from '../../lib/audioHub'
 
 /**
@@ -9,7 +9,7 @@ import { sharedAudio } from '../../lib/audioHub'
  */
 
 function ac(): AudioContext | null {
-  if (!effectsEnabled()) return null
+  if (!soundEnabled()) return null
   const ctx = sharedAudio.context()
   if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => {})
   return ctx

@@ -9,13 +9,12 @@ import { ChestArt } from './ChestArt'
 import { chestCount, nextSeasonOf } from './plusPass'
 import { RewardArt } from './rewards'
 import { daysWord, isNewYear } from './track'
-import { startDay } from './SeasonPass'
 import { intlTag, t, useT } from '../../i18n'
 import '../../styles/pixel/next-season.css'
 
 const TTL_MS = 10 * 60_000
 let cache: { at: number; rules: Promise<Rules> } | null = null
-export const rulesOnce = () => {
+const rulesOnce = () => {
   if (!cache || Date.now() - cache.at > TTL_MS) {
     const rules = loadRules()
     cache = { at: Date.now(), rules }
@@ -25,6 +24,8 @@ export const rulesOnce = () => {
 }
 
 const seasonName = (theme?: string) => (theme === 'newyear' ? t('Новогодний адвент') : t('Новый сезон'))
+/** День начала по Москве: там граница суток службы, у игрока может быть ещё вчера. */
+const startDay = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })
 
 function RowItems({ items }: { items: RewardItem[] }) {
   // Служба прислала пустой список: вещи ещё скрыты (обкатка у команды) — подарок вместо них, как в договоре.

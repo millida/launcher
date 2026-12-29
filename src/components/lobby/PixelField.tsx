@@ -2,8 +2,7 @@ import { useEffect, useRef } from 'react'
 import { throttleTail } from '../../lib/throttleTail'
 import { ACCENT_EVENT, accentBase, shade } from '../../lib/accent'
 import { currentDeviceTier, currentSceneFpsCap, fieldPixelRatio } from '../../lib/deviceTier'
-import { backdropLive, onRenderGate, requestSceneryFrame } from '../../lib/renderGate'
-import { onStrain, strained } from '../../lib/strain'
+import { onRenderGate, renderLive } from '../../lib/renderGate'
 import { gpuLite } from '../../lib/gpuLite'
 import { liteOn, onLiteChange } from '../../lib/liteMode'
 import { showToast } from '../../state/ui'
@@ -334,7 +333,7 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
     let lastFrame = 0
     const slow = currentSceneFpsCap() <= 30
     const tick = (now: number) => {
-      raf = requestSceneryFrame(tick)
+      raf = requestAnimationFrame(tick)
       if (!scene) return
       // Кадр волны — до 60 в секунду (одобрено владельцем), искрам в
       // промежутке хватает 30: мерцание ступенчатое. На мониторе 144 Гц
@@ -364,9 +363,7 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
     const run = () => {
       cancelAnimationFrame(raf)
       raf = 0
-      // Видеокарте тесно: фон замирает на том кадре, что стоит, а не меняется на глазах.
-      if (scene && !still() && strained()) return
-      if (scene && !still() && !document.hidden && backdropLive(cv)) raf = requestSceneryFrame(tick)
+      if (scene && !still() && !document.hidden && renderLive()) raf = requestAnimationFrame(tick)
       else if (scene) {
         // Анимацию фона выключили — оставляем статичный кадр без волны и искр.
         paint(ctx, scene, performance.now(), false)
@@ -389,7 +386,6 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
     document.addEventListener('visibilitychange', run)
     window.addEventListener(VIEW_PREFS_EVENT, run)
     const offGate = onRenderGate(run)
-    const offStrain = onStrain(run)
     const offLite = onLiteChange(run)
     // Цвет кнопок сменили в Настройках — сцена перекрашивается целиком. Пока
     // тянут ползунок, событие летит десятки раз в секунду: перерисовка — через
@@ -409,7 +405,6 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
       document.removeEventListener('visibilitychange', run)
       window.removeEventListener(VIEW_PREFS_EVENT, run)
       offGate()
-      offStrain()
       offLite()
       window.removeEventListener(ACCENT_EVENT, onAccent)
     }

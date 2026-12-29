@@ -15,7 +15,6 @@ mod proc;
 mod selfupdate;
 mod rollout;
 mod selfdelta;
-mod updatewatch;
 mod silentupdate;
 mod selfheal;
 mod external;
@@ -45,7 +44,7 @@ pub(crate) use doh::internet_answers;
 pub(crate) use pace::{pressure, Pace};
 pub(crate) use pulse::{round_eta, Pulse};
 pub use media::{media_fetch, media_ready};
-pub(crate) use power::{low_battery, on_battery};
+pub(crate) use power::low_battery;
 pub(crate) use archive::*;
 pub(crate) use fsctx::*;
 pub use crash::*;
@@ -57,13 +56,8 @@ pub use jobs::*;
 pub(crate) use proc::*;
 pub use selfupdate::*;
 pub(crate) use selfupdate::beta_channel;
-#[cfg(any(target_os = "windows", test))]
-pub(crate) use selfupdate::is_newer;
 pub(crate) use rollout::{computer_seed, place, share_of};
 pub use selfdelta::{clean_leftovers, relaunch_after_exit, wait_for_parent};
-#[cfg(windows)]
-pub use selfdelta::name_version_in_windows;
-pub use updatewatch::{rollback_to_tell, rolled_back, watch_update, Rollback};
 #[cfg(windows)]
 pub use selfdelta::relaunch_now;
 pub(crate) use selfdelta::sha256_file;

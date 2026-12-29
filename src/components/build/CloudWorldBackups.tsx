@@ -140,7 +140,7 @@ export function CloudWorldBackups({ profile, onRestored, onOpenPlus }: Props) {
                   <button type="button" className="btn sm secondary" disabled={restoring} onClick={() => restore(item)}>
                     {t('Восстановить на этот ПК')}
                   </button>
-                  <button type="button" className="icon-btn del" aria-label={t('Удалить из облака')} title={t('Удалить из облака')} disabled={restoring} onClick={() => remove(item)}>
+                  <button type="button" className="icon-btn del" aria-label={t('Удалить из облака')} disabled={restoring} onClick={() => remove(item)}>
                     <Icon id="i-trash" />
                   </button>
                 </div>

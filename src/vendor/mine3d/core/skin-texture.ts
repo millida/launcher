@@ -111,11 +111,6 @@ export function bleedInnerCanvas(source: HTMLCanvasElement): HTMLCanvasElement |
   out.data.set(src.data);
   bleedTransparentRGB(src.data, out.data, width, height);
   ctx.putImageData(out, 0, 0);
-  if (erasedParts(source).has("body")) {
-    ctx.fillStyle = ERASED_BODY;
-    ctx.globalCompositeOperation = "destination-over";
-    ctx.fillRect(0, 0, width, height);
-  }
   return copy;
 }
 
@@ -154,38 +149,4 @@ export function bleedTransparentRGB(
       out[i + 3] = 255;
     }
   }
-}
-
-/** Развёртка тела без второго слоя: у каждой части верх с низом и полоса боковых граней, в клетках 64×64. */
-const INNER_PARTS = {
-  head: [8, 0, 16, 8, 0, 8, 32, 8],
-  body: [20, 16, 16, 4, 16, 20, 24, 12],
-  rightArm: [44, 16, 6, 4, 40, 20, 14, 12],
-  leftArm: [36, 48, 6, 4, 32, 52, 14, 12],
-  rightLeg: [4, 16, 8, 4, 0, 20, 16, 12],
-  leftLeg: [20, 48, 8, 4, 16, 52, 16, 12],
-} as const;
-
-/** Туловище под костюмом, который закрыл его целиком: тёмно-синее, как на карточке вещи, а не чёрное. */
-const ERASED_BODY = "#1f293c";
-
-/**
- * Части тела, стёртые целиком: их закрывает вещь, и игра их не рисует. Внутренний слой прозрачности не знает и показывал
- * бы их чёрными. Ноги под хвостом русалки не рисуются, как в игре; стёртое туловище закрашивает bleedInnerCanvas:
- * голова, висящая в воздухе над тремя кубиками, выглядит поломкой.
- */
-export function erasedParts(canvas: HTMLCanvasElement): Set<keyof typeof INNER_PARTS> {
-  const erased = new Set<keyof typeof INNER_PARTS>();
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  const k = canvas.width / 64;
-  if (!ctx || canvas.height !== canvas.width) return erased;
-  for (const [name, r] of Object.entries(INNER_PARTS)) {
-    const empty = [0, 4].every((i) => {
-      const { data } = ctx.getImageData(r[i]! * k, r[i + 1]! * k, r[i + 2]! * k, r[i + 3]! * k);
-      for (let a = 3; a < data.length; a += 4) if (data[a]) return false;
-      return true;
-    });
-    if (empty) erased.add(name as keyof typeof INNER_PARTS);
-  }
-  return erased;
 }

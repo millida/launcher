@@ -1,10 +1,59 @@
-// Watches crashes of the launcher window (WebView) and its idle memory. The memory it uses is sampled by heapWatch.ts.
+// Watches memory and crashes of the launcher window (WebView). Looks at used memory once a minute. Under high load it writes an event to statistics (telemetry.ts), if statistics are on.
 import { noteGpuProcessExit } from './gpuLite'
 import { hasTauri } from '../ipc/tauri'
 import { appVersion, setWebviewLowMemory, takeWebviewFailure } from '../ipc/commands'
 import { showToast } from '../state/ui'
 import { track } from './telemetry'
+import { heapEventDue, idleEventDue } from './heapPressure'
+import { untouchedMs } from './renderGate'
 import { t } from '../i18n'
+
+/// Chromium-only: the heap the UI holds and the ceiling the renderer dies at.
+interface HeapInfo {
+  usedJSHeapSize: number
+  jsHeapSizeLimit: number
+}
+
+const SAMPLE_MS = 60_000
+const MB = 1024 * 1024
+
+function heap(): HeapInfo | null {
+  const m = (performance as unknown as { memory?: HeapInfo }).memory
+  if (!m || !m.jsHeapSizeLimit) return null
+  return m
+}
+
+let sampleTimer: ReturnType<typeof setInterval> | null = null
+
+export function watchHeap(tester = false): void {
+  if (sampleTimer || !heap()) return
+  let lastAt = Date.now()
+  let highSent = false
+  let idleAt = Date.now()
+  let grownSent = false
+  sampleTimer = setInterval(() => {
+    const m = heap()
+    if (!m) return
+    const usedMb = Math.round(m.usedJSHeapSize / MB)
+    const limitMb = Math.round(m.jsHeapSizeLimit / MB)
+    const pct = Math.round((m.usedJSHeapSize / m.jsHeapSizeLimit) * 100)
+    const idleMs = untouchedMs()
+    const say = (level: string) =>
+      track('perf', { what: 'memory', level, usedMb, limitMb, pct, upMin: Math.round(performance.now() / 60000), idleMin: Math.round(idleMs / 60000) })
+    // Its own clock: the hourly sample must keep coming on time, 2.27.1 is compared by it.
+    const idle = idleEventDue({ usedMb, idleMs, msSinceIdleReport: Date.now() - idleAt, grownSent, tester })
+    if (idle) {
+      if (idle === 'grown') grownSent = true
+      idleAt = Date.now()
+      say(idle)
+    }
+    const due = heapEventDue(pct, Date.now() - lastAt, highSent)
+    if (!due) return
+    if (due === 'high') highSent = true
+    lastAt = Date.now()
+    say(due)
+  }, SAMPLE_MS)
+}
 
 // Где был человек, когда умер процесс отрисовки: событие уходит уже со
 // следующей страницы (часто — со следующего запуска и другой версии), поэтому

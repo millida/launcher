@@ -1,7 +1,6 @@
 // List of all core commands the UI calls (invoke). Only the calls and the answer types are here.
 // Account tokens stay in the core. The UI gets only the result (millidaApi adds the token on the core side).
-import { showToast, useUi } from '../state/ui'
-import { withLauncherSource } from '../lib/linkSource'
+import { showToast } from '../state/ui'
 import { tauri } from './tauri'
 import { getLocale, t, tx } from '../i18n'
 import type { BuildHealed } from './events'
@@ -785,10 +784,6 @@ export const launchGame = (version: string, nick: string, fabric: boolean, ramMb
 /// "running") comes back, or null when the core does not have that game (Play goes the usual way).
 export const raiseRunning = (profile: string) => invoke<string | null>('raise_running', { profile })
 
-/// The build of a running game by its process id (without one — the only game running), or null: a game this
-/// launcher did not start has no way back.
-export const runningProfile = (pid: number | null) => invoke<string | null>('running_profile', { pid })
-
 export const launchProfile = (profile: string, nick: string, ramMb: number, auth: LaunchAuth, prepMs?: number) =>
   invoke<string>('launch_profile', { profile, nick, ramMb, auth, prepMs })
 
@@ -1068,10 +1063,7 @@ export const openProfileFolder = (name: string) => invoke<void>('open_profile_fo
 export const openScreenshots = (profile: string) => invoke<void>('open_screenshots', { profile })
 
 export const openUrl = (url: string) =>
-  invoke<void>('open_url', { url: withLauncherSource(url, useUi.getState().screen) }).catch((e) => showToast(t('Не удалось открыть ссылку: {error}', { error: tx(e) }), 'error'))
-
-/** The friend's code when the clipboard holds nothing but it or the link; the text itself never leaves the core. */
-export const inviteCodeInClipboard = () => invoke<string | null>('invite_code_in_clipboard')
+  invoke<void>('open_url', { url }).catch((e) => showToast(t('Не удалось открыть ссылку: {error}', { error: tx(e) }), 'error'))
 
 export const cancelLaunch = () => invoke<void>('cancel_launch')
 
@@ -1197,21 +1189,12 @@ export const readLog = (profile: string, name: string) => invoke<string>('read_l
 export const removeServer = (profile: string, ip: string) =>
   invoke<ServerEntry[]>('remove_server', { profile, ip })
 
-/** `true` — the player had this address in the list before the launcher: the entry is theirs. */
 export const pinServerDat = (profile: string, name: string, ip: string, autoAdd = false, replaces: ServerEntry[] = []) =>
-  invoke<boolean>('pin_server_dat', { profile, name, ip, autoAdd, replaces })
+  invoke<void>('pin_server_dat', { profile, name, ip, autoAdd, replaces })
 export const unpinServerDat = (profile: string, expired: ServerEntry[]) =>
   invoke<void>('unpin_server_dat', { profile, expired })
 export const unpinPaidServerDat = (profile: string, paid: ServerEntry[]) =>
   invoke<void>('unpin_paid_server_dat', { profile, paid })
-/** Which servers left which build; an empty profile is the list the builds share. */
-export interface ForgottenServer {
-  profile: string
-  ip: string
-}
-/** `written` — entries on record as the launcher's own; the core touches no untagged entry that is not among them. */
-export const forgetAutoServers = (written: ServerEntry[], listed: ServerEntry[]) =>
-  invoke<ForgottenServer[]>('forget_auto_servers', { written, listed })
 /** Набор визуалов для мода Millida: ядро кладёт `config/millida-preset.json` в папку сборки (lib/visualsPreset.ts). */
 export const writeVisualsPreset = (profile: string, preset: 'pvp189' | 'crystals' | 'anarchy') =>
   invoke<void>('write_visuals_preset', { profile, preset })
@@ -1386,8 +1369,6 @@ export interface DeviceSpecs {
   cpu_threads: number
   ram_mb: number
   gpus?: string[]
-  /** Linux: how the window is drawn, one line (src-tauri/src/linux_window.rs). */
-  window?: string | null
 }
 
 export const deviceSpecs = () => invoke<DeviceSpecs>('device_specs')
@@ -1460,8 +1441,6 @@ export const updateFallbackRun = (path: string, restart = true) =>
 export const updateStableReturnStage = () => invoke<FallbackInstall | null>('update_stable_return_stage')
 
 export const showAfterUpdate = () => invoke<void>('show_after_update')
-/** Версия, которая на этом компьютере не открылась и откатилась: её больше не предлагаем. */
-export const updateUndone = () => invoke<string | null>('update_undone')
 
 
 export const uiPrefs = () => invoke<Record<string, string>>('ui_prefs')
@@ -1488,7 +1467,7 @@ export const hostDownload = (id: string, path?: string) =>
   invoke<string | null>('host_download', { id, path: path ?? null })
 export const hostUpload = (id: string, dir: string) => invoke<string | null>('host_upload', { id, dir })
 
-export interface PingResult { online: number; max: number; motd: string; version: string; favicon: string | null; ms: number; /** Ники тех, кто сейчас на сервере. */ sample?: string[] }
+export interface PingResult { online: number; max: number; motd: string; version: string; favicon: string | null; ms: number }
 export const pingServer = (addr: string) => invoke<PingResult>('ping_server', { addr })
 export interface RepairReport { checked: number; restored: number; broken: string[]; refused: string[] }
 export const repairProfile = (profile: string) => invoke<RepairReport>('repair_profile', { profile })
@@ -1615,7 +1594,7 @@ export interface OverlayCard {
   nick: string
   text: string
   ts: number
-  kind?: 'msg' | 'online' | 'play' | 'streak' | 'autostart'
+  kind?: 'msg' | 'online' | 'play' | 'streak'
   nicks?: string[]
   // Where a click on the card should land; without it the card is just a notice.
   open?: 'chat' | 'room' | 'friends' | 'call' | 'daily'
@@ -1627,7 +1606,6 @@ export const overlaySetToasts = (on: boolean) => invoke<void>('overlay_set_toast
 export const overlaySetCardMs = (ms: number) => invoke<void>('overlay_set_card_ms', { ms })
 export const overlayToast = (payload: OverlayCard) => invoke<void>('overlay_toast', { payload })
 export const overlayHide = () => invoke<void>('overlay_hide')
-export const overlayAutostartOff = () => invoke<void>('overlay_autostart_off')
 export const overlayReady = () => invoke<void>('overlay_ready')
 export const overlayCleared = (seq: number) => invoke<void>('overlay_cleared', { seq })
 export const overlayHitAreas = (rects: number[][]) => invoke<void>('overlay_hit_areas', { rects })
@@ -1745,9 +1723,6 @@ export const openWorldFolder = (profile: string, folder: string) =>
 export interface PictureRef {
   url?: string
   path?: string
-  /** Картинка, нарисованная в самом лаунчере: байты в base64 и имя файла для «Сохранить». */
-  data?: string
-  name?: string
 }
 
 export const copyPicture = (src: PictureRef) => invoke<void>('copy_picture', { src })
@@ -1849,22 +1824,7 @@ export interface RamCheck {
   packMaxMb: number
   /** Сколько памяти нужно этой сборке каталога по телеметрии, 0 — нет в списке. */
   packNeedMb?: number
-  /** Сколько памяти Windows ещё может выдать программам, 0 — неизвестно. */
-  commitFreeMb?: number
 }
-
-/** Моды каталога в сборке: номера проектов и версий, без имён файлов. */
-export interface ModsSet {
-  /** Отпечаток набора, 16 знаков. */
-  set: string
-  /** `источник:проект:версия`, `:1` в конце — мод поставил сам лаунчер. */
-  items: string[]
-  /** Сколько модов без номера проекта. */
-  unknown: number
-  shader: string
-}
-
-export const modsSet = (profile: string) => invoke<ModsSet>('mods_set', { profile })
 
 export const ramCheck = (profile: string, requested: number) => invoke<RamCheck>('ram_check', { profile, requested })
 
@@ -1988,13 +1948,6 @@ export const millidaModFits = (version: string, loader: string) => invoke<boolea
 export const millidaModInstall = (profile: string) => invoke<MillidaModState>('millida_mod_install', { profile })
 export const millidaModEnabled = () => invoke<boolean>('millida_mod_enabled')
 export const setMillidaModEnabled = (on: boolean) => invoke<void>('set_millida_mod_enabled', { on })
-/** «Обычное меню Minecraft»: `ready` — мод сборок слушает выключатель на всех экранах. */
-export interface GameMenu {
-  vanilla: boolean
-  ready: boolean
-}
-export const gameMenu = (profile: string) => invoke<GameMenu>('game_menu', { profile })
-export const setGameMenu = (vanilla: boolean) => invoke<void>('set_game_menu', { vanilla })
 export const setGameTelemetry = (on: boolean) => invoke<void>('set_game_telemetry', { on })
 export const pvpHudDefault = () => invoke<boolean>('pvp_hud_default')
 export const setPvpHudDefault = (on: boolean) => invoke<void>('set_pvp_hud_default', { on })
@@ -2042,10 +1995,8 @@ export interface RewindState {
   settings: RewindSettings
   status: RewindStatus
   folder: string
-  customFolder: boolean
 }
 export interface ClipFile {
-  folderId: string
   name: string
   path: string
   sizeBytes: number
@@ -2053,21 +2004,19 @@ export interface ClipFile {
   durationMs: number
 }
 export const rewindState = () => invoke<RewindState>('rewind_state')
-export const rewindChangeFolder = (reset: boolean) => invoke<RewindState | null>('rewind_change_folder', { reset })
 export const rewindSetSettings = (settings: RewindSettings) => invoke<RewindState>('rewind_set_settings', { settings })
 export interface MomentFile {
   bytes: number
   sha256: string
 }
 /** Размер и sha256 клипа для публикации момента. */
-export const momentPrepare = ({ name, folderId }: ClipFile) => invoke<MomentFile>('moment_prepare', { name, folderId })
+export const momentPrepare = (name: string) => invoke<MomentFile>('moment_prepare', { name })
 /** Заливка клипа ядром по подписанной ссылке (без CORS окна); ход — событие `moment-upload`. */
-export const momentPut = ({ name, folderId }: ClipFile, url: string, contentType: string) =>
-  invoke<void>('moment_put', { name, folderId, url, contentType })
+export const momentPut = (name: string, url: string, contentType: string) => invoke<void>('moment_put', { name, url, contentType })
 export const rewindClips = () => invoke<ClipFile[]>('rewind_clips')
-export const rewindDeleteClip = ({ name, folderId }: ClipFile) => invoke<void>('rewind_delete_clip', { name, folderId })
+export const rewindDeleteClip = (name: string) => invoke<void>('rewind_delete_clip', { name })
 export const rewindOpenFolder = () => invoke<void>('rewind_open_folder')
-export const rewindRevealClip = ({ name, folderId }: ClipFile) => invoke<void>('rewind_reveal_clip', { name, folderId })
+export const rewindRevealClip = (name: string) => invoke<void>('rewind_reveal_clip', { name })
 
 export const setContentLocked = (profile: string, kind: string, name: string, on: boolean) =>
   invoke<boolean>('set_content_locked', { profile, kind, name, on })
@@ -2198,8 +2147,6 @@ export const setPackVisibility = (code: string, visibility: PackVisibility) => i
 export const restoreRemovedDeps = (profile: string) => invoke<boolean>('restore_removed_deps', { profile })
 /** Обход сборок после старта: та же подготовка, что у запуска (зависимости, версии модов), без игры. */
 export const settleBuildDeps = (profile: string) => invoke<BuildHealed>('settle_build_deps', { profile })
-/** «Вернуть» под уведомлением о смене версий. false — вернёт перед следующим запуском: игра уже запускается. */
-export const undoModSwaps = (profile: string, files: string[], starting: boolean) => invoke<boolean>('undo_mod_swaps', { profile, files, starting })
 /// Launch error «X нужен моду Y»: switches off the enabled mods with these titles, file names or ids.
 export const disableModsNamed = (profile: string, names: string[]) => invoke<number>('disable_mods_named', { profile, names })
 /// Free bytes on the disk of the game folder; null when the system does not say.

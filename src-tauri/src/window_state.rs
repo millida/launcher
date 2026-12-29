@@ -179,11 +179,6 @@ pub fn watch(app: &AppHandle, window: &WebviewWindow) {
             if let Some(w) = handle.get_webview_window("main") {
                 save_now(&w);
             }
-            // The installer has the new exe ready and asks this copy to close (installer-hooks.nsh): at once, not into the tray.
-            if crate::engine::installer_holds() {
-                crate::mark_exiting();
-                handle.exit(0);
-            }
         }
         _ => {}
     });

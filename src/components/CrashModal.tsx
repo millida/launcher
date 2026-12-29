@@ -1,8 +1,8 @@
-import { Overlay } from './v8/Overlay'
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { hasTauri } from '../ipc/tauri'
-import { applyCrashFix, listContent, listProfiles, openProfileFolder, openUrl, readLog, toggleContent } from '../ipc/commands'
+import { applyCrashFix, listContent, listProfiles, openProfileFolder, openUrl, toggleContent } from '../ipc/commands'
 import type { CrashInfo } from '../ipc/events'
 import { copyText } from '../lib/clipboard'
 import { showToast, type ToastAction } from '../state/ui'
@@ -11,9 +11,9 @@ import { NOTHING_TO_REPAIR, markFixApplied, modFixOf, repairChangedFiles, runRep
 import { useCrash } from '../state/crash'
 import { openBisect } from '../state/bisect'
 import { autoSearch, canSearchAlone } from '../lib/bisectAuto'
-import { buildCrashReport, LAUNCH_LOG, shareCrashLog } from '../lib/crashSupport'
-import { siteUrl } from '../lib/siteUrl'
-import { supportUrl } from '../lib/api'
+import { backdropClose } from '../lib/dismiss'
+import { buildCrashReport, shareCrashLog } from '../lib/crashSupport'
+import { SUPPORT_URL } from '../lib/api'
 import { crashAskBody, crashDisableOffers } from '../lib/crashAi'
 import { milliCrash } from '../lib/milli'
 import { useHasMillida } from '../state/auth'
@@ -96,8 +96,13 @@ export function CrashModal() {
     })
   }
   return (
-    <Overlay center size={480} label={crashTitle(info.kind)} onClose={close}>
-      <div>
+    <div
+      className="modal-bg open vis"
+      style={{ zIndex: 210 }}
+      {...backdropClose(close)}
+    >
+      <div className="modal mw-sm">
+        <ModalX onClick={close} />
         <div className="crash-head">
           {/* Шапка — наш 3D-значок; Милли только на кнопке «Починить с Милли» (владелец 06.12, третий круг). */}
           <span className="crash-ic">
@@ -125,7 +130,7 @@ export function CrashModal() {
 
         {addedMods.length ? (
           <div className="crash-plan">
-            <span>{info.driverAgain ? t('Последние моды:') : t('Добавлены после последнего удачного запуска:')}</span>
+            <span>{t('Добавлены после последнего удачного запуска:')}</span>
             <ul>
               {addedMods.map((f) => (
                 <li key={f}>{f}</li>
@@ -207,8 +212,7 @@ export function CrashModal() {
                         manual(info, a.kind, a.arg, true)
                         done(msg, undoDisable(info.profile, a.kind, a.arg))
                         // The main fix is one action for one button: applied, the game starts again by itself.
-                        // Файл подкачки включают в окне Windows, и нужна перезагрузка: игру сейчас не запускаем.
-                        if ((!main && !info.driverAgain) || a.kind === 'page-file') return
+                        if (!main) return
                         markFixApplied(info.profile, 'crash:' + a.kind)
                         close()
                         void import('../lib/autoHeal').then((h) => h.relaunchAfterFix(info.profile))
@@ -238,7 +242,6 @@ export function CrashModal() {
             <button
               className={'btn lg ' + tone.repair}
               style={lead(tone.repair)}
-              data-enter
               disabled={repairing}
               onClick={() => {
                 if (!hasTauri()) return
@@ -314,7 +317,7 @@ export function CrashModal() {
               buildCrashReport(info)
                 .then((text) =>
                   copyText(text).then((copied) => {
-                    openUrl(supportUrl())
+                    openUrl(SUPPORT_URL)
                     showToast(
                       copied
                         ? t('Данные о вылете скопированы — вставь их в чат поддержки')
@@ -324,7 +327,7 @@ export function CrashModal() {
                   }),
                 )
                 .catch((e) => {
-                  openUrl(supportUrl())
+                  openUrl(SUPPORT_URL)
                   showToast(t('Чат открыт, но данные о вылете собрать не вышло: {error}', { error: tx(e) }), 'error')
                 })
                 .finally(() => setActing(''))
@@ -346,23 +349,10 @@ export function CrashModal() {
             >
               <Icon id="i-terminal" /> {t('Лог')}
             </button>
-            <button
-              className="btn md ghost"
-              data-track="crash_log_site"
-              onClick={() => {
-                openUrl(siteUrl('/log'))
-                void readLog(info.profile, info.logFile || LAUNCH_LOG)
-                  .catch(() => '')
-                  .then((log) => copyText(log || info.tail || info.reason))
-                  .then((ok) => ok && showToast(t('Лог скопирован, вставь его на странице'), 'ok'))
-              }}
-            >
-              <Icon id="i-search" /> {t('Разбор')}
-            </button>
           </div>
         </div>
       </div>
-    </Overlay>
+    </div>
   )
 }
 
@@ -372,7 +362,7 @@ type CrashAiState =
   | { step: 'done'; explain: string; steps: string[]; offers: { file: string; title: string }[] }
 
 /**
- * «Объяснить вылет»: Милли читает лог и список модов сборки, объясняет вылет
+ * «Спросить ИИ»: Милли читает лог и список модов сборки, объясняет вылет
  * простыми словами и предлагает отключить виновный мод одной кнопкой. Нужен
  * аккаунт Millida — у Милли свой суточный лимит на игрока.
  */
@@ -401,9 +391,9 @@ function CrashAi({ info }: { info: CrashInfo }) {
 
   if (state.step !== 'done') {
     return (
-      <div className="crash-acts">
-        <button className="btn lg secondary" data-track="crash_ai" disabled={state.step === 'asking'} onClick={() => void ask()}>
-          <Milli size={20} mode={state.step === 'asking' ? 'think' : 'idle'} /> {state.step === 'asking' ? t('Милли читает лог…') : t('Объяснить вылет')}
+      <div className="crash-fixes">
+        <button className="btn md secondary" data-track="crash_ai" disabled={state.step === 'asking'} onClick={() => void ask()}>
+          <Milli size={20} mode={state.step === 'asking' ? 'think' : 'idle'} /> {state.step === 'asking' ? t('Милли читает лог…') : t('Спросить ИИ')}
         </button>
       </div>
     )

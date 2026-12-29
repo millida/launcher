@@ -1,4 +1,3 @@
-import { wearSlot } from '../../lib/wearSlots'
 import type { ItemRef, SetColorwayView, SetView } from '../../lib/rubies'
 import { rarityRank } from './rarity'
 
@@ -23,11 +22,11 @@ export function fitSlots(way: SetColorwayView, opt: FitOpts = {}): ItemRef[] {
   }
   const best = new Map<string, X>()
   for (const x of way.items) {
-    const cur = best.get(wearSlot(x.item.slot))
-    if (!cur || better(x, cur)) best.set(wearSlot(x.item.slot), x)
+    const cur = best.get(x.item.slot)
+    if (!cur || better(x, cur)) best.set(x.item.slot, x)
   }
   const body = best.has('FULL_BODY')
-  return way.items.filter((x) => best.get(wearSlot(x.item.slot)) === x && !(body && COVERED_BY_BODY.includes(x.item.slot))).map((x) => x.item)
+  return way.items.filter((x) => best.get(x.item.slot) === x && !(body && COVERED_BY_BODY.includes(x.item.slot))).map((x) => x.item)
 }
 
 /**
@@ -37,17 +36,5 @@ export function fitSlots(way: SetColorwayView, opt: FitOpts = {}): ItemRef[] {
  */
 export function wornOf(set: Pick<SetView, 'bundle'> | undefined, way: SetColorwayView, opt: FitOpts = {}): ItemRef[] {
   const slots = new Set(way.items.map((x) => x.item.slot))
-  if (set?.bundle || slots.size < way.items.length) return fitSlots(way, opt)
-  if (slots.has('HEAD') && slots.has('HAT')) {
-    const items = way.items.filter((x) => wearSlot(x.item.slot) === 'HAT')
-    const [head] = fitSlots({ ...way, items }, opt)
-    return way.items.map((x) => x.item).filter((item) => wearSlot(item.slot) !== 'HAT' || item === head)
-  }
-  return way.items.map((x) => x.item)
+  return set?.bundle || slots.size < way.items.length ? fitSlots(way, opt) : way.items.map((x) => x.item)
 }
-
-/** Цена недостающих вещей поштучно. Свои не в счёт: `fullPrice` службы их считает, и рядом с «−20%» зачёркнутое давало −41%. */
-export const apartSum = (way: SetColorwayView) => way.items.reduce((a, x) => a + (x.owned ? 0 : x.price), 0)
-
-/** Код оплаты набора: по нему незавершённая оплата узнаёт свой набор и расцветку. */
-export const setKey = (set: SetView, way: SetColorwayView) => 'set:' + set.id + (way.name ? '~' + way.name : '')

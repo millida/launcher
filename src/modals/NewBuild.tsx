@@ -1,4 +1,4 @@
-import { Overlay } from '../components/v8/Overlay'
+import { ModalX } from '../components/ModalX'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Select } from '../components/Select'
@@ -19,7 +19,8 @@ import { ensureMcVersionList, useMcVersionList } from '../state/mcVersionList'
 import type { JoinIntent } from '../state/newBuild'
 import { quickJoin } from '../lib/joinServer'
 import { closeModal, showToast, useUi } from '../state/ui'
-import { defaultBuildVersion, pickVersionForServer } from '../lib/mcVersion'
+import { backdropClose } from '../lib/dismiss'
+import { pickVersionForServer } from '../lib/mcVersion'
 import { AUTO_LOADER_VERSION, hasLoaderVersions, useLoaderBuilds } from '../lib/loaderBuilds'
 import { useLoaderBlocks, versionTag } from '../lib/loaderSupport'
 import type { LoaderId } from '../lib/loaderSupport'
@@ -29,7 +30,6 @@ import { PxIcon } from '../components/PxIcon'
 import { aiPresetFor } from '../lib/aiBuilder'
 import { openMilli } from '../state/milli'
 import { openHubBuild } from '../components/playhub/hubTab'
-import { useMods } from '../state/mods'
 import { tx, useT } from '../i18n'
 import { HORIZON_VERSION } from '../lib/horizon'
 
@@ -42,9 +42,9 @@ import { HORIZON_VERSION } from '../lib/horizon'
 const LOADERS: { id: LoaderId; label: string; logo: string; sub?: string }[] = [
   { id: 'vanilla', label: 'Vanilla', logo: '/loaders/vanilla.png', sub: 'без модов' },
   { id: 'fabric', label: 'Fabric', logo: '/loaders/fabric.png', sub: 'косметика' },
+  { id: 'quilt', label: 'Quilt', logo: '/loaders/quilt.svg' },
   { id: 'forge', label: 'Forge', logo: '/loaders/forge.svg' },
   { id: 'neoforge', label: 'NeoForge', logo: '/loaders/neoforge.png' },
-  { id: 'quilt', label: 'Quilt', logo: '/loaders/quilt.svg' },
   { id: 'legacyfabric', label: 'Legacy Fabric', logo: '/loaders/fabric.png' },
 ]
 const DEFAULT_LOADER: LoaderId = 'fabric'
@@ -88,7 +88,7 @@ export function NewBuildModal() {
   const [busy, setBusy] = useState(false)
   const [join, setJoin] = useState<JoinIntent | null>(null)
   const [query, setQuery] = useState('')
-  const [more, setMore] = useState(false)
+  const [vanillaAsk, setVanillaAsk] = useState(false)
   const [templates, setTemplates] = useState<BuildTemplate[]>([])
   const [tpl, setTpl] = useState<BuildTemplate | null>(null)
   const mcList = useMcVersionList((s) => s.list)
@@ -142,8 +142,7 @@ export function NewBuildModal() {
           .list.filter((v) => v.kind === 'release')
           .map((v) => v.id)
         const wanted = preferred ? pickVersionForServer(rel, [preferred]) : ''
-        if (wanted || !hasTauri()) return setVer((cur) => wanted || cur || rel[0] || '')
-        void defaultBuildVersion(rel, (v) => millidaModFits(v, DEFAULT_LOADER)).then((v) => setVer((cur) => cur || v))
+        setVer((cur) => wanted || cur || rel[0] || '')
       })
       .catch((e) => {
         console.error('mc version list', e)
@@ -168,7 +167,7 @@ export function NewBuildModal() {
     setRust(false)
     setBusy(false)
     setQuery('')
-    setMore(false)
+    setVanillaAsk(false)
     setLoaderVer(AUTO_LOADER_VERSION)
     setTpl(null)
     setTemplates([])
@@ -212,9 +211,13 @@ export function NewBuildModal() {
       setLoaderVer(AUTO_LOADER_VERSION)
       return
     }
-  }, [modal.open, snapOff, rust])
+    if (loader !== 'vanilla' || blocks.fabric) return
+    setLoader('fabric')
+    setLoaderVer(AUTO_LOADER_VERSION)
+  }, [modal.open, snapOff, rust, loader, blocks.fabric])
   // Legacy Fabric takes Fabric's place on the old releases Fabric does not reach.
-  const loaders = LOADERS.filter((l) => (l.id === 'legacyfabric' ? !!blocks.fabric : l.id !== 'fabric' || !blocks.fabric || !!blocks.legacyfabric))
+  const loaders = LOADERS.filter((l) => l.id !== 'vanilla' || showAll || loader === 'vanilla')
+    .filter((l) => (l.id === 'legacyfabric' ? !!blocks.fabric : l.id !== 'fabric' || !blocks.fabric || !!blocks.legacyfabric))
 
   if (!modal.open) return null
   const close = () => closeModal('nbModal')
@@ -260,15 +263,8 @@ export function NewBuildModal() {
         await useProfiles.getState().refresh()
         showReward({ level: 'mid', items: [{ name: p.name, art: <BuildIcon icon={icon} size={60} /> }], title: t('Сборка создана'), sub: p.name })
         close()
+        if (!join) return
         useProfiles.getState().setSelected(p.name)
-        if (!join) {
-          // Сборка создана — сразу к модам: «Ставим в: <она>».
-          if (loader !== 'vanilla') {
-            useMods.getState().scopeTo(p.name)
-            openHubBuild('mod')
-          }
-          return
-        }
         void quickJoin(join.ip, join.name, join.licensed, [ver]).catch(() => {})
       })
       .catch((e) => {
@@ -281,10 +277,15 @@ export function NewBuildModal() {
   const withLoaderVer = hasLoaderVersions(loader)
   const verFailed = !mcList.length && !verLoading && !!mcListError
 
-  if (!modal.open) return null
   return (
-    <Overlay center size={660} id="nbModal" title={t('Новая сборка')} onClose={close} onSubmit={() => !busy && ver && !blocks[loader] && create()}>
-      <div className="nb2">
+    <div
+      className={'modal-bg' + (modal.open ? ' open' : '') + (modal.vis ? ' vis' : '')}
+      id="nbModal"
+      {...backdropClose(close)}
+    >
+      <div className="modal nb-modal nb2">
+        <ModalX onClick={close} />
+        <h3>{t('Новая сборка')}</h3>
         {templates.length ? (
           <div className="bx-tags" role="group" aria-label={t('Шаблон')}>
             {templates.map((x) => (
@@ -311,6 +312,38 @@ export function NewBuildModal() {
             ))}
           </div>
         ) : null}
+        {vanillaAsk ? (
+          // Vanilla без Millida (владелец 24.09.2026, 19:42): предупреждаем сразу.
+          <div className="nb2-ask" role="alertdialog" aria-label={t('Внимание')}>
+            <div className="nb2-ask-box">
+              <Icon id="i-alert" />
+              <b>{t('Внимание')}</b>
+              <ul>
+                <li>{t('Не будет косметики Millida')}</li>
+                <li>{t('Не будет оптимизации и буста FPS')}</li>
+                <li>{t('Не поставить моды')}</li>
+              </ul>
+              <div className="nb2-ask-foot">
+                <button type="button" className="btn md primary" data-track="vanilla_keep_fabric" onClick={() => setVanillaAsk(false)}>
+                  {t('Оставить {loader}', { loader: (loader === 'fabric' ? 'Fabric' : LOADERS.find((x) => x.id === loader)?.label) ?? '' })}
+                </button>
+                <button
+                  type="button"
+                  className="btn md secondary"
+                  data-track="vanilla_confirm"
+                  onClick={() => {
+                    setVanillaAsk(false)
+                    setLoader('vanilla')
+                    setLoaderVer(AUTO_LOADER_VERSION)
+                  }}
+                >
+                  {t('Всё равно Vanilla')}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <div className="nb2-head">
           <button type="button" className="bi-edit" aria-label={t('Изменить иконку')} data-sound="open" onClick={() => setPickIcon(true)}>
             <BuildIcon icon={icon} size={72} />
@@ -350,6 +383,10 @@ export function NewBuildModal() {
                   aria-pressed={!rust && loader === l.id}
                   disabled={!!why}
                   onClick={() => {
+                    if (l.id === 'vanilla' && (loader !== 'vanilla' || rust)) {
+                      setRust(false)
+                      return setVanillaAsk(true)
+                    }
                     setRust(false)
                     setLoader(l.id)
                     setLoaderVer(AUTO_LOADER_VERSION)
@@ -448,11 +485,7 @@ export function NewBuildModal() {
           ) : null}
         </div>
 
-        <button type="button" className={'nb2-more' + (more ? ' on' : '')} aria-expanded={more} onClick={() => setMore(!more)}>
-          <span>{t('Ещё')}</span>
-          <Icon id="i-arrow-dn" />
-        </button>
-        {more ? <div className="nb2-opts">
+        <div className="nb2-opts">
           <div className="field nb-field">
             <label>
               <span>{t('Версия загрузчика')}</span>
@@ -483,7 +516,8 @@ export function NewBuildModal() {
               onClick={() => FPS_LOADERS.includes(loader) && setFps(!fps)}
             ></span>
           </div>
-        </div> : null}
+        </div>
+        
 
         <div className="nb-foot">
           <button
@@ -518,6 +552,6 @@ export function NewBuildModal() {
         </div>
       </div>
       {pickIcon ? <IconPicker icon={icon} onPick={setIcon} onClose={() => setPickIcon(false)} /> : null}
-    </Overlay>
+    </div>
   )
 }

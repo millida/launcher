@@ -1,8 +1,9 @@
-import { Overlay } from './v8/Overlay'
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { fmtSize } from '../lib/format'
 import { hasTauri } from '../ipc/tauri'
+import { backdropClose } from '../lib/dismiss'
 import { showToast } from '../state/ui'
 import { quarantineMods, quarantinePacks, scanModSafety, scanPackSafety, scanPickedFiles, type ModVerdict, type SafetyReport } from '../ipc/commands'
 import { t, tx, useT } from '../i18n'
@@ -115,7 +116,9 @@ export function SafetyModal({ profile, onClose, onChanged, scope = 'mods' }: Pro
   }
 
   return (
-    <Overlay center size={560} z={215} backdrop onClose={onClose}>
+    <div className="modal-bg open vis" style={{ zIndex: 215 }} {...backdropClose(onClose)}>
+      <div className="modal mw-md safety-modal">
+        <ModalX onClick={onClose} />
         <div className="crash-head">
           <span className="crash-ic ok">
             <Icon id="i-shield" />
@@ -197,6 +200,7 @@ export function SafetyModal({ profile, onClose, onChanged, scope = 'mods' }: Pro
             {t('Закрыть')}
           </button>
         </div>
-    </Overlay>
+      </div>
+    </div>
   )
 }

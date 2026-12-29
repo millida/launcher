@@ -1471,13 +1471,6 @@ impl InstallerNeeds {
     }
 }
 
-/// Whether the next installer of the list may be tried. A build pinned to 47.4.16 whose installer did not download was
-/// given the newest Forge without a word, and dragon-ring does not start on it (28.12.2026). A build the network kept from
-/// us is asked for again; a number the repository does not have still leaves the neighbours.
-fn neighbour_allowed(is_pinned: bool, pin_unreached: bool) -> bool {
-    is_pinned || !pin_unreached
-}
-
 /// Forge/NeoForge ship a headless installer that lays out libraries and runs
 /// its own patch processors; its version json is read afterwards.
 async fn forge_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: Option<&str>, mode: Mode, needs: &InstallerNeeds) -> Result<LoaderOut, String> {
@@ -1636,17 +1629,7 @@ async fn forge_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: O
             // инсталлера, который владелец и должен был прочитать.
             let mut absent: Vec<String> = vec![];
             let mut profile_read = false;
-            let pinned: Vec<String> = match loader_version {
-                Some(pin) if loader == "neoforge" => vec![neoforge_installer(vid, pin).0],
-                Some(pin) => forge_installers(vid, pin).into_iter().map(|(url, _)| url).collect(),
-                None => vec![],
-            };
-            let mut pin_unreached = false;
             for (inst_url, name) in &installers {
-                let is_pinned = pinned.contains(inst_url);
-                if !neighbour_allowed(is_pinned, pin_unreached) {
-                    break;
-                }
                 // Name carries the build, otherwise one installer file would
                 // be reused for every build.
                 let inst = tmp_root().join(format!("{}-installer.jar", name));
@@ -1661,14 +1644,12 @@ async fn forge_loader(app: &AppHandle, m: &Meta, loader: &str, loader_version: O
                     }
                     Err(MavenMiss::Unreachable(e)) => {
                         last_err = format!("{}: не дошли до maven за контрольной суммой инсталлера ({})", name, e);
-                        pin_unreached |= is_pinned;
                         continue;
                     }
                 };
                 if let Err(e) = download_checked(inst_url, &inst, Some(Sum::Sha1(&sha1)), None).await {
                     let _ = std::fs::remove_file(&inst);
                     last_err = e;
-                    pin_unreached |= is_pinned;
                     continue;
                 }
                 emit(app, "files", 60.0, "Ставим загрузчик (может занять минуту)…");
@@ -2025,25 +2006,6 @@ pub(crate) fn needs_log4j_config(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_pinned_loader_the_network_kept_from_us_does_not_become_another_one() {
-        let taken = |reached: &[(bool, bool)]| {
-            // (the pinned number, whether the network failed on it) in the order of the list; counts what is tried.
-            let mut pin_unreached = false;
-            reached
-                .iter()
-                .take_while(|(is_pinned, unreached)| {
-                    let go = neighbour_allowed(*is_pinned, pin_unreached);
-                    pin_unreached |= *is_pinned && *unreached;
-                    go
-                })
-                .count()
-        };
-        assert_eq!(taken(&[(true, true), (true, false), (false, false)]), 2, "both names of the pinned build, then an honest error");
-        assert_eq!(taken(&[(true, false), (true, false), (false, false)]), 3, "no such number in the repository: the neighbours stay");
-        assert_eq!(taken(&[(false, true), (false, false)]), 2, "nothing pinned: the list is walked as before");
-    }
 
     #[test]
     fn a_refused_game_version_gets_words_instead_of_a_status() {

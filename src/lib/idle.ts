@@ -3,8 +3,6 @@
 // долгими задачами, окно видно. Иначе предзагрузка ложится на первые секунды
 // после входа на экран и добавляет к ним свою заморозку.
 
-import { stageTaken } from './renderGate'
-
 /** Задача от этой длительности сбрасывает отсчёт тишины, мс. */
 const BUSY_TASK_MS = 120
 
@@ -68,7 +66,7 @@ export function afterFirstInteraction(): Promise<void> {
  */
 export function whenIdle(cb: () => void, quietMs = 600, maxWaitMs = 8000): () => void {
   start()
-  let since = now()
+  const since = now()
   let stopped = false
   let timer = 0
   const ric = (window as unknown as { requestIdleCallback?: (f: (d: { timeRemaining(): number; didTimeout: boolean }) => void, o?: { timeout: number }) => number })
@@ -77,12 +75,6 @@ export function whenIdle(cb: () => void, quietMs = 600, maxWaitMs = 8000): () =>
     if (stopped) return
     if (document.hidden) {
       timer = window.setTimeout(tick, 2000)
-      return
-    }
-    // Последний удар по сундуку — и через три секунды тишины экраны ехали грузиться прямо под приз: рывок 0,1–0,2 с (27.12.2026).
-    if (stageTaken()) {
-      since = lastBusy = now()
-      timer = window.setTimeout(tick, 500)
       return
     }
     const wait = quietMs - (now() - lastBusy)
@@ -97,7 +89,6 @@ export function whenIdle(cb: () => void, quietMs = 600, maxWaitMs = 8000): () =>
     ric(
       (d) => {
         if (stopped) return
-        if (stageTaken()) return tick()
         if (keepWaiting(d.didTimeout, d.timeRemaining(), now() - since, maxWaitMs)) {
           timer = window.setTimeout(tick, 250)
           return

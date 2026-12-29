@@ -19,7 +19,6 @@ import {
 } from '../lib/party'
 import { showToast, type ToastAction } from './ui'
 import { t } from '../i18n'
-import { awakeInterval } from '../lib/renderGate'
 
 export interface PartySafety {
   ageBracket: AgeBracket | null
@@ -386,12 +385,12 @@ export function initParty(onChange: () => void): () => void {
   refresh()
   if (import.meta.env.DEV) setDemoPartyPoke(refresh)
   const off = onRealtime('party', refresh)
-  const timer = awakeInterval(() => {
+  const timer = setInterval(() => {
     const busy = !!st().party || st().invites.length > 0
     const every = partyPollEveryMs(isRealtimeLive(), busy, document.hidden)
     if (every === null || Date.now() - last < every) return
     refresh()
-  }, 5000, 60_000)
+  }, 5000)
   return () => {
     started = false
     off()

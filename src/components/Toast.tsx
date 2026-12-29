@@ -1,6 +1,6 @@
 import { Icon } from './Icon'
 import { useUi } from '../state/ui'
-import { pressCancel } from '../lib/launch'
+import { cancelPrelaunch } from '../lib/launch'
 import { prelaunchCounter, prelaunchPct, prelaunchStageName } from '../lib/launchView'
 import { tx, useT } from '../i18n'
 
@@ -55,7 +55,7 @@ export function LaunchToast() {
           <i style={{ width: pct + '%' }} />
         </span>
       </span>
-      <button className="launch-toast-x" aria-label={t('Отменить запуск')} data-track="cancel_launch" onClick={() => pressCancel()}>
+      <button className="launch-toast-x" aria-label={t('Отменить запуск')} data-track="cancel_launch" onClick={cancelPrelaunch}>
         <Icon id="i-x" />
       </button>
     </div>

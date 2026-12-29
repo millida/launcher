@@ -10,7 +10,6 @@ import type { SnapshotServer } from '../../lib/snapshot'
 import { hoursText } from './Hours'
 import { track } from '../../lib/telemetry'
 import { useT } from '../../i18n'
-import { searchQ } from '../../lib/searchQuery'
 
 /**
  * Поиск серверов вкладки «Мои серверы»: имя или адрес. Серверы — из
@@ -102,7 +101,7 @@ export function HubSearch({
   useEffect(() => {
     if (query.length < 2 || results === null) return
     const t = window.setTimeout(
-      () => track('catalog_search', { section: 'hub', ...searchQ(query), len: query.length, results, addr: addr ? 1 : 0 }),
+      () => track('catalog_search', { section: 'hub', len: query.length, results, addr: addr ? 1 : 0 }),
       800,
     )
     return () => window.clearTimeout(t)

@@ -8,9 +8,10 @@ let wardrobe: () => Promise<unknown> = async () => null
 mock.module('./characterStage', () => ({ nickSkinUrl: (nick: string) => 'https://skins.test/' + nick }))
 mock.module('./gameProfile', () => ({ loadWardrobe: () => wardrobe(), textureVersion: 0 }))
 mock.module('./lookHint', () => ({ lookHint: () => null }))
-mock.module('../state/accounts', () => ({ lookOwner: () => '', getAccount: () => null }))
+mock.module('../state/accounts', () => ({ lookOwner: () => '' }))
 mock.module('./skinArms', () => ({ detectSlimFromUrl: () => detect(), slimDrawnFromUrl: () => drawnSlim() }))
-mock.module('../state/bareSkin', () => ({ noteBareSkin: () => {} }))
+const MANNEQUIN_URL = '/skins/mannequin.png'
+mock.module('../state/bareSkin', () => ({ MANNEQUIN_URL, noteBareSkin: () => {} }))
 
 const { nickLookSkin, wornSlim, loadLookSkin, SLIM_DETECT_WAIT_MS } = await import('./lobbySkin')
 
@@ -28,9 +29,9 @@ const WARDROBE: { why: string; answer: () => Promise<unknown>; skin: string; fai
     failed: false,
   },
   {
-    why: 'the wardrobe answered with no skin of its own: the main hero is an answer, not a failure',
+    why: 'the wardrobe answered with no skin of its own: the mannequin is an answer, not a failure',
     answer: async () => ({ active: { skinUrl: null, capeUrl: null, model: 'classic' } }),
-    skin: '/skins/heroes/010.png',
+    skin: MANNEQUIN_URL,
     failed: false,
   },
 ]

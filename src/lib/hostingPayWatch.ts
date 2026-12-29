@@ -7,7 +7,7 @@ import { api } from './api'
 import { liveInterval } from './liveInterval'
 import { openPaymentUrl } from './openPayment'
 import { closePayQr } from './payQr'
-import { payUrl } from './siteUrl'
+import { siteUrl } from './siteUrl'
 import { track } from './telemetry'
 import { paidNewServer, planReached, topupPhase, type HostIntent, type HostIntentKind, type ListedServer, type TopupPay } from './hostingPay'
 import { showToast } from '../state/ui'
@@ -192,7 +192,7 @@ export async function beginHostPay(o: { intent: HostIntent; pay: TopupPay; from:
     from: o.from,
     amountMinor: o.pay.amountMinor,
     currency: o.pay.currency,
-    checkoutUrl: payUrl('/checkout/topup/' + encodeURIComponent(topupId)),
+    checkoutUrl: siteUrl('/checkout/topup/' + encodeURIComponent(topupId)),
     known,
     ...(o.intent.kind === 'hosting-plan' ? { serverId: o.intent.ref, planCode: String(o.intent.meta.code ?? '') } : {}),
     ...(o.after ? { after: o.after } : {}),

@@ -263,7 +263,7 @@ export function ramMbFor(profile: string): number {
 /// Only the account is named here — the core turns it into credentials.
 async function resolveAuth(profile: string | null, server?: string | null): Promise<{ nick: string; auth: LaunchAuth }> {
   const acc = getAccount()
-  const offline: { nick: string; auth: LaunchAuth } = { nick: effectiveNick(), auth: { kind: 'offline', ...(acc?.kind === 'offline' && acc.uuid ? { uuid: acc.uuid } : null) } }
+  const offline: { nick: string; auth: LaunchAuth } = { nick: effectiveNick(), auth: { kind: 'offline' } }
   const native = isNativeGame(useProfiles.getState().profiles.find((p) => p.name === profile))
   const smp = serverNeedsMillidaAuth(server)
   const millidaOnly = native || smp || (await profileNeedsMillidaAuth(profile))
@@ -422,9 +422,6 @@ function confirmSecondCopy(profile: string): Promise<boolean> {
   )
 }
 
-const sayStarting = () => showToast(t('Игра уже запускается'))
-const busyWords = () => ({ running: t('Игра уже запущена'), starting: t('Игра уже запускается') })
-
 export function joinWithAuth(
   profile: string,
   world: string | null,
@@ -433,7 +430,7 @@ export function joinWithAuth(
   opts?: { confirmed?: boolean },
 ) {
   if (launching) {
-    sayStarting()
+    showToast(t('Игра уже запускается'))
     return Promise.resolve(JOIN_SKIPPED)
   }
   const running = useGame.getState().list
@@ -445,7 +442,7 @@ export function joinWithAuth(
 
 function doJoin(profile: string, world: string | null, server: string | null, serverName?: string | null) {
   if (launching) {
-    sayStarting()
+    showToast(t('Игра уже запускается'))
     return Promise.resolve(JOIN_SKIPPED)
   }
   // Same reason as in doLaunch: no core means no game and no way to notice it ended.
@@ -492,7 +489,7 @@ function doJoin(profile: string, world: string | null, server: string | null, se
         useGame.getState().addRunning(profile)
         // The session that was there is the truer one: it knows the server this game is on.
         if (before && before.profile === profile) setGameSession(before.profile, before.server, before.serverName)
-        const say = notLaunchedNotice(not, busyWords())
+        const say = notLaunchedNotice(not, { running: t('Игра уже запущена'), starting: t('Игра уже запускается') })
         if (say) showToast(say)
         return JOIN_SKIPPED
       }
@@ -621,7 +618,7 @@ export function realLaunch(name: string) {
   const crashed = name || useProfiles.getState().selected || 'default'
   void import('./crashGuard').then((g) => g.guardLaunch(crashed)).catch(() => {})
   if (launching) {
-    sayStarting()
+    showToast(t('Игра уже запускается'))
     return
   }
   const running = useGame.getState().list
@@ -632,7 +629,7 @@ export function realLaunch(name: string) {
     if (running.includes(prof)) {
       void raiseRunning(prof)
         .then((outcome) => {
-          const after = afterRaise(outcome, busyWords())
+          const after = afterRaise(outcome, { running: t('Игра уже запущена'), starting: t('Игра уже запускается') })
           if (after.launch) doLaunch(name)
           else if (after.notice) showToast(after.notice)
         })
@@ -664,7 +661,7 @@ function launchWithRoom(name: string) {
 
 function doLaunch(name: string) {
   if (launching) {
-    sayStarting()
+    showToast(t('Игра уже запускается'))
     return
   }
   setLaunching(true)
@@ -705,7 +702,7 @@ function doLaunch(name: string) {
   let lastStage = 'prepare'
   listenLaunchProgress((p) => {
     if (p.stage) lastStage = String(p.stage).slice(0, 24)
-    setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage), raw: String(p.stage) } : {}) })
+    setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage) } : {}) })
   }).then((u) => {
     if (!u) return
     if (finished) u()
@@ -765,11 +762,11 @@ function doLaunch(name: string) {
         // The session that was there is the truer one: it knows the server this game is on.
         if (sessionBefore && sessionBefore.profile === name)
           setGameSession(sessionBefore.profile, sessionBefore.server, sessionBefore.serverName)
-        const say = notLaunchedNotice(not, busyWords())
+        const say = notLaunchedNotice(not, { running: t('Игра уже запущена'), starting: t('Игра уже запускается') })
         if (say) showToast(say)
         return
       }
-      void withModsSet(prof, { ...launchInfo, loaderVersion: launched?.loader_version ?? '' }, packInfo()).then(([pack, lag]) => trackTimed('game_launch', launchStartedAt + lag, { ...launchInfo, ...pack }))
+      void packInfo().then((pack) => trackTimed('game_launch', launchStartedAt, { ...launchInfo, ...pack }))
       useGame.getState().addRunning(prof || 'default')
       if (prof) rememberTrayBuild(prof)
       window.dispatchEvent(new Event('millida-game-started'))
@@ -793,8 +790,8 @@ function doLaunch(name: string) {
       ])
       // Ключи провала — первыми: старый сервер оставляет только первые 12.
       const failData = { code: fail.code, kind: fail.kind, stage: fail.stage }
-      void withModsSet(prof, { ...launchInfo, loaderVersion: launched?.loader_version ?? '' }, packInfo()).then(([pack, lag]) => {
-        trackTimed('game_launch', launchStartedAt + lag, { ...failData, ...launchInfo, ...pack, ...(host ? { host } : {}) }, false)
+      void packInfo().then((pack) => {
+        trackTimed('game_launch', launchStartedAt, { ...failData, ...launchInfo, ...pack, ...(host ? { host } : {}) }, false)
         trackFailure('launch', fail.text, {
           stage: fail.stage,
           detail: fail.detail,
@@ -841,6 +838,7 @@ function doLaunch(name: string) {
     })
 }
 
+let plTimer: ReturnType<typeof setInterval> | null = null
 
 /**
  * Opens the launch window on the press, before a preparation that can take long on a poor
@@ -863,7 +861,7 @@ export async function withLaunchPrep<T>(sub: string, work: (wanted: () => boolea
   }
   // A server join has no window of its own: when it runs inside the work, its progress shows here.
   listenLaunchProgress((p) => {
-    if (wanted()) setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage), raw: String(p.stage) } : {}) })
+    if (wanted()) setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage) } : {}) })
   }).then((u) => {
     if (!u) return
     if (finished) u()
@@ -885,35 +883,33 @@ export function startPrelaunch(name: string) {
   })
 }
 
-/** Без ядра (превью в браузере): те же этапы, что у настоящего запуска, по таймеру — launchDemoSim. */
 function runPrelaunch(name: string) {
-  useUi.getState().setPrelaunch({ open: true, sub: name, stage: 0, pct: 0, msg: null, mode: 'launch', raw: 'java' })
-  void import('./launchDemoSim').then((m) => m.simulateLaunch()).then(() => {
-    if (!useUi.getState().prelaunch.open) return
-    useUi.getState().setPrelaunch({ open: false })
-    showToast(t('Игра запущена — лаунчер свернётся'))
-    if (import.meta.env.DEV) {
-      localStorage.setItem('m-last-' + name, String(Date.now()))
-      window.dispatchEvent(new Event('mc-started'))
+  const setPrelaunch = useUi.getState().setPrelaunch
+  let stage = 0
+  let prog = 0
+  setPrelaunch({ open: true, sub: name, stage, pct: prog, msg: null, mode: 'launch' })
+  if (plTimer) clearInterval(plTimer)
+  plTimer = setInterval(() => {
+    prog += Math.random() * 7 + 3
+    if (prog >= (stage + 1) * 25) stage = Math.min(stage + 1, 3)
+    if (prog >= 100) {
+      prog = 100
+      stage = 4
+      setPrelaunch({ stage, pct: prog })
+      if (plTimer) clearInterval(plTimer)
+      setTimeout(() => {
+        setPrelaunch({ open: false })
+        showToast(t('Игра запущена — лаунчер свернётся'))
+      }, 900)
+      return
     }
-  })
-}
-
-let shownAt = 0
-useUi.subscribe((s, was) => {
-  if (s.prelaunch.open && !was.prelaunch.open) shownAt = Date.now()
-})
-
-/**
- * Отмена нажатием: крестик в углу «Играть» или вторая «Играть». Двойной щелчок запускал игру и тут же отменял её, поэтому
- * первые мгновения не считаются. Свои отмены (другая цель, пати) идут прямо в cancelPrelaunch.
- */
-export function pressCancel(guardMs = 500) {
-  if (Date.now() - shownAt >= guardMs) cancelPrelaunch()
+    setPrelaunch({ stage, pct: prog })
+  }, 260)
 }
 
 export function cancelPrelaunch() {
   cancelEpoch++
+  if (plTimer) clearInterval(plTimer)
   const ui = useUi.getState()
   // A repair reports its own outcome once the core unwinds; announcing anything
   // here would race it with a second toast.
@@ -927,16 +923,4 @@ export function cancelPrelaunch() {
   ui.setPrelaunch({ open: false })
   setLaunching(false)
   showToast(t('Запуск отменён'))
-}
-
-/** Поля события с отпечатком набора модов; второе число — сколько заняла сама сборка полей, чтобы она не попала в длительность запуска. */
-async function withModsSet(prof: string | null | undefined, about: Record<string, string>, pack: Promise<Record<string, string>>): Promise<[Record<string, string>, number]> {
-  const from = performance.now()
-  const set = prof
-    ? await import('./modsSet')
-        .then((m) => m.reportModsSet(prof, { mc: about.mc, loader: about.loader, loaderVersion: about.loaderVersion }))
-        .catch(() => '')
-    : ''
-  const spent = performance.now() - from
-  return [{ ...(await pack), ...(set ? { set } : {}) }, spent]
 }

@@ -32,8 +32,6 @@ export interface FrameMeasure {
 }
 
 export interface FrameFitOptions {
-  /** Рост и центр — по самому игроку: второй участник эмоции и её реквизит не в счёт. */
-  alone?: boolean;
   /** Целевая доля высоты кадра под модель (по умолчанию 0.86) */
   fillY?: number;
   /** Ограничение доли ширины кадра — для узких канвасов (по умолчанию 0.9) */
@@ -118,17 +116,6 @@ class PointCloud {
     };
 
     visit(root);
-  }
-
-  /** Вершины одной сетки; её мировая матрица уже посчитана */
-  collectOne(mesh: Mesh): void {
-    this.count = 0;
-    const position = (mesh.geometry as BufferGeometry).getAttribute("position");
-    if (!position) return;
-    for (let i = 0; i < position.count; i++) {
-      POINT.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-      this.push(POINT.x, POINT.y, POINT.z);
-    }
   }
 
   /** Экранные границы облака точек в NDC */

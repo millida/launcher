@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { beforeEach, expect, test } from 'bun:test'
 import type { CrashAction } from '../ipc/events'
 import {
   clearGuard,
@@ -8,8 +8,6 @@ import {
   healedBy,
   depTitle,
   healedText,
-  movedOnly,
-  swapNames,
   keepMods,
   keptMods,
   MAX_OFF,
@@ -264,22 +262,4 @@ test('отмена возврата помнится до удачной игр�
   expect(keptBroken('b')).toBe(true)
   clearGuard('b')
   expect(keptBroken('b')).toBe(false)
-})
-
-describe('сменили версию мода сами', () => {
-  const swap = (title: string, from: string, to: string) => ({ title, from, to })
-  const cases: [ReturnType<typeof swap>, string][] = [
-    [swap('Iris', '1.8.14-beta.1+1.21.1-neoforge', '1.8.12+1.21.1-neoforge'), 'Iris 1.8.14-beta.1 → 1.8.12'],
-    [swap('Armor HUD', '8.1.1.3', '8.1.0.0'), 'Armor HUD 8.1.1.3 → 8.1.0.0'],
-    [swap('More Culling', '1.0.6+forge', '1.0.6+neoforge'), 'More Culling 1.0.6+forge → 1.0.6+neoforge'],
-    [swap('Мод из папки', '', '1.2'), 'Мод из папки'],
-  ]
-  for (const [s, want] of cases) test(want, () => expect(swapNames([s])).toEqual([want]))
-  test('уведомление называет, что на что', () => {
-    expect(healedText({ installed: ['Sodium'], moved: [], swapped: swapNames([cases[1]![0]]), off: [] })).toBe('Починили сборку: докачали Sodium; сменили версию Armor HUD 8.1.1.3 → 8.1.0.0')
-  })
-  test('мод не называем дважды: каталог и файл пишут имя по-разному', () => {
-    expect(movedOnly({ moved: ['Iris'], swaps: [{ title: 'Iris Shaders' }] })).toEqual([])
-    expect(movedOnly({ moved: ['Iris', 'Sodium'], swaps: [{ title: 'Iris' }] })).toEqual(['Sodium'])
-  })
 })

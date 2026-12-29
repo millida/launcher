@@ -5,7 +5,15 @@
    Золото — тёплый токен кита (--m-warning), как у премиума в «Во что играем».
    ============================================================ */
 
-.pkb { display: flex; flex-direction: column; margin: -22px -24px -24px; overflow-x: hidden; }
+.modal.pkb {
+  display: flex;
+  flex-direction: column;
+  width: 720px;
+  max-width: calc(100vw - 32px);
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 
 .pkb-art {
   position: relative;
@@ -38,10 +46,12 @@
   clip-path: var(--px-4);
 }
 .pkb-tag svg { width: 14px; height: 14px; }
+.btn.pkb-x { position: absolute; top: 12px; right: 12px; width: 34px; padding: 0; justify-content: center; }
+.btn.pkb-x svg { width: 16px; height: 16px; }
 
 .pkb-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 22px 22px; }
 .pkb-head { display: flex; flex-direction: column; gap: 6px; }
-.pkb .pkb-head h3 { margin: 0; font: 800 30px/1.05 var(--m-font); letter-spacing: -0.02em; color: var(--m-fg); }
+.modal.pkb .pkb-head h3 { margin: 0; font: 800 30px/1.05 var(--m-font); letter-spacing: -0.02em; color: var(--m-fg); }
 .pkb-line { margin: 0; font-size: 14px; line-height: 1.4; color: var(--m-fg-muted); }
 
 .pkb-body { container-type: inline-size; }

@@ -8,7 +8,6 @@ import { LAUNCHER_HIDDEN,
   foreignTailAllowed,
   groupOf,
   hasFeed,
-  isJavaVersion,
   listingQuery,
   siteSectionPath,
 } from './sections'
@@ -93,15 +92,11 @@ describe('запрос листинга — те же параметры, что
     const q = new URLSearchParams(
       listingQuery('maps', { use: 'friends', price: 'free', sort: 'new', page: 2, perPage: 20, q: ' замок ' }),
     )
-    expect(Object.fromEntries(q)).toEqual({ section: 'maps', edition: 'java', q: 'замок', price: 'free', use: 'friends', sort: 'new', page: '2', perPage: '20' })
+    expect(Object.fromEntries(q)).toEqual({ section: 'maps', q: 'замок', price: 'free', use: 'friends', sort: 'new', page: '2', perPage: '20' })
   })
 
   it('пустые фильтры не попадают в адрес, одна буква поиска — тоже', () => {
-    expect(listingQuery('all', { sort: 'recommended', page: 1, q: 'a', version: null })).toBe('section=all&edition=java')
-  })
-
-  it('в списке версий только Java: у Bedrock номера десятками', () => {
-    expect(['26.70', '26.10', '26.4.1', '26.1', '1.21.11', '1.7.10', '25w14a'].filter(isJavaVersion)).toEqual(['26.4.1', '26.1', '1.21.11', '1.7.10', '25w14a'])
+    expect(listingQuery('all', { sort: 'recommended', page: 1, q: 'a', version: null })).toBe('section=all')
   })
 
   it('хвост Modrinth/CurseForge — только без платного и задач', () => {

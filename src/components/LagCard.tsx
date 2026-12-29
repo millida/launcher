@@ -1,6 +1,7 @@
-import { Overlay } from './v8/Overlay'
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { backdropClose } from '../lib/dismiss'
 import { applyLagFix, askMilliAboutLag, dismissLag, muteLagHelp, useLag } from '../lib/lagHelp'
 import { lagText } from '../lib/lagPlan'
 import { useT } from '../i18n'
@@ -27,7 +28,9 @@ export function LagCard() {
     void go().finally(() => setActing(''))
   }
   return (
-    <Overlay center size={480} z={205} backdrop onClose={dismissLag}>
+    <div className="modal-bg open vis" style={{ zIndex: 205 }} {...backdropClose(dismissLag)}>
+      <div className="modal mw-sm" role="dialog" aria-labelledby="lag-title">
+        <ModalX onClick={dismissLag} />
         <div className="crash-head">
           <span className="crash-ic">
             <Icon id="i-alert" />
@@ -71,6 +74,7 @@ export function LagCard() {
             </button>
           </div>
         </div>
-    </Overlay>
+      </div>
+    </div>
   )
 }

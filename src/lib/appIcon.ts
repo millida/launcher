@@ -8,7 +8,7 @@ import { loadPlus } from './gameProfile'
 import { effectiveIcon, isIconId } from './appIconRules'
 import type { AppIconId, IconAccess } from './appIconRules'
 
-export { effectiveIcon, iconUnlocked, isIconId, shownIcons } from './appIconRules'
+export { APP_ICONS, effectiveIcon, iconUnlocked, isIconId } from './appIconRules'
 export type { AppIconDef, AppIconId, IconAccess } from './appIconRules'
 
 export function chosenIcon(): AppIconId {

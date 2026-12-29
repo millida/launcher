@@ -1,9 +1,10 @@
-import { Overlay } from './v8/Overlay'
+import { ModalX } from './ModalX'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { applyCrashFix, openUrl } from '../ipc/commands'
 import { copyText } from '../lib/clipboard'
 import { copyLaunchLogLink } from '../lib/crashSupport'
+import { backdropClose } from '../lib/dismiss'
 import { culpritPattern, lineKind, liveLogFix } from '../lib/liveLog'
 import { readPref, writePref } from '../lib/prefs'
 import { markFixApplied } from '../lib/repair'
@@ -28,6 +29,13 @@ export function LiveLog() {
     const b = box.current
     if (b) b.scrollTop = b.scrollHeight
   }, [lines, open])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && useLiveLog.setState({ open: false })
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open])
 
   useEffect(() => {
     setManualLink(null)
@@ -64,7 +72,6 @@ export function LiveLog() {
     applyCrashFix(crash.profile, fix.kind, fix.arg ?? '')
       .then((msg) => {
         showToast(msg, 'ok')
-        if (fix.kind === 'page-file') return
         markFixApplied(crash.profile, 'log:' + fix.kind)
         useCrash.getState().close()
         useLiveLog.setState({ open: false, crash: null })
@@ -75,8 +82,9 @@ export function LiveLog() {
   }
 
   return (
-    <Overlay center size={640} z={200} backdrop onClose={close}>
-      <div>
+    <div className="modal-bg open vis" style={{ zIndex: 200 }} {...backdropClose(close)}>
+      <div className="modal mw-lg" role="dialog" aria-labelledby="live-log-title">
+        <ModalX onClick={close} />
         <div className="crash-head">
           <div>
             <h3 id="live-log-title">{t('Лог запуска')}</h3>
@@ -135,6 +143,6 @@ export function LiveLog() {
           </div>
         </div>
       </div>
-    </Overlay>
+    </div>
   )
 }

@@ -1,9 +1,11 @@
-import { Overlay } from '../v8/Overlay'
+import { ModalX } from '../ModalX'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ftbInstall, ftbSearch } from '../../ipc/commands'
 import type { FtbPack, Profile } from '../../ipc/commands'
 import { hasTauri } from '../../ipc/tauri'
 import { apiErrorText } from '../../lib/apiError'
+import { backdropClose } from '../../lib/dismiss'
 import { fmt } from '../../lib/format'
 import { showToast } from '../../state/ui'
 import { Icon } from '../Icon'
@@ -43,6 +45,12 @@ export function FtbBrowser({ onClose, onInstalled }: { onClose: () => void; onIn
     return () => clearTimeout(timer)
   }, [q])
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose, busy])
+
   const install = (p: FtbPack) => {
     setBusy(p.id)
     ftbInstall(p.id)
@@ -51,8 +59,10 @@ export function FtbBrowser({ onClose, onInstalled }: { onClose: () => void; onIn
       .finally(() => setBusy(0))
   }
 
-  return (
-    <Overlay center size={560} z={960} backdrop closable={!busy} onClose={onClose}>
+  return createPortal(
+    <div className="modal-bg open vis" style={{ zIndex: 960 }} {...backdropClose(() => !busy && onClose())}>
+      <div className="modal mw-md">
+        <ModalX onClick={onClose} disabled={!!busy} />
         <h3>Feed The Beast</h3>
         <label className="input bpg-search">
           <Icon id="i-search" />
@@ -77,6 +87,13 @@ export function FtbBrowser({ onClose, onInstalled }: { onClose: () => void; onIn
                   </div>
                 ))}
         </div>
-    </Overlay>
+        <div className="bx-upd-acts">
+          <button className="btn md secondary" disabled={!!busy} onClick={onClose}>
+            {t('Закрыть')}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }

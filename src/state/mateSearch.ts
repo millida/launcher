@@ -6,7 +6,6 @@ import { isRealtimeLive } from '../lib/realtime'
 import { loadParty, partyWithOthers, usePartyStore } from './party'
 import { showToast } from './ui'
 import { t } from '../i18n'
-import { awakeInterval } from '../lib/renderGate'
 
 /** Двое нажали «Найти пати» — сойтись должны за пару секунд (владелец 12.10.2026: «сразу же подключают»). */
 const POLL_MS = 2000
@@ -30,7 +29,7 @@ export const useMateSearch = create<MateSearch>((set) => ({
   set: (patch) => set(patch as MateSearch),
 }))
 
-let timer: ReturnType<typeof setInterval> | undefined
+let timer = 0
 let ticking = false
 let ticks = 0
 
@@ -107,12 +106,12 @@ export async function startMateSearch(): Promise<void> {
     return
   }
   window.clearInterval(timer)
-  timer = awakeInterval(() => void tick(), POLL_MS)
+  timer = window.setInterval(() => void tick(), POLL_MS)
 }
 
 export async function stopMateSearch(): Promise<void> {
   window.clearInterval(timer)
-  timer = undefined
+  timer = 0
   useMateSearch.getState().set({ searching: false })
   await api('/party/lfg/remove', { method: 'POST', body: '{}' }).catch((e) => console.warn('[mates] stop', e))
 }

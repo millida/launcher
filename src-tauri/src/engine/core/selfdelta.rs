@@ -5,16 +5,15 @@
 // checks out with the same key as the installer. Any failure falls back to the full installer; the offer is optional and
 // older launchers never read it. Windows only: the swap renames the running exe aside and puts the new one in its place.
 use super::selfupdate::Restart;
-use super::updatewatch;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-/// A reference bigger than this is not read into memory. 139 MB on 27.12.2026: the old limit of 96 refused every patch.
-pub(crate) const MAX_EXE_BYTES: u64 = 256 << 20;
+/// A reference bigger than this is not read into memory (the launcher is ~25 MB).
+pub(crate) const MAX_EXE_BYTES: u64 = 96 << 20;
 /// The window zstd needs for a patch against an exe of that size.
-const WINDOW_LOG_MAX: u32 = 28;
+const WINDOW_LOG_MAX: u32 = 27;
 /// What a staged patch result is called: `…delta.exe` marks "swap the running exe" instead of "run an installer".
 pub(crate) const DELTA_SUFFIX: &str = ".delta.exe";
 const PREV_SUFFIX: &str = ".millida-prev";
@@ -52,8 +51,7 @@ fn https(url: &str) -> bool {
 /// The `delta` object of a platform entry of the manifest. Anything unexpected makes the whole offer vanish: a patch
 /// update is an optimisation, never a reason to trust a half-understood answer.
 pub(crate) fn parse_offer(v: &Value) -> Option<DeltaOffer> {
-    // 1 is for launchers up to 2.29.8: they swap the exe with no way back (updatewatch.rs), so nothing is offered to them.
-    if v["v"].as_u64() != Some(2) {
+    if v["v"].as_u64() != Some(1) {
         return None;
     }
     let exe = &v["exe"];
@@ -155,7 +153,7 @@ pub(crate) fn staged_name(version: &str) -> String {
 pub(crate) fn swap_in(staged: &Path, target: &Path) -> Result<(), String> {
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else { return Err("the exe has no folder".into()) };
     let name = name.to_string_lossy();
-    let (fresh, prev) = (dir.join(format!("{}{}", name, NEW_SUFFIX)), updatewatch::prev_path(target));
+    let (fresh, prev) = (dir.join(format!("{}{}", name, NEW_SUFFIX)), dir.join(format!("{}{}", name, PREV_SUFFIX)));
     let _ = std::fs::remove_file(&fresh);
     std::fs::copy(staged, &fresh).map_err(|e| format!("{}: {}", fresh.display(), e))?;
     let want = std::fs::metadata(staged).map(|m| m.len()).unwrap_or(0);
@@ -179,37 +177,13 @@ pub(crate) fn swap_in(staged: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Leftovers of an earlier swap: the old exe, once nothing runs from it, a version that did not open and a half copy.
-/// The old exe has watched this copy open and needs a moment to end.
+/// Leftovers of an earlier swap: the old exe, once nothing runs from it, and a half copy.
 pub fn clean_leftovers() {
     let Ok(exe) = std::env::current_exe() else { return };
     let (Some(dir), Some(name)) = (exe.parent(), exe.file_name()) else { return };
     let name = name.to_string_lossy();
-    let mut left = vec![updatewatch::prev_path(&exe), updatewatch::bad_path(&exe)];
-    left.extend([PREV_SUFFIX, NEW_SUFFIX].map(|suffix| dir.join(format!("{}{}", name, suffix))));
-    for _ in 0..5 {
-        left.retain(|path| std::fs::remove_file(path).is_err() && path.exists());
-        if left.is_empty() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(2));
-    }
-}
-
-/// «Установленные приложения» of Windows and winget show the version the installer wrote; a swap changes only the exe,
-/// so the copy that has opened writes its own. Another copy of the launcher on the computer keeps its record.
-#[cfg(windows)]
-pub fn name_version_in_windows(version: &str) {
-    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Millida Launcher";
-    let Ok(exe) = std::env::current_exe() else { return };
-    let Ok(key) = windows_registry::CURRENT_USER.options().read().write().open(KEY) else { return };
-    let place = key.get_string("InstallLocation").unwrap_or_default();
-    let ours = exe.parent().is_some_and(|dir| dir.to_string_lossy().eq_ignore_ascii_case(place.trim_matches('"')));
-    if !ours || key.get_string("DisplayVersion").is_ok_and(|v| v == version) {
-        return;
-    }
-    if let Err(e) = key.set_string("DisplayVersion", version) {
-        eprintln!("[update] Windows still shows the old version: {e}");
+    for suffix in [PREV_SUFFIX, NEW_SUFFIX] {
+        let _ = std::fs::remove_file(dir.join(format!("{}{}", name, suffix)));
     }
 }
 
@@ -226,6 +200,16 @@ pub fn wait_for_parent() {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// The arguments of the new copy after a patch install: none when the window should open, the login flag when it
+/// should stay in the tray.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn relaunch_args(restart: Restart) -> Vec<&'static str> {
+    match restart {
+        Restart::Tray => vec![super::selfupdate::TRAY_START_ARG],
+        Restart::No | Restart::Show => Vec::new(),
     }
 }
 
@@ -267,30 +251,21 @@ fn relaunch_exe() -> Option<PathBuf> {
     std::env::current_exe().ok()
 }
 
-/// Swaps the running exe for the staged one; the replaced exe starts the new one and watches it open (updatewatch.rs).
-/// `true` = the caller must end this process.
+/// Swaps the running exe for the staged one and, when asked, starts it. `true` = the caller must end this process.
 #[cfg(windows)]
 pub(crate) fn install(staged: &Path, restart: Restart) -> Result<bool, String> {
-    // The player has quit. A new exe that would meet him alone next time has nobody to undo it, and at the start the
-    // swap takes a second: it is left for then.
-    if restart == Restart::No {
-        return Ok(true);
-    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let version = std::fs::read_to_string(super::selfupdate::ver_path(staged)).unwrap_or_default().trim().trim_start_matches('v').to_string();
     swap_in(staged, &exe)?;
-    let watch = updatewatch::Watch { target: exe.clone(), old_pid: std::process::id(), version, restart };
-    let prev = updatewatch::prev_path(&exe);
-    let mut cmd = std::process::Command::new(&prev);
-    cmd.args(watch.args());
-    super::proc::quiet(&mut cmd);
-    if let Err(e) = cmd.spawn() {
-        updatewatch::put_back(&exe, &prev)?;
-        return Err(format!("the new copy has nobody to watch it: {}", e));
-    }
-    // A copy that comes up in the tray must not be told to show its window.
-    if restart == Restart::Show {
-        let _ = super::selfupdate::mark_show_after_update();
+    if restart != Restart::No {
+        // A copy that comes up in the tray must not be told to show its window.
+        if restart == Restart::Show {
+            let _ = super::selfupdate::mark_show_after_update();
+        }
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(relaunch_args(restart));
+        cmd.env("MILLIDA_WAIT_PID", std::process::id().to_string());
+        super::proc::quiet(&mut cmd);
+        cmd.spawn().map_err(|e| format!("the new copy did not start: {}", e))?;
     }
     Ok(true)
 }
@@ -423,7 +398,7 @@ mod tests {
     fn the_manifest_offer_is_read_strictly() {
         let good = "a".repeat(64);
         let doc = serde_json::json!({
-            "v": 2,
+            "v": 1,
             "exe": { "size": 1000, "sha256": good, "signature": "c2ln" },
             "patches": [
                 { "from": good, "version": "2.0.1", "url": "https://launcher-storage.millida.net/d/1.zst", "size": 10, "sha256": good, "mirror": "https://github.com/x/1.zst" },
@@ -439,12 +414,11 @@ mod tests {
         assert!(pick(&offer, &"b".repeat(64)).is_none(), "no patch for an exe the release does not know");
 
         for (why, doc) in [
-            ("an unknown version", serde_json::json!({ "v": 3, "exe": doc["exe"], "patches": doc["patches"] })),
-            ("the version for launchers with no way back", serde_json::json!({ "v": 1, "exe": doc["exe"], "patches": doc["patches"] })),
-            ("no exe", serde_json::json!({ "v": 2, "patches": doc["patches"] })),
-            ("an exe with no signature", serde_json::json!({ "v": 2, "exe": { "size": 1000, "sha256": good, "signature": " " }, "patches": doc["patches"] })),
-            ("an exe of a silly size", serde_json::json!({ "v": 2, "exe": { "size": u64::MAX, "sha256": good, "signature": "c2ln" }, "patches": doc["patches"] })),
-            ("no usable patch", serde_json::json!({ "v": 2, "exe": doc["exe"], "patches": [] })),
+            ("an unknown version", serde_json::json!({ "v": 2, "exe": doc["exe"], "patches": doc["patches"] })),
+            ("no exe", serde_json::json!({ "v": 1, "patches": doc["patches"] })),
+            ("an exe with no signature", serde_json::json!({ "v": 1, "exe": { "size": 1000, "sha256": good, "signature": " " }, "patches": doc["patches"] })),
+            ("an exe of a silly size", serde_json::json!({ "v": 1, "exe": { "size": u64::MAX, "sha256": good, "signature": "c2ln" }, "patches": doc["patches"] })),
+            ("no usable patch", serde_json::json!({ "v": 1, "exe": doc["exe"], "patches": [] })),
         ] {
             assert!(parse_offer(&doc).is_none(), "{why}");
         }
@@ -459,13 +433,13 @@ mod tests {
         std::fs::write(&staged, b"new exe, longer").unwrap();
         swap_in(&staged, &target).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"new exe, longer");
-        assert_eq!(std::fs::read(dir.join("millida-launcher.prev.exe")).unwrap(), b"old exe");
+        assert_eq!(std::fs::read(dir.join("millida-launcher.exe.millida-prev")).unwrap(), b"old exe");
         assert!(!dir.join("millida-launcher.exe.millida-new").exists());
 
         // a second swap replaces the leftover aside
         std::fs::write(&staged, b"third").unwrap();
         swap_in(&staged, &target).unwrap();
-        assert_eq!(std::fs::read(dir.join("millida-launcher.prev.exe")).unwrap(), b"new exe, longer");
+        assert_eq!(std::fs::read(dir.join("millida-launcher.exe.millida-prev")).unwrap(), b"new exe, longer");
 
         // nothing staged: the running exe is untouched
         let before = std::fs::read(&target).unwrap();

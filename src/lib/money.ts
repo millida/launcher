@@ -1,6 +1,6 @@
 import { getLocale, getMarket, intlTag, t, type Locale } from '../i18n'
 import type { Market } from '../i18n/locales'
-import { payUrl } from './siteUrl'
+import { siteUrl } from './siteUrl'
 
 export type MoneyCurrency = 'RUB' | 'USD' | 'INR'
 
@@ -273,5 +273,5 @@ export function topupUrl(ask: TopupAsk | null, locale: Locale = getLocale()): st
     q.set('topup', ask.currency)
     q.set('amount', String(Math.round(ask.amountMinor)))
   }
-  return payUrl('/profile?' + q.toString(), locale)
+  return siteUrl('/profile?' + q.toString(), locale)
 }

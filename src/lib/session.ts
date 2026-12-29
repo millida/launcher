@@ -125,8 +125,7 @@ const UNTRACKED_REASONS: LoginReason[] = ['button', 'fresh', 'hosting', 'party']
  * отказ сервера (401 на продлении) ядро уже обработало само, а новый вход займёт ту же строку.
  */
 export function showLogin(reason: LoginReason = 'button') {
-  const asked = reason === 'button' || reason === 'hosting' || reason === 'party'
-  useLoginWhy.setState({ why: reason === 'hosting' || reason === 'party' ? reason : null, back: asked && useUi.getState().logged })
+  useLoginWhy.setState({ why: reason === 'hosting' || reason === 'party' ? reason : null })
   if (!UNTRACKED_REASONS.includes(reason)) track('error', { where: 'session_lost', code: reason }, { ok: false })
   // Ядро уже стёрло токены: флаг входа, профиль и кошелёк в вебвью тоже должны это знать, иначе
   // вход игровым аккаунтом поднял бы оболочку с мёртвой сессией Millida.
@@ -146,8 +145,6 @@ export function signOut() {
     .filter((a) => a.kind === 'millida' || a.kind === 'tg')
     .forEach((a) => acc.remove(a.id))
   showLogin()
-  // Вышел сам: возвращаться не к чему, дальше — вход или «Играть без входа».
-  useLoginWhy.setState({ back: false })
   track('error', { where: 'session_lost', code: 'user' }, { ok: false })
   void refreshGameNick()
 }

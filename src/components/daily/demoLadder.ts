@@ -1,6 +1,6 @@
 import type { DailyClaim, DailyLadder, DailyStatus, DailyTrackDay, GrantedReward, LadderStep, Rarity, Reward } from '../../lib/rubies'
 
-const range = /*@__NO_SIDE_EFFECTS__*/ (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 /**
  * ТОЛЬКО DEV: ответ календаря v3 (огонёк и вехи) так, как его считает служба (ruby-daily.service.ts,
@@ -8,13 +8,12 @@ const range = /*@__NO_SIDE_EFFECTS__*/ (from: number, to: number) => Array.from(
  *
  * Адрес: `?preview=user&nyfire=<сценарий>[&plus=plus]`. Сценарии: zero (огонёк 0, до первого входа), day1, fire5,
  * burned (пропуск 16-го, можно вернуть), restored, late (опоздал на день), lost (пропуск неделю), final (21-й огонёк),
- * diamond (с `&plus=diamond`: всё выдано сразу), shifted (часы службы на 31-м: огонёк 31), now (сегодняшний день и
- * все 31 клетка живого календаря прода).
+ * diamond (с `&plus=diamond`: всё выдано сразу), shifted (часы службы на 31-м: огонёк 31).
  */
 type Row = 'free' | 'plus'
 type Def = { code: string; name: string; rarity: Rarity; slot: string; value: number; estimated?: boolean }
 
-const it = /*@__NO_SIDE_EFFECTS__*/ (code: string, name: string, slot: string, rarity: Rarity, value: number, estimated = false): Def => ({ code, name, slot, rarity, value, estimated })
+const it = (code: string, name: string, slot: string, rarity: Rarity, value: number, estimated = false): Def => ({ code, name, slot, rarity, value, estimated })
 const NEW = 11_200
 
 const LADDER: { at: number; free: Def[]; plus: Def[] }[] = [
@@ -31,14 +30,11 @@ const LADDER: { at: number; free: Def[]; plus: Def[] }[] = [
   { at: 12, free: [it('BABY_POLAR_BEAR', 'Белый медвежонок', 'PET', 'LEGENDARY', 2800)], plus: [it('AURORA_BOREALIS', 'Северное сияние', 'EFFECT', 'LEGENDARY', 2800)] },
   { at: 14, free: [it('NY26_GARLAND', 'Гирлянда', 'ACCESSORY', 'RELIC', NEW, true)], plus: [it('NY26_FROST_CLOAK', 'Плащ Снежной королевы', 'CAPE', 'RELIC', NEW, true)] },
   { at: 17, free: [it('NY26_BULLFINCH', 'Снегирь на плече', 'SHOULDERS', 'RELIC', NEW, true)], plus: [it('NY26_NUTCRACKER_SUIT', 'Костюм Щелкунчика', 'FULL_BODY', 'RELIC', NEW, true)] },
-  { at: 21, free: [it('NY26_ANGEL_WINGS', 'Крылья снежного ангела', 'WINGS', 'RELIC', NEW, true)], plus: [it('NY26_FIREWORKS_AURA', 'Новогодний салют', 'EFFECT', 'RELIC', NEW, true)] },
+  { at: 21, free: [it('NY26_ANGEL_WINGS', 'Крылья ангела', 'WINGS', 'RELIC', NEW, true)], plus: [it('NY26_FIREWORKS_AURA', 'Новогодний салют', 'EFFECT', 'RELIC', NEW, true)] },
 ]
 const FINAL = 21
 
-/** День декабря по Москве; не декабрь — 27-е. */
-const TODAY = /*@__PURE__*/ ((d) => (d.getUTCMonth() === 11 ? d.getUTCDate() : 27))(new Date(Date.now() + 3 * 3_600_000))
-
-const SCENARIOS: Record<string, { today: number; days: number[]; claimed: number[]; covered?: number[] }> = /*@__PURE__*/ (() => ({
+const SCENARIOS: Record<string, { today: number; days: number[]; claimed: number[]; covered?: number[] }> = {
   zero: { today: 1, days: [], claimed: [] },
   day1: { today: 1, days: [1], claimed: [] },
   fire5: { today: 5, days: [1, 2, 3, 4, 5], claimed: [1, 2, 3] },
@@ -48,10 +44,9 @@ const SCENARIOS: Record<string, { today: number; days: number[]; claimed: number
   lost: { today: 15, days: [1, 2, 3, 4, 12, 13, 14, 15], claimed: [1, 2, 3] },
   final: { today: 21, days: range(1, 21), claimed: [1, 2, 3, 5, 7, 10, 12, 14, 17] },
   diamond: { today: 3, days: [3], claimed: [] },
-  now: { today: TODAY, days: range(1, TODAY), claimed: range(1, TODAY - 1) },
   // Тестовые часы службы ушли на 31-е: огонёк 31 — больше финала, вехи «Сегодня» нет (аккаунт chief01, 03.12).
   shifted: { today: 31, days: range(1, 31), claimed: [1, 2, 3, 5, 7, 10, 12, 14, 17] },
-}))()
+}
 
 export const ladderScenario = (): string | null => {
   try {
@@ -62,7 +57,7 @@ export const ladderScenario = (): string | null => {
   }
 }
 
-const state = { name: '', claimed: new Set<string>(), covered: [] as number[], days: [] as number[], restores: 0, live: null as LiveItems | null }
+const state = { name: '', claimed: new Set<string>(), covered: [] as number[], days: [] as number[], restores: 0, live: null as Map<string, { name: string; preview: string | null }> | null }
 const key = (at: number, row: Row) => at + ':' + row
 const DAY = 86_400_000
 const LAST = 31
@@ -107,11 +102,10 @@ function fire(today: number) {
 }
 
 /** Вещи живого календаря прода (`/rubies/rules`): имя и картинка из каталога службы, как их отдаст и новый ответ. */
-export type LiveItems = Map<string, { name: string; preview: string | null }> & { cells?: { free: Reward[]; plus: Reward[] }[] }
+export type LiveItems = Map<string, { name: string; preview: string | null }>
 
 export function liveCalendarItems(rules: { season?: { track?: { free?: Reward[]; plus?: Reward[] }[] } } | null): LiveItems {
   const out: LiveItems = new Map()
-  out.cells = rules?.season?.track?.map((c) => ({ free: c.free ?? [], plus: c.plus ?? [] }))
   for (const cell of rules?.season?.track ?? [])
     for (const r of [...(cell.free ?? []), ...(cell.plus ?? [])]) if (r.kind === 'ITEM' && r.item) out.set(r.item.code, { name: r.item.name, preview: r.item.preview })
   return out
@@ -127,12 +121,12 @@ export function ladderStatus(plus: boolean, fresh: LiveItems | null, diamond = f
   const reward = (d: Def): Reward => ({
     kind: 'ITEM',
     rarity: d.rarity,
-    item: { code: d.code, name: d.name, slot: d.slot, rarity: d.rarity, preview: live?.get(d.code)?.preview ?? null },
+    item: { code: d.code, name: live?.get(d.code)?.name ?? d.name, slot: d.slot, rarity: d.rarity, preview: live?.get(d.code)?.preview ?? null },
     exclusive: true,
     value: d.value,
     estimated: d.estimated,
   })
-  if (diamond) for (const s of name === 'now' && live?.cells ? live.cells.map((_, i) => ({ at: i + 1 })) : LADDER) for (const row of ['free', 'plus'] as const) state.claimed.add(key(s.at, row))
+  if (diamond) for (const s of LADDER) for (const row of ['free', 'plus'] as const) state.claimed.add(key(s.at, row))
   const stateOf = (at: number, row: Row) => {
     if (state.claimed.has(key(at, row))) return 'claimed' as const
     const reached = diamond || f.best >= at
@@ -140,9 +134,10 @@ export function ladderStatus(plus: boolean, fresh: LiveItems | null, diamond = f
     if (row === 'plus' && !plus) return 'locked' as const
     return reached ? ('ready' as const) : ('future' as const)
   }
-  const full = name === 'now' && live?.cells?.length ? live.cells.map((c, i) => ({ at: i + 1, free: c.free, plus: c.plus })) : null
-  const steps: LadderStep[] = (full ?? LADDER.map((s) => ({ at: s.at, free: s.free.map(reward), plus: s.plus.map(reward) }))).map((s) => ({
-    ...s,
+  const steps: LadderStep[] = LADDER.map((s) => ({
+    at: s.at,
+    free: s.free.map(reward),
+    plus: s.plus.map(reward),
     freeState: stateOf(s.at, 'free'),
     plusState: stateOf(s.at, 'plus'),
   }))
@@ -155,7 +150,7 @@ export function ladderStatus(plus: boolean, fresh: LiveItems | null, diamond = f
     litToday: f.litToday,
     best: f.best,
     reach: f.reach,
-    final: full ? full.length : FINAL,
+    final: FINAL,
     daysLeft: LAST - today + 1,
     steps,
     burn: gap && gap.lost > 0 ? gap : null,
@@ -253,4 +248,18 @@ function keepArt(fresh: DailyStatus, prev: DailyStatus) {
     s.plus = fix(s.plus)
   }
   fresh.track = fresh.track?.map((d) => ({ ...d, free: fix(d.free), plus: fix(d.plus) }))
+}
+
+// Стенд: с адресом `?nyfire=…` окно календаря открывается само, когда лобби готово.
+if (import.meta.env.DEV && ladderScenario()) {
+  let tries = 0
+  const timer = setInterval(() => {
+    tries += 1
+    void import('../../state/daily').then(async (m) => {
+      const st = m.useDaily.getState()
+      if (st.modal || tries > 60) return clearInterval(timer)
+      if (!st.status) await st.load()
+      m.useDaily.getState().setModal(true)
+    })
+  }, 2000)
 }

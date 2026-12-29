@@ -21,9 +21,9 @@ struct Progress {
 
 /// Размер и sha256 клипа для `POST /moments/uploads`.
 #[tauri::command]
-pub async fn moment_prepare(name: String, folder_id: String) -> Result<MomentFile, String> {
+pub async fn moment_prepare(name: String) -> Result<MomentFile, String> {
     super::blocking(move || {
-        let path = rewind::clip_path(&name, &folder_id)?;
+        let path = rewind::clip_path(&name)?;
         let data = std::fs::read(&path).map_err(|e| format!("Не удалось прочитать клип: {}", e))?;
         if data.len() as u64 > MAX_BYTES {
             return Err("Клип больше 50 МБ".to_string());
@@ -37,11 +37,11 @@ pub async fn moment_prepare(name: String, folder_id: String) -> Result<MomentFil
 
 /// Заливает клип по подписанной ссылке `PUT`; ход загрузки уходит событием `moment-upload` `{loaded, total}`.
 #[tauri::command]
-pub async fn moment_put(app: tauri::AppHandle, name: String, folder_id: String, url: String, content_type: String) -> Result<(), String> {
+pub async fn moment_put(app: tauri::AppHandle, name: String, url: String, content_type: String) -> Result<(), String> {
     if !url.starts_with("https://") {
         return Err("Ссылка заливки должна быть https".to_string());
     }
-    let path = super::blocking(move || rewind::clip_path(&name, &folder_id)).await??;
+    let path = super::blocking(move || rewind::clip_path(&name)).await??;
     let data = tokio::fs::read(&path).await.map_err(|e| format!("Не удалось прочитать клип: {}", e))?;
     let total = data.len() as u64;
     if total > MAX_BYTES {

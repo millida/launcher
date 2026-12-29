@@ -141,7 +141,7 @@ export function SnapshotsTab({ profile, active, running, onRestored }: { profile
               >
                 <Icon id="i-restart" /> {busy === s.id ? t('Восстанавливаем…') : t('Восстановить')}
               </button>
-              <button type="button" className="icon-btn del" disabled={!!busy} aria-label={t('Удалить')} title={t('Удалить')} onClick={() => void remove(s)}>
+              <button type="button" className="icon-btn del" disabled={!!busy} aria-label={t('Удалить')} onClick={() => void remove(s)}>
                 <Icon id="i-trash" />
               </button>
             </div>

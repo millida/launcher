@@ -2,7 +2,6 @@ import type { CSSProperties } from 'react'
 import type { Rarity } from '../../lib/rubies'
 import { t } from '../../i18n'
 import { plural } from '../../lib/format'
-import { RARITY_PALETTE } from '../../lib/rarityPalette'
 
 /**
  * Единая система редкости (модель предметов v3, 24.09.2026). Цвет, плашка и
@@ -28,50 +27,28 @@ export const RARITY_TONE: Record<Rarity, string> = {
   RELIC: 'var(--m-rarity-relic)',
 }
 
-/** Плотный цвет подложки превью вещи (стандарт магазина, 18.12.2026): ровная заливка, без лучей и градиентов. */
-export const RARITY_SOLID: Record<Rarity, string> = {
-  COMMON: RARITY_PALETTE.COMMON.solid,
-  UNCOMMON: RARITY_PALETTE.UNCOMMON.solid,
-  RARE: RARITY_PALETTE.RARE.solid,
-  EPIC: RARITY_PALETTE.EPIC.solid,
-  LEGENDARY: RARITY_PALETTE.LEGENDARY.solid,
-  MYTHIC: RARITY_PALETTE.MYTHIC.solid,
-  RELIC: RARITY_PALETTE.RELIC.solid,
-}
-
-/** Цвет текста прямо на заливке карточки: тёмный на светлых ступенях, белый на Реликвии. */
-export const RARITY_INK: Record<Rarity, string> = {
-  COMMON: RARITY_PALETTE.COMMON.ink,
-  UNCOMMON: RARITY_PALETTE.UNCOMMON.ink,
-  RARE: RARITY_PALETTE.RARE.ink,
-  EPIC: RARITY_PALETTE.EPIC.ink,
-  LEGENDARY: RARITY_PALETTE.LEGENDARY.ink,
-  MYTHIC: RARITY_PALETTE.MYTHIC.ink,
-  RELIC: RARITY_PALETTE.RELIC.ink,
-}
-
 export const RARITY_ORDER: Rarity[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'RELIC']
 
 /** Короткое имя для плашки: влезает в карточку шириной 120 px. */
 export const RARITY_SHORT: Record<Rarity, string> = {
-  get COMMON() { return RARITY_PALETTE.COMMON.name() },
-  get UNCOMMON() { return RARITY_PALETTE.UNCOMMON.name() },
-  get RARE() { return RARITY_PALETTE.RARE.name() },
-  get EPIC() { return RARITY_PALETTE.EPIC.name() },
-  get LEGENDARY() { return RARITY_PALETTE.LEGENDARY.name() },
-  get MYTHIC() { return RARITY_PALETTE.MYTHIC.name() },
-  get RELIC() { return RARITY_PALETTE.RELIC.name() },
+  get COMMON() { return t('Обычная') },
+  get UNCOMMON() { return t('Необычная') },
+  get RARE() { return t('Редкая') },
+  get EPIC() { return t('Эпическая') },
+  get LEGENDARY() { return t('Легенда') },
+  get MYTHIC() { return t('Миф') },
+  get RELIC() { return t('Невозможная') },
 }
 
 /** Полное имя ранга для подписей (без сокращений плашки). */
 export const RARITY_NAME_SHORT: Record<Rarity, string> = {
-  get COMMON() { return RARITY_PALETTE.COMMON.name() },
-  get UNCOMMON() { return RARITY_PALETTE.UNCOMMON.name() },
-  get RARE() { return RARITY_PALETTE.RARE.name() },
-  get EPIC() { return RARITY_PALETTE.EPIC.name() },
-  get LEGENDARY() { return RARITY_PALETTE.LEGENDARY.name() },
-  get MYTHIC() { return RARITY_PALETTE.MYTHIC.name() },
-  get RELIC() { return RARITY_PALETTE.RELIC.name() },
+  get COMMON() { return t('Обычная') },
+  get UNCOMMON() { return t('Необычная') },
+  get RARE() { return t('Редкая') },
+  get EPIC() { return t('Эпическая') },
+  get LEGENDARY() { return t('Легендарная') },
+  get MYTHIC() { return t('Мифическая') },
+  get RELIC() { return t('Невозможная') },
 }
 
 export const RARITY_NAME_PLURAL: Record<Rarity, string> = {
@@ -81,7 +58,7 @@ export const RARITY_NAME_PLURAL: Record<Rarity, string> = {
   get EPIC() { return t('эпические') },
   get LEGENDARY() { return t('легендарные') },
   get MYTHIC() { return t('мифические') },
-  get RELIC() { return t('реликвии') },
+  get RELIC() { return t('невозможные') },
 }
 
 /** Строка каталога → редкость. Незнакомое слово — undefined: выдуманная редкость хуже никакой. */
@@ -115,7 +92,7 @@ export function rarityProps(value?: string | null): { 'data-rar'?: string; style
   const tone = RARITY_TONE[r]
   return {
     'data-rar': r,
-    style: { ['--sh-solid' as string]: RARITY_SOLID[r], ['--sh-ink' as string]: RARITY_INK[r], ['--sh-tone' as string]: tone, ['--ch-rarity' as string]: tone, ['--co-it' as string]: tone, ['--rar' as string]: tone },
+    style: { ['--sh-tone' as string]: tone, ['--ch-rarity' as string]: tone, ['--co-it' as string]: tone, ['--rar' as string]: tone },
   }
 }
 
@@ -133,3 +110,20 @@ export function fragmentWord(count: number): string {
 export function shardWord(count: number): string {
   return plural(Math.abs(count), t('осколок'), t('осколка'), t('осколков'))
 }
+
+/**
+ * Редкость по каталожной цене. Цена в каталоге = RARITY_PRICE × множитель слота
+ * (500/900/1600/2800/4500/7000 × 0,6…1,6), пороги подобраны так, чтобы число
+ * эпических и легендарных совпало с разбором каталога (83 и 53).
+ */
+/* Каталог косметики поля rarity не отдаёт — до него редкость восстанавливаем так. */
+export function rarityOfPrice(price: number): Rarity {
+  // Мифическую по цене не угадать (легендарные крылья 7 200 дороже мифического
+  // значка 4 200) — она приходит только полем rarity.
+  if (price > 4_480) return 'LEGENDARY'
+  if (price > 2_560) return 'EPIC'
+  if (price > 1_440) return 'RARE'
+  if (price > 800) return 'UNCOMMON'
+  return 'COMMON'
+}
+

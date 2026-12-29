@@ -4,7 +4,7 @@ import { api, LAUNCHER_API, langHeaders, mirrorAsset } from '../../lib/api'
 import { hasTauri } from '../../ipc/tauri'
 import { loadProfileSettings, millidaPacks } from '../../ipc/commands'
 import type { MillidaPack } from '../../ipc/commands'
-import { Overlay } from '../v8/Overlay'
+import { backdropClose } from '../../lib/dismiss'
 import { RU_LOADER, plural } from '../../lib/format'
 import { useLobby } from '../../state/lobbyMode'
 import { GENRES, downloadsShort, genresOf, shortPitch, shortTitle } from './premiumPackData'
@@ -154,6 +154,12 @@ export function StudioModal({
     }
   }, [studio.slug, tick])
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   // Настоящие скачивания (без ручной «стартовой» прибавки) и жанры по словам.
   const rows = useMemo(
     () =>
@@ -198,8 +204,8 @@ export function StudioModal({
   }
 
   return (
-    <Overlay center size={880} z={420} backdrop label={t('Сборки {studio}', { studio: studio.name })} onClose={onClose}>
-      <div className="ppx-studio-modal" data-section="studio_packs" data-id={studio.slug}>
+    <div className="modal-bg open vis ppx-studio-bg" {...backdropClose(onClose)}>
+      <div className="modal ppx-studio-modal" role="dialog" aria-label={t('Сборки {studio}', { studio: studio.name })} data-section="studio_packs" data-id={studio.slug}>
         <header className="ppx-sm-head">
           <span className="ppx-sm-seal" aria-hidden="true">
             <Icon id="i-crown" />
@@ -219,6 +225,9 @@ export function StudioModal({
                 : t('Сборки студии')}
             </span>
           </div>
+          <button className="ppx-sm-x" aria-label={t('Закрыть')} data-track="studio_close" onClick={onClose}>
+            <Icon id="i-x" />
+          </button>
         </header>
 
         {list && list.length > 1 ? (
@@ -339,6 +348,6 @@ export function StudioModal({
           </div>
         </div>
       </div>
-    </Overlay>
+    </div>
   )
 }

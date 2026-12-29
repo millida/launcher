@@ -410,7 +410,9 @@
 }
 .mpc-modder:hover { color: var(--m-fg); background-color: var(--m-surface); }
 .mpc-modder:has(.tgl.on) { color: var(--m-fg-muted); }
-:root:root .mpc .mpc-modder .tgl { --tw: 28px; --th: 16px; --tk: 10px; --tp: 3px; --tn: 2px; pointer-events: none; }
+:root:root .mpc .mpc-modder .tgl { width: 26px; height: 14px; pointer-events: none; }
+:root:root .mpc .mpc-modder .tgl::after { top: 3px; left: 3px; width: 8px; height: 8px; }
+:root:root .mpc .mpc-modder .tgl.on::after { left: 15px; }
 .mpc-modder input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .mpc-modder:has(input:focus-visible) { outline: 2px solid var(--m-accent); outline-offset: -2px; }
 

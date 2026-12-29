@@ -42,18 +42,9 @@ const GRACE: Duration = Duration::from_secs(10);
 const GRACE_SPREAD: Duration = Duration::from_secs(10);
 /// A connection that held this long starts the next reconnect from the shortest pause again.
 const STEADY: Duration = Duration::from_secs(60);
-const SOON_FLOOR: Duration = Duration::from_secs(2);
-/// A single launcher with a fresh token.
-const SOON: Duration = Duration::from_secs(15);
-/// The first try after a drop. One drop often takes everybody, 38 thousand on 27.12.2026: at 620 connects a second the
-/// API answered in 4 s instead of 0.2, so the wave is drawn over a minute and a half to stay about there.
-const FIRST_WAVE: Duration = Duration::from_secs(90);
-/// The next tries: a minute or two apart, after five of them rarer.
-const AGAIN: Duration = Duration::from_secs(120);
-const AGAIN_TRIES: u32 = 5;
-const AGAIN_CAP: Duration = Duration::from_secs(300);
-/// The server let this launcher in a moment ago: so many unexplained refusals in a row are its trouble, not a ban.
-const HELD_TRIES: u32 = 3;
+const DROP_FLOOR: Duration = Duration::from_secs(2);
+const DROP_FIRST: Duration = Duration::from_secs(15);
+const DROP_CAP: Duration = Duration::from_secs(60);
 const REFUSED_FIRST: Duration = Duration::from_secs(600);
 const REFUSED_CAP: Duration = Duration::from_secs(3600);
 const START_SPREAD: Duration = Duration::from_secs(5);
@@ -254,10 +245,6 @@ fn account_hello(token: &str, version: &str) -> Value {
 enum End {
     /// The server answered and said no: wait long before asking again.
     Refused(u64),
-    /// Something else than a socket answered the upgrade (HTTP status): the shield, a proxy, an old server.
-    Shut(u16),
-    /// The answer says «not now»: come back within a minute, with a spread.
-    Unwell,
     /// The road broke (network, restart of the server): come back soon, with a spread.
     Dropped,
     /// The token ran out: reconnect with a fresh one.
@@ -280,57 +267,11 @@ fn close_end(frame: Option<CloseFrame>) -> End {
     }
 }
 
-fn between(from: Duration, to: Duration, unit: f64) -> Duration {
-    from + to.saturating_sub(from).mul_f64(unit.clamp(0.0, 1.0))
-}
-
-/// Never sooner than half of the window: with tries drawn from zero half the crowd lands in its first seconds.
-fn again_pause(tries: u32, unit: f64) -> Duration {
-    let window = AGAIN.saturating_mul(1u32 << (tries + 1).saturating_sub(AGAIN_TRIES).min(8)).min(AGAIN_CAP);
-    between(window / 2, window, unit)
-}
-
-/// A status of a server that is down or overloaded for a moment, not of one that says no.
-fn passing(status: u16) -> bool {
-    matches!(status, 408 | 425 | 429 | 500..=599)
-}
-
-/// Failures in a row.
-#[derive(Default)]
-struct Tries {
-    fails: u32,
-    refusals: u32,
-    /// This run already had a connection that held.
-    held: bool,
-}
-
-impl Tries {
-    fn pause(&mut self, end: &End, lived: Duration, unit: f64) -> Duration {
-        if lived >= STEADY {
-            *self = Tries { held: true, ..Tries::default() };
-        }
-        match end {
-            End::Stopped => Duration::ZERO,
-            End::Expired => between(SOON_FLOOR, SOON, unit),
-            End::Dropped if self.fails == 0 => {
-                self.fails = 1;
-                between(SOON_FLOOR, FIRST_WAVE, unit)
-            }
-            // 27.12.2026: the shield answered 20 thousand launchers instead of the server for a minute, each took it
-            // for a refusal and stayed away for 5–10 minutes, without incoming calls under the game.
-            End::Dropped | End::Unwell => self.again(unit),
-            End::Shut(_) if self.held && self.fails <= HELD_TRIES => self.again(unit),
-            End::Shut(_) | End::Refused(_) => {
-                self.refusals = self.refusals.saturating_add(1);
-                refused_pause(self.refusals - 1, unit)
-            }
-        }
-    }
-
-    fn again(&mut self, unit: f64) -> Duration {
-        self.fails = self.fails.saturating_add(1);
-        again_pause(self.fails.saturating_sub(2), unit)
-    }
+/// Full jitter from a floor up to a ceiling that doubles per failure: a restart of the server
+/// brings everyone back across the whole window, not in its first second.
+fn drop_pause(failures: u32, unit: f64) -> Duration {
+    let ceiling = DROP_FIRST.saturating_mul(1u32 << failures.min(8)).min(DROP_CAP);
+    DROP_FLOOR + ceiling.saturating_sub(DROP_FLOOR).mul_f64(unit.clamp(0.0, 1.0))
 }
 
 fn refused_pause(refusals: u32, unit: f64) -> Duration {
@@ -445,12 +386,7 @@ where
                     let error = message.get("error").and_then(|e| e.get("code")).and_then(Value::as_u64);
                     if id == 1 {
                         if let Some(code) = error {
-                            let temporary = message["error"]["temporary"].as_bool() == Some(true);
-                            return match code {
-                                TOKEN_EXPIRED => End::Expired,
-                                _ if temporary => End::Unwell,
-                                _ => End::Refused(code),
-                            };
+                            return if code == TOKEN_EXPIRED { End::Expired } else { End::Refused(code) };
                         }
                         let result = message.get("connect").cloned().unwrap_or(Value::Null);
                         connected = true;
@@ -541,7 +477,7 @@ fn socket_key() -> String {
 
 enum Opened {
     Socket(Box<WebSocketStream<reqwest::Upgraded>>),
-    Shut(u16),
+    Refused(u64),
     Unreachable,
 }
 
@@ -561,7 +497,7 @@ async fn open_socket() -> Opened {
         _ => return Opened::Unreachable,
     };
     if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
-        return Opened::Shut(response.status().as_u16());
+        return Opened::Refused(u64::from(response.status().as_u16()));
     }
     let Ok(upgraded) = response.upgrade().await else { return Opened::Unreachable };
     let config = WebSocketConfig::default().max_message_size(Some(MAX_FRAME)).max_frame_size(Some(MAX_FRAME));
@@ -574,7 +510,7 @@ struct Grant {
 }
 
 /// The page asks the same endpoint for its socket; the core does so only while the page is gone.
-async fn account_grant() -> Result<Grant, End> {
+async fn account_grant() -> Option<Grant> {
     let mut path = format!("/realtime/token?v={}&os={}", env!("MILLIDA_VERSION"), os_name());
     if crate::engine::game_telemetry_enabled() {
         if let Some(id) = install_id() {
@@ -582,17 +518,8 @@ async fn account_grant() -> Result<Grant, End> {
             path.push_str(&id);
         }
     }
-    let answer = crate::engine::millida_api_auth_within(&path, "GET", None, OPEN_BUDGET).await.map_err(|e| no_grant(e.status))?;
-    read_grant(&answer).ok_or(End::Refused(0))
-}
-
-/// No answer at all or an unwell server is asked again soon; a session that is over or an old server is not.
-fn no_grant(status: Option<u16>) -> End {
-    if status.is_none_or(passing) {
-        End::Unwell
-    } else {
-        End::Refused(0)
-    }
+    let answer = crate::engine::millida_api_auth_in(path, "GET".into(), None, None, None, None).await.ok()?;
+    read_grant(&answer)
 }
 
 fn read_grant(answer: &Value) -> Option<Grant> {
@@ -607,7 +534,7 @@ fn read_grant(answer: &Value) -> Option<Grant> {
 }
 
 fn renewer() -> Renew {
-    Box::new(|| Box::pin(async { account_grant().await.ok().map(|g| g.token) }))
+    Box::new(|| Box::pin(async { account_grant().await.map(|g| g.token) }))
 }
 
 async fn session(link: &Link, mode: Mode, guest_off: bool) -> End {
@@ -619,16 +546,13 @@ async fn session(link: &Link, mode: Mode, guest_off: bool) -> End {
         }
         Mode::Account => {
             // Without socket presence the connection is still held: incoming calls ring through it (call_ring.rs).
-            let grant = match account_grant().await {
-                Ok(grant) => grant,
-                Err(end) => return end,
-            };
+            let Some(grant) = account_grant().await else { return End::Refused(0) };
             (account_hello(&grant.token, version), grant.presence, Some(renewer()))
         }
     };
     let ws = match open_socket().await {
         Opened::Socket(ws) => ws,
-        Opened::Shut(status) => return if passing(status) { End::Unwell } else { End::Shut(status) },
+        Opened::Refused(code) => return End::Refused(code),
         Opened::Unreachable => return End::Dropped,
     };
     let still = move || wanted(guest_off) == Some(mode);
@@ -639,7 +563,7 @@ async fn session(link: &Link, mode: Mode, guest_off: bool) -> End {
 pub fn start() {
     tauri::async_runtime::spawn(async {
         let mut guest_off = false;
-        let mut tries = Tries::default();
+        let (mut drops, mut refusals) = (0u32, 0u32);
         let mut next_try = Instant::now() + START_SPREAD.mul_f64(crate::engine::jitter_unit());
         loop {
             if crate::exiting() {
@@ -653,10 +577,27 @@ pub fn start() {
             };
             let began = Instant::now();
             let end = session(&LINK, mode, guest_off).await;
-            if mode == Mode::Guest && matches!(end, End::Refused(code) if BAD_DATA.contains(&code)) {
-                guest_off = true;
+            if began.elapsed() >= STEADY {
+                drops = 0;
+                refusals = 0;
             }
-            next_try = Instant::now() + tries.pause(&end, began.elapsed(), crate::engine::jitter_unit());
+            let unit = crate::engine::jitter_unit();
+            next_try = Instant::now()
+                + match end {
+                    End::Stopped => Duration::ZERO,
+                    End::Expired => drop_pause(0, unit),
+                    End::Dropped => {
+                        drops = drops.saturating_add(1);
+                        drop_pause(drops - 1, unit)
+                    }
+                    End::Refused(code) => {
+                        if mode == Mode::Guest && BAD_DATA.contains(&code) {
+                            guest_off = true;
+                        }
+                        refusals = refusals.saturating_add(1);
+                        refused_pause(refusals - 1, unit)
+                    }
+                };
         }
     });
 }
@@ -712,47 +653,12 @@ mod tests {
 
     #[test]
     fn reconnects_spread_and_back_off() {
-        let quick = Duration::from_secs(5);
-        let first = |unit| Tries::default().pause(&End::Dropped, STEADY, unit);
-        assert_eq!((first(0.0), first(1.0)), (SOON_FLOOR, FIRST_WAVE), "after a restart of the server everyone comes back across 2..90 s");
-        let mut tries = Tries::default();
-        tries.pause(&End::Dropped, STEADY, 1.0);
-        let most: Vec<u64> = (0..7).map(|_| tries.pause(&End::Dropped, quick, 1.0).as_secs()).collect();
-        assert_eq!(most, [120, 120, 120, 120, 120, 240, 300], "a long outage does not turn into a flood");
-        assert_eq!(again_pause(0, 0.0).as_secs(), 60, "a second try never lands in the first seconds");
-        assert!(tries.pause(&End::Dropped, STEADY, 1.0) <= FIRST_WAVE, "a connection that held starts the count again");
+        assert_eq!(drop_pause(0, 0.0), DROP_FLOOR);
+        assert_eq!(drop_pause(0, 1.0), DROP_FIRST, "after a restart of the server everyone comes back across 2..15 s");
+        assert_eq!(drop_pause(1, 1.0), Duration::from_secs(30));
+        assert_eq!(drop_pause(40, 1.0), DROP_CAP);
         assert_eq!(refused_pause(0, 0.0), REFUSED_FIRST / 2, "a server that refuses is asked again only after minutes");
         assert_eq!(refused_pause(40, 1.0), REFUSED_CAP);
-    }
-
-    #[test]
-    fn an_unwell_server_is_asked_again_within_two_minutes() {
-        for status in [429, 500, 502, 503, 504, 520, 522] {
-            assert!(passing(status), "{status}");
-        }
-        let mut tries = Tries::default();
-        for _ in 0..AGAIN_TRIES {
-            assert!(tries.pause(&End::Unwell, Duration::ZERO, 1.0) <= AGAIN);
-        }
-        assert!(again_pause(0, 0.2) != again_pause(0, 0.8), "launchers come back spread out");
-    }
-
-    #[test]
-    fn a_refusal_keeps_a_launcher_away_only_when_it_is_meant() {
-        let quick = Duration::from_secs(5);
-        let mut stranger = Tries::default();
-        assert!(!passing(403) && !passing(404) && !passing(200));
-        assert!(stranger.pause(&End::Shut(403), quick, 0.0) >= REFUSED_FIRST / 2, "never let in: ask again only after minutes");
-        let mut known = Tries::default();
-        known.pause(&End::Dropped, STEADY, 0.0);
-        for _ in 0..HELD_TRIES {
-            assert!(known.pause(&End::Shut(403), quick, 1.0) <= AGAIN, "let in a moment ago");
-        }
-        assert!(known.pause(&End::Shut(403), quick, 0.0) >= REFUSED_FIRST / 2, "and now it is meant");
-        assert!(known.pause(&End::Refused(3501), quick, 0.0) >= REFUSED_FIRST / 2, "the server's own no is always meant");
-        assert_eq!(no_grant(None), End::Unwell);
-        assert_eq!(no_grant(Some(503)), End::Unwell);
-        assert_eq!(no_grant(Some(401)), End::Refused(0));
     }
 
     #[test]
@@ -784,16 +690,6 @@ mod tests {
         assert_eq!(task.await.unwrap(), End::Refused(3500));
         assert!(!LINK.tracked());
         assert_eq!(LINK.beat(BEAT_METHOD, &json!({ "status": "idle" })).await, Outcome::Http);
-    }
-
-    #[tokio::test]
-    async fn a_connect_error_marked_temporary_is_not_a_refusal() {
-        static LINK: Link = Link::new();
-        let (client, mut server) = pair().await;
-        let task = tokio::spawn(drive(guest(&LINK), client));
-        read(&mut server).await;
-        say(&mut server, json!({ "id": 1, "error": { "code": 100, "message": "internal server error", "temporary": true } })).await;
-        assert_eq!(task.await.unwrap(), End::Unwell);
     }
 
     #[tokio::test]

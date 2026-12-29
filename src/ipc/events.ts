@@ -47,10 +47,9 @@ export interface EarlyWindowNotice {
 }
 
 /// Мод, с которым загрузчик откажется стартовать: не нашлась обязательная зависимость
-/// (`need` — id мода), мод собран под другую игру (`need` — версии, как их написал автор) или не уживается
-/// с модом `dep` (`need` — файл того мода, `have` стоит, `range` подошла бы).
+/// (`need` — id мода) или мод собран под другую игру (`need` — версии, как их написал автор).
 export interface ModProblem {
-  kind: 'missing_dep' | 'wrong_dep' | 'wrong_game' | 'clash'
+  kind: 'missing_dep' | 'wrong_dep' | 'wrong_game'
   file: string
   title: string
   need: string
@@ -58,8 +57,6 @@ export interface ModProblem {
   dep?: string
   have?: string
   range?: string
-  /** Только `wrong_game`: лаунчер сам искал другую версию и не нашёл. */
-  tried?: boolean
 }
 export interface ModProblemsNotice {
   profile: string
@@ -72,21 +69,12 @@ export function listenModProblems(handler: (n: ModProblemsNotice) => void): Prom
 
 /// Что сборка получила сама — запуском или обходом сборок после старта лаунчера: поставленные
 /// зависимости, моды, переставленные на нужную версию, и что не вышло. `problems` — что осталось окну.
-export interface ModSwapNote {
-  /** Файл, который стоит в сборке сейчас. */
-  file: string
-  title: string
-  from: string
-  to: string
-}
 export interface BuildHealed {
   profile: string
   installed: string[]
   /** Выключенные моды, которые запуск включил обратно, и названия тех, кто без них не запустится. */
   switched_on?: { file: string; title: string; by: string[] }[]
   moved: string[]
-  /** Те же моды с версиями: прежний файл сохранён, его можно вернуть (undo_mod_swaps). */
-  swaps?: ModSwapNote[]
   failed: string[]
   problems: ModProblem[]
 }
@@ -295,8 +283,6 @@ export interface CrashInfo {
   /// Зависание: сколько стояла игра, сборка мусора и куча — из отчёта мода Millida.
   /// Наш мод выключен (own_mod): строка журнала, по которой его сочли виновным.
   detail?: string
-  /// Обновить драйвер уже советовали, а игра упала в нём снова: каждая кнопка окна сама всё делает и запускает игру.
-  driverAgain?: boolean
 }
 export interface PackAccessLost {
   profile: string

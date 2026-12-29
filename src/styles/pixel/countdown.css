@@ -1,6 +1,0 @@
-/* Отсчёт плитками: дни, часы, минуты, секунды (components/shop/parts, Countdown). Цифры одной ширины, плитка не дышит. */
-.ctd { display: inline-flex; gap: 8px; }
-.ctd > span { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 74px; height: 66px; color: #fff; background: var(--ctd-bg, #0b0d12); clip-path: var(--px-5); }
-.ctd b { width: 2ch; text-align: center; font: 900 30px/1 var(--m-font); font-variant-numeric: tabular-nums; }
-.ctd small { font: 800 13px/1 var(--m-font); color: var(--ctd-word, rgb(255 255 255 / .8)); }
-.ctd .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: var(--ctd-line, rgb(255 255 255 / .28)); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-5); }

@@ -1,7 +1,6 @@
 import { idbGet, idbSet } from './idbCache'
 import type { LookSkin } from './lobbySkin'
 import { textureSource } from './textureSource'
-import { isGreyLook } from '../state/bareSkin'
 
 const KEY = 'lobby-look:v1:'
 const MAX_AGE_MS = 30 * 86_400_000
@@ -13,23 +12,14 @@ export async function keptLookSkin(nick: string): Promise<LookSkin | null> {
     const row = await idbGet<LookSkin>(KEY + nick)
     if (!row || Date.now() - row.at > MAX_AGE_MS) return null
     const v = row.value
-    return v && isData(v.skin) && !isGreyLook(v.skin) ? { skin: v.skin, slim: !!v.slim, cape: isData(v.cape) ? v.cape : null } : null
+    return v && isData(v.skin) ? { skin: v.skin, slim: !!v.slim, cape: isData(v.cape) ? v.cape : null } : null
   } catch {
     return null
   }
 }
 
-/** Картинка из самой сборки (герой) и показ в браузере идут мимо ядра: читаем сами, иначе запомненным остаётся прежний скин. */
-const dataOf = async (url: string): Promise<string> => {
-  const src = await textureSource(url)
-  if (isData(src) || /^https?:/i.test(src)) return src
-  const r = await fetch(src)
-  if (!r.ok) return src
-  return 'data:image/png;base64,' + btoa(Array.from(new Uint8Array(await r.arrayBuffer()), (b) => String.fromCharCode(b)).join(''))
-}
-
 export async function keepLookSkin(nick: string, look: LookSkin): Promise<void> {
-  const [skin, cape] = await Promise.all([look.skin, look.cape].map((u) => (u ? dataOf(u).catch(() => null) : null)))
+  const [skin, cape] = await Promise.all([textureSource(look.skin), look.cape ? textureSource(look.cape) : null])
   if (!isData(skin)) return
   await idbSet<LookSkin>(KEY + nick, { skin, slim: look.slim, cape: isData(cape) ? cape : null })
 }

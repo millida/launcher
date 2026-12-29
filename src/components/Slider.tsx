@@ -9,7 +9,6 @@ export function Slider({
   onChange,
   width,
   disabled = false,
-  label,
 }: {
   value: number
   min?: number
@@ -19,8 +18,6 @@ export function Slider({
   width?: number | string
   /** Shown but not movable: something else decides the value. */
   disabled?: boolean
-  /** Accessible name: what the slider sets. */
-  label?: string
 }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
@@ -61,8 +58,6 @@ export function Slider({
       className="m-slider"
       style={{ width: width || '100%', ...(disabled ? { opacity: 0.45, cursor: 'not-allowed' } : null) }}
       role="slider"
-      aria-label={label}
-      title={label}
       tabIndex={disabled ? -1 : 0}
       aria-valuenow={value}
       aria-valuemin={min}

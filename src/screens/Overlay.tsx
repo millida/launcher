@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon'
 import { t, useT } from '../i18n'
 import { SvgSprite } from '../components/SvgSprite'
 import { tauri } from '../ipc/tauri'
-import { overlayAutostartOff, overlayCleared, overlayHide, overlayHitAreas, overlayOpen, overlayReady, overlayState } from '../ipc/commands'
+import { overlayCleared, overlayHide, overlayHitAreas, overlayOpen, overlayReady, overlayState } from '../ipc/commands'
 import { CARD_TTL_MS, clampCardTtl, freshCards, holdCards } from '../lib/overlayCards'
 import { Head } from '../components/Head'
 
@@ -12,7 +12,7 @@ interface OverlayMessage {
   nick: string
   text: string
   ts: number
-  kind?: 'msg' | 'online' | 'play' | 'streak' | 'autostart'
+  kind?: 'msg' | 'online' | 'play' | 'streak'
   nicks?: string[]
   open?: 'chat' | 'room' | 'friends' | 'call' | 'daily'
 }
@@ -30,7 +30,6 @@ const KIND_TAG = (): Record<NonNullable<OverlayMessage['kind']>, string> => ({
   online: t('В сети'),
   play: t('В игре'),
   streak: t('Серия'),
-  autostart: 'Millida',
 })
 
 const playingPrefix = () => t('Играет · {where}', { where: '' })
@@ -211,13 +210,13 @@ export function Overlay() {
             key={m.uid + m.ts}
             role="button"
             tabIndex={-1}
-            title={m.kind === 'autostart' || m.open === 'call' || m.open === 'friends' || m.open === 'daily' ? t('Открыть лаунчер') : t('Открыть чат')}
+            title={m.open === 'call' || m.open === 'friends' || m.open === 'daily' ? t('Открыть лаунчер') : t('Открыть чат')}
             onClick={() => openCard(m)}
           >
             <div className="ov-card-heads">
-              {m.kind === 'streak' || m.kind === 'autostart' ? (
+              {m.kind === 'streak' ? (
                 <span className="ov-card-ic">
-                  <Icon id={m.kind === 'streak' ? 'i-flame' : 'i-power'} />
+                  <Icon id="i-flame" />
                 </span>
               ) : (
                 <>
@@ -231,21 +230,8 @@ export function Overlay() {
               )}
             </div>
             <div className="ov-card-body">
-              <b>{m.kind === 'autostart' ? t('Запустились вместе с системой') : m.nick}</b>
-              {m.kind === 'autostart' ? (
-                <button
-                  className="ov-card-off"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    dismiss(m)
-                    void overlayAutostartOff().catch(() => {})
-                  }}
-                >
-                  {t('Выключить')}
-                </button>
-              ) : (
-                <span>{cardText(m)}</span>
-              )}
+              <b>{m.nick}</b>
+              <span>{cardText(m)}</span>
             </div>
             <span className="ov-card-tag">{KIND_TAG()[m.kind || 'msg']}</span>
             <button

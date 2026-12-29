@@ -11,7 +11,6 @@ import { shardWord, word } from './rarity'
 import { Countdown, Shard } from './parts'
 import './gift.css'
 import { intlTag, useT } from '../../i18n'
-import { ItemPic } from '../ItemPic'
 
 /** Что показать крупно: осколки важнее рубинов, вещь — картинкой. */
 const RANK: Record<string, number> = { SHARDS: 0, FRAGMENTS: 1, RUBIES: 2, ITEM: 3, CHEST: 4, MYSTERY: 5 }
@@ -73,7 +72,7 @@ export function FreeDaily() {
     ) : r.kind === 'RUBIES' ? (
       <Ruby size={78} />
     ) : r.kind === 'ITEM' && r.item?.preview ? (
-      <ItemPic src={r.item.preview} />
+      <img src={r.item.preview} alt="" draggable={false} />
     ) : (
       <Icon id={r.kind === 'CHEST' ? 'i-chest' : 'i-gift'} />
     )
@@ -86,7 +85,7 @@ export function FreeDaily() {
 
   return (
     <div className={'gf sh-free' + (view.ready ? ' is-ready' : ' is-claimed')} style={{ ['--rw-tone' as string]: 'var(--m-accent)' }}>
-      <span className="gf-kicker">{t('Подарок')}</span>
+      <span className="gf-kicker">{t('Бесплатно')}</span>
       <span className="gf-stage">
         {view.ready ? <Rays className="sh-free-rays" /> : null}
         <span className="gf-prize sh-free-prize">{art}</span>

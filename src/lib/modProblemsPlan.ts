@@ -8,7 +8,6 @@ export const MAX_PROBLEM_WINDOWS = 4
 
 export type ProblemStep =
   | { kind: 'find'; slug: string }
-  | { kind: 'search'; text: string }
   | { kind: 'fix'; step: 'set-mod-version' | 'disable-mod'; arg: string }
 
 export interface ProblemPlan {
@@ -17,7 +16,7 @@ export interface ProblemPlan {
   /** «yes» окна. */
   primaryLabel: string
   primary: ProblemStep
-  /** «alt» окна: выключить мод; у пары, которая не уживается, — второй из двух. */
+  /** «alt» окна: всегда выключить мод. */
   offLabel: string
   off: ProblemStep
 }
@@ -92,22 +91,10 @@ export function planFor(p: ModProblem, game: string): ProblemPlan {
       off,
     }
   }
-  if (p.kind === 'clash') {
-    const other = p.dep || bare(p.need)
-    return {
-      title: t('{mod} и {other} вместе не запускаются', { mod: name, other }),
-      message: t('Стоит {have}, нужна {range}. Сами не подобрали.', { have: p.have ?? '', range: readablePredicate(p.range ?? '') }),
-      primaryLabel: offLabel,
-      primary: off,
-      offLabel: t('Выключить {mod}', { mod: other }),
-      off: { kind: 'fix', step: 'disable-mod', arg: p.need },
-    }
-  }
   if (p.kind === 'wrong_dep') {
     const dep = p.dep || p.need
     return {
-      // Просит не другой мод, а загрузчик или сама игра: называть некого, кроме самого мода.
-      title: name === dep ? t('{mod} — не для {game}', { mod: name, game }) : t('Моду {mod} нужна другая версия {dep}', { mod: name, dep }),
+      title: t('Моду {mod} нужна другая версия {dep}', { mod: name, dep }),
       message: t('Стоит {have}, нужна {range}. Сами не подобрали.', { have: p.have ?? '', range: readablePredicate(p.range ?? '') }),
       primaryLabel: t('Найти {dep}', { dep }),
       primary: { kind: 'find', slug: p.need },
@@ -120,9 +107,8 @@ export function planFor(p: ModProblem, game: string): ProblemPlan {
     message: brokenRange(p.need)
       ? t('У мода ошибка в описании версий — Forge его не загрузит. Выключи мод или дождись исправления от автора')
       : t('Мод собран под {range}. Игра с ним не запустится.', { range: readableRange(p.need) }),
-    // Сам лаунчер замену уже искал: «Обновить» повторило бы ту же неудачу. Поиск по сборке покажет мод под эту игру или похожие.
-    primaryLabel: p.tried ? t('Найти {dep}', { dep: name }) : t('Обновить'),
-    primary: p.tried ? { kind: 'search', text: name } : { kind: 'fix', step: 'set-mod-version', arg: `${p.file}|*` },
+    primaryLabel: t('Обновить'),
+    primary: { kind: 'fix', step: 'set-mod-version', arg: `${p.file}|*` },
     offLabel,
     off,
   }

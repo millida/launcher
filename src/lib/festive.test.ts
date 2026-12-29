@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { FESTIVE_IN_PROD, festiveActive, festiveDate, festiveNow, festiveScene, festiveSeason, isTestBuild, mskDay, noteServerTime, releaseDay, seasonEnd, serviceTimeStale } from './festive'
+import { FESTIVE_IN_PROD, festiveActive, festiveDate, festiveScene, festiveSeason, isTestBuild, mskDay, releaseDay, seasonEnd } from './festive'
 import { particleStyle } from './ambience'
 import { FLAKE_SHAPES, drawScene, makeScene, stepScene } from './seasonParticles'
 
@@ -144,14 +144,4 @@ describe('season particles', () => {
     expect(a.sparks.length).toBe(0)
     expect(b.sparks.length).toBeGreaterThan(0)
   })
-})
-
-test('the service time is asked again after the computer slept, not on every tick', () => {
-  const now = Date.now
-  expect(serviceTimeStale()).toBe(true)
-  noteServerTime('2026-12-26T13:00:00.000Z')
-  expect([serviceTimeStale(), Math.round((festiveNow() - Date.parse('2026-12-26T13:00:00.000Z')) / 1000)]).toEqual([false, 0])
-  Date.now = () => now() + 60_000
-  expect(serviceTimeStale()).toBe(true)
-  Date.now = now
 })

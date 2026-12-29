@@ -16,8 +16,7 @@ interface Staged {
   started: boolean
 }
 let staged: Staged | null = null
-const calls = { stage: 0, stageSkipsDelta: [] as Array<boolean | undefined>, deltaAsked: 0, run: [] as Array<[string, boolean | undefined]>, showAfter: 0, exit: 0, pluginDownload: 0, pluginCheck: 0, fallbackCheck: 0 }
-let flatpak = false
+const calls = { stage: 0, stageSkipsDelta: [] as Array<boolean | undefined>, deltaAsked: 0, run: [] as Array<[string, boolean | undefined]>, showAfter: 0, exit: 0, pluginDownload: 0, pluginCheck: 0 }
 let manifest = { version: '2.0.302', critical: false }
 let stageFails = false
 let pluginFindsVersion: string | null = '2.0.302'
@@ -25,8 +24,6 @@ let pluginHangs = false
 let pluginFailsTimes = 0
 const reported: unknown[] = []
 let games: string[] = []
-let runFails = ''
-let undone: string | null = null
 const pluginCheckOptions: Array<{ timeout?: number } | undefined> = []
 const toasts: Array<[string, string | undefined]> = []
 /** С чем ядро спрашивали о запасном канале: ручная проверка берёт раздачу по долям, какой бы доля ни была. */
@@ -35,17 +32,12 @@ const askedByHand: boolean[] = []
 mock.module('../ipc/tauri', () => ({ hasTauri: () => true, tauri: () => null }))
 mock.module('../ipc/commands', () => ({
   appVersion: async () => '2.0.300',
-  isFlatpak: async () => flatpak,
+  isFlatpak: async () => false,
   runningGames: async () => games,
   showAfterUpdate: async () => void calls.showAfter++,
-  updateFallbackCheck: async (byHand?: boolean) => {
-    calls.fallbackCheck++
-    askedByHand.push(!!byHand)
-    return manifest.version === undone ? null : { version: manifest.version, notes: '', url: '', file: 'f', signature: 's', source: '', critical: manifest.critical }
-  },
+  updateFallbackCheck: async (byHand?: boolean) => (askedByHand.push(!!byHand), { version: manifest.version, notes: '', url: '', file: 'f', signature: 's', source: '', critical: manifest.critical }),
   updateFallbackRun: async (path: string, restart?: boolean) => {
     calls.run.push([path, restart])
-    if (runFails) throw new Error(runFails)
     return { version: '', path, started: true }
   },
   updateFallbackStage: async (skipDelta?: boolean) => {
@@ -56,7 +48,6 @@ mock.module('../ipc/commands', () => ({
     return staged
   },
   updateStaged: async () => staged,
-  updateUndone: async () => undone,
   updateStableReturnStage: async () => null,
   // Патча в этих сценариях нет: обычный путь.
   updateDeltaStage: async () => {
@@ -107,7 +98,6 @@ describe('обновление лаунчера лежит на диске у я
     U.__resetUpdaterForTests()
     useUpdate.setState({ version: null, staged: false, busy: false, manual: false, failed: false, bootPhase: 'idle', bootPct: 0 })
     staged = null
-    flatpak = false
     stageFails = false
     manifest = { version: '2.0.302', critical: false }
     pluginFindsVersion = '2.0.302'
@@ -125,35 +115,6 @@ describe('обновление лаунчера лежит на диске у я
     calls.exit = 0
     calls.pluginDownload = 0
     calls.pluginCheck = 0
-    calls.fallbackCheck = 0
-  })
-
-  describe('Flatpak', () => {
-    beforeEach(() => {
-      flatpak = true
-    })
-
-    test.each([
-      ['bootUpdate', U.bootUpdate, false],
-      ['autoUpdate', U.autoUpdate, null],
-    ] as const)('%s не запрашивает общий CDN', async (_name, update, result) => {
-      expect(await update()).toBe(result)
-      expect(calls.pluginCheck).toBe(0)
-      expect(calls.fallbackCheck).toBe(0)
-    })
-
-    test('ручная проверка не объявляет версию и подсказывает команду Flatpak', async () => {
-      expect(await U.checkForUpdate(true)).toBeNull()
-      expect(U.pendingUpdate()).toBeNull()
-      expect(useUpdate.getState().version).toBeNull()
-      expect(toasts).toHaveLength(1)
-      expect(toasts[0]?.[0]).toContain('flatpak update net.millida.launcher')
-    })
-
-    test('тихая проверка не показывает тост', async () => {
-      expect(await U.checkForUpdate()).toBeNull()
-      expect(toasts).toEqual([])
-    })
   })
 
   test('новое окно подхватывает скачанное ядром и показывает «готово», ничего не качая', async () => {
@@ -248,42 +209,6 @@ describe('обновление лаунчера лежит на диске у я
     await U.applyUpdate()
     expect(calls.run).toEqual([['/updates/x.exe', undefined]])
     expect(calls.showAfter).toBe(1)
-  })
-
-  // 27.12.2026, Windows: вместо мастера установки — свой экран до самого закрытия; сорвалось — лаунчер на месте.
-  test('пока ставится, на экране «Обновляем…», после неудачи экран уходит', async () => {
-    const shown: boolean[] = []
-    const g = globalThis as { __updScreen?: (on: boolean) => void }
-    g.__updScreen = (on) => void shown.push(on)
-    try {
-      staged = { version: '2.0.302', path: '/updates/x.exe', started: false }
-      await U.adoptStaged()
-      await U.applyUpdate()
-      expect(shown).toEqual([true])
-      shown.length = 0
-      runFails = 'установщик закончил с кодом 2'
-      useUpdate.getState().set({ busy: false })
-      await U.applyFallback()
-      expect(shown).toEqual([true, false])
-      expect(useUpdate.getState()).toMatchObject({ busy: false, failed: true })
-      expect(toasts[toasts.length - 1]?.[0]).toContain('установщик закончил с кодом 2')
-    } finally {
-      runFails = ''
-      delete g.__updScreen
-    }
-  })
-
-  test('версия, которая здесь не открылась и откатилась, больше не предлагается; следующая — предлагается', async () => {
-    undone = '2.0.302'
-    manifest = { version: '2.0.302', critical: false }
-    try {
-      expect(await U.autoUpdate()).toBeNull()
-      expect(calls.stage).toBe(0)
-      pluginFindsVersion = '2.0.303'
-      expect((await U.autoUpdate())?.version).toBe('2.0.303')
-    } finally {
-      undone = null
-    }
   })
 
   test('проверка плагина ограничена таймаутом: иначе зависшее соединение держит её вечно', async () => {

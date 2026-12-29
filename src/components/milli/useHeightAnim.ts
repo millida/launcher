@@ -149,12 +149,9 @@ export function useHeightAnim(ref: RefObject<HTMLElement | null>, open: boolean,
       const a = el.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: dur, easing: EASE })
       st.anim = a
       st.to = to
-      const arrived = () => {
+      a.onfinish = () => {
         if (st.anim === a) settle(open, to)
       }
-      a.onfinish = arrived
-      // Конец не пришёл — блок не должен остаться недокрытым.
-      setTimeout(arrived, dur + 200)
     })
   }, [ref, open, key, ms, resizeMs])
 

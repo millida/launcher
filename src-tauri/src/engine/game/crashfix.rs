@@ -9,11 +9,9 @@
 //! mods until it starts".
 
 use serde::Serialize;
-use std::io::Read;
-use std::path::Path;
 
 use crate::engine::*;
-use super::launch::{APP_CONTROL_REASON, MOD_OFFLINE_REASON, OLD_MODLAUNCHER_JAVA8_REASON, VIDEO_MEMORY_REASON};
+use super::launch::{APP_CONTROL_REASON, OLD_MODLAUNCHER_JAVA8_REASON, SYSTEM_MEMORY_REASON, VIDEO_MEMORY_REASON};
 use super::crashcause::{crash_cause, frame_culprits, is_platform_id, is_platform_module, loader_findings, FrameCulprit, LoaderFinding, ModRef};
 
 /// One button under the crash message. `kind` is a closed set the core knows
@@ -103,17 +101,6 @@ pub struct CrashDiag {
     /// was taken out of the build for: the cause of the crash does not say it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub detail: String,
-    /// The advice to update the driver was given for this crash before (`driveradvice`): every button of
-    /// the window does its work and starts the game again.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub driver_again: bool,
-}
-
-/// What is left to try when the driver advice has not helped.
-pub(crate) struct DriverAgain {
-    pub other_card: Option<GpuPref>,
-    pub on_vulkan: bool,
-    pub latest_mods: bool,
 }
 
 impl CrashDiag {
@@ -124,41 +111,6 @@ impl CrashDiag {
             self.stack = f.stack;
             self.detail = f.detail;
         }
-        self
-    }
-
-    /// What Windows had to give when the memory ran out: the log of the game does not say it.
-    pub(crate) fn with_memory(mut self, memory: Option<super::sysmem::SystemMemory>) -> Self {
-        if let Some(facts) = memory.map(|m| m.facts()).filter(|f| !f.is_empty()) {
-            self.detail = facts;
-        }
-        self
-    }
-
-    /// The buttons that stand in place of the advice already given, the likeliest first.
-    pub(crate) fn with_driver_again(mut self, again: Option<DriverAgain>) -> Self {
-        let Some(again) = again else { return self };
-        self.driver_again = true;
-        let mut ways = vec![];
-        if let Some(card) = again.other_card {
-            ways.push(CrashAction::new("switch-gpu", "Другая видеокарта".into(), card.as_str().into(), "Падение произошло внутри драйвера"));
-        }
-        if again.on_vulkan {
-            self.actions.retain(|a| a.kind != "use-opengl");
-            ways.push(CrashAction::new("use-opengl", "Перейти на OpenGL".into(), String::new(), "Vulkan не справился с этой видеокартой"));
-        }
-        if let Some(mods) = again.latest_mods.then(|| latest_mods_to_switch_off(&self.profile)).flatten() {
-            if let Ok(arg) = serde_json::to_string(&mods) {
-                let mut off = CrashAction::new("disable-added", format!("Выключить последние моды ({})", mods.len()), arg, "Падение произошло внутри драйвера");
-                off.steps = mods;
-                ways.push(off);
-            }
-        }
-        let bare = ways.is_empty() && !self.actions.iter().any(|a| a.kind == "use-opengl");
-        if bare && self.reason == super::driveradvice::AGAIN_REASON {
-            self.reason = super::driveradvice::AGAIN_BARE_REASON.to_string();
-        }
-        self.actions.splice(0..0, ways);
         self
     }
 
@@ -292,7 +244,8 @@ fn class_file_java(head: &[u8]) -> Option<u64> {
 
 const CLASSES_SAMPLED: usize = 16;
 
-fn jar_java(path: &Path) -> Option<u64> {
+fn jar_java(path: &std::path::Path) -> Option<u64> {
+    use std::io::Read;
     let mut jar = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
     let names: Vec<String> = jar
         .file_names()
@@ -458,11 +411,6 @@ pub(crate) fn is_loader_id(id: &str) -> bool {
 
 /// The loader a requirement names is the one the build runs: a Fabric mod
 /// asking for Forge is a wrong-loader jar, and no loader update helps it.
-/// The loader of the build; `None` when there is no such build.
-fn loader_of(profile: &str) -> Option<String> {
-    load_profiles().into_iter().find(|p| p.name == profile).map(|p| p.loader.unwrap_or_default().to_lowercase())
-}
-
 fn loader_serves(loader: &str, dep_id: &str) -> bool {
     match dep_id {
         "fabricloader" | "fabric-loader" => loader == "fabric",
@@ -513,24 +461,6 @@ fn add_action(out: &mut Vec<(CrashAction, Option<String>)>, a: CrashAction, file
         }
     }
     out.push((a, file));
-}
-
-/// Two mods refuse each other, and `mod_` is the one that stays. Embeddium and Sodium for NeoForge each
-/// name the other: the plan switched both off, Iris and the Sodium addons were left without a renderer,
-/// and the game went down again after the repair (116 computers in three days, 27.12.2026). The one a
-/// third mod refuses goes; of the two renderers it is Embeddium, which Iris and the addons never take;
-/// otherwise the one named first.
-fn stays_of_pair(findings: &[LoaderFinding], mod_: &ModRef, rival: &ModRef) -> bool {
-    let refuses = |a: &ModRef, b: &ModRef| findings.iter().position(|f| matches!(f, LoaderFinding::Incompatible { by, other } if by.id == a.id && other.id == b.id));
-    let (Some(refused), Some(refuses_back)) = (refuses(rival, mod_), refuses(mod_, rival)) else { return false };
-    let third = |m: &ModRef, pair: &ModRef| findings.iter().any(|f| matches!(f, LoaderFinding::Incompatible { by, other } if other.id == m.id && by.id != pair.id));
-    match (third(mod_, rival), third(rival, mod_)) {
-        (true, false) => false,
-        (false, true) => true,
-        _ if mod_.id == "embeddium" && rival.id == "sodium" => false,
-        _ if mod_.id == "sodium" && rival.id == "embeddium" => true,
-        _ => refused > refuses_back,
-    }
 }
 
 /// What to do about each thing the loader refused, most direct fix first:
@@ -642,7 +572,7 @@ fn finding_actions(findings: &[LoaderFinding], file_of: FileOf, has_source: HasS
                 }
             }
             LoaderFinding::Incompatible { by, other } => {
-                if is_own(other) || stays_of_pair(findings, other, by) {
+                if is_own(other) {
                     continue;
                 }
                 if let Some(file) = file_of_ref(file_of, other) {
@@ -710,9 +640,6 @@ fn finding_actions(findings: &[LoaderFinding], file_of: FileOf, has_source: HasS
             }
         }
     }
-    // A new version of a mod comes back switched on: next to «Отключить» it undid it.
-    let off: Vec<String> = out.iter().filter(|(a, _)| a.kind == "disable-mod" && a.in_plan).map(|(a, _)| a.arg.clone()).collect();
-    out.retain(|(a, _)| !(a.kind == "set-mod-version" && a.in_plan && off.iter().any(|f| a.arg.split_once('|').is_some_and(|(file, _)| file == f))));
     out
 }
 
@@ -838,33 +765,6 @@ fn jars_with_package(profile: &str, package: &str) -> Vec<String> {
             own
         })
         .collect()
-}
-
-/// «The requested compatibility level JAVA_25 could not be set»: the mixins of a mod are compiled for a newer Java than the
-/// build runs, which means a newer game, and neither the message nor its stack says whose they are. 75 computers in 60
-/// hours of 26–28.12.2026 were told to read the log.
-pub(crate) fn refused_java_level(text: &str) -> Option<&str> {
-    let (_, rest) = text.split_once("The requested compatibility level ")?;
-    let (level, after) = rest.split_once(' ')?;
-    (level.starts_with("JAVA_") && after.starts_with("could not be set")).then_some(level)
-}
-
-/// Whether a jar brings mixins of this level itself, not in a jar inside it.
-fn asks_java_level(jar: &Path, level: &str) -> bool {
-    let Ok(Ok(mut jar)) = std::fs::File::open(jar).map(zip::ZipArchive::new) else { return false };
-    let configs: Vec<String> = jar.file_names().filter(|n| !n.contains('/') && n.ends_with(".json") && n.contains("mixin")).map(str::to_string).collect();
-    configs.into_iter().any(|name| {
-        let Ok(entry) = jar.by_name(&name) else { return false };
-        let mut text = String::new();
-        // A config is a few kilobytes; the cap keeps a crafted one from filling the memory.
-        entry.take(256 * 1024).read_to_string(&mut text).is_ok()
-            && serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| v["compatibilityLevel"].as_str() == Some(level))
-    })
-}
-
-fn jars_asking_java_level(profile: &str, level: &str) -> Vec<String> {
-    let dir = profile_dir(profile).join(content_dir("mod"));
-    super::goodrun::enabled_mod_files(profile).into_iter().filter(|name| asks_java_level(&dir.join(name), level)).collect()
 }
 
 /// Two copies of one package: with a module of the loader the file is for another version of it,
@@ -1016,20 +916,6 @@ fn fix_plan(actions: &[CrashAction]) -> Option<CrashAction> {
     Some(plan)
 }
 
-fn newer_java_for_mods(findings: &[LoaderFinding], major: u64) -> Option<u64> {
-    let wrong_game = |id: &str| findings.iter().any(|f| matches!(f, LoaderFinding::Requires { by, dep, .. } if by.id == id && dep.id == "minecraft"));
-    findings
-        .iter()
-        .filter_map(|f| match f {
-            LoaderFinding::Requires { by, dep, range, .. } if dep.id == "java" && !wrong_game(&by.id) => {
-                range.strip_prefix(">=")?.split(['.', ' ']).next()?.parse::<u64>().ok()
-            }
-            _ => None,
-        })
-        .max()
-        .filter(|needs| *needs > major && super::JAVA_MAJORS.contains(needs))
-}
-
 fn requirements_all_installed(findings: &[LoaderFinding]) -> bool {
     let installed: Vec<bool> = findings
         .iter()
@@ -1056,29 +942,11 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         &|id: &str| enabled_jars_with_id(profile, &metas, id),
         &|file: &str| metas.get(file).map(|m| m.version.clone()).filter(|v| !v.is_empty()),
     );
-    let mut findings = findings;
-    if let Some(level) = refused_java_level(log_text) {
-        findings.extend(jars_asking_java_level(profile, level).into_iter().map(|file| LoaderFinding::WrongGame { file }));
-    }
-    let findings = findings;
     let windows_blocked = reason == APP_CONTROL_REASON;
-    let offline = reason == MOD_OFFLINE_REASON;
-    let mut found = if windows_blocked || offline { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
-    if let Some(jar) = super::launch::needs_newer_forge(log_text).filter(|_| loader_of(profile).is_none_or(|l| l == "forge")) {
-        found.push((
-            CrashAction::new(
-                "update-loader",
-                "Обновить загрузчик".into(),
-                format!("forge|{}", super::launch::FORGE_WITH_BACKPORTS),
-                &format!("«{}» нужен загрузчик {}", jar, super::launch::FORGE_WITH_BACKPORTS),
-            ),
-            None,
-        ));
-    }
+    let mut found = if windows_blocked { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
     let loader_named = !found.is_empty() && named_by_loader(&findings);
     let java_verdict = low.contains("java") && (low.contains("верси") || low.contains("нужна"));
-    let elsewhere = offline
-        || findings.contains(&LoaderFinding::MissingMinecraft)
+    let elsewhere = findings.contains(&LoaderFinding::MissingMinecraft)
         || low.contains("оператив")
         || low.contains("памяти")
         || low.contains("драйвер")
@@ -1140,17 +1008,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         }
     }
 
-    if super::sysmem::is_reason(reason) {
-        if let Some(mb) = super::sysmem::smaller_heap(launch_heap_of(profile, 0)).filter(|_| trusted_pack_launch_spec(profile).is_none()) {
-            actions.insert(
-                0,
-                CrashAction::new("set-ram", format!("Выделить {} ГБ памяти", gb_label(mb)), mb.to_string(), "Меньше памяти игре — больше остаётся Windows"),
-            );
-        }
-        if reason == super::sysmem::PAGE_FILE_REASON {
-            actions.insert(0, CrashAction::new("page-file", "Включить файл подкачки".into(), String::new(), super::sysmem::PAGE_FILE_STEPS));
-        }
-    } else if (low.contains("оператив") || low.contains("памяти")) && reason != VIDEO_MEMORY_REASON {
+    if (low.contains("оператив") || low.contains("памяти")) && reason != SYSTEM_MEMORY_REASON && reason != VIDEO_MEMORY_REASON {
         let tuning = tune_profile(profile);
         // The step goes from the heap the game had: the build's own -Xmx and a pack's bounds included.
         let pack_max = trusted_pack_launch_spec(profile).map_or(0, |s| s.max_ram_mb);
@@ -1163,7 +1021,6 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
     }
 
     let mut reason_shown = reason.to_string();
-    let game_java = java_major_for(&profile_version(profile));
     if reason == OLD_MODLAUNCHER_JAVA8_REASON {
         actions.insert(
             0,
@@ -1174,10 +1031,6 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
                 "Эта версия Forge работает только на Java 8 не новее 8u312",
             ),
         );
-    } else if let Some(needs) = newer_java_for_mods(&findings, game_java) {
-        let at = if java_verdict { 0 } else { actions.len() };
-        let why = format!("Мод собран под Java {}, а эта версия игры работает на Java {}", needs, game_java);
-        actions.insert(at, CrashAction::new("install-java", format!("Поставить Java {}", needs), needs.to_string(), &why));
     } else if java_verdict {
         let major = java_major_for(&profile_version(profile));
         match newer_class(log_text) {
@@ -1231,7 +1084,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         actions.push(CrashAction::new("open-url", "Скачать драйвер".into(), url.into(), "Падение произошло внутри драйвера"));
     } else if low.contains("драйвер видеокарты") {
         // The verdict names no vendor (a window or frame failure): the page is picked by the card in this PC.
-        actions.push(CrashAction::new("open-url", "Скачать драйвер".into(), installed_driver_url().into(), "Открыть страницу"));
+        actions.push(CrashAction::new("open-url", "Скачать драйвер".into(), installed_driver_url().into(), "Драйвер видеокарты устарел или завис"));
     }
 
     if low.contains("антивирус") {
@@ -1291,7 +1144,6 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
         loader_named,
         row: 0,
         detail: String::new(),
-        driver_again: false,
     }
 }
 
@@ -1300,13 +1152,6 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
 fn added_mods_to_switch_off(profile: &str) -> Option<Vec<String>> {
     let added = super::goodrun::mods_added_since_good_run(profile)?;
     Some(not_needed_by_others(profile, &added)).filter(|left| !left.is_empty())
-}
-
-/// The same for a crash that says nothing about mods: a build that ran for minutes has no mods newer
-/// than its good launch, so the last ones added to it count.
-fn latest_mods_to_switch_off(profile: &str) -> Option<Vec<String>> {
-    let latest = super::goodrun::latest_mods(profile)?;
-    Some(not_needed_by_others(profile, &latest)).filter(|left| !left.is_empty())
 }
 
 /// Performs one offered action. The webview names the kind and passes the arg
@@ -1426,8 +1271,8 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
         }
         "disable-added" => {
             let asked: Vec<String> = serde_json::from_str(&arg).map_err(|_| "Некорректный список модов".to_string())?;
-            // Only what the core itself still counts as added last.
-            let added = super::goodrun::latest_mods(&profile).unwrap_or_default();
+            // Only what the core itself still counts as added since the good launch.
+            let added = super::goodrun::mods_added_since_good_run(&profile).unwrap_or_default();
             let files: Vec<String> = asked.into_iter().filter(|f| added.contains(f)).collect();
             if files.is_empty() {
                 return Err("Новые моды уже выключены или удалены — запусти игру ещё раз".into());
@@ -1470,7 +1315,6 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
             super::fpsboost::write_options(&profile, &opts)?;
             Ok("Игра перейдёт на OpenGL".into())
         }
-        "page-file" => super::sysmem::open_page_file_settings().map(|()| super::sysmem::PAGE_FILE_STEPS.to_string()),
         "set-ram" => {
             let mb: u32 = arg.parse().map_err(|_| "Некорректный объём памяти".to_string())?;
             if mb == 0 {
@@ -1562,19 +1406,6 @@ async fn apply_step(app: tauri::AppHandle, profile: String, kind: String, arg: S
             merge_settings(&profile, patch);
             Ok(format!("Java {} готова", version))
         }
-        "switch-gpu" => {
-            let card = GpuPref::parse(&arg);
-            if card == GpuPref::Auto || !super::gpu::gpu_switch_supported() {
-                return Err("Это действие лаунчер не выполняет".into());
-            }
-            let mut patch = serde_json::Map::new();
-            patch.insert("gpu".into(), serde_json::json!(card.as_str()));
-            // The mark the launcher leaves when it moves the build by itself: a crash at the start on
-            // the integrated card gives the build its own card back, and the button is not offered twice.
-            patch.insert(GPU_FALLBACK_KEY.into(), serde_json::json!(card == GpuPref::Integrated));
-            merge_settings(&profile, patch);
-            Ok("Видеокарта переключена".into())
-        }
         _ => Err("Это действие лаунчер не выполняет".into()),
     }
 }
@@ -1587,21 +1418,6 @@ fn gb_label(mb: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_java_a_mod_asks_for_is_offered_only_when_the_mod_fits_the_game() {
-        let java = |range: &str| format!("\t - Mod 'C2ME' (c2me) 0.4.0 requires version {range} of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 21!");
-        let game = "\t - Mod 'C2ME' (c2me) 0.4.0 requires version 26.1 of minecraft, but only the wrong version is present: 1.21.11!";
-        let cases = [
-            (java("25 or later"), 21, Some(25), "Java 25 is what the mod lacks"),
-            (java("25 or later"), 25, None, "the game already runs on it"),
-            (java("23 or later"), 21, None, "the launcher does not fetch Java 23"),
-            (format!("{}\n{}", java("25 or later"), game), 21, None, "a mod of a newer game is not cured by Java"),
-        ];
-        for (log, major, want, why) in cases {
-            assert_eq!(newer_java_for_mods(&loader_findings(&log), major), want, "{why}");
-        }
-    }
 
     #[test]
     fn memory_button_rounds_to_the_nearest_gigabyte() {
@@ -1854,29 +1670,6 @@ mod tests {
         }
     }
 
-    /// The loader's own words for NeoForge 1.21.1 -> what the plan does with the renderers.
-    #[test]
-    fn of_two_renderers_that_refuse_each_other_one_stays() {
-        let files = |id: &str| Some(format!("{}.jar", id.to_lowercase()));
-        let sourced = |_: &str| true;
-        let refuses = |by: &str, other: &str| format!("\tMod '{by}' is incompatible with '{other}', versions: '[0,)'; Version found: '1.0.15'\n");
-        let head = "[main/ERROR] [net.neoforged.fml.loading.ModSorter/LOADING]: Incompatibilities between mods:\n".to_string();
-        let asks = "[main/ERROR] [net.neoforged.fml.loading.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:\n\tMod ID: 'embeddium', Requested by: 'oldaddon', Expected range: '[1.0.16,)', Actual version: '1.0.15'\n";
-        let cases = [
-            (head.clone() + &refuses("embeddium", "sodium") + &refuses("sodium", "embeddium"), vec!["embeddium.jar"], "the pair alone"),
-            (head.clone() + &refuses("sodium", "embeddium") + &refuses("embeddium", "sodium") + &refuses("iris", "embeddium"), vec!["embeddium.jar"], "Iris refuses Embeddium too"),
-            (head.clone() + &refuses("embeddium", "sodium"), vec!["sodium.jar"], "only one of them refuses: as the loader says"),
-            (head.clone() + &refuses("a", "b") + &refuses("b", "a"), vec!["b.jar"], "any other pair: one goes, not both"),
-            (head.clone() + &refuses("a", "b") + &refuses("b", "a") + &refuses("c", "a"), vec!["a.jar"], "a third mod decides"),
-            (asks.to_string() + &head + &refuses("embeddium", "sodium") + &refuses("sodium", "embeddium"), vec!["embeddium.jar"], "a mod switched off is not moved to a version"),
-        ];
-        for (log, want, why) in cases {
-            let actions: Vec<CrashAction> = finding_actions(&loader_findings(&log), &files, &sourced).into_iter().map(|(a, _)| a).collect();
-            let plan: Vec<(&str, &str)> = actions.iter().filter(|a| a.in_plan).map(|a| (a.kind.as_str(), a.arg.as_str())).collect();
-            assert_eq!(plan, want.iter().map(|f| ("disable-mod", *f)).collect::<Vec<_>>(), "{why}");
-        }
-    }
-
     #[test]
     fn a_missing_dependency_is_one_button_and_its_mod_can_be_switched_off() {
         let files = |name: &str| -> Option<String> {
@@ -1939,48 +1732,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mod_for_a_newer_java_is_found_by_its_mixins() {
-        let log = "[main/ERROR]: Minecraft has crashed!\njava.lang.IllegalArgumentException: The requested compatibility level JAVA_25 could not be set. Level is not supported by the active JRE or ASM version (Java 21, ASM 9.9)\n\tat org.spongepowered.asm.mixin.MixinEnvironment.setCompatibilityLevel(MixinEnvironment.java:1)";
-        assert_eq!(refused_java_level(log), Some("JAVA_25"));
-        assert_eq!(refused_java_level("[main/INFO]: Compatibility level set to JAVA_21"), None, "said at every healthy start");
-        assert_eq!(super::super::launch::crash_verdict(log).kind, "api_mismatch");
-
-        let dir = std::env::temp_dir().join(format!("millida-java-level-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // (entry, text, found, why)
-        for (i, (entry, text, found, why)) in [
-            ("newer.mixins.json", r#"{"compatibilityLevel":"JAVA_25"}"#, true, "the one"),
-            ("mixins.newer.json", r#"{"compatibilityLevel":"JAVA_25"}"#, true, "the other way to name a config"),
-            ("own.mixins.json", r#"{"compatibilityLevel":"JAVA_21"}"#, false, "fits this Java"),
-            ("own.mixins.json", r#"{"package":"a.b"}"#, false, "names no level"),
-            ("fabric.mod.json", r#"{"compatibilityLevel":"JAVA_25"}"#, false, "not a config of mixins"),
-            ("assets/a/x.mixins.json", r#"{"compatibilityLevel":"JAVA_25"}"#, false, "a resource, the loader does not read it"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let path = dir.join(format!("{i}.jar"));
-            let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-            w.start_file(entry, zip::write::SimpleFileOptions::default()).unwrap();
-            std::io::Write::write_all(&mut w, text.as_bytes()).unwrap();
-            w.finish().unwrap();
-            assert_eq!(asks_java_level(&path, "JAVA_25"), found, "{why}");
-        }
-        assert!(!asks_java_level(&dir.join("no.jar"), "JAVA_25"), "a jar that cannot be read names nobody");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_forge_without_the_backports_is_offered_a_newer_one() {
-        let log = "ModLauncher running: args [--fml.forgeVersion, 47.2.0]\n---- Minecraft Crash Report ----\n\
-                   java.lang.NoSuchMethodError: 'net.minecraft.resources.ResourceLocation net.minecraft.resources.ResourceLocation.parse(java.lang.String)'\n\
-                   \tat com.example.mod.Ids.<clinit>(Ids.java:12) ~[moonlight-1.20-2.16.jar%23213!/:?] {}\n";
-        let reason = super::super::launch::crash_verdict(log).reason;
-        let first = diagnose("Test-no-such-profile", &reason, "", log).actions.into_iter().next().map(|a| (a.kind, a.arg));
-        assert_eq!(first, Some(("update-loader".to_string(), "forge|[47.3.30,)".to_string())), "one button, and the mod stays");
-    }
-
-    #[test]
     fn a_loader_update_only_helps_the_loader_the_build_runs() {
         let cases = [
             ("fabric", "fabricloader", true, "мод Fabric просит новый Fabric Loader"),
@@ -2036,23 +1787,6 @@ mod tests {
     fn a_driver_verdict_without_vendor_still_gets_a_driver_page() {
         let diag = diagnose("Test", "Видеокарта не справилась с кадром. Обнови драйвер видеокарты до последней версии.", "", "");
         assert!(diag.actions.iter().any(|a| a.kind == "open-url" && a.arg.starts_with("https://")));
-    }
-
-    #[test]
-    fn advice_already_given_turns_into_buttons() {
-        use super::super::driveradvice::{AGAIN_BARE_REASON, AGAIN_REASON};
-        let kinds = |d: &CrashDiag| d.actions.iter().map(|a| a.kind.clone()).collect::<Vec<_>>();
-        let window = |again: DriverAgain| diagnose("Test-no-such-profile", AGAIN_REASON, "", "").with_driver_again(Some(again));
-
-        let d = window(DriverAgain { other_card: Some(GpuPref::Integrated), on_vulkan: true, latest_mods: true });
-        assert_eq!(kinds(&d), ["switch-gpu", "use-opengl", "repair", "share-log"], "the driver page is not offered again");
-        assert_eq!((d.actions[0].arg.as_str(), d.reason.as_str(), d.driver_again), ("integrated", AGAIN_REASON, true));
-
-        let d = window(DriverAgain { other_card: None, on_vulkan: false, latest_mods: true });
-        assert_eq!((kinds(&d), d.reason.as_str()), (vec!["repair".to_string(), "share-log".to_string()], AGAIN_BARE_REASON), "nothing to press: the words say what to do by hand");
-
-        let first = diagnose("Test-no-such-profile", "Игра упала внутри драйвера видеокарты NVIDIA — сама игра тут ни при чём.", "", "").with_driver_again(None);
-        assert!(!first.driver_again && kinds(&first).contains(&"open-url".to_string()), "the first crash keeps the link to the driver");
     }
 
     #[test]

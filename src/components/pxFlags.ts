@@ -17,7 +17,6 @@ export const FLAG_COLORS = {
   G: 'forest',
   k: 'black',
   o: 'saffron',
-  s: 'sky',
 } as const
 
 export type FlagColor = keyof typeof FLAG_COLORS
@@ -25,7 +24,6 @@ export type FlagColor = keyof typeof FLAG_COLORS
 export type FlagCountry =
   | 'ru' | 'us' | 'br' | 'es' | 'de' | 'tr' | 'pl' | 'cn' | 'in' | 'sa'
   | 'fr' | 'bd' | 'id' | 'pk' | 'jp' | 'vn' | 'kr' | 'ua' | 'rs' | 'sk'
-  | 'kz' | 'by'
 
 function bands(...parts: readonly (readonly [string, number])[]): string[] {
   return parts.flatMap(([row, count]) => Array.from({ length: count }, () => row))
@@ -195,34 +193,6 @@ export const PX_COUNTRY_FLAGS: Readonly<Record<FlagCountry, readonly string[]>> 
     'RRRwrnrwRRRRRRRR',
     'RRRRwrwRRRRRRRRR',
     'RRRRRRRRRRRRRRRR',
-  ],
-  // Солнце над крылом орла, у древка — орнамент.
-  kz: [
-    'ysssssssssssssss',
-    'ysssssssyyssssss',
-    'sssssssyyyysssss',
-    'yssssssyyyysssss',
-    'ysssssssyyssssss',
-    'sssssyssssssysss',
-    'yssssyyssssyysss',
-    'ysssssyyyyyyssss',
-    'ssssssssyyssssss',
-    'ysssssssssssssss',
-    'ysssssssssssssss',
-  ],
-  // У древка — красный узор на белом.
-  by: [
-    'wrwRRRRRRRRRRRRR',
-    'rwrRRRRRRRRRRRRR',
-    'wrwRRRRRRRRRRRRR',
-    'rwrRRRRRRRRRRRRR',
-    'rrrRRRRRRRRRRRRR',
-    'rwrRRRRRRRRRRRRR',
-    'wrwRRRRRRRRRRRRR',
-    'rwrRRRRRRRRRRRRR',
-    'wrwggggggggggggg',
-    'rwrggggggggggggg',
-    'wrwggggggggggggg',
   ],
 }
 

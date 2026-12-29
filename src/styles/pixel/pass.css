@@ -1,14 +1,14 @@
-/* Пропуск сезона v4 (06.10.2026): сцена сезона на весь
-   блок, лента наград листается вправо: бесплатная строка скромная, PLUS — в полтора раза
-   крупнее, золото. Обычный сезон (.bp.fresh) — вид 27.12.2026, внизу файла. Компонент — src/components/daily/SeasonPass.tsx.
+/* Пропуск сезона v4 (06.10.2026), без героя с 13.11.2026: сцена сезона на весь
+   блок, лента наград на всю ширину: бесплатная строка скромная, PLUS — в полтора раза
+   крупнее, золото, блик. Компонент — src/components/daily/SeasonPass.tsx.
    Рамки карточек — общий слой «Слои рамки» из 12-pixel.css (.bp-card, .bp-day,
    .bp-arrow). */
 
 .bp {
-  --bp-w: 172px; --bp-free-h: 156px; --bp-plus-h: 228px; --bp-gold: var(--m-rarity-legendary);
+  --bp-w: 148px; --bp-free-h: 128px; --bp-plus-h: 196px; --bp-gold: var(--m-rarity-legendary);
   position: relative; display: grid; gap: 14px; min-width: 0;
 }
-.bp.compact { --bp-w: 164px; --bp-free-h: 148px; --bp-plus-h: 216px; }
+.bp.compact { --bp-w: 140px; --bp-free-h: 120px; --bp-plus-h: 184px; }
 
 /* ---------- Сцена на весь блок ---------- */
 .bp-stage {
@@ -91,7 +91,6 @@
   background: #ffc933; color: #3a2400; clip-path: var(--px-5);
   --px-n: 5px; --px-ft: #ffe79a; --px-ft-w: 3px; --px-fb: #c98a00; --px-fb-w: 4px;
 }
-.bp-hero-cta > .bp-plus { justify-content: center; grid-template-columns: auto auto; }
 .bp-plus > svg.icon { grid-row: 1 / 3; width: 24px; height: 24px; }
 .bp-plus > span { font-size: 16px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
 .bp-plus > small { font-size: 12px; font-weight: 800; opacity: 0.75; }
@@ -182,13 +181,12 @@
 /* Блик: светлая полоса проходит по золотой карточке раз в несколько секунд. */
 .bp-shine {
   position: absolute; z-index: 0; top: -20%; bottom: -20%; left: -40%; width: 22%;
-  background: rgba(255, 244, 200, 0.22); transform: translateX(0) skewX(-18deg); pointer-events: none;
+  background: rgba(255, 244, 200, 0.22); transform: skewX(-18deg); pointer-events: none;
   animation: bp-shine 4.2s steps(14, end) infinite;
 }
 .bp-col:nth-child(3n + 1) .bp-shine { animation-delay: -1.4s; }
 .bp-col:nth-child(3n + 2) .bp-shine { animation-delay: -2.8s; }
-/* Едет слоем: сдвиг через left заново верстал страницу на каждом шаге. Путь 170 % карточки — это 7,73 своей ширины. */
-@keyframes bp-shine { 0%, 70% { transform: translateX(0) skewX(-18deg); } 100% { transform: translateX(772.73%) skewX(-18deg); } }
+@keyframes bp-shine { 0%, 70% { left: -40%; } 100% { left: 130%; } }
 
 .bp-art { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 2px; align-self: center; min-height: 0; }
 .bp-art.many { flex-wrap: wrap; }
@@ -338,138 +336,3 @@
 /* «До конца события»: подпись и обратный отсчёт под названием; цифры одной ширины, строка не прыгает. */
 .bp-left { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; color: rgba(255, 255, 255, 0.72); font-size: 13px; font-weight: 800; }
 .bp-left > b { min-width: 9ch; color: #ffd25a; font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
-
-/* Клетки наград v3 (18.12.2026): вещь — рендер на цвете редкости, слово редкости крупно внутри картинки; деньги — крупная иконка. */
-.ra-card { display: block; border-radius: 0; }
-.ra-card .ica { position: absolute; inset: 0; width: 100%; height: 100%; --px-n: 5px; clip-path: var(--px-5); }
-.ra-card .rar-chip { left: 6px; bottom: 6px; height: 24px; padding: 0 9px; font-size: 13px; --px-n: 4px; }
-.bp-card.solo { padding: 6px; }
-.bp-card.solo.plus { padding-top: 8px; }
-.bp-card.solo .bp-art { align-self: stretch; }
-.bp-card.money .bp-tag { font-size: 20px; padding: 4px 12px 5px; }
-.bp-card.money.plus .bp-tag { font-size: 24px; }
-/* Текущая клетка — плотный акцент вместо тонированной подложки. */
-.bp-card.ready, .bp-card.plus.ready { background-color: var(--m-accent); --px-ol: #fff; --px-ol-w: 3px; color: var(--px-on-accent); }
-.bp-card.ready:hover, .bp-card.plus.ready:hover { background-color: color-mix(in srgb, var(--m-accent) 86%, #fff); }
-.bp-card.ready .bp-take { background: var(--px-on-accent); color: var(--m-accent); }
-/* Полученная: приглушена, галочка крупно. */
-.bp-card.claimed .bp-mark.got { width: 34px; height: 34px; opacity: 1; }
-.bp-card.claimed .bp-mark.got > svg.icon { width: 22px; height: 22px; }
-
-/* ---------- Обычный сезон, вид 27.12.2026 («обнови его, в таком же стиле») ----------
-   Двигается только фон. Награда крупно и без рамки в рамке, в окне ленты всегда целые клетки, стрелки стоят на линии дней,
-   последняя клетка сезона прибита к краю и видна сразу. */
-.bp.fresh { --bp-free-h: 164px; --bp-plus-h: 224px; }
-.bp.fresh .bp-scene { background: #22154f; }
-.bp.fresh .bp-scene::after { background: color-mix(in srgb, #0b0720 26%, transparent); }
-.bp-w { position: absolute; inset: -2%; background: 50% 100% / cover no-repeat; image-rendering: pixelated; transition: transform 400ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-.bp-w.sky { background-image: url(/season/pass/sky.png); transform: translate(calc(var(--mx) * -3px), calc(var(--my) * -2px)); }
-.bp-w.peaks { background-image: url(/season/pass/peaks.png); transform: translate(calc(var(--mx) * -8px), 0); }
-.bp-w.hills { background-image: url(/season/pass/hills.png); transform: translate(calc(var(--mx) * -15px), 0); }
-.bp-w.near { background-image: url(/season/pass/near.png); transform: translate(calc(var(--mx) * -26px), 0); }
-/* Облака замкнуты по ширине: полотно в два окна едет на одно. */
-.bp-w.clouds { inset: -2% auto -2% 0; width: 208%; background: url(/season/pass/clouds.png) 0 0 / 50% auto repeat-x; animation: bp-clouds 150s linear infinite; }
-@keyframes bp-clouds { to { transform: translate3d(-50%, 0, 0); } }
-.bp-w:is(.snow-far, .snow-near) { inset: -360px 0 0 -120px; background: 0 0 / 360px 360px repeat; }
-.bp-w.snow-far { background-image: url(/season/pass/snow-far.png); background-size: 240px 240px; inset: -240px 0 0 -60px; opacity: 0.75; animation: bp-snow-far 22s linear infinite; }
-.bp-w.snow-near { background-image: url(/season/pass/snow-near.png); animation: bp-snow-near 17s linear infinite; }
-@keyframes bp-snow-far { to { transform: translate3d(60px, 240px, 0); } }
-@keyframes bp-snow-near { to { transform: translate3d(120px, 360px, 0); } }
-
-/* Главная награда стоит отдельно, через зазор. Лента перед ней обрезана краем: видно, что дальше есть ещё дни (владелец 27.12.2026,
-   тот же вид, что на сайте, .shf-bp-run). --bp-c — сколько дней в окне ленты. */
-.bp.fresh .bp-rail { gap: 12px; }
-.bp.fresh .bp-legend .pmark { transform: rotate(-90deg); }
-.bp.fresh .bp-view { container: bp-view / inline-size; }
-.bp.fresh .bp-run { --bp-c: 3.66; --bp-last: 27cqw; --bp-gap: 28px; display: grid; grid-template-columns: minmax(0, 1fr) var(--bp-gap) var(--bp-last); }
-@container bp-view (min-width: 1080px) { .bp.fresh .bp-run { --bp-c: 4.66; --bp-last: 24cqw; } }
-@container bp-view (min-width: 1300px) { .bp.fresh .bp-run { --bp-c: 5.66; --bp-last: 21cqw; } }
-@container bp-view (max-width: 860px) { .bp.fresh .bp-run { --bp-c: 2.66; --bp-last: 30cqw; } }
-@container bp-view (max-width: 520px) { .bp.fresh .bp-run { --bp-c: 1.66; --bp-last: 37cqw; --bp-gap: 20px; } }
-.bp.fresh .bp-scroll { scroll-snap-type: x mandatory; scroll-padding-inline: 0; }
-.bp.fresh .bp-track { padding: 0; }
-.bp.fresh .bp-col { display: grid; align-items: stretch; width: auto; min-width: 0; }
-.bp.fresh .bp-track > .bp-col { width: calc((100cqw - var(--bp-last) - var(--bp-gap) - 8px * (var(--bp-c) - 0.66)) / var(--bp-c)); scroll-snap-align: start; }
-.bp.fresh .bp-track > .bp-col:last-child { scroll-snap-align: end; }
-.bp.fresh .bp-run > .bp-col { padding: 10px 0; }
-.bp.fresh .bp-run > .bp-col .bp-node::before { right: 50%; }
-.bp-gap { display: flex; align-items: center; height: 40px; margin-top: calc(10px + var(--bp-free-h) + 8px); }
-.bp-gap > i { flex: 1; height: 8px; margin-inline-end: -4px; background: rgba(0, 0, 0, 0.6); }
-.bp-gap.done > i { background: var(--m-accent); }
-.bp-gap.skip > i { flex: none; width: 6px; height: 6px; margin: 0 auto; background: #ffc933; box-shadow: -10px 0 0 #ffc933, 10px 0 0 #ffc933; }
-
-/* Обычное окно лаунчера, 1112: шапка в одну строку, оба ряда целиком на экране. */
-@container shop (max-width: 900px) {
-  .bp.fresh { --bp-free-h: 132px; --bp-plus-h: 184px; }
-  .bp.fresh .bp-stage { padding-block: 14px 12px; }
-  .bp.fresh .bp-main { gap: 8px; }
-  .bp.fresh .bp-hero { flex-wrap: nowrap; gap: 14px; }
-  .bp.fresh .bp-title { font-size: 25px; }
-  .bp.fresh .bp-hero-cta { width: auto; margin-inline-start: auto; }
-  .bp.fresh .bp-hero-cta > * { flex: none; min-width: 0; height: 48px; padding-inline: 14px; font-size: 17px; }
-  .bp.fresh .bp-art > .ra { zoom: 0.8; }
-  .bp.fresh .bp-legend { grid-template-columns: 40px; }
-  .bp.fresh .bp-rail { grid-template-columns: 40px minmax(0, 1fr); gap: 8px; }
-}
-
-/* Стрелка — на линии дней у самого края, на карточки не заходит. */
-.bp.fresh .bp-arrow { top: calc(10px + var(--bp-free-h) + 8px); width: 36px; height: 40px; margin-top: 0; }
-.bp.fresh .bp-arrow.l { inset-inline-start: 0; }
-/* «››› Ещё 22»: на линии дней у самого обреза, где следующий день уже не виден целиком. */
-.bp.fresh .bp-arrow.bp-more { inset-inline-end: calc(var(--bp-more, 27cqw) + 34px); display: flex; align-items: center; gap: 6px; width: auto; padding-inline: 10px 14px; font-size: 16px; font-weight: 800; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; color: #fff; --px-ol: #ffc933; --px-ol-w: 2px; --px-ft: #ffc933; --px-fb: #ffc933; }
-.bp-more > span { display: flex; color: #ffc933; }
-.bp-more svg.icon { width: 18px; height: 18px; }
-.bp-more svg.icon + svg.icon { margin-inline-start: -10px; }
-.bp.fresh .bp-arrow.bp-more:hover { background-color: #ffc933; color: #3a2400; }
-.bp-more:hover > span { color: inherit; }
-@container bp-view (min-width: 1080px) { .bp.fresh .bp-more { --bp-more: 24cqw; } }
-@container bp-view (min-width: 1300px) { .bp.fresh .bp-more { --bp-more: 21cqw; } }
-@container bp-view (max-width: 860px) { .bp.fresh .bp-more { --bp-more: 30cqw; } }
-@container bp-view (max-width: 520px) { .bp.fresh .bp-more { --bp-more: 37cqw; } }
-
-/* Карточка: картинка на всё место, число без плашки. */
-.bp.fresh .bp-card { display: grid; grid-template-columns: minmax(0, 1fr); padding: 10px 6px 12px; }
-/* Картинка шире узкой карточки выходит за края поровну, а не вправо. */
-.bp.fresh .bp-art { display: flex; align-items: center; justify-content: center; width: 100%; }
-.bp.fresh .bp-art > .ra { flex: none; }
-.bp.fresh .bp-card.free:not(.ready) { background-color: rgba(26, 17, 56, 0.94); }
-.bp.fresh .bp-card.plus:not(.ready, .claimed) { background-color: #6b4910; }
-.bp.fresh .bp-shine { display: none; }
-.bp.fresh :is(.bp-slot, .bp-slot::before, .bp-slot::after, .bp-art, .bp-bar > i, .bp-claim .px-icon) { animation: none !important; }
-.bp.fresh .bp-slot.plus:not(.claimed) { filter: none; }
-.bp.fresh .bp-tag:not(.soon) { padding: 0 0 3px; background: none; clip-path: none; color: #fff; font-size: 24px; line-height: 1.1; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45); }
-.bp.fresh .bp-card.free .bp-tag:not(.soon) { font-size: 22px; }
-.bp.fresh .bp-card .bp-tag.word { max-width: 100%; font-size: 17px; letter-spacing: -0.01em; }
-.bp.fresh .bp-card.free .bp-art { opacity: 1; }
-.bp.fresh .bp-card.claimed .bp-art { opacity: 0.6; filter: none; }
-.bp.fresh .bp-card.claimed .bp-tag { opacity: 0.6; }
-
-/* Счёт фрагментов — на самой картинке, у края карточки его срезало. */
-.bp.fresh .ra-frag .ra-count { right: 14%; bottom: 6%; }
-
-/* Вещь: сама на тоне своей редкости, без второй рамки и слова. */
-.bp.fresh .bp-card.solo { padding: 4px; }
-.bp.fresh .bp-card.solo:not(.claimed, .ready) { background-color: color-mix(in srgb, var(--ra-tone) 42%, #150d2c); --px-ol: var(--ra-tone); --px-ol-w: 3px; }
-.bp.fresh .bp-card.solo .bp-art, .bp.fresh .solo .ra-card { width: 100%; height: 100%; }
-.bp.fresh .solo :is(.sic, .sic-pick, .sic-art, .ica) { background: none !important; }
-.bp.fresh .solo :is(.sic-ring, .sic-rar) { display: none; }
-.bp.fresh .solo .sic-art { padding: 0; }
-.bp.fresh .bp-slot[data-glow='legend'] .bp-card:not(.ready, .claimed) { background-color: #dc9d1f; --px-ol: #fff1b0; --px-ol-w: 4px; transform: none; }
-.bp.fresh .bp-slot[data-glow='legend']::after { display: none; }
-/* Главная награда сезона: вещь во всю карточку на золотых лучах, под ней имя. */
-.bp.fresh .bp-card.is-prize { padding: 14px 12px 13px; gap: 8px; }
-.bp.fresh .bp-card.is-prize .bp-art { height: auto; align-self: stretch; }
-.bp.fresh .bp-card.plus.is-prize:not(.claimed, .ready) { background-color: #d6921a; }
-.bp-rays { position: absolute; inset: 4px; background: url(/season/pass/rays.png) 50% 50% / 100% 100%; image-rendering: pixelated; clip-path: var(--px-10); }
-.bp-prize { position: relative; align-self: stretch; flex: 1; min-width: 0; filter: drop-shadow(0 5px 0 rgba(30, 14, 0, 0.35)); }
-.bp-prize > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
-.bp-prize > img.px { image-rendering: pixelated; }
-.bp.fresh .bp-card.is-prize .bp-tag.word { font-size: 18px; white-space: normal; text-wrap: balance; text-align: center; }
-.bp.fresh .bp-card.plus.is-prize:not(.claimed) .bp-tag.word { color: #2b1700; text-shadow: 0 1px 0 rgba(255, 241, 176, 0.7); }
-/* Крылья в кадре рендера занимают полосу посередине: крупнее, во всю карточку. */
-.bp.fresh .solo[data-slot='WINGS'] .sic-art { transform: scale(1.5); }
-
-@media (prefers-reduced-motion: reduce) { .bp-w { animation: none !important; transform: none !important; } }
-html.m-lite .bp-w { animation: none; }
-.ra-fx { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; transform: scale(1.5); }
-[data-slot='EMOTE'] .ra-fx { transform: scale(1.15); }

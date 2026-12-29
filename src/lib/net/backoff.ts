@@ -94,9 +94,6 @@ export const backoffError = (waitMs: number): Error => new Error('backoff: retry
 
 export const isBackoffError = (err: unknown): boolean => BACKOFF_TEXT.test(errorText(err))
 
-/** How long the gate asked to wait, in ms; 0 — this is not the gate's refusal. */
-export const heldForMs = (err: unknown): number => (isBackoffError(err) ? Number(/\d+/.exec(errorText(err))?.[0] ?? 0) * 1000 : 0)
-
 export interface Backoff {
   /** Ошибка: сколько ждать до следующей попытки. */
   fail: (err?: unknown) => number
@@ -147,7 +144,6 @@ const BACKGROUND_ROUTES: readonly BackgroundRoute[] = [
   route('GET', '/realtime/token', 60_000),
   route('POST', '/rubies/daily/active', 30_000),
   route('GET', '/launcher/promo', 180_000),
-  route('GET', '/mod/server-events', 900_000),
   route('GET', '/cosmetics/duo/poll', 15_000),
   route('POST', '/cosmetics/equipped', 15_000),
   route('GET', '/cosmetics/owned', 15_000),

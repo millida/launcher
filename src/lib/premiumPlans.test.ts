@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { hasPlanChoice, isBundlePlan, liveSubscription, ownPlan, withStandardPlan, type PremiumPackDetail, type PremiumSubscription } from './premium'
+import { hasPlanChoice, isBundlePlan, liveSubscription, withStandardPlan, type PremiumPackDetail, type PremiumSubscription } from './premium'
 
 const base: PremiumPackDetail = { id: 'aeronautics', slug: 'aeronautics', title: 'All Of Aeronautics' }
 const pack = { id: 'pack', title: 'Только эта сборка', priceKopecks: 25900, period: 'month' as const }
@@ -42,14 +42,4 @@ describe('withStandardPlan: the three tiers of the site, Starter, Standard and P
     expect(isBundlePlan(pack)).toBe(false)
     expect(isBundlePlan(bundle)).toBe(true)
   })
-})
-
-describe('ownPlan: a tile of one pack names the price of that pack, not of all packs', () => {
-  const cases: [PremiumPackDetail | null, number | null, string][] = [
-    [{ ...base, plans: [bundle, pack] }, 25900, 'both are on sale: the tile takes the single pack'],
-    [{ ...base, plans: [bundle] }, null, 'only the bundle: no single price to name'],
-    [{ ...base }, null, 'an old server without plans'],
-    [null, null, 'the detail did not load'],
-  ]
-  for (const [detail, want, why] of cases) test(why, () => expect(ownPlan(detail)?.priceKopecks ?? null).toBe(want))
 })

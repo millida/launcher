@@ -2,7 +2,7 @@ import { api } from './api'
 import { liveInterval } from './liveInterval'
 import { openPaymentUrl } from './openPayment'
 import { isPaymentUrl, isSbpQrUrl } from './payHosts'
-import { closePayQr, usePayQr, type PayGoods } from './payQr'
+import { closePayQr, usePayQr } from './payQr'
 import { usdCentsCoveringKopecks } from './money'
 import { refreshMoney } from './useMoney'
 
@@ -90,16 +90,15 @@ let stop: (() => void) | null = null
  * Ждёт, пока оплаченное пополнение закончится покупкой. Один ожидатель на лаунчер: новая оплата
  * заменяет прежнюю. Опрос идёт только пока окно видно (liveInterval) и не дольше 20 минут.
  */
-/** `onFail(paid)`: true — деньги пришли, а покупка не прошла (скидка кончилась): рубины остались у человека. */
-export function watchPay(topupId: string, amountKopecks: number, onDone: () => void, onFail: (paid: boolean) => void): void {
+export function watchPay(topupId: string, onDone: () => void, onFail: () => void): void {
   stop?.()
   const until = Date.now() + WATCH_LIMIT_MS
   let busy = false
   const end = () => {
-    cancel()
-    if (stop === cancel) stop = null
+    stop?.()
+    stop = null
   }
-  const cancel = liveInterval(() => {
+  stop = liveInterval(() => {
     if (busy) return
     if (Date.now() > until) {
       end()
@@ -109,12 +108,11 @@ export function watchPay(topupId: string, amountKopecks: number, onDone: () => v
     busy = true
     void payState(topupId)
       .then((s) => {
-        // Stopping the timer does not cancel an in-flight reply from an older checkout.
-        if (stop !== cancel) return
         if (s.wallet) {
           end()
+          const sum = usePayQr.getState().spec?.amountKopecks ?? 0
           closePayQr(topupId)
-          usePayQr.getState().showWallet(amountKopecks)
+          usePayQr.getState().showWallet(sum)
           void refreshMoney()
         } else if (s.done) {
           end()
@@ -123,7 +121,7 @@ export function watchPay(topupId: string, amountKopecks: number, onDone: () => v
         } else if (s.failed) {
           end()
           closePayQr(topupId)
-          onFail(s.paid === true)
+          onFail()
         }
       })
       .catch(() => undefined)
@@ -131,7 +129,6 @@ export function watchPay(topupId: string, amountKopecks: number, onDone: () => v
         busy = false
       })
   }, WATCH_MS)
-  stop = cancel
 }
 
 /** Открыть страницу оплаты пополнения. false - адрес не прошёл проверку хостов. */
@@ -158,13 +155,13 @@ interface SbpInit {
  * валюта не рубли, сбой) — открываем страницу оплаты в браузере, как раньше.
  * 'qr' — показан QR, 'browser' — открыта страница, false — ссылка не прошла проверку.
  */
-export async function startPay(start: Extract<PayStart, { status: 'topup' }>, goods?: PayGoods): Promise<'qr' | 'browser' | false> {
+export async function startPay(start: Extract<PayStart, { status: 'topup' }>): Promise<'qr' | 'browser' | false> {
   const init = await api<SbpInit>(
     '/core/wallet/topups/' + encodeURIComponent(start.topupId) + '/payment-init?method=sbp&qr=1',
   ).catch(() => null)
   const url = init?.sbpQrUrl ?? null
   if (isSbpQrUrl(url)) {
-    usePayQr.getState().open({ topupId: start.topupId, url: url as string, amountKopecks: start.amountKopecks, checkoutUrl: start.checkoutUrl, goods })
+    usePayQr.getState().open({ topupId: start.topupId, url: url as string, amountKopecks: start.amountKopecks, checkoutUrl: start.checkoutUrl })
     return 'qr'
   }
   return openCheckout(start) ? 'browser' : false

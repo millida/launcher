@@ -5,7 +5,7 @@ import type { CrashInfo } from '../ipc/events'
 import { isHang } from './crashWhy'
 import { buildDiagnostics } from './diag'
 
-export const LAUNCH_LOG = 'logs/launcher-latest.log'
+const LAUNCH_LOG = 'logs/launcher-latest.log'
 const GAME_LOG = 'logs/latest.log'
 
 // Text of the core's refusal to send an empty log (sharelog.rs, EMPTY_LOG): the next log is tried then.

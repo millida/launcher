@@ -451,16 +451,6 @@ fn message_of(line: &str) -> &str {
     t.trim_start_matches('#').trim()
 }
 
-/// The JVM prints «Exception in thread "main" » and the exception in two writes, and a line of the authorisation agent or the
-/// logger's own break may land between them: 62 computers in 60 hours of 26–28.12.2026 reported the header and nothing else.
-fn past_thread_header(lines: &[&str], at: usize) -> usize {
-    let head = lines[at].trim_start();
-    if !head.starts_with("Exception in thread") || is_exception_line(head) {
-        return at;
-    }
-    (at + 1..lines.len().min(at + 6)).find(|i| is_exception_line(lines[*i])).unwrap_or(at)
-}
-
 /// Корень цепочки: последний «Caused by» стека, начатого строкой `from`.
 fn root_cause<'a>(lines: &[&'a str], from: usize) -> Option<&'a str> {
     let mut root = None;
@@ -550,7 +540,7 @@ pub(crate) fn crash_cause(text: &str) -> String {
     }
 
     // Исключение из отчёта о вылете или из лога и корень его цепочки.
-    if let Some(at) = exception_at(&lines, text).map(|at| past_thread_header(&lines, at)) {
+    if let Some(at) = exception_at(&lines, text) {
         push(&mut pieces, lines[at]);
         if let Some(root) = root_cause(&lines, at) {
             push(&mut pieces, root);
@@ -569,7 +559,7 @@ pub(crate) fn crash_cause(text: &str) -> String {
             .enumerate()
             .rev()
             .find(|(i, l)| !noise.get(*i).copied().unwrap_or(false) && !levels.get(*i).is_some_and(|(_, benign)| *benign) && l.to_lowercase().contains("/error]"))
-            .filter(|(i, l)| !outlived.has(*i) && !own_note(l))
+            .filter(|(i, _)| !outlived.has(*i))
             .map(|(_, l)| l)
     };
     if let Some(l) = loud("/fatal]").or_else(last_error) {
@@ -578,58 +568,22 @@ pub(crate) fn crash_cause(text: &str) -> String {
     }
 
     // Иначе — последняя строка, которая не кадр стека. Never the chat: it is what other players wrote.
-    if let Some(l) = lines.iter().rev().find(|l| !l.trim().is_empty() && frame_method(l).is_none() && !l.contains("[CHAT]") && !own_note(l)) {
+    if let Some(l) = lines.iter().rev().find(|l| !l.trim().is_empty() && frame_method(l).is_none() && !l.contains("[CHAT]")) {
         push(&mut pieces, l);
     }
     pieces.join(" | ")
-}
-
-/// What our mod says about itself: connected, fell back to the drawn lobby, no /irc here. It stood as
-/// the cause of some 800 crashes in 14 days only for being the last line of the log (25.12.2026). An
-/// exception of the mod and a refusal of the loader that names it are found before this.
-fn own_note(line: &str) -> bool {
-    const OURS: [&str; 4] = ["Millida", "[Millida", "Menu block scene ", "Minimap diorama "];
-    let said = message_of(line);
-    OURS.iter().any(|m| said.starts_with(m))
 }
 
 /// Исключение, с которого начинается стек вылета: строка после «Description:»
 /// отчёта о вылете, иначе необработанное исключение потока, иначе первое
 /// исключение не под WARN/INFO и не шум офлайн-входа.
 fn exception_at(lines: &[&str], text: &str) -> Option<usize> {
-    if let Some(at) = failed_packet(lines) {
-        return Some(at);
-    }
-    if let Some(d) = description_of_report(lines) {
+    if let Some(d) = lines.iter().rposition(|l| l.trim_start().starts_with("Description:")) {
         if let Some(off) = lines[d + 1..].iter().take(8).position(|l| is_exception_line(l)) {
             return Some(d + 1 + off);
         }
     }
     lines.iter().position(|l| l.trim_start().starts_with("Exception in thread")).or_else(|| first_unhandled(lines, &with_levels(text), text))
-}
-
-/// The «Description:» of the newest crash report. Sections of mods have one too, always indented:
-/// LambDynamicLights writes «\tDescription: This section contains information related to dynamic
-/// lighting» into every report, and 79 reports of 266 lost their exception to it (25.12.2026).
-fn description_of_report(lines: &[&str]) -> Option<usize> {
-    lines.iter().rposition(|l| l.starts_with("Description:"))
-}
-
-const PACKET_FAILURE: &str = "]: failed to handle packet ";
-/// What the game does not find a frame after a packet of the join was dropped halfway.
-const HALF_JOINED: [&str; 4] = ["\"this.level\" is null", "\"this.minecraft.player\" is null", "\"this.gamemode\" is null", "\"this.player\" is null"];
-
-/// 26.2 and later: code that fails while the game handles the packet of a join leaves the game with a
-/// world and no player, and the next frame dies of that. The report tells of the second failure, the
-/// first one stands above it: 304 computers in 14 days (chat 17, 25.12.2026).
-fn failed_packet(lines: &[&str]) -> Option<usize> {
-    let d = description_of_report(lines)?;
-    let told = lines[d + 1..].iter().take(8).find(|l| is_exception_line(l))?.to_lowercase();
-    if !HALF_JOINED.iter().any(|m| told.contains(m)) {
-        return None;
-    }
-    let packet = lines[..d].iter().rposition(|l| l.to_lowercase().contains(PACKET_FAILURE))?;
-    (packet + 1..d).take(2).find(|i| is_exception_line(lines[*i]))
 }
 
 /// The first exception that may have ended the game: not a warning, not offline noise, not one our
@@ -1554,13 +1508,6 @@ pub(crate) fn died_while_quitting(text: &str) -> bool {
     reports > 0 && !undescribed
 }
 
-/// The game had stopped by itself, «Stopping!», and nothing in the log says it crashed: the player closed
-/// it. A process ended after that (a mod that calls `System.exit(1)`, a driver, the task manager while the
-/// world was being saved) leaves a code that is not zero, and he was shown «Игра вылетела» for his own quit.
-pub(crate) fn closed_by_the_player(text: &str) -> bool {
-    text.lines().any(|line| is_info_line(line) && line.trim_end().split_once("]: ").is_some_and(|(_, said)| said == "Stopping!")) && !reports_crash(text)
-}
-
 /// Forge and NeoForge print the exception that kills the game through the
 /// STDERR logger at INFO, so the level alone would call the real failure benign.
 fn routed_from_stderr(line: &str) -> bool {
@@ -1588,7 +1535,7 @@ const CRASH_REPORT_END: [&str; 2] = ["a detailed walkthrough of the error", "-- 
 /// the walkthrough that lists threads and mods.
 fn crash_report_chain(text: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().collect();
-    let d = description_of_report(&lines)?;
+    let d = lines.iter().rposition(|l| l.trim_start().starts_with("Description:"))?;
     let chain: Vec<String> = lines[d..]
         .iter()
         .map(|l| l.to_lowercase())
@@ -1678,10 +1625,7 @@ fn frame_role(method: &str) -> FrameRole {
 /// Where the fatal exception starts: the newest crash report, an exception
 /// that escaped a thread, or the first exception not logged under WARN/INFO.
 fn fatal_start(lines: &[&str], levels: &[(&str, bool)], text: &str) -> Option<usize> {
-    if let Some(at) = failed_packet(lines) {
-        return Some(at);
-    }
-    if let Some(d) = description_of_report(lines) {
+    if let Some(d) = lines.iter().rposition(|l| l.trim_start().starts_with("Description:")) {
         return Some(d);
     }
     if let Some(at) = lines.iter().position(|l| l.trim_start().starts_with("Exception in thread")) {
@@ -1734,61 +1678,9 @@ pub(crate) fn frame_culprits(text: &str) -> Vec<FrameCulprit> {
     out
 }
 
-const LOST_CONNECTION: [&str; 8] = [
-    "javax.net.ssl.ssl",
-    "java.net.socketexception",
-    "java.net.sockettimeoutexception",
-    "java.net.connectexception",
-    "java.net.unknownhostexception",
-    "java.net.noroutetohostexception",
-    "java.net.http.httptimeoutexception",
-    "java.net.http.httpconnecttimeoutexception",
-];
-
-pub(crate) fn mod_lost_the_network(text: &str) -> bool {
-    if frame_culprits(text).is_empty() {
-        return false;
-    }
-    let lines: Vec<&str> = text.lines().collect();
-    let Some(start) = fatal_start(&lines, &with_levels(text), text) else { return false };
-    for (i, line) in lines.iter().enumerate().skip(start) {
-        let t = line.trim_start();
-        let low = t.to_lowercase();
-        if i > start && (t.starts_with('[') || CRASH_REPORT_END.iter().any(|m| low.starts_with(m))) {
-            return false;
-        }
-        if frame_method(line).is_some() || !is_exception_line(line) {
-            continue;
-        }
-        let thrown = message_of(t).trim_start_matches("Caused by:").trim().to_lowercase();
-        let class = thrown.split(": ").next().unwrap_or_default();
-        if LOST_CONNECTION.iter().any(|m| class.contains(m)) {
-            return true;
-        }
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_lost_connection_is_told_from_a_fault_of_the_mod() {
-        let gml = "\tat TRANSFORMER/gml@4.0.11/org.groovymc.gml.mappings.MappingsProvider.downloadFile(MappingsProvider.java:120)";
-        let report = |chain: &str| format!("---- Minecraft Crash Report ----\nDescription: Initializing game\n\n{chain}\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\njava.net.SocketException: later");
-        let cases = [
-            (report(&format!("javax.net.ssl.SSLHandshakeException: Remote host terminated the handshake\n\tat java.base/sun.security.ssl.SSLSocketImpl.handleEOF(SSLSocketImpl.java:1709)\n{gml}\nCaused by: java.net.SocketException: Connection reset\n\tat java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:328)")), true, "GML could not fetch MCPConfig"),
-            (report(&format!("java.lang.RuntimeException: mappings\n{gml}\nCaused by: java.net.UnknownHostException: maven.minecraftforge.net\n\tat java.base/java.net.InetAddress.getAllByName(InetAddress.java:1)")), true, "the cause below a wrapper decides"),
-            (report(&format!("java.lang.NullPointerException: java.net.SocketException: in the text\n{gml}")), false, "the words in a message are not the exception"),
-            (report(&format!("java.lang.NullPointerException: boom\n{gml}")), false, "a real fault of the mod is still its fault, whatever the report prints later"),
-            (report("java.net.SocketException: Connection reset\n\tat net.minecraft.client.main.Main.main(Main.java:1)"), false, "no mod in the stack: nothing is said about a mod"),
-            (format!("[main/WARN]: Update check failed\njava.net.SocketException: Connection reset\n{gml}"), false, "a caught failure is not the crash"),
-        ];
-        for (log, want, why) in cases {
-            assert_eq!(mod_lost_the_network(&log), want, "{why}");
-        }
-    }
 
     /// Crash report -> the mod it names. Without these the crash of a foreign
     /// mod ended with no culprit and «Починить» had nothing to switch off.
@@ -1935,21 +1827,6 @@ mod tests {
             if !log.is_empty() {
                 assert_eq!(reports_crash(&log), !quit, "{why}");
             }
-        }
-    }
-
-    #[test]
-    fn a_game_the_player_closed_did_not_crash_whatever_its_code() {
-        let cases = [
-            ("[12:00:00] [Render thread/INFO]: Stopping!\n[12:00:01] [Server thread/INFO]: Saving worlds", true, "Fabric, the world is being saved"),
-            ("[27Dec2026 19:12:00.120] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Stopping!\n[27Dec2026 19:12:00.400] [CullThread/INFO] [ModernFix/]: Shutting down culling task!", true, "NeoForge writes the class before the text"),
-            ("[12:00:00] [Render thread/ERROR]: Unhandled game exception\njava.lang.RuntimeException: boom\n[12:00:00] [Render thread/INFO]: Stopping!", false, "it crashed and then stopped"),
-            ("[12:00:00] [Render thread/INFO]: [CHAT] <griefer> ]: Stopping!", false, "words of another player in the chat"),
-            ("[12:00:00] [Server thread/INFO]: Stopping server", false, "the world closed, the game did not"),
-            ("[12:00:00] [Server thread/WARN]: Can't keep up! Is the server overloaded?", false, "killed in a running world"),
-        ];
-        for (log, want, why) in cases {
-            assert_eq!(closed_by_the_player(log), want, "{why}");
         }
     }
 
@@ -2119,54 +1996,6 @@ mod tests {
         }
         let told = mod_evidence(&registries("\tat net.millida.mod.net.Packs.read(Packs.java:5)\n"), &OWN_MOD).unwrap_or_default();
         assert_eq!(told, "java.lang.IllegalStateException: Failed to load registries due to above errors | at net.millida.mod.net.Packs.read(Packs.java:5)");
-    }
-
-    /// CTbP98Qmhz, 26.2 Fabric: Shine does not fit the Sodium of the build.
-    #[test]
-    fn a_game_that_joined_halfway_is_judged_by_the_packet_it_dropped() {
-        let packet = "[19:53:35] [Render thread/ERROR]: Failed to handle packet ClientboundLoginPacket[playerId=1], disconnecting\n\
-                      java.lang.RuntimeException: Mixin transformation of net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer failed\n\
-                      \tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.tryLoadClass(KnotClassDelegate.java:337)\n\
-                      Caused by: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: Invalid descriptor on shine.mixins.json:sodium.SodiumShaderChunkRendererMixin from mod shine\n\
-                      [19:53:35] [Render thread/FATAL]: Unreported exception thrown!\n";
-        let report = |what: &str| format!("---- Minecraft Crash Report ----\nDescription: Unexpected error\n\njava.lang.NullPointerException: {what}\n\tat net.minecraft.client.Minecraft.tick(Minecraft.java:1)\n");
-        let no_player = report("Cannot invoke \"net.minecraft.client.player.LocalPlayer.getInventory()\" because \"this.minecraft.player\" is null");
-        let cases = [
-            (format!("{packet}{no_player}"), "Invalid descriptor on shine.mixins.json", "the packet broke the join, the missing player is what came of it"),
-            (format!("{packet}{}", report("boom")), "java.lang.NullPointerException: boom", "a crash of its own is told by its own report"),
-            (no_player.clone(), "LocalPlayer.getInventory()", "no dropped packet: the report is all there is"),
-        ];
-        for (text, want, why) in cases {
-            let got = crash_cause(&text);
-            assert!(got.contains(want), "{why}: {got}");
-        }
-    }
-
-    #[test]
-    fn what_our_mod_says_about_itself_is_not_the_cause() {
-        let end = "[12:00:00] [Render thread/INFO]: Reloading ResourceManager: vanilla\n";
-        for note in [
-            "[12:00:01] [Render thread/ERROR]: Menu block scene could not be meshed: net.minecraft.class_148: Tesselating liquid in world, the drawn lobby is back",
-            "Millida chat: /irc is not available on this Fabric version (ClassNotFoundException)",
-            "[12:00:01] [millida-realtime/INFO]: Millida realtime: connected",
-            "[12:00:01] [millida-net-1/WARN]: [Millida] rooms GET /rooms/invites -> 401",
-        ] {
-            assert_eq!(crash_cause(&format!("{end}{note}\n")), "Reloading ResourceManager: vanilla", "{note}");
-        }
-        let refusal = "\t - Mod 'Millida' (millida) 0.3.35 requires version [0.16.0, ∞) of fabricloader, which is missing!";
-        assert!(crash_cause(&format!("{end}{refusal}\n")).contains("fabricloader"), "the loader refuses our mod: that is the cause");
-    }
-
-    #[test]
-    fn a_section_of_a_mod_does_not_hide_the_exception_of_the_report() {
-        let log = "[12:00:01] [Worker/ERROR]: Bad thing\njava.lang.IllegalArgumentException: early\n\
-                   ---- Minecraft Crash Report ----\nDescription: Rendering overlay\n\njava.lang.NoSuchMethodError: net.minecraft.X.y()\n\tat net.foo.Bar.baz(Bar.java:1)\n\n\
-                   A detailed walkthrough of the error, its code path and all known details is as follows:\n\
-                   -- Dynamic Lighting --\nDetails:\n\tDescription: This section contains information related to dynamic lighting, this may not be related to your crash.\n\tMode: Fancy";
-        assert_eq!(crash_cause(log), "java.lang.NoSuchMethodError: net.minecraft.X.y()");
-        assert!(crash_stack(log).contains("net.foo.Bar.baz"));
-        assert_eq!(frame_culprits(log), vec![FrameCulprit::Class("net/foo/Bar".into())]);
-        assert!(fatal_line_with(log, &["nosuchmethoderror"]).is_some());
     }
 
     #[test]
@@ -2579,20 +2408,6 @@ mod tests {
     /// crash log -> the mods its fatal exception came out of, most likely first.
     /// Without this a crash inside a foreign mod with no «Suspected Mods» left
     /// the dialog with nothing to switch off.
-    #[test]
-    fn an_exception_torn_from_its_thread_header_is_still_the_cause() {
-        let stack = "\tat com.example.Main.main(Main.java:1)\nCaused by: java.lang.ClassNotFoundException: org.spongepowered.asm.launch.MixinTweaker\n\tat java.lang.ClassLoader.loadClass(Unknown Source)";
-        for (head, why) in [
-            ("Exception in thread \"main\" \njava.lang.RuntimeException: Unable to launch", "a break right after the header"),
-            ("Exception in thread \"main\" [authlib-injector] [INFO] Transformed [a.B] with [C]\njava.lang.RuntimeException: Unable to launch", "the agent wrote in between"),
-            ("Exception in thread \"main\" java.lang.RuntimeException: Unable to launch", "in one line, as before"),
-        ] {
-            let cause = crash_cause(&format!("{head}\n{stack}"));
-            assert!(cause.contains("RuntimeException: Unable to launch") && cause.contains("MixinTweaker"), "{why}: {cause}");
-        }
-        assert_eq!(crash_cause("Exception in thread \"main\" \nJava HotSpot warning"), "Exception in thread \"main\"", "nothing follows: the header is all there is");
-    }
-
     #[test]
     fn the_first_mod_frame_of_the_root_cause_is_the_culprit() {
         let class = |c: &str| FrameCulprit::Class(c.to_string());

@@ -1,54 +1,55 @@
-import { useEffect, useLayoutEffect, type CSSProperties } from 'react'
-import { emsOf, twoLineEms } from '../lib/playFit'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { MilliRunner } from '../components/ogonek/MilliRunner'
 import { Icon } from '../components/Icon'
 import { PxIcon } from '../components/PxIcon'
 import { VISUALS_PRESET_ON, chosenPreset, openVisualsPicker, presetTitle, setVisualsTarget, useVisuals, visualsTarget } from '../lib/visualsPreset'
-import { tx, useLocale, useT } from '../i18n'
+import { tx, useLocale, useMarketOffers, useT } from '../i18n'
+import { BuildIcon } from '../components/playhub/BuildIcon'
 import { Installs } from '../components/Installs'
 import { RunningGames } from '../components/lobby/RunningGames'
 import { LobbyFigure } from '../components/lobby/LobbyFigure'
 import { EmoteBubble } from '../components/lobby/EmoteBubble'
-import { FirstStart, VoteHost } from '../components/hosts'
+import { NewbieCard } from '../components/hosts'
 import { SkinCta } from '../components/lobby/SkinCta'
-import { ModOffNote } from '../components/ModOffNote'
-import { useFirstStart } from '../state/firstStart'
-import { useFirstDay } from '../lib/quietFirstDay'
 import { PartyBar } from '../components/lobby/PartyBar'
 import { PartyPanel } from '../components/lobby/PartyPanel'
 import { isLeader, leaveParty, loadParty, partyWithOthers, usePartyStore } from '../state/party'
 import { stopMateSearch, useMateSearch } from '../state/mateSearch'
 import { partyPlayPressed } from '../lib/partyPlay'
 import { Recommend } from '../components/lobby/Recommend'
+import { AnarchyArt } from '../components/playhub/AnarchyTile'
 import { targetsAnarchy } from '../lib/ownServer'
+import { PixelField } from '../components/lobby/PixelField'
 import { LobbyAmbience } from '../components/lobby/LobbyAmbience'
-import { useWallpaper } from '../state/wallpaper'
+import { festiveActive, useFestive } from '../lib/festiveStore'
 import { HubTile } from '../components/lobby/HubTile'
-import { LobbyStrip, ModeArt } from '../components/lobby/LobbyStrip'
-import { openHubTab } from '../components/playhub/hubTab'
-import { MyServerTile } from '../components/lobby/MyServerTile'
 import { ServersTile } from '../components/lobby/ServersTile'
-import { useMyServerPlay } from '../state/myServerPlay'
 import { useHeroWallpaper } from '../components/HeroWallpaper'
-import { LOADER_NAME, fmtN, fmtPlaytimeShort } from '../lib/format'
+import { LOADER_NAME, fmtN, fmtPlaytime } from '../lib/format'
 import { VIDEOS } from '../lib/wallpaper'
 import { loaderTitle } from '../lib/versionBuild'
 import { hasTauri } from '../ipc/tauri'
 import { useProfiles } from '../state/profiles'
 import { useLobby } from '../state/lobbyMode'
-import { openBuildSettings } from '../state/instance'
 import type { LobbyMode } from '../state/lobbyMode'
 import { playMode } from '../lib/lobbyPlay'
 import { usePackUpdateHint } from '../lib/packUpdateHint'
+import { usePremiumBuild } from '../lib/premiumBuild'
+import { useWallpaper } from '../state/wallpaper'
 import { convertFileSrc, pickWallpaper } from '../ipc/commands'
 import { setScreen, showToast, useUi } from '../state/ui'
-import { pressCancel, launchInProgress } from '../lib/launch'
+import { cancelPrelaunch, launchInProgress } from '../lib/launch'
 import { scheduleLaunchWarm } from '../lib/launchWarm'
 import { playButtonState } from '../lib/launchView'
+import { playHoursLabel, playTier } from '../lib/playTiers'
 import { isDayZero } from '../lib/retention'
-import { DockBuild, DockChest, Plate, PlayArrow } from '../components/lobby/Dock'
-import { DockTop } from '../components/lobby/DockTop'
-import { anarchyServer } from '../lib/ownServer'
-import { FIRST_VERSION } from '../lib/lobbyTarget'
+import { LobbyChips } from '../components/lobby/LobbyChips'
+import { PlayChest } from '../components/lobby/PlayChest'
+import { DailyPassModal } from '../components/daily/DailyPassModal'
+import { useDailyModalHost } from '../components/daily/DailyChest'
+import { useDaily } from '../state/daily'
+import { usePromo } from '../state/promo'
+import { ANARCHY, anarchyMode, anarchyServer } from '../lib/ownServer'
 import { useFirstHourChest } from '../lib/firstHourChest'
 import { useModUpdates } from '../state/modUpdates'
 import { usePlayStats } from '../state/playStats'
@@ -59,15 +60,80 @@ import '../styles/pixel/play.css'
 import '../styles/pixel/lobby.css'
 import '../styles/pixel/retention.css'
 import '../styles/pixel/party.css'
-import '../stage/lobby-stage.css'
+import { liveInterval } from '../lib/liveInterval'
 
 /* Разделы на лобби, как в Brawl Stars: у каждого ровно один вход (владелец
-   23.09.2026: «всё дублируется»). Режимы и каталог открывает название
-   выбранного и «Все» в ряду недавнего, гардероб — кнопка под персонажем, друзей — список справа,
+   23.09.2026: «всё дублируется»). Режимы и каталог открывает плашка «Что
+   играем сегодня», гардероб — кнопка под персонажем, друзей — список справа,
    настройки — шестерёнка в углу. Слева под сундуком — плитки «Магазин» и
    «Свой сервер» (HubTile). */
 
+/**
+ * Пустая плашка режима: вместо значка-сетки по очереди сменяются обложки —
+ * версии, сборки, режимы, как барабан (правка владельца 23.09.2026, 21:45).
+ */
+const REEL = [
+  '/versions/26.3.webp',
+  '/versions/1.20.1.webp',
+  '/versions/1.21.11.webp',
+  '/versions/26.2.webp',
+  '/versions/1.21.4.webp',
+  '/versions/1.16.5.webp',
+  '/versions/1.12.2.webp',
+]
+function ModeReel() {
+  const [i, setI] = useState(0)
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // Игра поверх — картинки не листаются: каждая смена декодирует новую.
+    return liveInterval(() => setI((n) => (n + 1) % REEL.length), 2600)
+  }, [])
+  return <img key={i} className="lobby-mode-reel" src={REEL[i]} alt="" />
+}
+
+
+/** Новогодняя тема: зимняя ночь вместо пиксельной сцены, отдельным чанком только в сезон; пока грузится — прежний фон. */
+const WinterNight = lazy(() => import('../components/festive/FestiveLayer').then((m) => ({ default: m.WinterNight })))
+
+function LobbyBackdrop({ on }: { on: boolean }) {
+  const festive = useFestive((s) => festiveActive(s) !== null)
+  if (!festive) return <PixelField on={on} />
+  return (
+    <Suspense fallback={<PixelField on={on} />}>
+      <WinterNight on={on} />
+    </Suspense>
+  )
+}
+
+function useDockLift() {
+  const side = useRef<HTMLDivElement>(null)
+  const who = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const s = side.current
+    const w = who.current
+    const top = s?.querySelector<HTMLElement>('.lobby-side-top')
+    if (!s || !w || !top || typeof ResizeObserver === 'undefined') return
+    // Downloads and running games grow the dock upwards: the chips above it («Rooms», «Clips») then stand on the
+    // dock's real top edge, not on a guessed height - a «Cosmetics · Done» card used to slide under them (14.12.2026).
+    const sync = () => {
+      if (top.offsetTop <= 0) {
+        w.style.removeProperty('--who-bottom')
+        return
+      }
+      const box = (s.offsetParent as HTMLElement | null)?.getBoundingClientRect()
+      const floor = box ? box.bottom : window.innerHeight
+      w.style.setProperty('--who-bottom', Math.round(floor - s.getBoundingClientRect().top + 10) + 'px')
+    }
+    const ro = new ResizeObserver(sync)
+    ro.observe(s)
+    sync()
+    return () => ro.disconnect()
+  }, [])
+  return { side, who }
+}
+
 export function Play({ on }: { on: boolean }) {
+  const dock = useDockLift()
   const t = useT()
   const profiles = useProfiles((s) => s.profiles)
   const picked = useLobby((s) => s.picked)
@@ -75,18 +141,15 @@ export function Play({ on }: { on: boolean }) {
   const loadLobby = useLobby((s) => s.load)
   const locale = useLocale()
   const wp = useWallpaper()
-  const starting = useFirstStart((s) => s.phase !== 'off')
-  const calm = useFirstDay()
-  // Идёт первый запуск: от лобби остаётся фон, остальное прячет класс (firststart/first-start.css).
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle('fst-on', on && starting)
-    return () => document.documentElement.classList.remove('fst-on')
-  }, [on, starting])
   // Обои убраны (владелец 23.09.2026): фон — только цветная сцена PixelField.
   const hero = useHeroWallpaper(false)
   const updates = useModUpdates()
   const playStats = usePlayStats((s) => s.stats)
   const statsLoaded = usePlayStats((s) => s.loaded)
+  const passOpen = useDaily((s) => s.modal)
+  const modalHost = useDailyModalHost()
+  const anarchyLobby = usePromo((s) => s.promo.lobby === ANARCHY.mode)
+  const anarchyPromo = useMarketOffers('partners') && anarchyLobby
   const running = useGame((s) => s.list)
   const gameStopping = useGame((s) => s.stopping)
   // Ход подготовки к запуску — прямо на кнопке: скачиваем → запускаем → в игре.
@@ -142,14 +205,15 @@ export function Play({ on }: { on: boolean }) {
   // «Что играем сегодня» — только то, что человек выбрал сам (в каталоге
   // режимов или запуском). Ничего не подставляем: «Играть» без выбора ведёт
   // в каталог, а не молча запускает сборку дня (владелец 23.09.2026).
+  const tier = playTier(playStats.total_seconds)
   // Первый день (игра ни разу не запускалась): одна сборка и одна «Играть»
-  // вместо каталога — обычный Minecraft, серверов у новичка нет (владелец 26.12.2026; ресёрч 06.10.2026:
+  // вместо каталога — сразу наш сервер или свежая ванилла (ресёрч 06.10.2026:
   // половина ушедших в день установки так и не запустила игру).
   const dayZero = isDayZero({ ...playStats, loaded: statsLoaded }, running.length > 0 || prelaunch.open)
   const chosen: LobbyMode | null =
     picked && (picked.kind !== 'build' || profiles.some((p) => p.name === picked.name)) ? picked : null
   const mode: LobbyMode | null =
-    chosen ?? (dayZero ? { kind: 'version', version: FIRST_VERSION } : null)
+    chosen ?? (dayZero ? (anarchyPromo ? anarchyMode() : { kind: 'version', version: '1.21.11' }) : null)
   useFirstHourChest(on, playStats.total_seconds)
   const sel = mode && mode.kind === 'build' ? profiles.find((p) => p.name === mode.name) || null : null
   // Сборку «Сегодня играем» ядро готовит, пока на неё смотрят (2 с без касаний): «Играть» потом
@@ -157,14 +221,10 @@ export function Play({ on }: { on: boolean }) {
   const warmTarget = on && sel ? sel.name : null
   useEffect(() => scheduleLaunchWarm(warmTarget, launchInProgress), [warmTarget])
   const packUpdate = usePackUpdateHint(mode, profiles, on)
-  // Фон лобби — выбранный человеком (Настройки → Вид), у всех остальных одна и та же волна. Сборка его не меняет (владелец 24.12.2026).
+  const premiumBuild = usePremiumBuild(sel ? sel.name : null, on)
+  const cardKind = mode ? (premiumBuild ? 'premium' : mode.kind) : null
   const btn = playButtonState({ modeKind: mode ? mode.kind : null, selected: sel ? sel.name : null, running, prelaunch })
   const selHours = sel ? hoursOf(sel.name) : null
-  // Надпись кнопки сама говорит, сколько ей места: длинная уменьшается, а не торчит за край (lib/playFit).
-  const stopWord = gameStopping ? t('Останавливаем…') : t('Остановить')
-  const waitsLeader = inParty && partyMember && partyReady
-  const playWord = waitsLeader ? t('Ждём лидера') : inParty && partyMember ? t('Готов') : t('Играть')
-  const fit = (ems: number) => ({ '--play-ems': ems }) as CSSProperties
   const liveServer = mode && mode.kind === 'server' ? lobbyServers.find((s) => s.slug === mode.slug) || null : null
 
   // Для аналитики: что стоит в «Сегодня играем» (имя своей сборки — только как id сборки).
@@ -179,11 +239,38 @@ export function Play({ on }: { on: boolean }) {
             ? mode.slug
             : undefined
 
+  const modeArt =
+    mode?.kind === 'build' && premiumBuild ? (
+      premiumBuild.cover ? <img src={premiumBuild.cover} alt="" /> : null
+    ) : mode?.kind === 'build' ? (
+      // Иконка сборки крупно по центру — как на карточке «Моих сборок»
+      // (владелец 24.09.2026: мелкий сундук в углу).
+      <span className="lobby-mode-cover lobby-mode-bi">
+        <BuildIcon icon={sel?.icon} name={sel?.name || mode.name} size={104} />
+      </span>
+    ) : mode?.kind === 'version' ? (
+      <img
+        src={'/versions/' + mode.version + '.webp'}
+        alt=""
+        onError={(e) => {
+          // No cover of its own (1.8.9, where «For PvP» leads): the cover of its line from the versions screen.
+          const img = e.currentTarget
+          const line = '/version-covers/' + mode.version.split('.').slice(0, mode.version.startsWith('1.') ? 2 : 1).join('') + '.jpg'
+          if (img.getAttribute('src') !== line) img.src = line
+          else img.style.display = 'none'
+        }}
+      />
+    ) : mode?.kind === 'premium' ? (
+      mode.cover ? <img src={mode.cover} alt="" /> : null
+    ) : mode?.kind === 'server' ? (
+      targetsAnarchy(mode) ? (
+        <AnarchyArt />
+      ) : mode.banner || mode.logo ? <img src={(mode.banner || mode.logo) as string} alt="" /> : null
+    ) : (
+      <ModeReel />
+    )
   const modeTitle =
     mode?.kind === 'build' ? mode.name : mode?.kind === 'version' ? 'Minecraft ' + mode.version : mode?.kind === 'premium' ? mode.title : mode?.kind === 'server' ? mode.name : t('Ещё не выбрано')
-  // Свой сервер просыпается: на полке он, а не то, что было выбрано до него.
-  const waking = useMyServerPlay((s) => s.name)
-  const nowTitle = partyGoes || waking || modeTitle
   const partyOther = !!partyGoes && partyGoes !== modeTitle
   // Набор визуалов мода — у сборки, которую запустит «Играть»: своя, сборка версии или сборка
   // версии анархии (lib/anarchy.ts готовит «Minecraft <версия>» и заходит ею).
@@ -192,21 +279,38 @@ export function Play({ on }: { on: boolean }) {
     : visualsTarget(targetsAnarchy(mode) ? { kind: 'version', version: anarchyServer().version } : mode, profiles)
   const vChosen = useVisuals((s) => chosenPreset(s, vTarget?.profile))
   useEffect(() => setVisualsTarget(vTarget), [vTarget?.profile, vTarget?.mc])
-  // Загрузчик и версия, а часы — только если в сборку играли.
   const modeMeta =
     mode?.kind === 'build' && sel ? (
       <>
-        <span>{LOADER_NAME(sel) + ' · ' + sel.version}</span>
-        {selHours && selHours.seconds >= 60 ? <strong>{fmtPlaytimeShort(selHours.seconds)}</strong> : null}
+        {LOADER_NAME(sel) + ' · ' + sel.version}
+        {/* «меньше минуты» не пишем — это пустяк, а не наигранные часы */}
+        {selHours && selHours.seconds >= 3600 ? (
+          <span className="hero-num">
+            <Icon id="i-clock" />
+            <b>{fmtPlaytime(selHours.seconds)}</b>
+          </span>
+        ) : null}
       </>
     ) : mode?.kind === 'version' ? (
-      <span>{loaderTitle(mode.version)}</span>
+      loaderTitle(mode.version)
     ) : mode?.kind === 'premium' ? (
-      <span>{mode.meta || t('Премиум')}</span>
+      mode.meta
+    ) : mode?.kind === 'server' && liveServer ? (
+      <span className="hero-num">
+        <Icon id="i-users" />
+        <b>{fmtN(liveServer.online)}</b>
+      </span>
+    ) : null
+  const modeTag =
+    mode?.kind === 'premium' || premiumBuild ? (
+      <>
+        <Icon id="i-crown" />
+        {t('Премиум')}
+      </>
     ) : mode?.kind === 'server' ? (
       <>
-        <span>{t('Сервер')}</span>
-        {liveServer ? <strong>{t('{n} играют', { n: fmtN(liveServer.online) })}</strong> : null}
+        <Icon id="i-server" />
+        {t('Сервер')}
       </>
     ) : null
 
@@ -220,65 +324,116 @@ export function Play({ on }: { on: boolean }) {
         onMouseMove={hero.onMouseMove}
         onMouseLeave={hero.onMouseLeave}
       >
+        <LobbyBackdrop on={on} />
         <LobbyAmbience on={on} />
 
       </div>
       <LobbyFigure />
       <PartyBar on={on} />
-      <FirstStart />
+      {social ? null : <NewbieCard />}
       <EmoteBubble />
-      {/* Баннер справа — со второго дня: на первом лобби справа ничего не висит (владелец 26.12.2026). */}
-      {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : calm ? null : <Recommend on={on} />}
+      {/* Баннер справа виден всем, и новичкам тоже: реклама на самом видном месте (владелец 11.10.2026). */}
+      {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : <Recommend on={on} />}
       {/* Левый край — как в Brawl Stars: крупный сундук и под ним разделы.
           Боковой полосы на главной нет (владелец 23.09.2026). */}
+      {/* Ежедневный бонус живёт в магазине (правка владельца 21:43): плитки
+          бонуса нет, у «Магазина» «!», пока бонус не забран. */}
       {/* Плитки остаются и в пати (владелец 12.10.2026: «не убирай элементы, вместо баннера — виджет пати»). */}
       <div className="lobby-left">
         <nav className="lobby-nav" aria-label={t('Разделы')}>
           <HubTile kind="shop" />
-          <MyServerTile on={!!on} />
+          <HubTile kind="wardrobe" />
+          <HubTile kind="server" />
           <ServersTile on={!!on} />
         </nav>
       </div>
-      {/* Всё, что приходит само, — справа под верхними кнопками. На героя не ложится ничего (владелец 25.12.2026). */}
-      <div className="lobby-notes">
-        <VoteHost />
-        {calm ? null : <ModOffNote profile={vTarget?.profile} on={!!on} />}
-        {calm ? null : <SkinCta />}
-        <RunningGames />
-        <Installs inLobby />
+      {/* Кнопки пати стоят над «Играть» всегда: «Найти пати» на том же месте становится «Отменой». */}
+      <div className="lobby-who" ref={dock.who}>
+        <SkinCta />
+        <LobbyChips on={on} mode={mode} />
       </div>
 
-      <div className={'lobby-side' + (dayZero ? ' day0' : '') + (btn.kind === 'installing' ? ' busy' : '')}>
-        <DockTop on={!!on} />
+      <div className={'lobby-side' + (dayZero ? ' day0' : '')} ref={dock.side}>
+        {/* Downloads sit above the play card: in the window corner they covered
+            the card on narrow screens. */}
+        <Installs inLobby />
+        <RunningGames />
+        {/* Над рядом — подпись и мелкие действия сборки; сам ряд — плашка
+            режима и «Играть» одной высоты, как в Brawl Stars. */}
+        <div className="lobby-side-top">
+          <span />
+          <span className="lobby-tools" />
+        </div>
+        {btn.kind === 'installing' ? <MilliRunner pct={btn.pct} /> : null}
         <div className="lobby-row">
-          <DockBuild
-            label={partyGoes ? t('Пати идёт') : dayZero && !chosen ? t('Начни отсюда') : t('Сегодня играем')}
-            title={nowTitle}
-            art={partyOther || waking ? null : mode ? <ModeArt m={mode} p={sel ?? undefined} size={152} /> : <Icon id="i-grid" />}
-            meta={
-              <>
-                {partyOther ? null : modeMeta}
+          {/* OneBlock в лобби убран (владелец 24.09.2026, 07:26: «пока убираем»). */}
+          {/* Плашка ведёт в каталог режимов, «Играть» — только запуск. */}
+          <button
+            className="lobby-mode"
+            data-sound="open"
+            data-track="today"
+            data-section="today"
+            data-src="today"
+            data-kind={mode?.kind}
+            data-id={modeId}
+            data-private={mode?.kind === 'build' ? '' : undefined}
+            onClick={() => setScreen('playhub')}
+          >
+            {/* Панель на всю ширину (правка владельца 22:44): крупная обложка
+                меняется раз в пару секунд — «загляни, может найдёшь интереснее». */}
+            <span className={'lobby-mode-card' + (cardKind ? ' kind-' + cardKind : ' empty')}>
+              <span className="lobby-mode-art">
+                {mode && !partyOther ? modeArt : null}
+                <span className={'lobby-mode-reelbox' + (mode && !partyOther ? ' under' : '')}>
+                  <ModeReel />
+                </span>
+                {modeTag && !partyOther ? <span className="mode-tile-tag">{modeTag}</span> : null}
+              </span>
+              <span className="lobby-mode-body">
+                <span className="lobby-mode-lab">{partyGoes ? t('Пати идёт') : dayZero && !chosen ? t('Начни отсюда') : t('Сегодня играем')}</span>
+                <b>{partyGoes || modeTitle}</b>
+                {modeMeta && !partyOther ? <span className="meta">{modeMeta}</span> : null}
+                <span className="lobby-mode-change">
+                  {t('Сменить сборку')}
+                  <Icon id="i-chev-r" />
+                </span>
+                {/* Вторая ссылка плашки (владелец 15.12.2026): набор визуалов мода под стиль игры.
+                    Плашка — кнопка, поэтому ссылка — span с ролью кнопки и своим кликом. */}
                 {VISUALS_PRESET_ON && vTarget ? (
-                  <button className={'lnow-pvp' + (vChosen ? ' on' : '')} data-track="visuals_open" data-id={vChosen || undefined} data-sound="open" onClick={() => openVisualsPicker(vTarget)}>
+                  <span
+                    className={'lobby-mode-pvp' + (vChosen ? ' on' : '')}
+                    role="button"
+                    tabIndex={0}
+                    data-track="visuals_open"
+                    data-id={vChosen || undefined}
+                    data-sound="open"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openVisualsPicker(vTarget)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      openVisualsPicker(vTarget)
+                    }}
+                  >
                     <PxIcon name="swords" size={12} />
                     {vChosen ? presetTitle(vChosen) : t('Под PvP')}
-                  </button>
+                    <Icon id="i-chev-r" />
+                  </span>
                 ) : null}
-              </>
-            }
-            note={
-              packUpdate && !partyOther ? (
-                <span className="dk-note" id="lobbyPackUpdate">
-                  <Icon id="i-download" />
-                  {t('Доступно обновление сборки')}
-                </span>
-              ) : undefined
-            }
-            strip={social ? null : <LobbyStrip mode={mode} profiles={profiles} calm={calm} />}
-            onOpen={() => openHubTab('builds')}
-            onSettings={sel && !partyOther ? () => openBuildSettings(sel.name, 'content') : undefined}
-            track={{ 'data-track': 'today', 'data-kind': mode?.kind, 'data-id': modeId, 'data-private': mode?.kind === 'build' ? '' : undefined }}
-          />
+                {packUpdate ? (
+                  <span className="meta" id="lobbyPackUpdate">
+                    <span className="hero-num">
+                      <Icon id="i-download" />
+                      {t('Доступно обновление сборки')}
+                    </span>
+                  </span>
+                ) : null}
+              </span>
+            </span>
+          </button>
           {/* Кнопка запуска стоит на постоянном месте и видна на первом кадре:
               наведение её не вызывает и не прячет (антипаттерн Modrinth). */}
           <div className="play-col">
@@ -293,10 +448,9 @@ export function Play({ on }: { on: boolean }) {
               disabled={gameStopping}
               onClick={() => stopRunningGame(btn.profile)}
             >
-              <Plate />
               <span className="lbl">
                 <Icon id="i-power" />
-                <span id="playLbl" style={fit(emsOf(stopWord))}>{stopWord}</span>
+                <span id="playLbl">{gameStopping ? t('Останавливаем…') : t('Остановить')}</span>
               </span>
             </button>
           ) : (
@@ -311,9 +465,9 @@ export function Play({ on }: { on: boolean }) {
               data-sound={mode ? undefined : 'open'}
               onClick={() => {
                 // Второе нажатие во время подготовки — отмена запуска
-                // (владелец 24.09.2026, 17:26), но не в первые полторы секунды: там это двойной щелчок (26.12.2026).
+                // (владелец 24.09.2026, 17:26).
                 if (btn.kind === 'installing') {
-                  pressCancel(1500)
+                  cancelPrelaunch()
                   return
                 }
                 if (inParty) {
@@ -328,32 +482,45 @@ export function Play({ on }: { on: boolean }) {
                 void playMode(mode, profiles)
               }}
             >
-              <Plate />
-              <span className="fill" style={btn.kind === 'installing' ? { transform: `scaleX(${btn.pct / 100})` } : undefined}></span>
+              <span className="fill" style={btn.kind === 'installing' ? { width: btn.pct + '%' } : undefined}></span>
               <span className="lbl">
-                {btn.kind === 'installing' ? null : <PlayArrow />}
-                <span id="playLbl" style={btn.kind === 'installing' ? undefined : fit(waitsLeader ? twoLineEms(playWord) : emsOf(playWord))}>
+                {btn.kind === 'installing' ? null : <Icon id="i-play" flat />}
+                <span id="playLbl">
                   {btn.kind === 'installing' ? (
                     <>
-                      {/* Счётчик файлов — в строке этапа: рядом с процентом его конец закрывал крестик. */}
-                      <span className="play-stage">
-                        <span>{tx(btn.stage)}</span>
-                        {btn.count ? <b>{btn.count}</b> : null}
-                      </span>
+                      <span className="play-stage">{tx(btn.stage)}</span>
                       <span className="play-pct">
                         <span className="spin" aria-hidden="true"></span>
-                        {btn.pct + '%'}
+                        {btn.pct + '%' + (btn.count ? ' · ' + btn.count : '')}
                       </span>
                     </>
                   ) : inParty ? (
                     <>
                       {/* Готовность в комнате ставится сама: кнопка говорит, чего ждём, а не «Не готов». */}
-                      {waitsLeader ? <span className="play-sm">{playWord}</span> : playWord}
+                      {partyMember ? (partyReady ? <span className="play-sm">{t('Ждём лидера')}</span> : t('Готов')) : t('Играть')}
                       {/* В пати кнопка говорит, что запустит (владелец 12.10.2026). */}
                       <span className="play-what">{partyTarget !== null ? partyTarget : mode ? modeTitle : t('Куда идём?')}</span>
                     </>
                   ) : (
-                    playWord
+                    <>
+                      {t('Играть')}
+                      {/* Наиграно по всем сборкам — всегда, с нуля, со ступенью
+                          (владелец 06.10.2026: часы — повод похвастаться). */}
+                      <span className="play-hours">
+                        {tier.reached > 0 ? (
+                          <span className="play-tier" aria-label={t('Ступень {n}', { n: tier.reached })}>
+                            <Icon id="i-trophy" />
+                            {tier.reached}
+                          </span>
+                        ) : null}
+                        <b>{playHoursLabel(playStats.total_seconds)}</b>
+                        {tier.next ? (
+                          <span className="play-hours-bar" aria-hidden="true">
+                            <span style={{ width: Math.round(tier.progress * 100) + '%' }} />
+                          </span>
+                        ) : null}
+                      </span>
+                    </>
                   )}
                 </span>
               </span>
@@ -379,11 +546,11 @@ export function Play({ on }: { on: boolean }) {
               {t('Выйти из пати')}
             </button>
           ) : (
-            <DockChest on={on} />
+            <PlayChest on={on} dayZero={dayZero} />
           )}
           </div>
           {btn.kind === 'installing' ? (
-            <button className="play-cancel" aria-label={t('Отменить запуск')} data-track="cancel_launch" onClick={() => pressCancel()}>
+            <button className="play-cancel" aria-label={t('Отменить запуск')} data-track="cancel_launch" onClick={cancelPrelaunch}>
               <Icon id="i-x" />
             </button>
           ) : null}
@@ -487,6 +654,7 @@ export function Play({ on }: { on: boolean }) {
         </div>
       </div>
 
+      {modalHost ? <DailyPassModal open={passOpen} onClose={() => useDaily.getState().setModal(false)} /> : null}
     </section>
   )
 }

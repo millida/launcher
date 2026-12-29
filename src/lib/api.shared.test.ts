@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { invalidateSharedGet, sharedGet } from './api'
+import { sharedGet } from './api'
 
 const later = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 
@@ -46,18 +46,4 @@ test('каждый, кто дождался общего ответа, полу�
   const [a, b] = await Promise.all([sharedGet('/cosmetics/owned', '|', run), sharedGet('/cosmetics/owned', '|', run)])
   a.items.push(3)
   expect(b.items, 'one screen editing its answer must not change what another screen got').toEqual([1, 2])
-})
-
-test('a reward invalidates the old read without its completion evicting the new one', async () => {
-  const path = '/rubies/shards'
-  let finish!: (n: number) => void
-  const first = sharedGet(path, '|', () => new Promise<number>((resolve) => { finish = resolve }), false)
-  invalidateSharedGet(path)
-  let complete!: (n: number) => void
-  const next = sharedGet(path, '|', () => new Promise<number>((resolve) => { complete = resolve }), false)
-  finish(12)
-  expect(await first).toBe(12)
-  const joined = sharedGet(path, '|', async () => 99, false)
-  complete(14)
-  expect(await Promise.all([next, joined])).toEqual([14, 14])
 })

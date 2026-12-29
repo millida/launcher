@@ -19,7 +19,7 @@
 .rt-boost { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 800 11px/1 var(--m-font); color: var(--m-accent); font-variant-numeric: tabular-nums; }
 .rt-boost svg { width: 12px; height: 12px; }
 .rt-motd {
-  min-width: 0; padding: 7px 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 12px/1.2 var(--m-font); text-align: center;
+  min-width: 0; padding: 7px 10px; overflow: hidden; white-space: nowrap; text-overflow: clip; font: 600 12px/1.2 var(--m-font); text-align: center;
   background-color: rgba(0, 0, 0, 0.32); --px-n: 4px; clip-path: var(--px-4); min-height: 30px;
 }
 .rt-motd:empty { background: none; }

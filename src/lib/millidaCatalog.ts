@@ -7,7 +7,6 @@ import { cachedCatalog } from './catalogCache'
 import { cfProxyBackoff, proxyVerdict } from './proxyBackoff'
 import { t } from '../i18n'
 import { withCatalogLang } from '../components/catalog/catalogLang'
-import { siteUrl } from './siteUrl'
 
 /// Каталог Millida — библиотека лаунчера (приказ владельца 21.09.2026): то же,
 /// что на millida.net/mods, /texture-packs, /modpacks, с тем же поиском и теми же
@@ -529,7 +528,7 @@ export function cardToHit(c: CatalogCard, section: string): ModHit {
 
 /// Адрес карточки на сайте — туда уходит всё, что лаунчер сам поставить не может.
 export const sitePage = (section: string, slug: string) =>
-  siteUrl('/' + section + '/' + encodeURIComponent(slug))
+  'https://millida.net/' + section + '/' + encodeURIComponent(slug)
 
 function qs(params: Record<string, string | number | null | undefined>): string {
   const q = new URLSearchParams()

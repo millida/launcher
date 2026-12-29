@@ -3,9 +3,12 @@ import { Icon } from './Icon'
 import { fmtVoiceTime } from '../lib/voice'
 import { isOwnMediaUrl } from '../lib/ownMedia'
 import { applyOutput } from '../lib/audioDevices'
-import { dropSound, nextRate, savedRate, takeSound } from '../lib/chatSound'
 import type { ChatAttachment } from '../state/friends'
-import { getLocale, t, useT } from '../i18n'
+import { t, useT } from '../i18n'
+
+/// One element for the whole app: two voice messages playing at once is never
+/// what the user meant.
+let current: HTMLAudioElement | null = null
 
 /// A silent player is the worst outcome: the reason decides what to fix, and
 /// the codes are the only thing the element ever tells us.
@@ -46,13 +49,16 @@ export function VoiceMessage({ att, me }: { att: ChatAttachment; me?: boolean })
   const [playing, setPlaying] = useState(false)
   const [at, setAt] = useState(0)
   const [failed, setFailed] = useState('')
-  const [rate, setRate] = useState(savedRate)
   const total = att.durationMs || 0
   const peaks = downsample(att.peaks, WAVE_BARS)
 
   useEffect(
     () => () => {
-      if (audioRef.current) dropSound(audioRef.current)
+      const a = audioRef.current
+      if (a) {
+        a.pause()
+        if (current === a) current = null
+      }
     },
     [],
   )
@@ -67,8 +73,6 @@ export function VoiceMessage({ att, me }: { att: ChatAttachment; me?: boolean })
       a = new Audio(att.url)
       a.preload = 'none'
       a.addEventListener('timeupdate', () => setAt(a!.currentTime * 1000))
-      // Паузу ставит и соседнее голосовое, когда его включают поверх этого.
-      a.addEventListener('pause', () => setPlaying(false))
       a.addEventListener('ended', () => {
         setPlaying(false)
         setAt(0)
@@ -84,10 +88,10 @@ export function VoiceMessage({ att, me }: { att: ChatAttachment; me?: boolean })
       setPlaying(false)
       return
     }
-    takeSound(a)
+    if (current && current !== a) current.pause()
+    current = a
     setFailed('')
     const el = a
-    el.playbackRate = el.defaultPlaybackRate = savedRate()
     void applyOutput(el).then(() =>
       el
         .play()
@@ -104,12 +108,6 @@ export function VoiceMessage({ att, me }: { att: ChatAttachment; me?: boolean })
     const ratio = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
     a.currentTime = (dur * ratio) / 1000
     setAt(dur * ratio)
-  }
-
-  const speed = () => {
-    const next = nextRate(savedRate())
-    setRate(next)
-    if (audioRef.current) audioRef.current.playbackRate = audioRef.current.defaultPlaybackRate = next
   }
 
   const done = total ? Math.min(1, at / total) : 0
@@ -132,11 +130,6 @@ export function VoiceMessage({ att, me }: { att: ChatAttachment; me?: boolean })
       <span className={'voice-time' + (failed ? ' bad' : '')} title={failed ? att.url : undefined}>
         {failed || fmtVoiceTime(playing || at ? left : total)}
       </span>
-      {(playing || at) && !failed ? (
-        <button className="voice-rate" aria-label={t('Скорость')} data-track="voice_rate" onClick={speed}>
-          {rate.toLocaleString(getLocale())}×
-        </button>
-      ) : null}
     </div>
   )
 }

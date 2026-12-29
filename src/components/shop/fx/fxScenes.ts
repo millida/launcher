@@ -107,29 +107,26 @@ function limbAt(l: Limb, ts: number): { x: number; y: number; rot: number } {
 function killWrap(style: string): Scene {
   const sc: KillScene = killScene(style, rng(seedOf('kill:' + style)))
   const k = Math.max(1, sc.dur / 1900)
-  // Короткий удар (молния 0,6 с) не ждёт 0,3 с вхолостую и не лежит пустым до конца петли: иначе карточка в части кадров пустая.
-  const short = sc.dur < 900
-  const lead = short ? 120 : LEAD
-  const loop = Math.min(2500, Math.max(short ? 800 : 1500, Math.round(lead + sc.dur / k + (short ? 80 : TAIL))))
+  const loop = Math.min(2500, Math.max(1500, Math.round(LEAD + sc.dur / k + TAIL)))
   const side = seedOf(style) % 2 ? 1 : -1
   let limbs: Limb[] | null = null
   let limbsFor: Figure | null = null
   return {
     loop,
-    peak: Math.round(lead + sc.peak / k),
+    peak: Math.round(LEAD + sc.peak / k),
     text: false,
     own: false,
     view: KILL_VIEW,
     draw({ g, t, fig }) {
       const px = new Pix(g)
-      const tau = (t - lead) * k
+      const tau = (t - LEAD) * k
       const dim = t > loop - 200 ? Math.max(0, (loop - t) / 200) : 1
       const appear = Math.min(1, t / 160)
       let figA = appear
       if (tau >= 0)
         figA =
           sc.body === 'fall' ? (tau < 260 ? 1 : Math.max(0, 1 - (tau - 260) / 160)) : sc.body === 'glitch' || sc.body === 'freeze' ? (tau < 650 ? 1 : 0) : sc.body === 'snap' ? 1 : Math.max(0, 1 - tau / 60)
-      if (!fig.blank) floor(px, sc.body === 'ragdoll' && tau >= 0 ? 0 : figA)
+      floor(px, sc.body === 'ragdoll' && tau >= 0 ? 0 : figA)
       if (tau < 0) drawFigure(g, fig, { x: CX, y: GY, alpha: appear })
       else if (sc.body === 'fall') drawFigure(g, fig, { x: CX, y: GY, alpha: figA, tint: HURT, tintK: 0.5, roll: side * (Math.PI / 2) * outQuad(Math.min(1, tau / 260)) })
       else if (sc.body === 'gone') drawFigure(g, fig, { x: CX, y: GY, alpha: figA, tint: HURT, tintK: 0.5 })

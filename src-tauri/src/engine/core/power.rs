@@ -26,11 +26,6 @@ pub(crate) fn low_battery() -> bool {
     power().is_some_and(|p| p.low())
 }
 
-/// True only when the system says so: a desktop and a system that cannot tell are on mains.
-pub(crate) fn on_battery() -> bool {
-    power().is_some_and(|p| p.on_battery)
-}
-
 #[cfg(windows)]
 fn power() -> Option<Power> {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};

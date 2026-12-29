@@ -133,7 +133,7 @@ export const GOOD_STEP = 'restore-good'
 /** С какого вылета подряд возвращаем рабочие моды сами: первый игрок ещё может поправить сам. */
 export const GOOD_ROW = 2
 /** Вылеты, в которых моды сборки ни при чём: память, видеокарта, Java, файлы игры. */
-const NOT_MODS: readonly string[] = ['disk_full', 'oom', 'system_memory', 'jvm_fatal', 'java_version', 'java_repaired', 'java_headless', 'auth_cert', 'app_control', 'corrupt_files', 'no_log', 'resourcepack', 'audio']
+const NOT_MODS: readonly string[] = ['oom', 'system_memory', 'jvm_fatal', 'java_version', 'java_repaired', 'java_headless', 'auth_cert', 'app_control', 'corrupt_files', 'no_log', 'resourcepack', 'audio']
 
 /** Сборка падает на старте второй раз подряд, а с прежними модами работала: возвращаем их сами. */
 export function goodMove(info: Pick<CrashInfo, 'profile' | 'kind' | 'actions' | 'row' | 'ranS'>, history: readonly GuardAttempt[], keptBroken: boolean): boolean {
@@ -159,8 +159,6 @@ export interface Healed {
   installed: string[]
   moved: string[]
   off: string[]
-  /** Моды, которым сменили версию, уже словами: «Iris 1.8.14 → 1.8.12». */
-  swapped?: string[]
 }
 
 const KNOWN: Record<string, string> = { 'fabric-api': 'Fabric API', fabric_api: 'Fabric API', 'cloth-config': 'Cloth Config', 'cloth_config': 'Cloth Config', architectury: 'Architectury API', geckolib: 'GeckoLib', sodium: 'Sodium', iris: 'Iris', jei: 'JEI', mezz_config: 'JEI', 'forge-config-api-port': 'Forge Config API Port', fabric_language_kotlin: 'Fabric Language Kotlin', 'fabric-language-kotlin': 'Fabric Language Kotlin', modmenu: 'Mod Menu', yacl: 'YACL', yet_another_config_lib_v3: 'YACL', balm: 'Balm', puzzleslib: 'Puzzles Lib', sable: 'Sable', create: 'Create' }
@@ -195,30 +193,11 @@ const names = (list: readonly string[]) => {
 export function healedText(h: Healed): string {
   const parts = [
     h.installed.length ? t('докачали {list}', { list: names(h.installed) }) : '',
-    h.swapped?.length ? t('сменили версию {list}', { list: names(h.swapped) }) : '',
     h.moved.length ? t('обновили {list}', { list: names(h.moved) }) : '',
     h.off.length ? t('выключили {list}', { list: names(h.off) }) : '',
   ].filter(Boolean)
   return parts.length ? t('Починили сборку: {what}', { what: parts.join('; ') }) : ''
 }
-
-/** Номер версии без хвоста про игру и загрузчик: «1.8.14-beta.1+mc1.21.1» → «1.8.14-beta.1», «1.21.1-5.4.4» как есть. */
-const shortNumber = (v: string) => v.replace(/\+.*$/, '')
-
-/** «Iris 1.8.14-beta.1 → 1.8.12»: человек видит, что на что поменяли. Номера одинаковы без хвоста — показываем целиком. */
-export function swapNames(swaps: readonly { title: string; from: string; to: string }[]): string[] {
-  return swaps.map((s) => {
-    const [from, to] = shortNumber(s.from) === shortNumber(s.to) ? [s.from, s.to] : [shortNumber(s.from), shortNumber(s.to)]
-    return from && to ? `${s.title} ${from} → ${to}` : s.title
-  })
-}
-
-/** Одна строка о смене версий для итога обхода сборок. */
-export const swapsText = (swaps: readonly { title: string; from: string; to: string }[]) => t('сменили версию {list}', { list: names(swapNames(swaps)) })
-
-/** Моды, которые сменили версию, но прежний файл не сохранился: о них говорим без «Вернуть». */
-export const movedOnly = (n: { moved: readonly string[]; swaps?: readonly { title: string }[] }): string[] =>
-  (n.swaps?.length ?? 0) >= n.moved.length ? [] : n.moved.filter((x) => !n.swaps?.some((s) => s.title === x))
 
 /** «Включили Sodium — без него не запустятся: Sodium Extra». */
 export function switchedOnText(mods: readonly { title: string; by: readonly string[] }[]): string {

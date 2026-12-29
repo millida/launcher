@@ -1,4 +1,3 @@
-import { showPlus } from '../state/plusFlow'
 import { formatDate, t } from '../i18n'
 import { useDaily } from '../state/daily'
 import { showToast } from '../state/ui'
@@ -48,8 +47,8 @@ function check(now = Date.now()) {
       : t('{name} закончится {date}', { name, date: formatDate(due.endsAt, { day: 'numeric', month: 'long' }) })
   writeShown(key)
   showToast(text, 'ok', undefined, {
-    label: t('Продлить'),
-    run: () => showPlus(tier, 'term'),
+    label: t('Продлить за {price}', { price }),
+    run: () => void useDaily.getState().startPlus(tier),
   })
 }
 

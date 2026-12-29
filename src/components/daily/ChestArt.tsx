@@ -1,10 +1,9 @@
 import type { CSSProperties } from 'react'
 import type { ChestTier } from '../../lib/rubies'
-import type { Theme } from './chestThemes'
 
-/** Снимок 3D-сундука (scripts/chest-shots.mjs → public/chests): свой сундук ящика или уровень с его цветом. */
-export const chestShot = (tier: ChestTier, tint?: string, theme?: Theme) =>
-  '/chests/' + (theme ?? tier.toLowerCase() + (tint ? '-' + tint.replace('#', '').toLowerCase() : '')) + '.png'
+/** Снимок 3D-сундука (scripts/chest-shots.mjs → public/chests): уровень и свой цвет ящика. */
+export const chestShot = (tier: ChestTier, tint?: string) =>
+  '/chests/' + tier.toLowerCase() + (tint ? '-' + tint.replace('#', '').toLowerCase() : '') + '.png'
 
 /**
  * Сундук без живого холста — тот же 3D-сундук снимком (06.10.2026: плоский
@@ -17,14 +16,12 @@ export function ChestArt({
   opening,
   tier = 'COMMON',
   tint,
-  theme,
 }: {
   ready: boolean
   size: number
   opening?: boolean
   tier?: ChestTier
   tint?: string
-  theme?: Theme
 }) {
   return (
     <span
@@ -42,7 +39,7 @@ export function ChestArt({
         </>
       ) : null}
       <span className="dc-bob">
-        <img src={chestShot(tier, tint, theme)} alt="" draggable={false} />
+        <img src={chestShot(tier, tint)} alt="" draggable={false} />
       </span>
     </span>
   )

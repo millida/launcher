@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { hasTauri } from '../ipc/tauri'
 import { headAvatar } from '../ipc/commands'
-import { LAUNCHER_API } from './api'
 
 const OFFLINE_NICK = 'MHF_Steve'
 
@@ -29,27 +28,6 @@ const cacheKey = (nick: string, px: number): string => `${norm(nick)}@${px}`
 export const headNick = (nick?: string, kind?: string): string =>
   kind === 'offline' || !norm(nick) ? OFFLINE_NICK : (nick as string).trim()
 
-/** Раскодированные картинки держим живыми: новый <img> с тем же адресом рисует их сразу. */
-const drawn = new Map<string, HTMLImageElement>()
-
-/**
- * Адрес, который можно ставить в <img> без пустого кадра. Смена src до загрузки стирает прежнее лицо, и на его месте
- * пусто, пока едет новое (владелец 26.12.2026: «изначально головы, а потом не головы»).
- */
-async function drawable(url: string): Promise<string> {
-  if (typeof Image === 'undefined' || drawn.has(url)) return url
-  const img = new Image()
-  img.src = url
-  await img.decode()
-  drawn.set(url, img)
-  return url
-}
-
-/** Последнее лицо ника любого размера: голова 8×8 точек, и другого размера она всё равно своя, а не Стив. */
-const known = new Map<string, string>()
-export const knownHead = (nick?: string): string | null => known.get(norm(headNick(nick))) ?? null
-export const faceNow = (nick: string | undefined, px: number): string => cachedHead(nick, undefined, px) || knownHead(nick) || steveFace()
-
 export const cachedHead = (nick?: string, kind?: string, px = headPx(32)): string | null =>
   mem.get(cacheKey(headNick(nick, kind), px)) || null
 
@@ -65,15 +43,12 @@ export function loadHead(nick?: string, kind?: string, px = headPx(32)): Promise
   const task = (
     hasTauri()
       ? headAvatar(real, px)
-      : // Браузерный показ: только там нет ядра.
-        Promise.resolve(import.meta.env.DEV ? LAUNCHER_API + '/heads/avatar/' + encodeURIComponent(real) + '?size=' + px : null)
+      : Promise.resolve(
+          'https://api.millida.net/v2/heads/avatar/' + encodeURIComponent(real) + '?size=' + px,
+        )
   )
-    .then((url) => url && drawable(url))
     .then((url) => {
-      if (url) {
-        mem.set(key, url)
-        known.set(norm(real), url)
-      }
+      mem.set(key, url)
       return url
     })
     .catch(() => {
@@ -102,7 +77,7 @@ const HEAD_TRIES = 3
 const STEVE_ROWS = ['HHHHHHHH', 'HHHHHHHH', 'HSSSSSSH', 'SSSSSSSS', 'SWESSEWS', 'SSSNNSSS', 'SSMMMMSS', 'SSSSSSSS']
 const STEVE_COLORS: Record<string, string> = { H: '#2f200d', S: '#b8866a', W: '#ffffff', E: '#4a3a86', N: '#8a5845', M: '#6a3a2a' }
 let steveCache = ''
-export function steveFace(): string {
+function steveFace(): string {
   if (steveCache) return steveCache
   let rects = ''
   STEVE_ROWS.forEach((row, y) =>
@@ -110,7 +85,7 @@ export function steveFace(): string {
       rects += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + STEVE_COLORS[c] + '"/>'
     }),
   )
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8" shape-rendering="crispEdges">' + rects + '</svg>'
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges">' + rects + '</svg>'
   steveCache = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
   return steveCache
 }
@@ -118,21 +93,15 @@ export function steveFace(): string {
 export function useHead(nick?: string, size = 32, override?: string | null): string {
   const px = headPx(size)
   const [src, setSrc] = useState<string>(
-    () => (override && drawn.has(override) ? override : faceNow(nick, px)),
+    () => override || cachedHead(nick, undefined, px) || steveFace(),
   )
   useEffect(() => {
     if (override) {
-      let alive = true
-      void drawable(override).then(
-        (url) => alive && setSrc(url),
-        () => alive && setSrc(faceNow(nick, px)),
-      )
-      return () => {
-        alive = false
-      }
+      setSrc(override)
+      return
     }
     const hit = cachedHead(nick, undefined, px)
-    setSrc(faceNow(nick, px))
+    setSrc(hit || steveFace())
     if (hit) return
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined

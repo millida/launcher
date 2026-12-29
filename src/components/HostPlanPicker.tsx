@@ -1,18 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PayWait } from './hosting/PayWait'
-import { BalancePill } from './hosting/HostKit'
-import { EmptyState } from './v8/EmptyState'
-import { StagePage } from '../stage/StagePage'
-import { versionScene } from '../lib/sceneArt'
-import { copyText } from '../lib/clipboard'
-import { joinPageUrl } from '../lib/invite'
+import { ModalX } from './ModalX'
 import { Icon } from './Icon'
 import { deviceFingerprint } from '../lib/deviceFingerprint'
 import { api } from '../lib/api'
 import { track } from '../lib/telemetry'
 import { planTitle } from '../lib/planTitle'
+import { getMillidaAccount } from '../state/accounts'
 import { showToast } from '../state/ui'
 import { uiConfirm } from '../state/confirm'
+import { backdropClose } from '../lib/dismiss'
 import { mirrorAsset } from '../lib/api'
 import { apiErrorText } from '../lib/apiError'
 import { showReward } from './reward/RewardReveal'
@@ -20,7 +17,7 @@ import { formatFixed, intlTag, t, useT } from '../i18n'
 import { withCatalogLang } from './catalog/catalogLang'
 import { hostingPackCards, packInstallRequest, type PackCard } from './hostingPackCards'
 import { loadHostingPacks } from './playhub/data'
-import { affords, hostingPlanPrice, hostingQuote, moneyText, refreshMoney, showMoneyError, useMoney } from '../lib/useMoney'
+import { affords, balanceText, hostingPlanPrice, hostingQuote, moneyText, openTopup, refreshMoney, showMoneyError, useMoney } from '../lib/useMoney'
 import { moneyShortfall, type MoneyShortfall } from '../lib/money'
 import { hostingNewIntent, hostingPlanIntent, topupForShortfall, walletSplit } from '../lib/hostingPay'
 import { beginHostPay, cancelHostPay, clearHostPay, useHostPayFor, type AfterCreate } from '../lib/hostingPayWatch'
@@ -28,9 +25,6 @@ import { loadPlanViews, type PlanView } from '../lib/hostingPlans'
 import { marketFit, type PlanMode } from '../lib/hostingPlanNorms'
 import { PlanFit } from './hosting/PlanFit'
 import { TermPick, termPay } from './hosting/TermPick'
-import '../styles/pixel/host-wizard.css'
-import '../screens/servers-stage.css'
-import './hosting/create-pages.css'
 
 /** Импортёр дописывает к названию сборки «— скачать сборку…»: в выборе это шум. */
 const packTitle = (title: string): string => title.replace(/\s+[—–-]\s+(скачать|download).*$/i, '')
@@ -51,17 +45,19 @@ export interface HostPlan {
   featured?: boolean
 }
 
-const PLAY_KINDS = ['vanilla', 'modpack', 'map', 'minigames']
-/** Арт обновления, похожий на вид игры: он и на плитке, и во всё окно. */
-const KIND_ART: Record<string, string> = { vanilla: '1.21.5', modpack: '1.21.9', map: '1.20.1', minigames: '1.12.2' }
+const PLAY_KINDS: [string, string][] = [
+  ['vanilla', 'i-blocks'],
+  ['modpack', 'i-box'],
+  ['map', 'i-grid'],
+  ['minigames', 'i-users'],
+]
 
-const kindLabel = (kind: string): string =>
-  kind === 'vanilla' ? t('Выживание') : kind === 'modpack' ? t('Сборка модов') : kind === 'map' ? t('Карта') : t('Мини-игры')
+const playKindLabel = (kind: string): string =>
+  kind === 'vanilla' ? t('Обычный') : kind === 'modpack' ? t('Сборка модов') : kind === 'map' ? t('Карта') : t('Мини-игры')
 
 const gb = (mb?: number) => formatFixed((mb || 0) / 1024, (mb || 0) % 1024 === 0 ? 0 : 1)
 
 /** Свой сервер создан — большой миг награды. */
-const noteBorn = (_sub: string): void => {}
 const serverBorn = (sub: string) =>
   showReward({ items: [{ name: t('Сервер'), icon: 'server' }], tone: 'var(--m-accent)', kicker: t('Свой сервер'), title: t('Сервер создаётся'), sub })
 
@@ -74,7 +70,25 @@ export interface CurseMap {
   downloads?: number
 }
 
+const TRANSLIT: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
+  й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
+  у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '',
+  э: 'e', ю: 'yu', я: 'ya',
+}
 
+function hostAddressPreview(nick: string): string {
+  const slug = nick
+    .toLowerCase()
+    .split('')
+    .map((ch) => (ch in TRANSLIT ? TRANSLIT[ch] : ch))
+    .join('')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '')
+  return slug.length >= 3 ? slug + '.millida.host' : ''
+}
 
 async function mapGameVersion(modId: number): Promise<string | null> {
   try {
@@ -91,18 +105,8 @@ async function mapGameVersion(modId: number): Promise<string | null> {
 /// Paid plans first, the free one last (owner 09.12.2026): the list sells before it gives away.
 export const paidFirst = (list: HostPlan[]): HostPlan[] => [...list.filter((p) => !!p.priceKopecks), ...list.filter((p) => !p.priceKopecks)]
 
-/** «Создать свой сервер» с карточки материала: тариф выбирают здесь, сервер встаёт сразу с этим материалом. */
-export interface HostPreset {
-  title: string
-  playKind: 'map' | 'modpack' | 'vanilla'
-  install: { path: string; body: Record<string, unknown> }
-  /** Номер карты CurseForge: по нему подбирается версия игры сервера. */
-  mapId?: number
-}
-
 export function HostPlanPicker({
   mode,
-  preset,
   serverId,
   currentCode,
   focus,
@@ -111,12 +115,8 @@ export function HostPlanPicker({
   onDone,
   onOpenServer,
   then,
-  start,
 }: {
   mode: 'create' | 'upgrade'
-  preset?: HostPreset
-  /** Мастер «Создать свой сервер» заранее задаёт название и вид игры; оплата и выбор тарифа не меняются. */
-  start?: { name?: string; playKind?: string }
   /** Что поставим на новый сервер после создания («На сервер» из каталога). */
   then?: string
   serverId?: string
@@ -136,8 +136,9 @@ export function HostPlanPicker({
     return (split.kind === 'short' ? moneyText(split.due, split.currency) : moneyText(termPay(v, m), v.cur)) ?? ''
   }
   const [plans, setPlans] = useState<HostPlan[]>([])
-  const name = start?.name ?? ''
-  const [playKind, setPlayKind] = useState<string>(preset ? preset.playKind : (start?.playKind ?? 'vanilla'))
+  const [vis, setVis] = useState(false)
+  const [name, setName] = useState('')
+  const [playKind, setPlayKind] = useState('vanilla')
   const [busy, setBusy] = useState('')
   const [mapQuery, setMapQuery] = useState('')
   const [maps, setMaps] = useState<CurseMap[] | null>(null)
@@ -154,14 +155,9 @@ export function HostPlanPicker({
   const [crossplay, setCrossplay] = useState(false)
   const [pickedCode, setPickedCode] = useState('')
   const [months, setMonths] = useState<1 | 12>(12)
-  // Страницы: 1 во что играем (и какая сборка или карта), 2 сколько вас, тариф и оплата, 3 готово. С карточки материала вид уже выбран.
-  const [step, setStep] = useState<1 | 2 | 3>(preset ? 2 : 1)
-  const [born, setBorn] = useState<{ id?: string; name?: string; address?: string; slug?: string; inviteUrl?: string } | null>(null)
-  const bornRef = useRef<{ id?: string; name?: string; address?: string; slug?: string; inviteUrl?: string } | null>(null)
-  /** Вид игры выбран, теперь — какая сборка или карта. */
-  const [picking, setPicking] = useState(false)
-  /** Над какой плиткой стоит рамка: её арт на сцене. */
-  const [look, setLook] = useState('vanilla')
+  const millidaAcc = getMillidaAccount()
+  const ownNick = (millidaAcc && millidaAcc.nick) || ''
+  const autoAddress = ownNick && !name.trim() ? hostAddressPreview(ownNick) : ''
 
   useEffect(() => {
     if (mode !== 'create') return
@@ -181,16 +177,18 @@ export function HostPlanPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views])
   useEffect(() => {
-    if (!views?.length) return
-    setPickedCode(marketFit(views, players, lockedFit ?? fitMode, crossplay)?.code || '')
+    if (!views?.length || !lockedFit) return
+    setPickedCode(marketFit(views, players, lockedFit, crossplay)?.code || '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedFit])
   const chosenView = views?.find((v) => v.code === pickedCode) || null
 
   useEffect(() => {
+    const t = setTimeout(() => setVis(true), 10)
     api('/hosting/plans?brand=millida')
       .then((r) => setPlans(paidFirst((Array.isArray(r) ? r : []).filter((p: HostPlan) => p.code))))
       .catch(() => setPlans([]))
+    return () => clearTimeout(t)
   }, [])
 
   useEffect(() => {
@@ -293,12 +291,10 @@ export function HostPlanPicker({
     try {
       if (!amount) throw new Error('no-amount')
       if (mode === 'create') {
-        const mapVer = preset ? (preset.mapId ? await mapGameVersion(preset.mapId) : null) : mapPick ? await mapGameVersion(mapPick.id) : null
+        const mapVer = mapPick ? await mapGameVersion(mapPick.id) : null
         const after: AfterCreate = {
           ...(name.trim() ? { name: name.trim() } : {}),
-          ...(preset
-            ? { ...(mapVer ? { version: mapVer } : {}), install: preset.install }
-            : mapPick
+          ...(mapPick
             ? { ...(mapVer ? { version: mapVer } : {}), install: { path: '/installs', body: { projectId: String(mapPick.id), source: 'curseforge' } } }
             : playKind === 'modpack' && packPick
               ? { install: packInstallRequest(packPick) }
@@ -313,22 +309,7 @@ export function HostPlanPicker({
     }
   }
 
-  // Двойной Enter/клик не должен завести два создания и две оплаты: пока идёт первый вызов (с подтверждением и проверкой
-  // баланса), кнопка выключена и второй вызов отбрасывается. Логика цены и оплаты внутри pickOnce не менялась.
-  const inFlight = useRef(false)
-  const [arming, setArming] = useState(false)
   const pick = async (p: HostPlan, term: 1 | 12 = 1) => {
-    if (busy || inFlight.current) return
-    inFlight.current = true
-    setArming(true)
-    try {
-      await pickOnce(p, term)
-    } finally {
-      inFlight.current = false
-      setArming(false)
-    }
-  }
-  const pickOnce = async (p: HostPlan, term: 1 | 12 = 1) => {
     if (busy) return
     const isFree = !p.priceKopecks
     // Год списывается суммой за год: её показывает подтверждение, нехватку ловит ответ службы (showMoneyError).
@@ -365,38 +346,13 @@ export function HostPlanPicker({
         } else body.fingerprint = await deviceFingerprint()
         if (name.trim()) body.name = name.trim()
         const srv = await api('/hosting/servers', { method: 'POST', body: JSON.stringify(body) })
-        bornRef.current = srv
         if (isFree && srv && srv.id) {
           await api('/hosting/servers/' + srv.id + '/settings', {
             method: 'PATCH',
             body: JSON.stringify({ onlineMode: false }),
           }).catch(() => {})
         }
-        if (preset && srv && srv.id) {
-          // Сервер уже создан и оплачен: не вставший материал не должен выглядеть как «попробуй ещё раз».
-          try {
-            const ver = preset.mapId ? await mapGameVersion(preset.mapId) : null
-            if (ver) await api('/hosting/servers/' + srv.id + '/core', { method: 'PATCH', body: JSON.stringify({ version: ver }) }).catch(() => {})
-            await api('/hosting/servers/' + srv.id + preset.install.path, { method: 'POST', body: JSON.stringify(preset.install.body) })
-            await api('/hosting/servers/' + srv.id + '/start', { method: 'POST' }).catch(() => {})
-            noteBorn(preset.playKind === 'map' ? t('С картой «{name}»', { name: preset.title }) : t('Со сборкой «{name}»', { name: preset.title }))
-          } catch (e) {
-            console.error('[hosting] preset install', '' + e)
-            noteBorn(t('Появится в списке через минуту'))
-            showToast(
-              preset.playKind === 'map'
-                ? t('Сервер создан, но карта «{name}» не поставилась: {error}. Поставь её в панели сервера', {
-                    name: preset.title,
-                    error: apiErrorText(e, t('каталог карт не ответил')),
-                  })
-                : t('Сервер создан, но сборка «{name}» не поставилась: {error}. Поставь её в панели сервера', {
-                    name: preset.title,
-                    error: apiErrorText(e, t('каталог не ответил')),
-                  }),
-              'error',
-            )
-          }
-        } else if (mapPick && srv && srv.id) {
+        if (mapPick && srv && srv.id) {
           // The server exists and is paid for by now: a map that failed to install
           // must not read as «try again», which creates and charges a second server.
           try {
@@ -411,10 +367,10 @@ export function HostPlanPicker({
               method: 'POST',
               body: JSON.stringify({ projectId: String(mapPick.id), source: 'curseforge' }),
             })
-            noteBorn(t('С картой «{name}»', { name: mapPick.name }))
+            serverBorn(t('С картой «{name}»', { name: mapPick.name }))
           } catch (e) {
             console.error('[hosting] map install', '' + e)
-            noteBorn(t('Появится в списке через минуту'))
+            serverBorn(t('Появится в списке через минуту'))
             showToast(
               t('Сервер создан, но карта «{name}» не поставилась: {error}. Поставь её в панели сервера', {
                 name: mapPick.name,
@@ -428,10 +384,10 @@ export function HostPlanPicker({
           try {
             const req = packInstallRequest(packPick)
             await api('/hosting/servers/' + srv.id + req.path, { method: 'POST', body: JSON.stringify(req.body) })
-            noteBorn(t('Со сборкой «{name}»', { name: packPick.title }))
+            serverBorn(t('Со сборкой «{name}»', { name: packPick.title }))
           } catch (e) {
             console.error('[hosting] pack install', '' + e)
-            noteBorn(t('Появится в списке через минуту'))
+            serverBorn(t('Появится в списке через минуту'))
             showToast(
               t('Сервер создан, но сборка «{name}» не поставилась: {error}. Поставь её в панели сервера', {
                 name: packPick.title,
@@ -441,7 +397,7 @@ export function HostPlanPicker({
             )
           }
         } else {
-          noteBorn(t('Появится в списке через минуту'))
+          serverBorn(t('Появится в списке через минуту'))
         }
       } else {
         await api('/hosting/servers/' + serverId + '/plan', {
@@ -449,12 +405,6 @@ export function HostPlanPicker({
           body: JSON.stringify({ code: p.code, period: 'month' }),
         })
         showReward({ level: 'mid', items: [{ name: p.name, icon: 'server' }], title: t('Тариф изменён'), sub: '«' + p.name + '»' })
-      }
-      if (mode === 'create') {
-        // Сервер создан и оплачен: показываем «Готово» с адресом, закрытие окна сообщит списку (onDone).
-        setBorn(bornRef.current || {})
-        setStep(3)
-        return
       }
       onDone()
       onClose()
@@ -472,345 +422,325 @@ export function HostPlanPicker({
   }
 
   const waiting = ours && (hostPay.phase === 'pay' || hostPay.phase === 'making') ? hostPay : null
-
-  // Закрыли страницу на «Готово» — список серверов узнаёт о новом сервере.
-  const closeAll = () => {
-    if (born) onDone()
-    onClose()
-  }
-  const base = plans.find((x) => x.code === chosenView?.code)
-  const term = chosenView?.year ? months : 1
-  const picked = preset?.title ?? (playKind === 'map' ? mapPick?.name : playKind === 'modpack' && packPick ? packTitle(packPick.title) : undefined)
-  const scene = versionScene(KIND_ART[step === 1 && !picking ? look : playKind] ?? '1.14')
-  const what = picked ?? kindLabel(playKind)
-
   if (waiting)
     return (
-      <StagePage portal key="pay" scene={scene} title={mode === 'create' ? what : t('Сменить тариф')} onClose={waiting.phase === 'pay' ? cancelHostPay : closeAll} section="host_pay">
+      <div className={'modal-bg open' + (vis ? ' vis' : '')}>
         {waiting.phase === 'pay' ? (
-          <div className="hcr-wait">
+          <div className="modal mw-lg hpp-wait hpp-wait-pay">
             <PayWait pay={waiting.pay} onCancel={cancelHostPay} track="hosting_pay" />
           </div>
         ) : (
-          <div className="hcr-wait" aria-busy="true">
-            <span className="pw-spin" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-            <b className="pw-h">{mode === 'create' ? t('Сервер создаётся') : t('Оформляем…')}</b>
+          <div className="modal mw-lg hpp-wait" aria-busy="true">
+            <Icon id="i-server" className="icon hpp-wait-ico" />
+            <h2>{mode === 'create' ? t('Сервер создаётся') : t('Оформляем…')}</h2>
           </div>
         )}
-      </StagePage>
-    )
-
-  if (mode === 'upgrade')
-    return (
-      <StagePage portal key="upgrade" scene={versionScene('1.14')} title={t('Сменить тариф')} corner={<BalancePill />} onClose={closeAll} section="host_upgrade">
-        <PlanCards plans={shown} currentCode={currentCode} busy={busy} arming={arming} focus={focus} onPick={(p) => void pick(p)} />
-      </StagePage>
-    )
-
-  /** Выбрали, во что играем: сборке и карте — ещё что именно, остальным сразу тариф. */
-  const choose = (k: string) => {
-    setPlayKind(k)
-    if (k !== 'map') setMapPick(null)
-    if (k !== 'modpack') setPackPick(null)
-    setPicking(k === 'map' || k === 'modpack')
-    if (k !== 'map' && k !== 'modpack') setStep(2)
-  }
-
-  if (step === 1 && !picking)
-    return (
-      <StagePage
-        portal
-        key="kind"
-        scene={scene}
-        title={t('Во что играем?')}
-        line={then ? <span>{t('Потом поставим «{name}»', { name: then })}</span> : undefined}
-        corner={<BalancePill />}
-        onClose={closeAll}
-        section="host_create"
-      >
-        <div className="hcr-kinds">
-          {PLAY_KINDS.map((k, i) => (
-            <button
-              key={k}
-              type="button"
-              className="hcr-kind"
-              data-tile
-              data-autofocus={i === 0 ? '' : undefined}
-              data-sound="open"
-              data-track="host_wiz_kind"
-              onPointerEnter={() => setLook(k)}
-              onFocus={() => setLook(k)}
-              onClick={() => choose(k)}
-            >
-              <img src={versionScene(KIND_ART[k]!).src} alt="" draggable={false} />
-              <b>{kindLabel(k)}</b>
-            </button>
-          ))}
-        </div>
-        <div className="hcr-foot">
-          {freeServer ? (
-            onOpenServer ? (
-              <button
-                type="button"
-                className="btn md secondary"
-                data-track="host_open_free"
-                onClick={() => {
-                  onOpenServer(freeServer.id)
-                  onClose()
-                }}
-              >
-                <Icon id="i-server" /> {t('Открыть «{name}»', { name: freeServer.name || t('мой сервер') })}
-              </button>
-            ) : null
-          ) : freePlan ? (
-            <button type="button" className="btn md secondary" data-track="host_try_free" disabled={!!busy || arming} onClick={() => void pick(freePlan)}>
-              <Icon id="i-play" /> {t('Попробовать бесплатно')}
-            </button>
-          ) : null}
-        </div>
-      </StagePage>
-    )
-
-  if (step === 1) {
-    const map = playKind === 'map'
-    const list = map
-      ? maps?.map((m) => ({ key: String(m.id), name: m.name, icon: m.iconUrl, downloads: m.downloads, take: () => setMapPick(m) }))
-      : packs?.map((c) => ({ key: c.slug, name: packTitle(c.title), icon: c.icon || c.cover, downloads: c.downloads, take: () => setPackPick(c) }))
-    const failed = map ? !!mapErr : packErr
-    return (
-      <StagePage
-        portal
-        key="pick"
-        scene={scene}
-        title={kindLabel(playKind)}
-        corner={<BalancePill />}
-        onClose={() => setPicking(false)}
-        section="host_create"
-        acts={
-          map ? null : (
-            // Сервер с модами можно взять и пустым, а сборку поставить потом.
-            <button
-              type="button"
-              className="btn lg secondary"
-              data-sound="open"
-              data-track="host_wiz_next"
-              onClick={() => {
-                setPackPick(null)
-                setStep(2)
-              }}
-            >
-              {t('Далее')}
-            </button>
-          )
-        }
-      >
-        <label className="input mr-search hcr-q">
-          <Icon id="i-search" />
-          <input
-            value={map ? mapQuery : packQuery}
-            onChange={(e) => (map ? setMapQuery(e.target.value) : setPackQuery(e.target.value))}
-            placeholder={map ? t('Поиск: Diversity, Parkour, Escape…') : t('Поиск: Arcania, Create, Cobblemon…')}
-            maxLength={60}
-          />
-        </label>
-        {failed ? (
-          <div data-err={mapErr || undefined}>
-            <EmptyState icon="i-alert" title={map ? t('Каталог карт не ответил') : t('Каталог сборок не ответил')} />
-          </div>
-        ) : list && !list.length ? (
-          <EmptyState icon="i-search" title={t('Ничего не нашлось')} />
-        ) : (
-          <div className="hcr-grid" aria-busy={!list}>
-            {list
-              ? list.map((x) => (
-                  <button
-                    key={x.key}
-                    type="button"
-                    className="hcr-pick"
-                    data-tile
-                    data-sound="open"
-                    data-track={map ? 'host_wiz_map' : 'host_wiz_pack'}
-                    onClick={() => {
-                      x.take()
-                      setStep(2)
-                    }}
-                  >
-                    <span className="hcr-pick-ic">{x.icon ? <img src={mirrorAsset(x.icon)} alt="" loading="lazy" draggable={false} /> : <Icon id={map ? 'i-map' : 'i-box'} />}</span>
-                    <span className="hcr-pick-t">
-                      <b>{x.name}</b>
-                      {x.downloads ? <small>{t('{n} загрузок', { n: x.downloads.toLocaleString(intlTag()) })}</small> : null}
-                    </span>
-                  </button>
-                ))
-              : Array.from({ length: 12 }, (_, i) => <span key={i} className="hcr-pick skel" aria-hidden="true" />)}
-          </div>
-        )}
-      </StagePage>
-    )
-  }
-
-  if (step === 2)
-    return (
-      <StagePage
-        portal
-        key="plan"
-        scene={scene}
-        title={what}
-        line={
-          <>
-            {picked ? <span>{kindLabel(playKind)}</span> : null}
-            {chosenView ? <span>{planTitle(chosenView.name, t)}</span> : null}
-          </>
-        }
-        corner={<BalancePill />}
-        onClose={preset ? closeAll : () => setStep(1)}
-        section="host_create"
-        acts={
-          <button
-            type="button"
-            className="btn lg primary sp-play"
-            data-track="hosting_create_pay"
-            disabled={!!busy || arming || !base}
-            onClick={() => {
-              if (base) void pick(base, term)
-            }}
-          >
-            <Icon id="i-wallet" flat />
-            {busy || !chosenView ? t('Оформляем…') : t('Оплатить {price}', { price: termDueText(chosenView, term) })}
-          </button>
-        }
-      >
-        <div className="hcr-plan">
-          <PlanFit
-            plans={views}
-            pickedCode={pickedCode}
-            onPick={setPickedCode}
-            players={players}
-            onPlayers={setPlayers}
-            mode={fitMode}
-            onMode={setFitMode}
-            lockedMode={lockedFit ?? 'vanilla'}
-            crossplay={crossplay}
-            onCrossplay={setCrossplay}
-          />
-          {chosenView ? <TermPick plan={chosenView} months={term} onChange={setMonths} /> : <span className="skel hcr-term-skel" aria-busy="true" />}
-        </div>
-      </StagePage>
-    )
-
-  const addr = born?.address || (born?.slug ? born.slug + '.millida.host' : '')
-  return (
-    <StagePage
-      portal
-      key="done"
-      scene={scene}
-      title={born?.name || t('Свой сервер')}
-      line={
-        <span className="svp-live is-warn">
-          <i />
-          {t('Сервер запускается')}
-        </span>
-      }
-      onClose={closeAll}
-      section="host_done"
-      acts={
-        <>
-          <button
-            type="button"
-            className="btn lg secondary"
-            data-track="host_invite_friends"
-            onClick={() => {
-              if (!addr) return showToast(t('Сервер ещё запускается — адрес появится позже'), 'error')
-              void copyText(born?.inviteUrl || joinPageUrl(addr, born?.name)).then((ok) => showToast(ok ? t('Ссылка скопирована') : t('Не получилось — попробуй ещё раз'), ok ? undefined : 'error'))
-            }}
-          >
-            <Icon id="i-send" flat /> {t('Позвать друзей')}
-          </button>
-          <button
-            type="button"
-            className="btn lg primary sp-play"
-            data-autofocus
-            data-track="host_done_open"
-            onClick={() => {
-              onDone()
-              onClose()
-              if (born?.id) onOpenServer?.(born.id)
-            }}
-          >
-            <Icon id="i-play" flat /> {t('Открыть сервер')}
-          </button>
-        </>
-      }
-    >
-      {addr ? (
-        <button
-          type="button"
-          className="hpp-addr"
-          data-track="host_copy_addr"
-          onClick={() => void copyText(addr).then((ok) => showToast(ok ? t('Адрес скопирован') : t('Не получилось — попробуй ещё раз'), ok ? undefined : 'error'))}
-        >
-          <Icon id="i-link" /> {addr} <Icon id="i-copy" />
-        </button>
-      ) : null}
-    </StagePage>
-  )
-}
-
-/** Тарифы плитками: смена тарифа у готового сервера. Громкая кнопка одна — на первом, куда можно перейти. */
-function PlanCards({ plans, currentCode, busy, arming, focus, onPick }: { plans: HostPlan[]; currentCode?: string | null; busy: string; arming: boolean; focus?: 'free' | 'paid'; onPick: (p: HostPlan) => void }) {
-  const t = useT()
-  if (!plans.length)
-    return (
-      <div className="plan-list" aria-busy="true">
-        {[0, 1, 2, 3].map((i) => (
-          <span className="plan-card skel hcr-card-skel" key={i} />
-        ))}
       </div>
     )
-  const open = plans.filter((x) => x.code !== currentCode)
-  const paid = open.filter((x) => !!x.priceKopecks)
-  const main = (focus === 'paid' ? (paid.find((x) => x.featured) ?? paid[0] ?? open[0]) : focus === 'free' ? (open.find((x) => !x.priceKopecks) ?? open[0]) : open[0])?.code
+
   return (
-    <div className="plan-list">
-      {plans.map((p) => {
-        const free = !p.priceKopecks
-        const cur = !!currentCode && p.code === currentCode
-        return (
-          <div className={'plan-card' + (cur ? ' cur' : '')} key={p.code}>
-            <div className="plan-head">
-              <span className="plan-name">{planTitle(p.name, t)}</span>
-              {free && /бесплат/i.test(p.name) ? null : <span className="plan-price">{free ? t('Бесплатно') : t('{price}/мес', { price: hostingPlanPrice(p.code) ?? '' })}</span>}
+    <div
+      className={'modal-bg open' + (vis ? ' vis' : '')}
+      {...backdropClose(onClose)}
+    >
+      <div className={'modal mw-lg' + (mode === 'create' ? ' hpp-create' : '')}>
+        <ModalX onClick={onClose} esc />
+        <h2>{mode === 'create' ? t('Новый сервер') : t('Сменить тариф')}</h2>
+        {mode === 'create' && then ? <span className="sub hpp-then">{t('Потом поставим «{name}»', { name: then })}</span> : null}
+
+        {mode === 'create' ? (
+          <>
+            <div className="field" style={{ marginBottom: '12px' }}>
+              <label>{t('Название')}</label>
+              <div className="input">
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={ownNick || t('Мой сервер')}
+                  maxLength={40}
+                />
+              </div>
+              {autoAddress ? (
+                <div className="faint-note hs-addr" style={{ marginTop: '6px', fontSize: '12px' }}>
+                  <Icon id="i-link" /> {autoAddress}
+                </div>
+              ) : null}
             </div>
-            {p.featured ? <div className="plan-pick">{t('Берут чаще всего')}</div> : p.tagline ? <div className="plan-tag">{p.tagline}</div> : null}
-            <div className="plan-specs">
-              {p.ramMb ? (
-                <span>
-                  <Icon id="i-monitor" /> {t('{n} ГБ', { n: gb(p.ramMb) })}
-                </span>
-              ) : null}
-              {p.maxPlayers || p.playersComfort ? (
-                <span>
-                  <Icon id="i-users" /> {p.maxPlayers ? t('{n} игроков', { n: p.maxPlayers }) : t('до {n} игроков', { n: p.playersComfort ?? 0 })}
-                </span>
-              ) : null}
-              {p.diskMb ? (
-                <span>
-                  <Icon id="i-box" /> {t('{n} ГБ диск', { n: gb(p.diskMb) })}
-                </span>
-              ) : null}
+            <div className="field" style={{ marginBottom: '16px' }}>
+              <label>{t('Во что играем')}</label>
+              <div className="segs">
+                {PLAY_KINDS.map(([k, ic]) => (
+                  <button
+                    key={k}
+                    className={'seg' + (playKind === k ? ' on' : '')}
+                    onClick={() => {
+                      setPlayKind(k)
+                      if (k !== 'map') setMapPick(null)
+                    }}
+                  >
+                    <Icon id={ic} />
+                    {playKindLabel(k)}
+                  </button>
+                ))}
+              </div>
             </div>
-            <button className={'btn md ' + (cur ? 'ghost' : p.code === main ? 'primary' : 'secondary')} disabled={cur || busy === p.code || arming} onClick={() => onPick(p)}>
-              {cur ? null : <Icon id={free ? 'i-play' : 'i-wallet'} />}
-              {cur ? t('Текущий тариф') : busy === p.code ? t('Оформляем…') : free ? t('Запустить бесплатно') : t('Оплатить {price}', { price: hostingPlanPrice(p.code) ?? '' })}
-            </button>
+
+            {playKind === 'map' ? (
+              <div className="field" style={{ marginBottom: '16px' }}>
+                <label>{mapPick ? t('Карта: {name}', { name: mapPick.name }) : t('Выбери карту')}</label>
+                <div className="input" style={{ marginBottom: '10px' }}>
+                  <input
+                    value={mapQuery}
+                    onChange={(e) => setMapQuery(e.target.value)}
+                    placeholder={t('Поиск: Diversity, Parkour, Escape…')}
+                    maxLength={60}
+                  />
+                </div>
+                {mapErr ? (
+                  <p className="faint-note" style={{ color: 'var(--danger)' }} data-err={mapErr}>
+                    {t('Каталог карт не ответил')}
+                  </p>
+                ) : maps === null ? (
+                  <div style={{ display: 'grid', gap: '8px' }} aria-busy="true">
+                    {[0, 1, 2].map((i) => (
+                      <span key={i} className="skel" style={{ display: 'block', height: '48px' }}></span>
+                    ))}
+                  </div>
+                ) : maps.length === 0 ? (
+                  <p className="faint-note">{t('Ничего не нашлось')}</p>
+                ) : (
+                  <div style={{ display: 'grid', gap: '8px', maxHeight: '230px', overflowY: 'auto' }}>
+                    {maps.map((m) => (
+                      <button
+                        key={m.id}
+                        className={'plan-card' + (mapPick?.id === m.id ? ' cur' : '')}
+                        style={{ display: 'flex', gap: '10px', alignItems: 'center', textAlign: 'left', cursor: 'pointer' }}
+                        onClick={() => setMapPick(mapPick?.id === m.id ? null : m)}
+                      >
+                        {m.iconUrl ? (
+                          <img src={mirrorAsset(m.iconUrl)} alt="" width={36} height={36} style={{ borderRadius: '8px', flexShrink: 0 }} />
+                        ) : null}
+                        <span style={{ minWidth: 0 }}>
+                          <span className="plan-name" style={{ display: 'block' }}>{m.name}</span>
+                          <span className="plan-tag" style={{ display: 'block' }}>
+                            {m.downloads ? t('{n} загрузок', { n: m.downloads.toLocaleString(intlTag()) }) : ''}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {playKind === 'modpack' ? (
+              <div className="field" style={{ marginBottom: '16px' }}>
+                <label>{packPick ? t('Сборка: {name}', { name: packPick.title }) : t('Выбери сборку')}</label>
+                <div className="input" style={{ marginBottom: '10px' }}>
+                  <input
+                    value={packQuery}
+                    onChange={(e) => setPackQuery(e.target.value)}
+                    placeholder={t('Поиск: Arcania, Create, Cobblemon…')}
+                    maxLength={60}
+                  />
+                </div>
+                {packErr ? (
+                  <p className="faint-note" style={{ color: 'var(--danger)' }}>
+                    {t('Каталог сборок не ответил')}
+                  </p>
+                ) : packs === null ? (
+                  <div style={{ display: 'grid', gap: '8px' }} aria-busy="true">
+                    {[0, 1, 2].map((i) => (
+                      <span key={i} className="skel" style={{ display: 'block', height: '48px' }}></span>
+                    ))}
+                  </div>
+                ) : packs.length === 0 ? (
+                  <p className="faint-note">{t('Ничего не нашлось')}</p>
+                ) : (
+                  <div style={{ display: 'grid', gap: '8px', maxHeight: '230px', overflowY: 'auto' }}>
+                    {packs.map((c) => (
+                      <button
+                        key={c.slug}
+                        className={'plan-card' + (packPick?.slug === c.slug ? ' cur' : '')}
+                        style={{ display: 'flex', gap: '10px', alignItems: 'center', textAlign: 'left', cursor: 'pointer' }}
+                        onClick={() => setPackPick(packPick?.slug === c.slug ? null : c)}
+                      >
+                        {c.icon || c.cover ? (
+                          <img src={mirrorAsset((c.icon || c.cover) as string)} alt="" width={36} height={36} style={{ borderRadius: '8px', flexShrink: 0, objectFit: 'cover' }} />
+                        ) : null}
+                        <span style={{ minWidth: 0 }}>
+                          <span className="plan-name" style={{ display: 'block' }}>{packTitle(c.title)}</span>
+                          <span className="plan-tag" style={{ display: 'block' }}>
+                            {c.downloads ? t('{n} загрузок', { n: c.downloads.toLocaleString(intlTag()) }) : ''}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {playKind === 'modpack' && packPick ? (
+              <p className="faint-note" style={{ marginBottom: '12px' }}>
+                {t('Со сборкой «{name}»', { name: packTitle(packPick.title) })}
+              </p>
+            ) : null}
+
+            {freeServer ? (
+              <div className="field" style={{ marginBottom: '16px' }}>
+                <p className="faint-note">{t('Бесплатный сервер уже есть — один на аккаунт')}</p>
+                {onOpenServer ? (
+                  <button
+                    className="btn sm secondary"
+                    style={{ marginTop: '8px' }}
+                    onClick={() => {
+                      onOpenServer(freeServer.id)
+                      onClose()
+                    }}
+                  >
+                    {t('Открыть «{name}»', { name: freeServer.name || t('мой сервер') })}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : null}
+
+        <div className="plan-wallet">
+          <span>
+            <Icon id="i-wallet" />
+            {t('Баланс Millida:')} <b>{balanceText() ?? '—'}</b>
+          </span>
+          <button className="btn sm ghost" onClick={() => openTopup()}>
+            {t('Пополнить')}
+          </button>
+        </div>
+
+        {mode === 'create' ? (
+          <div className="hpp-fit">
+            <PlanFit
+              plans={views}
+              pickedCode={pickedCode}
+              onPick={setPickedCode}
+              players={players}
+              onPlayers={setPlayers}
+              mode={fitMode}
+              onMode={setFitMode}
+              lockedMode={lockedFit}
+              crossplay={crossplay}
+              onCrossplay={setCrossplay}
+            />
+            {chosenView ? (
+              <>
+                <TermPick plan={chosenView} months={chosenView.year ? months : 1} onChange={setMonths} />
+                <button
+                  className="btn md primary hpp-pay"
+                  data-track="hosting_create_pay"
+                  disabled={!!busy || (playKind === 'map' && !mapPick)}
+                  onClick={() => {
+                    const base = plans.find((x) => x.code === chosenView.code)
+                    if (base) void pick(base, chosenView.year ? months : 1)
+                  }}
+                >
+                  <Icon id="i-wallet" />
+                  {busy
+                    ? t('Оформляем…')
+                    : playKind === 'map' && !mapPick
+                      ? t('Сначала выбери карту')
+                      : t('Оплатить {price}', { price: termDueText(chosenView, chosenView.year ? months : 1) })}
+                </button>
+              </>
+            ) : null}
           </div>
-        )
-      })}
+        ) : null}
+
+        <div className="plan-list" hidden={mode === 'create'}>
+          {plans.length === 0 ? (
+            /* Канон 3.9: скелетон формы тарифных карточек вместо текста «Загружаем…» */
+            <>
+              {[0, 1, 2, 3].map((i) => (
+                <div className="plan-card" key={i} aria-busy="true">
+                  <div className="skel skel-line" style={{ width: '64%' }} />
+                  <div className="skel skel-line" style={{ width: '44%', height: '22px', marginTop: '12px' }} />
+                  <div className="skel skel-line" style={{ width: '100%', marginTop: '14px' }} />
+                  <div className="skel skel-line" style={{ width: '80%', marginTop: '8px' }} />
+                </div>
+              ))}
+            </>
+          ) : (
+            shown.map((p, _i, all) => {
+              // Одна зелёная кнопка на окно: первый доступный тариф (бесплатный,
+              // если он ещё свободен). Девять зелёных подряд читались стеной.
+              const free0 = (x: HostPlan) => !x.priceKopecks
+              const free = !p.priceKopecks
+              const taken = (x: HostPlan) =>
+                (currentCode && x.code === currentCode) || (mode === 'create' && free0(x) && !!freeServer)
+              const open = all.filter((x) => !taken(x))
+              // Пришли с платной дороги — зелёная кнопка на том, что берут чаще
+              // всего (featured в /hosting/plans), иначе на самом дешёвом платном.
+              const mainCode =
+                focus === 'paid'
+                  ? (open.find((x) => !free0(x) && x.featured) || open.find((x) => !free0(x)) || open[0])?.code
+                  : focus === 'free'
+                    ? (open.find(free0) || open[0])?.code
+                    : open[0]?.code
+              const isCur = currentCode && p.code === currentCode
+              const freeBlocked = mode === 'create' && free && !!freeServer
+              const needMap = mode === 'create' && playKind === 'map' && !mapPick
+              return (
+                <div className={'plan-card' + (isCur ? ' cur' : '')} key={p.code}>
+                  <div className="plan-head">
+                    <span className="plan-name">{planTitle(p.name, t)}</span>
+                    {free && /бесплат/i.test(p.name) ? null : (
+                      <span className="plan-price">{free ? t('Бесплатно') : t('{price}/мес', { price: hostingPlanPrice(p.code) ?? '' })}</span>
+                    )}
+                  </div>
+                  {p.featured ? <div className="plan-pick">{t('Берут чаще всего')}</div> : p.tagline ? <div className="plan-tag">{p.tagline}</div> : null}
+                  <div className="plan-specs">
+                    {p.ramMb ? <span><Icon id="i-monitor" /> {t('{n} ГБ', { n: gb(p.ramMb) })}</span> : null}
+                    {p.maxPlayers || p.playersComfort ? (
+                      <span>
+                        <Icon id="i-users" /> {p.maxPlayers ? t('{n} игроков', { n: p.maxPlayers }) : t('до {n} игроков', { n: p.playersComfort ?? 0 })}
+                      </span>
+                    ) : null}
+                    {p.diskMb ? <span><Icon id="i-box" /> {t('{n} ГБ диск', { n: gb(p.diskMb) })}</span> : null}
+                  </div>
+                  <button
+                    className={'btn sm ' + (isCur ? 'ghost' : p.code === mainCode ? 'primary' : 'secondary')}
+                    style={{ width: '100%', marginTop: '10px' }}
+                    disabled={!!isCur || busy === p.code || freeBlocked || needMap}
+                    onClick={() => void pick(p)}
+                  >
+                    {isCur ? null : free ? <Icon id="i-play" /> : <Icon id="i-wallet" />}
+                    {isCur
+                      ? t('Текущий тариф')
+                      : busy === p.code
+                        ? t('Оформляем…')
+                        : freeBlocked
+                          ? t('Бесплатный уже есть')
+                          : needMap
+                            ? t('Сначала выбери карту')
+                            : free
+                              ? t('Запустить бесплатно')
+                              : t('Оплатить {price}', { price: hostingPlanPrice(p.code) ?? '' })}
+                  </button>
+                </div>
+              )
+            })
+          )}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+          {freePlan ? (
+            <button type="button" className="btn ghost" style={{ height: 24, padding: '0 6px', fontSize: 12 }} data-track="host_try_free" disabled={!!busy} onClick={() => void pick(freePlan)}>
+              {t('Попробовать бесплатно')}
+            </button>
+          ) : (
+            <span />
+          )}
+        </div>
+      </div>
     </div>
   )
 }

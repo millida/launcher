@@ -231,7 +231,8 @@ pub(crate) fn early_exit_message(code: Option<i32>, log: &str) -> String {
 /// Приметы рантайма, у которого не хватает частей: JVM даже не начинает
 /// работу. Лечится только переустановкой Java.
 pub(crate) fn broken_runtime(log: &str) -> bool {
-    const MARKERS: [&str; 9] = [
+    let low = log.to_ascii_lowercase();
+    [
         "could not find java.dll",
         "could not find java se runtime environment",
         "error: missing `server' jvm",
@@ -241,16 +242,9 @@ pub(crate) fn broken_runtime(log: &str) -> bool {
         "failed setting boot class path",
         "error in opening jar file",
         "error loading java.security file",
-    ];
-    log.to_ascii_lowercase()
-        .lines()
-        .filter(|l| !l.contains(super::pack_launch::ARGFILE_NAME))
-        .any(|l| MARKERS.iter().any(|m| l.contains(m)) || unreadable_class_library(l))
-}
-
-fn unreadable_class_library(low_line: &str) -> bool {
-    let line = low_line.trim();
-    line.starts_with("unable to load ") && ["lib\\modules", "lib/modules"].iter().any(|file| line.ends_with(file))
+    ]
+    .iter()
+    .any(|m| low.contains(m))
 }
 
 const JDK_CLASS_PREFIXES: [&str; 11] = [
@@ -529,15 +523,6 @@ mod tests {
         assert!(
             broken_runtime("[authlib-injector] [ERROR] An exception has occurred, exiting\njava.lang.InternalError: Error loading java.security file"),
             "Java without conf/security/java.security is reinstalled, not shown as an unknown early exit"
-        );
-        assert!(
-            broken_runtime("Error occurred during initialization of VM\nUnable to load C:\\Users\\User\\AppData\\Roaming\\net.millida.launcher\\java\\25\\lib\\modules"),
-            "Java that cannot read its own class library is reinstalled, not shown as an unknown early exit"
-        );
-        assert!(broken_runtime("Error: could not open `C:\\java\\25\\lib\\jvm.cfg'"), "a Java without jvm.cfg is reinstalled");
-        assert!(
-            !broken_runtime("Error: could not open `C:\\minecraft\\profiles\\?????\\millida-args.txt'"),
-            "the launcher's own argument file says nothing about Java"
         );
         assert!(!broken_runtime("Unrecognized option: -p"));
     }

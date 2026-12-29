@@ -19,17 +19,11 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Where the opened picture came from. The webview names one of the two, and
 /// the core decides on its own whether that source may be read at all.
-#[derive(Default, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PictureRef {
     pub url: Option<String>,
     pub path: Option<String>,
-    /// A picture the launcher drew itself (the profile card): base64 bytes, nothing is read or fetched.
-    #[serde(default)]
-    pub data: Option<String>,
-    /// The file name offered by «Save as» for such a picture.
-    #[serde(default)]
-    pub name: Option<String>,
 }
 
 fn too_big() -> String {
@@ -134,7 +128,6 @@ fn name_of(src: &PictureRef) -> String {
         .path
         .as_deref()
         .and_then(file_name_of)
-        .or_else(|| src.data.as_ref().and(src.name.clone()))
         .or_else(|| {
             let url = url::Url::parse(src.url.as_deref().unwrap_or("")).ok()?;
             let last = url.path_segments()?.next_back()?.replace("%20", " ");
@@ -147,23 +140,7 @@ fn name_of(src: &PictureRef) -> String {
     safe_file_name(&raw).unwrap_or_else(|_| "image.png".into())
 }
 
-fn drawn_bytes(data: &str) -> Result<Vec<u8>, String> {
-    use base64::Engine as _;
-    // Four characters carry three bytes: the size is known before decoding.
-    if data.len() / 4 * 3 > MAX_BYTES {
-        return Err(too_big());
-    }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "Файл не похож на изображение".to_string())?;
-    if !looks_like_image(&bytes) {
-        return Err("Файл не похож на изображение".into());
-    }
-    Ok(bytes)
-}
-
 async fn bytes_of(src: &PictureRef) -> Result<Vec<u8>, String> {
-    if let Some(data) = src.data.as_deref().filter(|d| !d.is_empty()) {
-        return drawn_bytes(data);
-    }
     if let Some(path) = src.path.as_deref().filter(|p| !p.is_empty()) {
         let file = local_file(path)?;
         return tauri::async_runtime::spawn_blocking(move || {
@@ -236,34 +213,19 @@ mod tests {
 
     #[test]
     fn name_comes_from_the_source_and_is_sanitised() {
-        let by_path = PictureRef { path: Some(r"C:\games\screenshots\2026-08-19.png".into()), ..Default::default() };
+        let by_path = PictureRef { url: None, path: Some(r"C:\games\screenshots\2026-08-19.png".into()) };
         assert_eq!(name_of(&by_path), "2026-08-19.png", "имя режется по '\\' на любой платформе сборки");
-        let by_posix_path = PictureRef { path: Some("/home/p/.millida/shot.png".into()), ..Default::default() };
+        let by_posix_path = PictureRef { url: None, path: Some("/home/p/.millida/shot.png".into()) };
         assert_eq!(name_of(&by_posix_path), "shot.png");
         let by_url = PictureRef {
             url: Some("https://millida.net/media/chat/my%20shot.png".into()),
-            ..Default::default()
+            path: None,
         };
         assert_eq!(name_of(&by_url), "my shot.png");
-        let traversal = PictureRef { url: Some("https://millida.net/media/..".into()), ..Default::default() };
+        let traversal = PictureRef { url: Some("https://millida.net/media/..".into()), path: None };
         assert_eq!(name_of(&traversal), "image.png", "«..» не должно стать именем файла");
-        let empty = PictureRef::default();
+        let empty = PictureRef { url: None, path: None };
         assert_eq!(name_of(&empty), "image.png");
-        let drawn = PictureRef { data: Some("AAAA".into()), name: Some("millida-Steve.png".into()), ..Default::default() };
-        assert_eq!(name_of(&drawn), "millida-Steve.png");
-        let sly = PictureRef { data: Some("AAAA".into()), name: Some("../../x.png".into()), ..Default::default() };
-        assert!(!name_of(&sly).contains('/'), "имя рисунка не выводит из выбранной папки");
-    }
-
-    #[test]
-    fn a_drawn_picture_is_decoded_and_checked() {
-        use base64::Engine as _;
-        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
-        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
-        assert_eq!(drawn_bytes(&b64(&png)).unwrap(), png);
-        assert!(drawn_bytes(&b64(b"MZ not a picture")).is_err());
-        assert!(drawn_bytes("not base64!").is_err());
-        assert!(drawn_bytes(&"A".repeat(MAX_BYTES / 3 * 4 + 8)).is_err());
     }
 
     #[test]

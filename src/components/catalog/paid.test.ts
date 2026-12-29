@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { setLocale, useI18n } from '../../i18n'
+import { useI18n } from '../../i18n'
 import { resetMoney, useMoneyStore } from '../../lib/useMoney'
 import type { MoneyCurrency, MoneyView } from '../../lib/money'
 import {
@@ -57,8 +57,8 @@ test('доступ и живая цена — как на сайте', () => {
   expect(livePriceKopecks({ pricing: 'ONE_TIME', priceKopecks: 1.5 })).toBe(null)
 })
 
-test('a dollar account sees the dollar list of a one-time buy and the ruble line of a subscription', async () => {
-  await setLocale('en') // словарь приезжает отдельно: русскому лаунчеру он не нужен
+test('a dollar account sees the dollar list of a one-time buy and the ruble line of a subscription', () => {
+  useI18n.setState({ locale: 'en' } as never)
   useMoneyStore.setState({ view: account('USD') })
   expect(spaced(priceTag('ONE_TIME', 30000)), 'the server charges the PLUS-ratio dollar list, not the rate').toBe('$4.99')
   expect(spaced(priceTag('SUBSCRIPTION', 25900)), 'a subscription is billed by the ruble gateway').toBe('RUB 259/mo')
@@ -121,24 +121,6 @@ test('файл под сборку: свежий под версию и загр
   expect(pickFile([f('rp', ['1.20.1'], ['minecraft'], null)], { version: '1.20.1', loader: 'forge' }, 'resourcepack')!.fits).toBe(true)
   expect(pickFile([], { version: '1.20.1', loader: 'fabric' }, 'mod')).toBe(null)
   expect(pickFile(files, null, 'mod')!.file.id).toBe('newest-121')
-})
-
-test('файл без версии игры не вытесняет тот, что сделан под сборку', () => {
-  const file = (name: string, versions: string[], at: string): CatalogFile => ({ ...f(name, versions, ['fabric'], at), fileName: name + '.jar' })
-  // Карточка Simple Voice Chat 24.12.2026: у файлов с CurseForge версия игры не названа, а они свежее.
-  const files = [
-    file('voicechat-fabric-2.6.27-26.4', [], '2026-12-08T16:10:19Z'),
-    file('voicechat-fabric-2.6.28-26.4', ['26.4'], '2026-12-12T00:00:00Z'),
-    file('voicechat-fabric-2.6.27+26.3', ['26.3'], '2026-10-28T00:00:00Z'),
-  ]
-  const at = (version: string) => pickFile(files, { version, loader: 'fabric' }, 'mod')!
-  expect(at('26.3').file.id).toBe('voicechat-fabric-2.6.27+26.3')
-  expect(at('26.4').file.id).toBe('voicechat-fabric-2.6.28-26.4')
-  // Под 1.21.1 файла нет, а безымянный сам назван под 26.4: спрашиваем игрока, а не ставим молча.
-  expect(at('1.21.1').fits).toBe(false)
-  // Версия мода, похожая на версию игры, — ещё не чужая игра.
-  const own = [file('tiny-1.7.4', [], '2026-01-01T00:00:00Z')]
-  expect(pickFile(own, { version: '1.20.1', loader: 'fabric' }, 'mod')!.fits).toBe(true)
 })
 
 test('покупки: без возвратов, истёкших и подборок, по одной на материал', () => {

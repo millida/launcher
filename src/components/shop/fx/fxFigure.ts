@@ -10,8 +10,6 @@ import { cssOf } from './fxCore'
 export interface Figure {
   img: HTMLCanvasElement
   slim: boolean
-  /** Окно примерки: игрока рисует 3D-сцена под холстом, холст рисует только эффект. */
-  blank?: boolean
 }
 
 export type PartName = 'head' | 'body' | 'armR' | 'armL' | 'legR' | 'legL'
@@ -233,7 +231,6 @@ function drawPartsTo(g: CanvasRenderingContext2D, fig: Figure, ox: number, oy: n
 }
 
 export function drawFigure(g: CanvasRenderingContext2D, fig: Figure, o: FigureDraw) {
-  if (fig.blank) return
   const a = o.alpha ?? 1
   if (a <= 0.01) return
   g.imageSmoothingEnabled = false

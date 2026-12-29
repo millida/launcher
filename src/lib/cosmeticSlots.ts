@@ -6,7 +6,7 @@ import { t } from '../i18n'
  */
 export const COSMETIC_SLOT_NAMES: Record<string, string> = {
   get CAPE() { return t('Плащ') },
-  get HAT() { return t('Шапка') },
+  get HAT() { return t('Шляпа') },
   get HEAD() { return t('Голова') },
   get FACE() { return t('Лицо') },
   get EARS() { return t('Уши') },

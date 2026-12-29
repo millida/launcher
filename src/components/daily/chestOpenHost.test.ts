@@ -16,13 +16,10 @@ describe('chest opening window', () => {
     expect(at, 'mounted inside </main> it would again depend on the current screen').toBeGreaterThan(app.indexOf('</main>'))
   })
 
-  // Владелец 24.12.2026: сундук на полке лобби открывает окно «что внутри», забирает кнопка в нём.
-  it('the lobby dock opens the chest window, and that window claims through the shared queue', () => {
-    const lobby = source('../lobby/Dock.tsx')
-    const look = source('../shop/PlayChestWindow.tsx')
+  it('the lobby button opens the claimed chest through the shared queue', () => {
+    const lobby = source('../lobby/PlayChest.tsx')
     const store = source('../../state/playChests.ts')
-    expect(lobby, 'the chest on the dock must open the chest window').toContain('<PlayChestWindow')
-    expect(look, 'the window must claim through the shared store').toContain('usePlayChests.getState().claim()')
+    expect(lobby, 'the lobby button must claim through the shared store').toContain('usePlayChests.getState().claim()')
     expect(store, 'a claimed chest must be handed to the opening queue, otherwise it silently lands in «Мои сундуки»').toContain('openChestFlow(')
   })
 

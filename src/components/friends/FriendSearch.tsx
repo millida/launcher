@@ -3,15 +3,12 @@ import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { api } from '../../lib/api'
 import { apiErrorText } from '../../lib/apiError'
-import { copyText } from '../../lib/clipboard'
-import { loadInvites } from '../../lib/referrals'
 import { trackFailure } from '../../lib/telemetry'
 import { showToast } from '../../state/ui'
 import { loadFriends } from '../../state/friends'
 import type { FoundUser } from '../../state/friends'
-import { useMessenger } from '../../state/chatSync'
 import { norm } from './friendsView'
-import { newFriend } from './newFriend'
+import { newFriend } from './RequestsTab'
 import { t, useT } from '../../i18n'
 import { foundStatusText } from '../../lib/friendStatus'
 
@@ -45,32 +42,26 @@ export const requestFor = (nick: string, found: FoundUser | null): Record<string
  * Поиск по нику Millida за полем «Ник друга». Спрашивает сервер, только когда
  * набранное может стать заявкой; пока человек печатает — ждёт паузу.
  */
-const usersOf = (path: string) => api<{ results?: FoundUser[] }>(path).then((r) => (r?.results || []).filter((u) => !isTechnicalNick(u.nickname)))
-
-export function useNickLookup(nick: string): { list: FoundUser[]; done: boolean } {
-  const messenger = useMessenger((s) => s.on)
+export function useNickLookup(nick: string): FoundUser[] {
   const [res, setRes] = useState<{ q: string; list: FoundUser[] }>({ q: '', list: [] })
   useEffect(() => {
     if (!nick) return
     let alive = true
     const t = setTimeout(() => {
-      const q = '?q=' + encodeURIComponent(nick)
-      // Ник из игры у лицензии свой: друга ищут и под ним.
-      Promise.all([usersOf('/friends/search' + q), messenger ? usersOf('/friends/by-game-nick' + q).catch(() => []) : []])
-        .then(([byNick, byGame]) => {
+      api('/friends/search?q=' + encodeURIComponent(nick))
+        .then((r) => {
           if (!alive) return
-          const known = new Set(byNick.map((u) => u.userId))
-          setRes({ q: nick, list: [...byGame.filter((u) => !known.has(u.userId)), ...byNick] })
+          const list: FoundUser[] = (r?.results || []).filter((u: FoundUser) => !isTechnicalNick(u.nickname))
+          setRes({ q: nick, list })
         })
-        .catch(() => alive && setRes({ q: '', list: [] }))
+        .catch(() => alive && setRes({ q: nick, list: [] }))
     }, 350)
     return () => {
       alive = false
       clearTimeout(t)
     }
-  }, [nick, messenger])
-  const done = !!nick && res.q === nick
-  return { list: done ? res.list : [], done }
+  }, [nick])
+  return nick && res.q === nick ? res.list : []
 }
 
 export const exactOf = (nick: string, list: FoundUser[]): FoundUser | null =>
@@ -83,14 +74,14 @@ export const exactOf = (nick: string, list: FoundUser[]): FoundUser | null =>
 export function AddRows({
   nick,
   found,
-  done,
   onSent,
+  lead,
 }: {
   nick: string
   found: FoundUser[]
-  /// Поиск ответил: теперь «такого нет» — факт, а не ожидание.
-  done: boolean
   onSent: () => void
+  /// Строка первая в выдаче — тогда её кнопка главная; под совпадениями — вторая.
+  lead: boolean
 }) {
   const t = useT()
   const exact = exactOf(nick, found)
@@ -98,60 +89,48 @@ export function AddRows({
     .filter((u) => u !== exact && !u.isFriend && !u.pending && u.nickname)
     .slice(0, 3)
   const shown = exact?.nickname || nick
-  const stranger = done && !exact
-  // Аккаунта с таким ником нет, но кто-то под ним играет: показываем сразу его.
-  const byGame = stranger && similar.some((u) => u.gameNick)
-  const callByLink = () =>
-    void loadInvites()
-      .then((d) => copyText(d.link))
-      .then((ok) => showToast(ok ? t('Ссылка скопирована — отправь другу') : t('Не удалось скопировать'), ok ? 'ok' : 'error'))
-      .catch(() => showToast(t('Не удалось скопировать'), 'error'))
   return (
     <>
-      {byGame ? null : (
       <div className="fr-row fr-add">
         {/* Голова по набранному нику грузилась бы на каждую букву и у
             несуществующего ника оставалась пустым квадратом. */}
         <span className="room-ava fr-add-ic">
-          <Icon id="i-user" flat />
+          <Icon id="i-user" />
         </span>
         <span className="fr-body">
           <span className="fr-nick">{shown}</span>
           <span className="fr-status">
-            {exact?.isFriend ? t('Уже в друзьях') : exact?.pending ? t('Заявка отправлена') : stranger ? t('Нет в Millida') : t('Нет в друзьях')}
+            {exact?.isFriend ? t('Уже в друзьях') : exact?.pending ? t('Заявка отправлена') : t('Нет в друзьях')}
           </span>
         </span>
-        {exact?.isFriend || exact?.pending ? null : stranger ? (
-          <button className="tg-quiet" data-track="add_friend_link" onClick={callByLink}>
-            {t('Позвать')}
-          </button>
-        ) : (
+        {exact?.isFriend || exact?.pending ? null : (
           <button
-            className="tg-quiet"
+            className={'btn sm fr-send ' + (lead ? 'primary' : 'secondary')}
             data-nick={shown}
             data-track="add_friend"
             data-private
             onClick={() => void sendRequest(requestFor(nick, exact), onSent)}
           >
+            <Icon id="i-plus" />
             {t('Добавить')}
           </button>
         )}
       </div>
-      )}
       {similar.map((u) => (
-        <div className={'fr-row fr-add' + (u.gameNick ? '' : ' off')} key={u.userId || u.nickname}>
-          <Head nick={u.nickname} size={48} />
+        <div className="fr-row fr-add off" key={u.userId || u.nickname}>
+          <Head nick={u.nickname} size={40} />
           <span className="fr-body">
             <span className="fr-nick">{u.nickname}</span>
-            <span className="fr-status">{u.gameNick ? t('Играет как {nick}', { nick: u.gameNick }) : foundStatusText(u)}</span>
+            <span className="fr-status">{foundStatusText(u)}</span>
           </span>
           <button
-            className="tg-quiet"
+            className="btn sm secondary fr-send"
             data-nick={u.nickname}
             data-track="add_friend_similar"
             data-private
             onClick={() => void sendRequest(requestFor(u.nickname || '', u), onSent)}
           >
+            <Icon id="i-plus" />
             {t('Добавить')}
           </button>
         </div>

@@ -1,9 +1,10 @@
-import { Overlay } from './v8/Overlay'
+import { ModalX } from './ModalX'
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { fmtSize } from '../lib/format'
 import { hasTauri } from '../ipc/tauri'
 import { copyText } from '../lib/clipboard'
+import { backdropClose } from '../lib/dismiss'
 import { showToast } from '../state/ui'
 import { setPackVisibility, shareProfile, unshareProfile, type PackVisibility, type SharedPack } from '../ipc/commands'
 import { listenShareProgress, type ShareProgress } from '../ipc/events'
@@ -90,6 +91,12 @@ export function SharePackModal({ profile, onClose }: Props) {
       .finally(() => setVisBusy(false))
   }
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   // Always sends the build as it is now. The server keeps one code per build and
   // replaces what is behind it, so a link already sent to friends stays valid and
   // shows the current mods; showing the stored code without publishing did not.
@@ -115,8 +122,9 @@ export function SharePackModal({ profile, onClose }: Props) {
   }
 
   return (
-    <Overlay center size={480} z={215} backdrop onClose={onClose}>
-      <div>
+    <div className="modal-bg open vis" style={{ zIndex: 215 }} {...backdropClose(onClose)}>
+      <div className="modal mw-sm">
+        <ModalX onClick={onClose} />
         <div className="crash-head">
           <span className="crash-ic ok">
             <Icon id="i-link" />
@@ -230,6 +238,6 @@ export function SharePackModal({ profile, onClose }: Props) {
           </button>
         </div>
       </div>
-    </Overlay>
+    </div>
   )
 }

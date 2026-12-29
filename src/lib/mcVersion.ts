@@ -77,18 +77,3 @@ export function pingVersions(reported: string | null | undefined): string[] {
   const hits = s.match(PING_TOKEN) || []
   return serverVersions(hits.slice(0, 1))
 }
-
-/** How far back the default may go: past these a player would rather have the fresh game than the mod. */
-const DEFAULT_LOOKBACK = 6
-
-/**
- * The version a new build starts on: the newest release the Millida mod exists for. Minecraft 26.4 came out without
- * the mod, the window offered it by default, and in three days 3 854 computers made a build where the clothes,
- * emotes and visuals could not show (23.12.2026). Nobody answered in time or nothing fits — the newest release.
- */
-export async function defaultBuildVersion(releases: readonly string[], fits: (version: string) => Promise<boolean>, patienceMs = 1500): Promise<string> {
-  const newest = releases[0] || ''
-  const near = releases.slice(0, DEFAULT_LOOKBACK)
-  const found = Promise.all(near.map((v) => fits(v).catch(() => false))).then((ok) => near.find((_, i) => ok[i]) || newest)
-  return Promise.race([found, new Promise<string>((r) => setTimeout(() => r(newest), patienceMs))])
-}

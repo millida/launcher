@@ -19,11 +19,6 @@ export interface InviteTier {
   chest: string | null
   chestName: string | null
   perks: InvitePerk[]
-  /** Знамя ступени; лица на нём — приведённые друзья. Без поля экран рисует места под друзей. */
-  banner?: 'wood' | 'copper' | 'iron' | 'gold' | 'diamond' | 'netherite' | null
-  /** Сколько сундуков; без поля — один. */
-  chests?: number
-  diamondDays?: number
   /** Выдаётся через 72 часа после N-го друга. */
   delayed: boolean
   reached: boolean
@@ -48,14 +43,6 @@ export interface InviteeGifts {
   plus: { days: number; granted: boolean }
 }
 
-/** Награда, которую получают оба: друг зашёл, сыграл час, наиграли вместе `hours` часов. */
-export interface InviteBoth {
-  when: 'joined' | 'hour' | 'together'
-  hours: number | null
-  plusDays: number
-  chest: string | null
-}
-
 export interface InviteOverview {
   code: string
   link: string
@@ -70,7 +57,6 @@ export interface InviteOverview {
   invitee: InviteeGifts | null
   earned: { plusDays: number; chests: number }
   tiers: InviteTier[]
-  both?: InviteBoth[]
   next: { friends: number; left: number } | null
   friends: InviteFriend[]
   invitedBy: { nickname: string | null; status: InviteFriendStatus } | null
@@ -169,11 +155,9 @@ export function tierProgress(qualified: number, tiers: Pick<InviteTier, 'friends
   return Math.max(0, Math.min(1, (qualified - prev) / (next.friends - prev)))
 }
 
-/** «50 минут из 60»: «0:50 из 1:00» читали как время на часах (владелец 26.12.2026). */
-function playedText(seconds: number, needSeconds: number): string {
-  const n = Math.floor(Math.max(0, seconds) / 60)
-  const m = Math.round(needSeconds / 60)
-  return plural(n, t('{n} минута из {m}', { n, m }), t('{n} минуты из {m}', { n, m }), t('{n} минут из {m}', { n, m }))
+const clock = (seconds: number) => {
+  const m = Math.floor(Math.max(0, seconds) / 60)
+  return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0')
 }
 
 export function friendStatusText(f: Pick<InviteFriend, 'status' | 'wait' | 'playSeconds'>, needSeconds: number): string {
@@ -181,5 +165,5 @@ export function friendStatusText(f: Pick<InviteFriend, 'status' | 'wait' | 'play
   if (f.status === 'rejected') return t('Не засчитан')
   if (f.wait === 'email') return t('Ждёт подтверждения почты')
   if (f.wait === 'queue') return t('Засчитаем в ближайшие сутки')
-  return playedText(f.playSeconds, needSeconds)
+  return t('Играет {played} из {need}', { played: clock(f.playSeconds), need: clock(needSeconds) })
 }

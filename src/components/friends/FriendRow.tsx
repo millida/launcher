@@ -7,6 +7,7 @@ import { rememberServerName } from '../../state/playStats'
 import { openChat, openFriendProfile } from '../../state/friends'
 import { callFriend, callSupported } from '../../state/call'
 import { joinFriendRoom } from '../../lib/roomJoin'
+import { showToast } from '../../state/ui'
 import { invitePlay } from '../../state/playInvite'
 import { openGiftFor } from '../../state/giftFor'
 import type { Friend } from '../../state/friends'
@@ -87,6 +88,7 @@ export function FriendRow({
   const inRoom = !!f.room?.id
   const joinRoom = () => {
     if (!f.room) return
+    showToast(t('Место за тобой на 5 минут'))
     void joinFriendRoom(f.room.id, () => {})
   }
   const write = () => void openChat(f.userId, nick)
@@ -161,7 +163,7 @@ export function FriendRow({
       </span>
       <button
         ref={moreRef}
-        className={'btn sm secondary sq tb-btn fr-more' + (menuOpen ? ' on' : '')}
+        className={'tb-btn fr-more' + (menuOpen ? ' on' : '')}
         aria-label={t('Ещё')}
         aria-expanded={menuOpen}
         data-track="friend_menu"

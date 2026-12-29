@@ -45,60 +45,21 @@ const DUST_COLORS = [0x9a9284, 0xc4b498, 0x7a7468, 0xd2c4a8, 0xb0a898, 0xe8dcc8]
 /** Общая мягкая текстура для Sprite — не dispose на каждую частицу */
 const SOFT_GLOW_MAP = createSoftGlowTexture();
 
-const dustMaterial = (color: number) =>
-  new MeshBasicMaterial({ color: new Color(color), transparent: true, opacity: 1, depthWrite: false });
-
-const pulseMaterial = () =>
-  new MeshBasicMaterial({
-    color: new Color(0xd8e8ff),
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false,
-    depthTest: true,
-    blending: AdditiveBlending,
-    side: DoubleSide,
-  });
-
-const glowMaterial = (color: number, depthTest: boolean) =>
-  new SpriteMaterial({
-    map: SOFT_GLOW_MAP,
-    color: new Color(color),
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    depthTest,
-    blending: AdditiveBlending,
-  });
-
 /** Пиксельная пыль / аура смены скина */
 export class PixelParticles {
   readonly group = new Group();
   private readonly _pool: Particle[] = [];
-  private _kept: (Mesh<BoxGeometry | PlaneGeometry, MeshBasicMaterial> | Sprite)[] = [];
-
-  /**
-   * По одной невидимой частице каждого вида живут вместе со сценой. three выбрасывает шейдер, как только ушёл последний
-   * его материал: аура жила секунду, и каждая смена скина собирала шейдеры заново, а фигура всё это время стояла в
-   * старом скине (25.12.2026, WebKit: 50–90 мс до нового скина, с готовыми шейдерами 5).
-   */
-  keepReady(): void {
-    if (this._kept.length) return;
-    this._kept = [
-      new Mesh(DUST_GEO, dustMaterial(0xffffff)),
-      new Mesh(GLOW_GEO, pulseMaterial()),
-      new Sprite(glowMaterial(0xffffff, false)),
-    ];
-    for (const one of this._kept) {
-      one.visible = false;
-      this.group.add(one);
-    }
-  }
 
   /** Дым пыли от удара о пол */
   spawnDust(origin: Vector3, count = 48): void {
     for (let i = 0; i < count; i++) {
       const color = DUST_COLORS[(Math.random() * DUST_COLORS.length) | 0]!;
-      const mat = dustMaterial(color);
+      const mat = new MeshBasicMaterial({
+        color: new Color(color),
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+      });
       const mesh = new Mesh(DUST_GEO, mat);
       const startSize = 0.7 + Math.random() * 1.1;
       mesh.scale.setScalar(startSize);
@@ -155,7 +116,15 @@ export class PixelParticles {
 
   private _spawnMote(origin: Vector3): void {
     const color = MOTE_COLORS[(Math.random() * MOTE_COLORS.length) | 0]!;
-    const mat = glowMaterial(color, true);
+    const mat = new SpriteMaterial({
+      map: SOFT_GLOW_MAP,
+      color: new Color(color),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      depthTest: true,
+      blending: AdditiveBlending,
+    });
     const sprite = new Sprite(mat);
     const size = 0.7 + Math.random() * 1.1;
     sprite.scale.setScalar(size);
@@ -189,7 +158,15 @@ export class PixelParticles {
 
   /** Мягкая светящаяся волна на полу */
   private _spawnPulse(origin: Vector3): void {
-    const mat = pulseMaterial();
+    const mat = new MeshBasicMaterial({
+      color: new Color(0xd8e8ff),
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      depthTest: true,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+    });
     const mesh = new Mesh(GLOW_GEO, mat);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(origin.x, FLOOR_Y + 0.12, origin.z);
@@ -218,7 +195,15 @@ export class PixelParticles {
     const colors = [0xffffff, 0xe8f0ff, 0xfff0d0, 0xd0ecff];
     for (let i = 0; i < count; i++) {
       const color = colors[(Math.random() * colors.length) | 0]!;
-      const mat = glowMaterial(color, false);
+      const mat = new SpriteMaterial({
+        map: SOFT_GLOW_MAP,
+        color: new Color(color),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        depthTest: false,
+        blending: AdditiveBlending,
+      });
       const sprite = new Sprite(mat);
       const size = 0.9 + Math.random() * 1.2;
       sprite.scale.setScalar(size);
@@ -315,11 +300,6 @@ export class PixelParticles {
       p.material.dispose();
     }
     this._pool.length = 0;
-    for (const one of this._kept) {
-      this.group.remove(one);
-      one.material.dispose();
-    }
-    this._kept = [];
   }
 }
 

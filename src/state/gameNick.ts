@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { gameProfile } from '../lib/gameProfile'
 import { hasMillidaAccount } from '../lib/api'
-import { GAME_NICK_KEY, PROFILE_SLUG_KEY, settlePlayer } from './accounts'
+import { GAME_NICK_KEY, PROFILE_SLUG_KEY } from './accounts'
 
 interface GameNickState {
   name: string
@@ -29,7 +29,6 @@ export const useGameNick = create<GameNickState>((set) => ({
       const slug = p.publicSlug || ''
       if (slug) localStorage.setItem(PROFILE_SLUG_KEY, slug)
       else localStorage.removeItem(PROFILE_SLUG_KEY)
-      settlePlayer({ name, uuid: p.uuid || '' })
     } catch {}
   },
 }))

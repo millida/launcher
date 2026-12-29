@@ -609,9 +609,8 @@ fn retry_after_pause(secs: u64) -> std::time::Duration {
 
 /// How long Play waits for the key while a spare issued to this PC is on disk.
 const KEY_WAIT_WITH_SPARE: std::time::Duration = std::time::Duration::from_secs(4);
-/// The whole wait for a key without a spare, its repeats included: a silent first address takes
-/// `api_hosts::FIRST_ATTEMPT` of it, and the second one still has time to answer.
-const KEY_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+/// The whole wait for a key without a spare, its repeats included.
+const KEY_BUDGET: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// Why Play got no launch key. An outage says nothing about the account: an access check after
 /// it would only wait on the same dead service.

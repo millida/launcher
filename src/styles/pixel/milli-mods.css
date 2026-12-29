@@ -99,7 +99,9 @@
 .mmd .mbl-sw {
   flex: none; width: 44px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer;
 }
-.mmd .mbl-sw .tgl { pointer-events: none; }
+:root:root .mmd .mbl-sw .tgl { width: 32px; height: 18px; pointer-events: none; }
+:root:root .mmd .mbl-sw .tgl::after { top: 3px; left: 3px; width: 12px; height: 12px; }
+:root:root .mmd .mbl-sw .tgl.on::after { left: 17px; }
 .mmd .mbl-sw:active .tgl { transform: scale(0.92); }
 .mmd .mbl-locked { flex: none; width: 44px; display: grid; place-items: center; color: var(--m-fg-faint); }
 .mmd .mbl-locked .px-icon { width: 12px; height: 12px; }
@@ -120,7 +122,7 @@
   display: flex; align-items: center; gap: 0; min-width: 0; overflow: hidden; white-space: nowrap;
   font: 500 10.5px/13px var(--m-mono); color: var(--m-fg-faint);
 }
-.mmd .mbl-meta > :where(:not(:first-child))::before { content: '·'; margin: 0 5px; color: var(--m-fg-faint); }
+.mmd .mbl-meta > * + *::before { content: '·'; margin: 0 5px; color: var(--m-fg-faint); }
 .mmd .mbl-ver { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; color: var(--m-fg-muted); }
 .mmd .mbl-slug { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: none; font: inherit; color: var(--m-fg-subtle); cursor: copy; }
 .mmd .mbl-slug:hover { color: var(--m-accent); }

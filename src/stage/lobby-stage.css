@@ -1,8 +1,0 @@
-/* Лобби: слева внизу — во что играем и ряд недавнего, по центру герой, справа — «Играть». Сцену рисует src/motion/scene.ts. */
-
-:root:root .app[data-screen='play'] > .content { padding: 0; }
-/* Хотбар прерванных первых шагов: над кнопками полки, под ногами героя (lib/heroRoom, HOTBAR_PX). */
-:root:root:root .lobby-who { bottom: 198px; }
-@media (min-width: 1800px) { :root:root:root .lobby-who { zoom: 1.3; } }
-@media (min-width: 2400px) { :root:root:root .lobby-who { zoom: 1.6; } }
-:root:root:root[data-ui-zoom] .lobby-who { zoom: var(--lobby-z); }

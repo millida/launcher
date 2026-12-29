@@ -235,14 +235,8 @@ pub async fn resolve_launch_auth(app: &AppHandle, args: Option<AuthArgs>) -> Res
             }
         }
         "millida" => millida_launch_auth(app).await,
-        _ => ResolvedAuth { auth: offline_auth(args.uuid.as_deref()), nick: None },
+        _ => offline,
     }
-}
-
-/// An offline nick that used to be played as a Millida account carries its uuid: the worlds keep the player after the
-/// Millida sign-in is gone. Any other offline nick has none and gets the uuid every offline server derives.
-fn offline_auth(uuid: Option<&str>) -> Auth {
-    Auth { uuid: uuid.filter(|u| valid_profile_uuid(u)).unwrap_or_default().to_string(), ..Auth::default() }
 }
 
 pub fn millida_yggdrasil() -> String {
@@ -347,16 +341,6 @@ pub fn known_millida_identity() -> Option<KnownIdentity> {
     identity_for(record.as_deref(), subject.as_deref())
 }
 
-fn same_player(id: &KnownIdentity, nick: &str, uuid: Option<&str>) -> bool {
-    let flat = |u: &str| u.replace('-', "").to_ascii_lowercase();
-    id.name == nick && uuid.is_some_and(|u| flat(u) == flat(&id.uuid))
-}
-
-/// The offline row is the player signed in to Millida: the name letter for letter and the same uuid.
-pub fn is_known_player(nick: &str, uuid: Option<&str>) -> bool {
-    known_millida_identity().is_some_and(|id| same_player(&id, nick, uuid))
-}
-
 /// Offline start that keeps the account's own uuid and name, and keeps our
 /// Yggdrasil so a world opened to LAN still verifies guests against it.
 fn known_identity_offline() -> ResolvedAuth {
@@ -439,26 +423,6 @@ mod tests {
         assert!(!needs_relogin(&ms_token_refusal(&serde_json::json!({}))));
         // AADSTS700001 is another code than AADSTS70000.
         assert!(!grant_gone("AADSTS700001: other"));
-    }
-
-    #[test]
-    fn an_offline_start_keeps_a_player_s_own_uuid_and_nothing_else() {
-        let old = "c6d9db59f6fc4b81a447cd6b60936a6f";
-        let auth = offline_auth(Some(old));
-        assert_eq!(auth.uuid, old);
-        assert!(auth.token.is_empty() && auth.yggdrasil.is_empty(), "still an offline start");
-        for bad in [None, Some(""), Some("not-a-uuid"), Some("c6d9db59f6fc4b81a447cd6b60936a6")] {
-            assert!(offline_auth(bad).uuid.is_empty(), "{bad:?}: the uuid comes from the nick");
-        }
-    }
-
-    #[test]
-    fn the_player_is_known_by_the_exact_name_and_uuid() {
-        let id = KnownIdentity { uuid: "c6d9db59f6fc4b81a447cd6b60936a6f".into(), name: "nikaron4ik".into() };
-        assert!(same_player(&id, "nikaron4ik", Some("C6D9DB59-F6FC-4B81-A447-CD6B60936A6F")));
-        assert!(!same_player(&id, "Nikaron4ik", Some(&id.uuid)), "another spelling is another player");
-        assert!(!same_player(&id, "nikaron4ik", None));
-        assert!(!same_player(&id, "nikaron4ik", Some("00000000000000000000000000000000")));
     }
 
     #[test]

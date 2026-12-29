@@ -9,7 +9,6 @@ import { FreeDaily } from './FreeDaily'
 import { RARITY_ORDER } from './rarity'
 import { FragBar, RarityFx, RarityPlate } from './rarityUi'
 import { isDuoEmote } from '../../lib/duoEmotes'
-import { useVariantPreview } from '../../lib/variantArt'
 import '../../styles/pixel/duo.css'
 import { useT } from '../../i18n'
 
@@ -240,11 +239,6 @@ export function Showcase({
   )
 }
 
-function CollageArt({ src }: { src: string | null | undefined }) {
-  const url = useVariantPreview(src)
-  return url ? <img src={url} alt="" draggable={false} loading="lazy" /> : null
-}
-
 /** Наложенные превью вещей набора: сразу видно, что внутри, без значка-заглушки. */
 export function Collage({ items }: { items: ItemRef[] }) {
   const shown = items.slice(0, 4)
@@ -252,7 +246,7 @@ export function Collage({ items }: { items: ItemRef[] }) {
     <span className={'sh-collage n' + shown.length}>
       {shown.map((it) => (
         <span key={it.code} className="sh-collage-i" style={toneStyle(it)}>
-          <CollageArt src={it.preview} />
+          {it.preview ? <img src={it.preview} alt="" draggable={false} loading="lazy" /> : null}
         </span>
       ))}
     </span>

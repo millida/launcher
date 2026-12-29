@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { UPLOAD_PART, packSlugOf, remoteApiAllowed, remoteApiError, remoteUploadAllowed, sitePath, uploadParts } from './remoteUiRules'
+import { UPLOAD_PART, remoteApiAllowed, remoteApiError, remoteUploadAllowed, sitePath, uploadParts } from './remoteUiRules'
 
 describe('remote ui bridge', () => {
   it('lets website screens reach only their API sections', () => {
@@ -64,16 +64,4 @@ describe('remote ui raw uploads', () => {
     expect(uploadParts(path, 'POST', 10)).toEqual([{ path, start: 0, end: 10 }])
     expect(uploadParts('/hosting/servers/s-1/resource-pack?name=a', 'PUT', size).length).toBe(1)
   })
-})
-
-describe('packSlugOf', () => {
-  const cases: [string, string | null][] = [
-    ['/modpacks/create-above-and-beyond', 'create-above-and-beyond'],
-    ['/en/modpacks/better-mc-forge-bmc4/?from=rating#files', 'better-mc-forge-bmc4'],
-    ['/modpacks', null],
-    ['/mods/sodium', null],
-    ['/modpacks/a/b', null],
-    ['/rating/servers/modpacks', null],
-  ]
-  for (const [path, want] of cases) it(path, () => expect(packSlugOf(path)).toBe(want))
 })

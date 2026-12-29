@@ -60,7 +60,7 @@ export function ServerFeed({
           return true
         })
         setList((l) => [...l, ...fresh])
-        setOffset(page.next)
+        setOffset(from + 30)
         // Пустая страница — конец, даже если total обещал больше.
         setTotal(page.servers.length ? page.total : from)
         if (from === 0) onFirstPage?.(page.servers.length ? page.total : 0, search)

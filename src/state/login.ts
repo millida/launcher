@@ -3,7 +3,7 @@
 import { create } from 'zustand'
 import { hasTauri } from '../ipc/tauri'
 import { millidaLoginPoll, openUrl } from '../ipc/commands'
-import { holdPlayer, MILLIDA_USER_KEY, useAccounts } from './accounts'
+import { MILLIDA_USER_KEY, useAccounts } from './accounts'
 import { resetGameNick } from './gameNick'
 import { showToast } from './ui'
 import { enterApp } from '../lib/session'
@@ -11,8 +11,10 @@ import { refreshSessionState } from '../lib/secure'
 import { copyText } from '../lib/clipboard'
 import { copyLink } from '../lib/links'
 import { api } from '../lib/api'
+import { claimWelcome } from '../lib/rubies'
 import { flushTelemetry, track, trackFailure } from '../lib/telemetry'
 import { markMillidaEver, millidaEver } from './onboarding'
+import { firstRunState, gameStepDue, hasGameAccount, startGameStep } from './firstRun'
 import { apiErrorText, isTransientApiError } from '../lib/apiError'
 import { loginPollDelayMs, pokeGate, readLoginChannel } from '../lib/realtimePace'
 import { watchLoginChannel, type LoginWatch } from '../lib/loginRealtime'
@@ -245,15 +247,16 @@ export async function startWebLogin(reopen = false) {
       adoptUser(r.user)
       // Сбой проверки сразу после входа оставлял «входа нет» до перезапуска — повторяем.
       await refreshSessionState(3)
-      // Новичку ник даёт первый экран, прежнему — перенос (accounts, settlePlayer).
-      if (!millidaEver()) holdPlayer()
+      const returning = millidaEver()
       markMillidaEver()
       useAccounts.getState().add({ nick, kind: 'millida' })
       resetLogin(undefined, true)
       useLogin.getState().set({ done: useLogin.getState().done + 1 })
-      enterApp()
+      if (gameStepDue({ returning, state: firstRunState(), hasGame: hasGameAccount() })) startGameStep()
+      else enterApp()
       track('account_link', { kind: 'millida' })
       void flushTelemetry()
+      void claimWelcome().catch((e) => trackFailure('welcome_claim', e, { provider: 'millida' }))
       showToast(t('Вход выполнен: {nick}', { nick }))
       return
     }

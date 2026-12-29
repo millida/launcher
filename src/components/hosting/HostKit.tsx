@@ -4,7 +4,6 @@ import { balanceText, openTopup, useMoney } from '../../lib/useMoney'
 import { track } from '../../lib/telemetry'
 import { useAccounts } from '../../state/accounts'
 import { t, useT } from '../../i18n'
-import '../../styles/pixel/hosting-panel.css'
 
 // Мелкие детали экрана хостинга, общие для списка и разделов.
 
@@ -12,7 +11,7 @@ import '../../styles/pixel/hosting-panel.css'
 type HostStatus = [string, 'success' | 'warning' | 'danger' | 'neutral', boolean]
 
 export const HOST_ST: Record<string, HostStatus> = {
-  get RUNNING(): HostStatus { return [t('host|Работает'), 'success', true] },
+  get RUNNING(): HostStatus { return [t('Работает'), 'success', true] },
   get STARTING(): HostStatus { return [t('Запускается'), 'warning', true] },
   get QUEUED(): HostStatus { return [t('В очереди'), 'warning', true] },
   get INSTALLING(): HostStatus { return [t('Устанавливается'), 'warning', true] },

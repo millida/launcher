@@ -2,11 +2,10 @@ import icons from './icons.json'
 
 /**
  * Объёмные пиксельные значки — тот же рисунок, что на сайте (millida-web
- * `scripts/px-icons`, рисует окно 06). Одна буква = одна клетка. `icons.json` —
- * `{ имя: [ширина, клетки подряд, буквы палитры, их цвета подряд] }`: файл едет в
- * стартовом коде. Новый набор сайта — `bun scripts/pack-px-icons.mjs <набор>`.
+ * `scripts/px-icons`, рисует окно 06). Формат: `{ имя: { rows, pal } }`, одна
+ * буква = одна клетка. Новый набор — заменить `icons.json` целиком.
  */
-type Art = [w: number, cells: string, keys: string, colors: string]
+type Art = { rows: string[]; pal: Record<string, string> }
 
 export interface Vol {
   w: number
@@ -14,31 +13,28 @@ export interface Vol {
   paths: { fill: string; d: string }[]
 }
 
-function compile([w, cells, keys, colors]: Art): Vol {
+function compile({ rows, pal }: Art): Vol {
   const by = new Map<string, string[]>()
-  const h = cells.length / w
-  for (let y = 0; y < h; y++) {
-    const row = cells.slice(y * w, y * w + w)
+  rows.forEach((row, y) => {
     let x = 0
-    while (x < w) {
-      const k = keys.indexOf(row[x]!)
-      const fill = k < 0 ? '' : '#' + colors.slice(k * 6, k * 6 + 6)
+    while (x < row.length) {
+      const fill = pal[row[x]!]
       if (!fill) {
         x++
         continue
       }
       let e = x
-      while (e < w && row[e] === row[x]) e++
+      while (e < row.length && row[e] === row[x]) e++
       const list = by.get(fill) ?? []
       list.push(`M${x} ${y}h${e - x}v1h${x - e}z`)
       by.set(fill, list)
       x = e
     }
-  }
-  return { w, h, paths: [...by].map(([fill, d]) => ({ fill, d: d.join('') })) }
+  })
+  return { w: rows[0]!.length, h: rows.length, paths: [...by].map(([fill, d]) => ({ fill, d: d.join('') })) }
 }
 
-const ART = icons as unknown as Record<string, Art>
+const ART = icons as Record<string, Art>
 
 /**
  * Значки-предметы лаунчера, у которых есть объёмный рисунок. Значки-действия

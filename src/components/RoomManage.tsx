@@ -1,5 +1,3 @@
-import { Overlay } from './v8/Overlay'
-import '../styles/18-v8-servers.css'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from './Icon'
 import { Head } from './Head'
@@ -17,8 +15,6 @@ import {
 } from '../state/rooms'
 import { apiErrorText } from '../lib/apiError'
 import { useT } from '../i18n'
-import '../styles/pixel/v8-chat.css'
-import '../styles/pixel/v8-rooms.css'
 
 /** Тот же потолок, что и на сервере: список друзей не должен предлагать больше. */
 const MAX_MEMBERS = 10
@@ -107,10 +103,20 @@ function RoomCreate({ close, onCreated }: { close: () => void; onCreated?: (room
   }
 
   return (
-    <Overlay center size={460} title={t('Новая группа')} onClose={close} onSubmit={() => void submit()}>
-      <div className="room-modal-in" data-private data-section="room">
+    <div className="room-modal-back" onClick={close}>
+      <div className="room-modal" data-private data-section="room" onClick={(e) => e.stopPropagation()}>
+        <div className="room-modal-head">
+          <span className="room-ava">
+            <Icon id="i-users" />
+          </span>
+          <b>{t('Новая группа')}</b>
+          <button className="tb-btn" aria-label={t('Закрыть')} onClick={close}>
+            <Icon id="i-x" />
+          </button>
+        </div>
         <div className="input sm">
           <input
+            autoFocus
             placeholder={t('Название группы')}
             maxLength={48}
             value={title}
@@ -145,7 +151,7 @@ function RoomCreate({ close, onCreated }: { close: () => void; onCreated?: (room
           </button>
         </div>
       </div>
-    </Overlay>
+    </div>
   )
 }
 
@@ -217,8 +223,18 @@ function RoomManage({ room, close }: { room: Room; close: () => void }) {
   const inVoice = new Set((fresh.voice || []).map((v) => v.userId))
 
   return (
-    <Overlay center size={460} title={fresh.title} onClose={close}>
-      <div className="room-modal-in" data-private data-section="room">
+    <div className="room-modal-back" onClick={close}>
+      <div className="room-modal" data-private data-section="room" onClick={(e) => e.stopPropagation()}>
+        <div className="room-modal-head">
+          <span className="room-ava">
+            <Icon id="i-users" />
+          </span>
+          <b>{fresh.title}</b>
+          <button className="tb-btn" aria-label={t('Закрыть')} onClick={close}>
+            <Icon id="i-x" />
+          </button>
+        </div>
+
         {owner ? (
           <div className="room-rename">
             <div className="input sm">
@@ -259,7 +275,7 @@ function RoomManage({ room, close }: { room: Room; close: () => void }) {
               ) : null}
               {owner && m.userId !== me ? (
                 <button
-                  className="btn sm danger sq xs tb-btn danger"
+                  className="tb-btn danger"
                   aria-label={t('Убрать из группы')}
                   onClick={() => void kick(m.userId, m.nickname)}
                 >
@@ -290,7 +306,7 @@ function RoomManage({ room, close }: { room: Room; close: () => void }) {
           </button>
         </div>
       </div>
-    </Overlay>
+    </div>
   )
 }
 
@@ -304,6 +320,15 @@ export function RoomModals() {
   const room = useRooms((s) => s.rooms.find((r) => r.id === s.manageId))
   const set = useRooms((s) => s.set)
   const openRoom = useFriends((s) => s.set)
+
+  useEffect(() => {
+    if (!manageId && !createOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') set({ manageId: '', createOpen: false })
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [manageId, createOpen, set])
 
   return (
     <>

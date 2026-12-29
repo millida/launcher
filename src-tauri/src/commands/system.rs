@@ -158,7 +158,7 @@ pub fn started_by_os() -> bool {
 
 /// Включён ли запуск вместе с системой.
 #[tauri::command]
-// Autostart with the system. A newcomer gets it switched on by the first start (src/lib/autostart.ts); the switch is in Settings.
+// Autostart with the system. It turns on only when the user flips the switch.
 pub fn autostart_state(app: tauri::AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     if cfg!(debug_assertions) {
@@ -209,8 +209,6 @@ pub struct DeviceSpecs {
     pub ram_mb: u32,
     /// Every hardware video card; empty where the platform has no cheap way to list them.
     pub gpus: Vec<String>,
-    /// How the window is drawn on Linux, in one line (linux_window.rs); absent elsewhere.
-    pub window: Option<String>,
 }
 
 /// The facts never change while the process lives, and collecting them opens
@@ -251,7 +249,6 @@ fn collect_device_specs() -> DeviceSpecs {
         cpu_threads: sys.cpus().len() as u32,
         ram_mb: (sys.total_memory() / 1024 / 1024) as u32,
         gpus: engine::adapter_names(),
-        window: crate::linux_window::describe(),
     }
 }
 
@@ -325,18 +322,7 @@ pub async fn set_tray_last_build(build: String) -> Result<(), String> {
 /// Web storage is committed lazily and a tray quit tears the process down
 /// before it lands, so settings the user must not lose are mirrored to disk.
 #[tauri::command]
-pub async fn ui_prefs() -> Result<engine::UiPrefs, String> {
-    super::blocking(|| {
-        let mut prefs = engine::ui_prefs();
-        // A window on a clean profile has no install id of its own: without this one it makes a new id and the player
-        // counts as a newcomer. Never part of the synced settings: another PC has another id.
-        if let Some(id) = engine::stored_install_id_value() {
-            prefs.insert("m-install-id".into(), id);
-        }
-        prefs
-    })
-    .await
-}
+pub async fn ui_prefs() -> Result<engine::UiPrefs, String> { super::blocking(engine::ui_prefs).await }
 
 /// File writes retry with sleeps while an antivirus holds the file, so they
 /// must not run on the UI thread.
@@ -403,25 +389,12 @@ pub async fn update_fallback_run(
     engine::refresh_staged(&app).await;
     let probe = app.clone();
     let path = super::blocking(move || engine::newest_install_path(&probe, &path)).await?;
-    let probe = app.clone();
-    // The signature check reads the whole installer.
-    let run = super::blocking(move || engine::fallback_run(&probe, &path, restart.unwrap_or(true))).await??;
-    if run.holds {
-        // The page keeps «Обновляем…» on the screen until the installer closes this copy. An answer is a failed install.
-        return Err(engine::outlive_installer(&app).await);
-    }
-    Ok(run)
+    engine::fallback_run(&app, &path, restart.unwrap_or(true))
 }
 
 #[tauri::command]
 pub async fn update_stable_return_stage(app: tauri::AppHandle) -> Result<Option<engine::FallbackInstall>, String> {
     engine::stable_return_stage(&app).await
-}
-
-/// The version that did not open on this computer and was undone (engine/core/updatewatch.rs): the page's own check skips it.
-#[tauri::command]
-pub async fn update_undone() -> Result<Option<String>, String> {
-    super::blocking(engine::rolled_back).await
 }
 
 /// Called right before the player's own "Update": the relaunched build then
@@ -441,10 +414,7 @@ pub struct PageMode {
 #[tauri::command]
 pub fn frontend_ready(app: tauri::AppHandle) -> PageMode {
     engine::mark_frontend_ready();
-    #[cfg(windows)]
-    engine::name_version_in_windows(&app.package_info().version.to_string());
     let emergency = crate::webview_health::page_came_up();
-    crate::webview_health::settle_profile(&app);
     crate::background::replay(&app);
     // Started with the system and still in the tray a minute later: the page has
     // sent its start and checked for updates, the window is no longer needed.
@@ -462,12 +432,6 @@ pub fn frontend_ready(app: tauri::AppHandle) -> PageMode {
         });
     }
     PageMode { emergency }
-}
-
-/// The page of a rescue profile gives what the person chose in it (window_carry.js), asked by `settle_profile` only.
-#[tauri::command]
-pub async fn window_carry_put(app: tauri::AppHandle, data: std::collections::BTreeMap<String, String>) -> Result<(), String> {
-    super::blocking(move || crate::webview_health::leave_profile(&app, data)).await?
 }
 
 #[tauri::command]

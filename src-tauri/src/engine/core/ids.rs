@@ -6,15 +6,11 @@
 
 use sha2::{Digest, Sha256};
 
-/// Modrinth project address: a slug `^[a-z0-9_-][a-z0-9._-]{0,63}$`, or a base62 project
-/// id (`^[A-Za-z0-9]{8}$`), which the catalogue sometimes passes instead. Dots are common in slugs
-/// (`plants-vs.-zombies`, `pvp...`): refused, those packs could not be installed at all, 492
-/// players a week (26.12.2026). The first character is never a dot, so the slug is not `..`; it
-/// goes into an address and a job key, folders and files are named otherwise.
+/// Modrinth project address: a slug `^[a-z0-9_-]{1,64}$`, or a base62 project
+/// id (`^[A-Za-z0-9]{8}$`), which the catalogue sometimes passes instead.
 pub(crate) fn modpack_slug_ok(slug: &str) -> bool {
     let is_slug = (1..=64).contains(&slug.len())
-        && !slug.starts_with('.')
-        && slug.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-' | b'.'));
+        && slug.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-');
     let is_id = slug.len() == 8 && slug.bytes().all(|c| c.is_ascii_alphanumeric());
     is_slug || is_id
 }
@@ -127,10 +123,10 @@ mod tests {
 
     #[test]
     fn modpack_slug_format() {
-        for good in ["fabulously-optimized", "sodium", "a_b", "abc123", "AANobbMI", "plants-vs.-zombies", "xplus-2.0-modpack-global", "1.8-pvp-pack", "pvp..."] {
+        for good in ["fabulously-optimized", "sodium", "a_b", "abc123", "AANobbMI"] {
             assert!(modpack_slug_ok(good), "{good}");
         }
-        for bad in ["", "..", "../x", "a/b", "a\\b", "A", "Fabulous-Pack", "a b", ".", "...", ".hidden", "../a", "a/../b", &"x".repeat(65), "C:"] {
+        for bad in ["", "..", "../x", "a/b", "a\\b", "A", "Fabulous-Pack", "a b", "a.b", &"x".repeat(65), "C:"] {
             assert!(!modpack_slug_ok(bad), "{bad}");
         }
     }

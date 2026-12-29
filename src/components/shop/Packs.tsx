@@ -1,20 +1,25 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Icon } from '../Icon'
 import { Ruby } from '../Ruby'
-import type { MonthOffer, Rules, SecondOffer, ShopPack } from '../../lib/rubies'
-import { offerPct, packCols, packArtAt, SECOND_ART, sortPacks, STARTER_ART } from './packMath'
+import { DIAMOND_ITEM_PCT, PLUS_ITEM_PCT, type ChestTier, type MonthOffer, type SecondOffer, type ShopPack } from '../../lib/rubies'
+import { offerPct, packArtAt, SECOND_ART, sortPacks } from './packMath'
 import { rubyPackPrice, rubyPackWas, useMoney } from '../../lib/useMoney'
-import { usePlusOffer } from '../../lib/plusOffer'
-import { useOfferTotals } from '../daily/passTotals'
-import type { Tier } from '../plus/PlusV4'
-import { aroundPacks, usualKopecks } from '../../lib/plusWorth'
-import { Timer } from './parts'
+import { BoltArt, GemArt } from './shopArt'
+import { NickFlip } from '../premium/StatusCompare'
+import { PlusMark } from '../premium/PlusMark'
+import { usePlusPass } from '../daily/passTotals'
+import { daysWord } from '../daily/track'
+import { ChestArt } from '../daily/ChestArt'
+import { CHEST_DROPS, PLUS_PASS } from '../daily/chestDrops'
+import { Shard, Timer } from './parts'
 import { ItemShot } from './Today'
-import { hoverTryProps, requestTry, tryCode } from '../../lib/shopTry'
+import { requestTry } from '../../lib/shopTry'
 import { openItemPreview } from './itemPreview'
-import { RubyPackCard } from './RubyPackCard'
+import { FragmentIcon } from './rarityUi'
+import { useOffscreenPause } from './useOffscreen'
+import { holdSnowSlot } from './snowSlot'
 import '../../styles/pixel/plus-bundle.css'
-import '../../styles/pixel/ruby-packs.css'
-import { intlTag, useT } from '../../i18n'
+import { formatNumber, intlTag, t, useT } from '../../i18n'
 
 /** Значок «+N%» в углу карточки; 0 — значка нет. */
 export function PctBadge({ pct, best }: { pct: number; best?: boolean }) {
@@ -25,18 +30,214 @@ export function PctBadge({ pct, best }: { pct: number; best?: boolean }) {
 }
 
 export interface PlusTile {
-  tier: Tier | null
+  rubies: number
+  label: ReactNode
   onOpen: () => void
-  onPick: (tier: Tier) => void
-  onGift: (tier: Tier) => void
+  /** Есть подписка — «Продлить»/апгрейд, без выбора тарифа. */
+  sub?: boolean
+  /** Плитка Diamond (подписчику Diamond и апгрейд с PLUS): синяя, знак DIAMOND, −15%, «сразу». */
+  diamond?: boolean
+  /** Цены тарифов для переключателя PLUS / Diamond: «299 ₽», «539 ₽». */
+  prices?: Record<PlusTier, string>
+  /** Покупка выбранного тарифа (без него — onOpen). */
+  onPick?: (tier: PlusTier) => void
+  onGift?: (tier: PlusTier) => void
 }
 
-/** No price or shared term selector on the top-up screen. */
-export function PlusBundle({ tile }: { tile: PlusTile }) {
+type PlusTier = 'PLUS' | 'DIAMOND'
+
+/**
+ * Сундуки строки PLUS по уровням. Числа — от службы через usePlusPass: в
+ * обычном сезоне 3 редких, 5 эпических, легендарный (SEASON_TRACK), в декабре —
+ * итоги новогоднего календаря.
+ */
+const passChests = (chests: Partial<Record<ChestTier, number>>) =>
+  (['COMMON', 'RARE', 'EPIC', 'LEGEND'] as ChestTier[]).map((t) => ({ tier: t, n: chests[t] ?? 0 })).filter((c) => c.n > 0)
+const CHEST_LABEL: Record<ChestTier, string> = {
+  get COMMON() { return t('Обычный') },
+  get RARE() { return t('Редкий') },
+  get EPIC() { return t('Эпический') },
+  get LEGEND() { return t('Легендарный') },
+}
+/** Пример зачёркнутой цены в плитке скидки. */
+const EXAMPLE_PRICE = 1000
+const cut = (price: number, pct: number) => Math.max(10, Math.round((price * (100 - pct)) / 100 / 10) * 10)
+const nf = (n: number) => n.toLocaleString(intlTag())
+
+/** Плитка содержимого бандла: картинка крупно, число, подпись в одно слово. */
+function Part({ art, n, cap, tone, wide, now, children }: { art: ReactNode; n: ReactNode; cap?: ReactNode; tone?: string; wide?: boolean; now?: boolean; children?: ReactNode }) {
   const t = useT()
-  return <button type="button" className="btn md secondary" data-track="plus_tile" onClick={tile.onOpen}>
-    {t('Подписка')} · PLUS / DIAMOND
-  </button>
+  return (
+    <span className={'pb-part' + (wide ? ' is-wide' : '')} style={tone ? { ['--pb-tone' as string]: tone } : undefined}>
+      {now ? (
+        <i className="pb-stamp">
+          <BoltArt size={12} />
+          {t('сразу')}
+        </i>
+      ) : null}
+      <span className="pb-part-art">{art}</span>
+      <b className="pb-part-n">{n}</b>
+      {cap ? <small className="pb-part-cap">{cap}</small> : null}
+      {children}
+    </span>
+  )
+}
+
+/** «Что внутри»: обычное содержимое сундука каждого уровня по таблице выпадения. */
+function ChestInside({ chests }: { chests: { tier: ChestTier; n: number }[] }) {
+  const t = useT()
+  return (
+    <span className="pb-in" role="tooltip">
+      {chests.map(({ tier, n }) => {
+        const d = CHEST_DROPS[tier]
+        return (
+          <span key={tier} className="pb-in-row">
+            <ChestArt ready={false} tier={tier} size={30} />
+            <b className="pb-in-name" aria-label={CHEST_LABEL[tier]}>
+              ×{n}
+            </b>
+            <span className="pb-in-got">
+              <Shard size={16} />
+              {d.shards[0]}–{d.shards[1]}
+            </span>
+            <span className="pb-in-got">
+              <FragmentIcon rarity={tier === 'LEGEND' ? 'LEGENDARY' : tier} size={16} />
+              {d.items === 1 ? t('1 вещь') : t('{n} вещи', { n: d.items })}
+            </span>
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+/**
+ * Millida PLUS как бандл в Supercell (06.10.2026): золотая рамка с бликом,
+ * лента сверху; шапка — знак, переключатель PLUS / Diamond с ценами и
+ * таблички ника «без PLUS / с PLUS»; плитки — горка ◆2 100, сундуки пропуска
+ * по уровням с «что внутри», −10% с зачёркнутой ценой, осколки ×1,5,
+ * фрагменты. Diamond — те же награды сразу и −15%.
+ */
+function PlusBundle({ tile }: { tile: PlusTile }) {
+  const t = useT()
+  const paused = useOffscreenPause<HTMLDivElement>()
+  const [pick, setPick] = useState<PlusTier>('PLUS')
+  const [inside, setInside] = useState(false)
+  const pass = usePlusPass()
+  const chests = passChests(pass.chests)
+  const dia = tile.sub ? !!tile.diamond : pick === 'DIAMOND'
+  const tier: PlusTier = dia ? 'DIAMOND' : 'PLUS'
+  const pct = dia ? DIAMOND_ITEM_PCT : PLUS_ITEM_PCT
+  const buy = () => (tile.onPick && !tile.sub ? tile.onPick(tier) : tile.onOpen())
+  const label = tile.sub || !tile.prices ? tile.label : t('Купить · {price}', { price: tile.prices[tier] })
+  return (
+    <div className={'pb pb2' + (dia ? ' is-diamond' : '')} ref={paused} data-kind="plus_offer" data-id="plus" data-tier={tier}>
+      <span className="pb-ribbon">{dia ? t('Награды за все оплаченные дни — сразу') : t('Выгоднее, чем просто рубины')}</span>
+      <div className="pb-top">
+        <button className="pb-head" aria-label={'Millida ' + tier} data-track="plus_tile_art" onClick={buy}>
+          <PlusMark tier={tier} height={dia ? 28 : 38} shine />
+        </button>
+        {tile.sub || !tile.prices ? null : (
+          <span className="pb-seg" role="radiogroup" aria-label={t('Тариф')}>
+            {(['PLUS', 'DIAMOND'] as PlusTier[]).map((t) => (
+              <button
+                key={t}
+                role="radio"
+                aria-checked={pick === t}
+                className={'pb-seg-btn is-' + t.toLowerCase() + (pick === t ? ' is-on' : '')}
+                data-track={'plus_tile_pick_' + t.toLowerCase()}
+                onClick={() => setPick(t)}
+              >
+                {t === 'DIAMOND' ? <GemArt size={18} /> : <Icon id="i-crown" />}
+                <b>{t === 'DIAMOND' ? 'Diamond' : 'PLUS'}</b>
+                <span>{tile.prices![t]}</span>
+              </button>
+            ))}
+          </span>
+        )}
+        <span className={'pb-when' + (dia ? ' is-now' : '')}>
+          {dia ? (
+            <>
+              <BoltArt size={18} />
+              {t('сразу:')} <Ruby size={18} />
+              <b>{nf(tile.rubies)}</b> + <b>{pass.count}</b> {t('сундуков')}
+            </>
+          ) : (
+            <>{t('по дням, {days}', { days: daysWord(pass.days) })}</>
+          )}
+        </span>
+        <span className="pb-snow" aria-hidden="true" ref={holdSnowSlot} />
+        <NickFlip />
+      </div>
+      <div className="pb-body">
+        <div className="pb-parts">
+          <Part art={<img src="/packs/treasury.png" alt="" draggable={false} />} n={<><Ruby size={20} />{nf(tile.rubies)}</>} cap={t('рубинов')} tone="#e8364f" now={dia} />
+          <Part
+            wide
+            now={dia}
+            tone="#a855f7"
+            art={
+              <span className="pb-chests">
+                {chests.map(({ tier: t, n }) => (
+                  <span key={t} className={'pb-chest tier-' + t.toLowerCase()}>
+                    <ChestArt ready={false} tier={t} size={t === 'LEGEND' ? 72 : 62} />
+                    <b dir="ltr">×{n}</b>
+                  </span>
+                ))}
+              </span>
+            }
+            n={t('{n} сундуков', { n: pass.count })}
+          >
+            <span className={'pb-inside' + (inside ? ' is-open' : '')} onMouseLeave={() => setInside(false)}>
+              <button className="pb-inside-btn" data-notip aria-expanded={inside} data-track="plus_tile_inside" onClick={() => setInside((v) => !v)}>
+                {t('что внутри')}
+              </button>
+              <ChestInside chests={chests} />
+            </span>
+          </Part>
+          <Part
+            tone="#5bd16b"
+            art={
+              <span className="pb-sale">
+                <b className="pb-off" dir="ltr">−{pct}%</b>
+                <span className="pb-was">
+                  <s>{nf(EXAMPLE_PRICE)}</s>
+                  <Ruby size={16} />
+                  <b>{nf(cut(EXAMPLE_PRICE, pct))}</b>
+                </span>
+              </span>
+            }
+            n={t('на всё')}
+            cap={t('в магазине')}
+          />
+          <Part art={<Shard size={60} />} n={<bdi dir="ltr">{'×' + formatNumber(PLUS_PASS.shardBoost)}</bdi>} cap={t('осколки')} tone="#36b3ff" />
+          <Part art={<FragmentIcon rarity="EPIC" size={60} />} n={t('фрагменты')} cap={t('вещей')} tone="#f5b301" />
+        </div>
+        <div className="pb-buy">
+          <button className={'btn lg pl-btn pb-btn ' + (dia ? 'is-diamond' : 'is-plus')} data-track="plus_tile" onClick={buy}>
+            {dia ? <GemArt size={22} /> : <Icon id="i-crown" />}
+            {label}
+          </button>
+          {tile.onGift ? (
+            <button className="btn lg secondary pb-gift" aria-label={t('Подарить')} data-tip={t('Подарить')} data-track="plus_tile_gift" onClick={() => tile.onGift?.(tier)}>
+              <Icon id="i-gift" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Сколько те же рубины стоят по курсу обычного пакета, ближайшего по размеру
+ * (до рубля, в копейках): зачёркнутая цена у разовых предложений.
+ */
+export function usualKopecks(rubies: number, packs: ShopPack[]): number {
+  const usual = packs.filter((p) => !p.oneTime && p.rubies > 0)
+  if (!usual.length) return 0
+  const near = usual.reduce((a, p) => (Math.abs(p.rubies - rubies) < Math.abs(a.rubies - rubies) ? p : a))
+  return Math.round((rubies * near.kopecks) / near.rubies / 100) * 100
 }
 
 /**
@@ -59,7 +260,7 @@ export function MonthOfferBlock({ offer, packs, busy, onBuy, onEnd }: { offer: M
       {item ? (
         <span className="mo-arts">
           {art}
-          <button className="sv-card-pick mo-item" aria-label={item.name} disabled={busy} data-track="try_month_item" data-kind="item" data-id={item.code} {...hoverTryProps(tryCode(item))} onClick={() => (requestTry(item.code) ? undefined : openItemPreview(item, { kind: 'month_item' }))}>
+          <button className="sv-card-pick mo-item" aria-label={item.name} disabled={busy} data-track="try_month_item" data-kind="item" data-id={item.code} onClick={() => (requestTry(item.code) ? undefined : openItemPreview(item, { kind: 'month_item' }))}>
             <ItemShot item={item} />
           </button>
         </span>
@@ -104,7 +305,7 @@ export function PackArt({ src, size = 'md' }: { src: string; size?: 'md' | 'lg' 
   const [gone, setGone] = useState(false)
   return (
     <span className={'pk-art is-' + size}>
-      {!gone ? <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setGone(true)} /> : <Ruby size={size === 'lg' ? 96 : 64} />}
+      {!gone ? <img src={src} alt="" draggable={false} onError={() => setGone(true)} /> : <Ruby size={size === 'lg' ? 96 : 64} />}
     </span>
   )
 }
@@ -126,20 +327,20 @@ export function SecondCard({ offer, packs, busy, onBuy, onEnd }: { offer: Second
   const t = useT()
   const pct = offerPct(offer.rubies, offer.kopecks, packs, offer.badgePct)
   return (
-    <RubyPackCard
-      code={offer.code}
-      art={SECOND_ART}
-      rubies={offer.rubies}
-      label={t('{n} рубинов', { n: offer.rubies })}
-      price={rubyPackPrice(offer.code, offer.kopecks)}
-      ribbon={pct > 0 ? '+' + pct + '%' : t('Только сейчас')}
-      ribbonKind="hit"
-      grow={0.5}
-      busy={busy}
-      track="buy_second"
-      onBuy={onBuy}
-      extra={<Timer to={offer.endsAt} onEnd={onEnd} />}
-    />
+    <div className="sh-card pk is-second" data-kind="ruby_pack" data-id={offer.code}>
+      <span className="pk-promo is-now">{t('Только сейчас')}</span>
+      <button className="pk-pick" aria-label={t('{n} рубинов', { n: offer.rubies })} data-track="buy_second_art" disabled={busy} onClick={onBuy}>
+        <PackArt src={SECOND_ART} />
+      </button>
+      <PackCount n={offer.rubies} />
+      <span className="pk-second-meta">
+        {pct > 0 ? <span className="pk-pct is-inline" dir="ltr">+{pct}%</span> : null}
+        <Timer to={offer.endsAt} onEnd={onEnd} />
+      </span>
+      <button className="btn md primary pk-btn pk-buy" disabled={busy} data-track="buy_second" onClick={onBuy}>
+        {rubyPackPrice(offer.code, offer.kopecks)}
+      </button>
+    </div>
   )
 }
 
@@ -151,7 +352,6 @@ export function Packs<P extends ShopPack>({
   second,
   onSecond,
   onOfferEnd,
-  plus,
 }: {
   packs: P[] | null
   busy: string
@@ -162,73 +362,56 @@ export function Packs<P extends ShopPack>({
   second?: SecondOffer | null
   onSecond?: () => void
   onOfferEnd?: () => void
-  /** Правила службы: у пакетов рядом по размеру с PLUS стоит, что за те же деньги даёт подписка. null — подписка уже есть. */
-  plus?: Rules | null
 }) {
   const t = useT()
   useMoney()
-  const inMonth = useOfferTotals(plus?.season)?.plus.rubies ?? 0
-  const offer = usePlusOffer('PLUS')
-  const inPlus = inMonth.toLocaleString(intlTag())
-  const plusText = !plus || !inMonth ? null
-    : offer.year ? t('С PLUS — до {n} за {price}/мес', { n: inPlus, price: offer.year.month })
-    : offer.month ? t('С PLUS — до {n} за {price}', { n: inPlus, price: offer.month }) : null
   const starter = packs?.find((p) => p.oneTime) ?? null
   const { list, best: bestFallback } = sortPacks((packs ?? []).filter((p) => !p.oneTime))
   const anyBest = list.some((p) => p.best)
-  const beside = new Set(aroundPacks(inMonth, list).map((p) => p.code))
   const starterWas = starter ? usualKopecks(starter.rubies, list) : 0
   const showSecond = !!second && !!onSecond
   const count = (packs === null ? 5 : list.length + (starter ? 1 : 0)) + (showSecond ? 1 : 0)
   return (
     <div className="pk-wrap" id="shopPacks" data-section="ruby_packs">
       {packs !== null && plusTile ? <PlusBundle tile={plusTile} /> : null}
-    <div className="pk-grid rp-grid" style={{ ['--pk-cols' as string]: packCols(count) }}>
+    <div className="pk-grid" style={{ ['--pk-n' as string]: count }}>
       {showSecond ? <SecondCard offer={second!} packs={list} busy={busy === second!.code} onBuy={onSecond!} onEnd={onOfferEnd} /> : null}
-      {/* Стартовый набор — такая же карточка, с лентой акции и зачёркнутой ценой. */}
+      {/* Стартовый набор — такая же плитка пакета, с лентой акции и зачёркнутой ценой. */}
       {starter ? (
-        <RubyPackCard
-          code={starter.code}
-          art={STARTER_ART}
-          rubies={starter.rubies}
-          label={t('{n} рубинов', { n: starter.rubies })}
-          price={rubyPackPrice(starter.code, starter.kopecks)}
-          was={starterWas > starter.kopecks ? rubyPackWas(starter.code, starter.kopecks, starterWas) : undefined}
-          ribbon={t('Акция · один раз')}
-          ribbonKind="hit"
-          grow={0.35}
-          busy={busy === starter.code}
-          track="buy_starter"
-          onBuy={() => onBuy(starter, STARTER_ART)}
-        />
+        <div className="sh-card pk is-promo" data-kind="ruby_pack" data-id={starter.code}>
+          <span className="pk-promo">{t('Акция · один раз')}</span>
+          <button className="pk-pick" aria-label={t('{n} рубинов', { n: starter.rubies })} data-track="buy_starter_art" disabled={busy === starter.code} onClick={() => onBuy(starter, '/packs/starter.png')}>
+            <PackArt src="/packs/starter.png" />
+          </button>
+          <button className="btn md primary pk-btn pk-topup" disabled={busy === starter.code} data-track="buy_starter" onClick={() => onBuy(starter, '/packs/starter.png')}>
+            <b>
+              <bdi dir="ltr">+{starter.rubies.toLocaleString(intlTag())}</bdi>
+              <Ruby size={16} />
+            </b>
+            <small>
+              {starterWas > starter.kopecks ? <s>{rubyPackWas(starter.code, starter.kopecks, starterWas)}</s> : null} {rubyPackPrice(starter.code, starter.kopecks)}
+            </small>
+          </button>
+        </div>
       ) : null}
       {packs === null
         ? [0, 1, 2, 3, 4].map((n) => <span key={n} className="skel pk-skel" />)
         : list.map((pack, i) => {
             const art = packArtAt(i, list.length)
             const isBest = pack.best || (!anyBest && pack.code === bestFallback)
-            // «Берут чаще всего» (решает служба) важнее «выгодно»: на пакете одна ленточка.
+            // «Берут чаще всего» (решает служба) важнее «выгодно»: на пакете одна плашка.
             const popular = !!pack.popular
-            const pct = offerPct(pack.rubies, pack.kopecks, list, pack.badgePct)
-            const near = plusText && beside.has(pack.code)
-            const ribbon = popular ? t('Хит') : pct > 0 ? '+' + pct + '%' : undefined
             return (
-              <RubyPackCard
-                key={pack.code}
-                code={pack.code}
-                art={art}
-                rubies={pack.rubies}
-                label={t('{n} рубинов', { n: pack.rubies })}
-                price={rubyPackPrice(pack.code, pack.kopecks)}
-                ribbon={ribbon}
-                ribbonKind={popular ? 'hit' : isBest ? 'best' : 'pct'}
-                grow={list.length > 1 ? i / (list.length - 1) : 0}
-                best={isBest}
-                busy={busy === pack.code}
-                track="buy_pack"
-                extra={near ? <span className="rp-plus">{plusText}</span> : undefined}
-                onBuy={() => onBuy(pack, art)}
-              />
+              <div key={pack.code} className="sh-card pk" data-kind="ruby_pack" data-id={pack.code} data-pos={i} data-badge={popular ? 'popular' : isBest ? 'best' : undefined}>
+                {popular ? <span className="pk-best pk-pop">{t('Берут чаще всего')}</span> : <PctBadge pct={offerPct(pack.rubies, pack.kopecks, list, pack.badgePct)} best={isBest} />}
+                <button className="pk-pick" aria-label={t('{n} рубинов', { n: pack.rubies })} data-track="buy_pack_art" disabled={busy === pack.code} onClick={() => onBuy(pack, art)}>
+                  <PackArt src={art} />
+                </button>
+                <PackCount n={pack.rubies} />
+                <button className="btn md primary pk-btn pk-buy" disabled={busy === pack.code} data-track="buy_pack" onClick={() => onBuy(pack, art)}>
+                  {rubyPackPrice(pack.code, pack.kopecks)}
+                </button>
+              </div>
             )
           })}
     </div>

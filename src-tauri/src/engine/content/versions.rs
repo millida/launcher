@@ -1,5 +1,4 @@
 // Picking another version of an installed mod: list of project files from Modrinth/CurseForge/the catalog, and swapping the file. The old version is deleted after the new one is in place.
-use super::mod_swaps::{keep_before, note_swap};
 use crate::engine::*;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -157,7 +156,6 @@ struct NewFile<'a> {
     sum: Sum<'a>,
     sha1: &'a str,
     size: Option<u64>,
-    print: Option<u32>,
 }
 
 /// Puts the new file in place of the old one. The download goes to a hidden
@@ -174,19 +172,16 @@ async fn swap_file(profile: &str, kind: &str, old: &str, new: NewFile<'_>) -> Re
     let target = safe_child(&dir, &if was_disabled { format!("{}.disabled", name) } else { name.clone() })?;
     let stage = Staged(safe_child(&dir, &format!(".{}.millida-new", name))?);
     let _ = std::fs::remove_file(&stage.0);
-    let linked = !new.sha1.is_empty() && link_from_store(new.sha1, &stage.0, new.size) && print_checked(new.print, &stage.0).await.is_ok();
+    let linked = !new.sha1.is_empty() && link_from_store(new.sha1, &stage.0, new.size);
     if !linked {
         let mut last = String::from("у файла нет ссылки на загрузку");
         let mut done = false;
         for u in &new.urls {
             match download_checked_cancellable(u, &stage.0, Some(new.sum), new.size, None).await {
-                Ok(()) => match print_checked(new.print, &stage.0).await {
-                    Ok(()) => {
-                        done = true;
-                        break;
-                    }
-                    Err(e) => last = e,
-                },
+                Ok(()) => {
+                    done = true;
+                    break;
+                }
                 Err(e) => last = e,
             }
         }
@@ -212,9 +207,8 @@ async fn swap_file(profile: &str, kind: &str, old: &str, new: NewFile<'_>) -> Re
 }
 
 async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &Candidate) -> Result<String, String> {
-    keep_before(profile, kind, entry);
+    let v = &c.raw;
     if cf_id(&entry.project_id).is_some() {
-        let v = &cf_with_digest(&c.raw).await;
         let name = safe_file_name(v["fileName"].as_str().ok_or("нет имени файла")?)?;
         let sha1 = cf_sha1(v);
         if sha1.is_empty() {
@@ -222,7 +216,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
         }
         let urls = cf_file_urls(v, &name);
         let size = cf_file_length(v);
-        let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls, sum: Sum::Sha1(&sha1), sha1: &sha1, size, print: cf_print(v) }).await?;
+        let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls, sum: Sum::Sha1(&sha1), sha1: &sha1, size }).await?;
         record(profile, kind, entry, &installed, ContentEntry {
             version_id: c.choice.id.clone(),
             version_number: c.choice.number.clone(),
@@ -234,7 +228,6 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
         });
         return Ok(installed);
     }
-    let v = &c.raw;
     let file = v["files"]
         .as_array()
         .and_then(|fs| fs.iter().find(|f| f["primary"] == true).or_else(|| fs.first()))
@@ -251,7 +244,7 @@ async fn install_candidate(profile: &str, kind: &str, entry: &ContentEntry, c: &
     };
     let url = file["url"].as_str().unwrap_or("").to_string();
     let size = file["size"].as_u64();
-    let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls: vec![url.clone()], sum, sha1, size, print: None }).await?;
+    let installed = swap_file(profile, kind, &entry.file_name, NewFile { name, urls: vec![url.clone()], sum, sha1, size }).await?;
     record(profile, kind, entry, &installed, ContentEntry {
         version_id: c.choice.id.clone(),
         version_number: c.choice.number.clone(),
@@ -270,7 +263,6 @@ fn record(profile: &str, kind: &str, old: &ContentEntry, installed: &str, mut ne
     }
     next.kind = kind.to_string();
     next.file_name = installed.to_string();
-    note_swap(profile, kind, old, &next);
     manifest_upsert(profile, next);
 }
 
@@ -324,28 +316,14 @@ pub(crate) enum VersionMove {
 
 pub(crate) async fn move_content_to_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<VersionMove, String> {
     assert_not_running(profile, "повтори починку")?;
-    let from_our_catalogue = sourced_entry(profile, kind, file_name).ok().filter(|e| is_catalog_project(&e.project_id));
-    let moved = move_sourced_to_range(profile, kind, file_name, range).await;
-    // The file stayed: it is still the one our catalogue put in.
-    if let (Some(entry), false) = (from_our_catalogue, matches!(moved, Ok(VersionMove::Swapped(_)))) {
-        manifest_upsert(profile, entry);
-    }
-    moved
-}
-
-/// The manifest entry of a file whose other versions can be listed.
-async fn listed_entry(profile: &str, kind: &str, file_name: &str) -> Result<ContentEntry, String> {
-    match sourced_entry(profile, kind, file_name) {
-        Ok(entry) if !is_catalog_project(&entry.project_id) => return Ok(entry),
-        Ok(_) => find_source_again(profile, kind, file_name).await,
+    let entry = match sourced_entry(profile, kind, file_name) {
+        Ok(entry) => entry,
         // The mod came with an imported pack or by hand: the catalogues know the file by its hash.
-        Err(_) => find_sources(profile, kind, std::slice::from_ref(&file_name.to_string())).await,
-    }
-    sourced_entry(profile, kind, file_name)
-}
-
-async fn move_sourced_to_range(profile: &str, kind: &str, file_name: &str, range: &str) -> Result<VersionMove, String> {
-    let entry = listed_entry(profile, kind, file_name).await?;
+        Err(_) => {
+            find_sources(profile, kind, std::slice::from_ref(&file_name.to_string())).await;
+            sourced_entry(profile, kind, file_name)?
+        }
+    };
     let ctx = ctx_of(profile, kind);
     pinned_refusal(profile, &ctx, &entry)?;
     let title = if entry.title.is_empty() { entry.file_name.clone() } else { entry.title.clone() };
@@ -372,10 +350,11 @@ pub(crate) struct SteppedBack {
 /// the last release before the installed one. `asked` is what the rest of the build wants of the mod.
 pub(crate) async fn step_back(profile: &str, file_name: &str, beside: &str, asked: &str) -> Result<SteppedBack, String> {
     assert_not_running(profile, "повтори починку")?;
-    if sourced_entry(profile, "mod", beside).is_err() {
-        find_sources(profile, "mod", std::slice::from_ref(&beside.to_string())).await;
+    let (file, other) = (file_name.to_string(), beside.to_string());
+    if [&file, &other].into_iter().any(|f| sourced_entry(profile, "mod", f).is_err()) {
+        find_sources(profile, "mod", &[file, other]).await;
     }
-    let entry = listed_entry(profile, "mod", file_name).await?;
+    let entry = sourced_entry(profile, "mod", file_name)?;
     let ctx = ctx_of(profile, "mod");
     pinned_refusal(profile, &ctx, &entry)?;
     let list = candidates(&ctx, &entry.project_id, &entry.version_id).await?;

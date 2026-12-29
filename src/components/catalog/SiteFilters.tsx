@@ -1,5 +1,5 @@
 import { HORIZON_MODS } from '../../lib/horizonMods'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { MrIcon, TagGlyph } from './SiteRow'
@@ -7,12 +7,20 @@ import { SITE_SECTIONS, capFirst, categoryIconSrc, categoryLabel, fmtNum, loader
 import { useCatalogHide } from './catalogHide'
 import type { SiteFacets, SiteSection } from './site'
 import type { SiteAccess, SiteSort } from './siteStore'
-import { isJavaVersion } from './sections'
 import type { PriceFilter, SideFilter } from './sections'
 import { t, useT } from '../../i18n'
 import { sellsPaidPacks } from '../../lib/paidPacks'
 
-/* Фильтры ленты — одной строкой чипов: версия, «Ещё», сортировка. */
+/*
+ * Колонка фильтров — как на сайте (`mr-filters.tsx`): группы «Версия игры»,
+ * «Загрузчик», «Категории» со сворачиванием, пиксельной галочкой и числом
+ * материалов; у версий сперва видны наполненные (от 12 материалов), «Показать
+ * все · N» раскрывает весь список в порядке версий. Версия и загрузчик
+ * выбираются по одному, повторное нажатие снимает выбор — поведение галочки
+ * на сайте.
+ */
+
+const VISIBLE = 10
 
 export interface FilterOpt {
   key: string
@@ -23,6 +31,76 @@ export interface FilterOpt {
   icon?: ReactNode
   tone?: string | null
 }
+
+export function FilterGroup({
+  title,
+  opts,
+  lead,
+  name,
+}: {
+  title: string
+  opts: FilterOpt[]
+  lead?: (o: FilterOpt) => boolean
+  /** Машинное имя фильтра для аналитики: filter_<name>. */
+  name?: string
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(true)
+  const head = (lead ? opts.filter(lead) : opts).slice(0, VISIBLE)
+  const shown = head.length ? head : opts.slice(0, 1)
+  const hidden = opts.length - shown.length
+  const [more, setMore] = useState(() => opts.some((o) => o.active && !shown.includes(o)))
+  if (!opts.length) return null
+  return (
+    <div className={'card mr-group' + (open ? ' is-open' : '')}>
+      <button type="button" className="mr-group-head" aria-expanded={open} data-track={name ? 'filter_' + name + '_group' : undefined} onClick={() => setOpen((v) => !v)}>
+        <span>{title}</span>
+        <Icon id="i-chev-d" />
+      </button>
+      {open ? (
+        <div className="mr-opts">
+          {(more ? opts : shown).map((o) => (
+            <Opt key={o.key} o={o} name={name} />
+          ))}
+          {hidden && !more ? (
+            <button type="button" className="mr-more-btn" data-track={name ? 'filter_' + name + '_more' : undefined} onClick={() => setMore(true)}>
+              {t('Показать все · {n}', { n: hidden })}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function Opt({ o, name }: { o: FilterOpt; name?: string }) {
+  const tone = o.tone ? ({ color: o.tone } as CSSProperties) : undefined
+  return (
+    <button
+      type="button"
+      className={'mr-opt' + (o.active ? ' is-on' : '')}
+      aria-pressed={o.active}
+      data-track={name ? 'filter_' + name : undefined}
+      data-id={name ? o.key : undefined}
+      onClick={o.onPick}
+    >
+      <span className={'mr-check' + (o.active ? ' is-on' : '')} aria-hidden="true" />
+      <span className="mr-opt-label">
+        {o.icon ? (
+          <span className="mr-opt-ic" style={tone}>
+            {o.icon}
+          </span>
+        ) : null}
+        <span className="mr-opt-name" style={tone}>
+          {o.label}
+        </span>
+      </span>
+      {o.count !== undefined ? <span className="mr-opt-cnt">{fmtNum(o.count)}</span> : null}
+    </button>
+  )
+}
+
+/* ── Ключи: компактная панель как на сайте (`mr-filters.tsx`, 30.09.2026) ── */
 
 const sorts = (): [SiteSort, string][] => [
   ['relevance', t('По релевантности')],
@@ -123,7 +201,7 @@ export function SiteFilters({
   const t = useT()
   const hide = useCatalogHide()
   if (!facets) return <FiltersSkeleton />
-  const versions: FilterOpt[] = facets.versions.filter((v) => isJavaVersion(v.value)).map((v) => ({
+  const versions: FilterOpt[] = facets.versions.map((v) => ({
     key: v.value,
     label: v.value,
     count: v.count,
@@ -230,34 +308,23 @@ export function SiteFilters({
     ...hideOpts,
     ...excludeOpts.map((o) => ({ ...o, label: t('Без: {name}', { name: o.label }) })),
   ]
-  // На виду — только версия и сортировка (владелец 16.12.2026: «слишком много всего»), остальное — группами в «Ещё».
-  const moreGroups: ChipGroup[] = [
-    { id: 'lang', label: t('Язык'), opts: access && ruCount ? langOpts : [] },
-    { id: 'loader', label: t('Загрузчик'), opts: loaders },
-    { id: 'category', label: t('Тема'), opts: cats },
-    { id: 'use', label: t('Для чего'), opts: uses },
-    { id: 'side', label: t('Сторона'), opts: sides },
-    { id: 'access', label: access ? t('Доступ') : t('Цена'), opts: access ? accessOpts : priceOpts },
-    { id: 'hide', label: t('Скрыть'), opts: hideAll },
-  ].filter((g) => g.opts.length > 0)
   const chips: BarChipSpec[] = [
+    ...(access && ruCount ? [{ id: 'lang', label: t('Язык'), opts: langOpts }] : []),
     { id: 'version', label: t('Версия'), opts: versions, search: true, wide: true },
-    { id: 'more', label: t('Ещё'), opts: moreGroups.flatMap((g) => g.opts), groups: moreGroups, multi: true, wide: true, fixed: true, search: moreGroups.reduce((n, g) => n + g.opts.length, 0) > 14 },
+    { id: 'loader', label: t('Загрузчик'), opts: loaders },
+    { id: 'use', label: t('Для чего'), opts: uses },
+    { id: 'category', label: t('Категория'), opts: cats, search: cats.length > 12, wide: true },
+    { id: 'side', label: t('Сторона'), opts: sides },
+    ...(access && accessOpts.length ? [{ id: 'access', label: t('Доступ'), opts: accessOpts }] : []),
+    ...(!access && priceOpts.length ? [{ id: 'price', label: t('Цена'), opts: priceOpts }] : []),
+    { id: 'hide', label: t('Скрыть'), opts: hideAll, multi: true },
   ].filter((c) => c.opts.length > 0)
   return (
     <div className="mr-fbar" role="group" aria-label={t('Фильтры')}>
       {chips.map((c) => (
         <BarChip key={c.id} {...c} />
       ))}
-      {/* Выбранное в «Ещё» — видно сразу и снимается крестиком, а не прячется за «Ещё: 2» (владелец 16.12.2026: «фильтры не работают»). */}
-      {moreGroups.flatMap((g) => g.opts.filter((o) => o.active).map((o) => ({ g, o }))).map(({ g, o }) => (
-        <button key={g.id + ':' + o.key} type="button" className="seg cf-btn on cf-act" aria-label={t('Снять: {name}', { name: o.label })} data-track={'filter_' + g.id + '_clear'} onClick={o.onPick}>
-          <span className="cf-t">{o.label}</span>
-          <Icon id="i-x" />
-        </button>
-      ))}
-      {/* Один выбранный фильтр снимается своим крестиком: «Сбросить» рядом повторял его и переносил строку (20.12). */}
-      {anyActive && (version || moreGroups.reduce((n, g) => n + g.opts.filter((o) => o.active).length, 0) !== 1) ? (
+      {anyActive ? (
         <button type="button" className="seg cf-reset" data-track="filter_reset" onClick={onReset}>
           <Icon id="i-x" />
           {t('Сбросить')}
@@ -268,34 +335,7 @@ export function SiteFilters({
   )
 }
 
-/** Сортировка лент, где порядков всего два. */
-export const twoSorts = (value: 'popular' | 'new', onPick: (v: 'popular' | 'new') => void): BarChipSpec => ({
-  id: 'sort',
-  label: t('Сорт.:') + ' ' + (value === 'new' ? t('Новые') : t('По скачиваниям')),
-  opts: [
-    { key: 'popular', label: t('По скачиваниям'), active: value === 'popular', onPick: () => onPick('popular') },
-    { key: 'new', label: t('Новые'), active: value === 'new', onPick: () => onPick('new') },
-  ],
-})
-
-/** Тот же ряд для лент не из каталога Millida (карты CurseForge): те же чипы, та же сортировка справа. */
-export function FilterBar({ chips, sort }: { chips: BarChipSpec[]; sort?: BarChipSpec }) {
-  const t = useT()
-  return (
-    <div className="mr-fbar" role="group" aria-label={t('Фильтры')}>
-      {chips.filter((c) => c.opts.length > 0).map((c) => (
-        <BarChip key={c.id} {...c} />
-      ))}
-      {sort ? (
-        <div className="cf-sort">
-          <BarChip {...sort} fixed />
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-export interface BarChipSpec {
+interface BarChipSpec {
   id: string
   label: string
   opts: FilterOpt[]
@@ -306,18 +346,10 @@ export interface BarChipSpec {
   wide?: boolean
   /** Выбор всегда есть (сортировка): подпись как есть, без крестика и подсветки. */
   fixed?: boolean
-  /** Список с подзаголовками групп («Ещё»). */
-  groups?: ChipGroup[]
-}
-
-interface ChipGroup {
-  id: string
-  label: string
-  opts: FilterOpt[]
 }
 
 /** Чип фильтра: название, выбранное значение, список по нажатию; активный снимается крестиком. */
-function BarChip({ id, label, opts, search, multi, wide, fixed, groups }: BarChipSpec) {
+function BarChip({ id, label, opts, search, multi, wide, fixed }: BarChipSpec) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -348,10 +380,7 @@ function BarChip({ id, label, opts, search, multi, wide, fixed, groups }: BarChi
             </label>
           ) : null}
           <div className="cf-list">
-            {(groups ? groups.map((g) => ({ g, rows: needle ? g.opts.filter((o) => o.label.toLowerCase().includes(needle)) : g.opts })).filter((x) => x.rows.length) : [{ g: null, rows: list }]).map(({ g, rows }) => (
-              <Fragment key={g ? g.id : 'all'}>
-                {g ? <div className="cf-group-h">{g.label}</div> : null}
-            {rows.map((o) => (
+            {list.map((o) => (
               <button
                 key={o.key}
                 type="button"
@@ -369,8 +398,6 @@ function BarChip({ id, label, opts, search, multi, wide, fixed, groups }: BarChi
                 <span className="cf-t">{o.label}</span>
                 {o.count !== undefined ? <span className="mr-key-n">{fmtNum(o.count)}</span> : null}
               </button>
-            ))}
-              </Fragment>
             ))}
             {list.length === 0 ? <div className="mr-pick-none">{t('Ничего нет')}</div> : null}
           </div>

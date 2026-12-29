@@ -113,15 +113,12 @@
   .nb2-search { width: 100px; }
 }
 
-/* Окно — основа для слоёв. */
+/* Предупреждение перед Vanilla — поверх окна «Новая сборка». */
 .nb2 { position: relative; }
+.nb2-ask { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgb(0 0 0 / 0.6); }
+.nb2-ask-box { display: grid; justify-items: center; gap: 10px; width: min(360px, calc(100% - 32px)); padding: 22px 20px 18px; background: var(--m-surface-2); clip-path: var(--px-10); text-align: center; }
+.nb2-ask-box > svg.icon { width: 34px; height: 34px; color: var(--m-warning, #ffc933); }
+.nb2-ask-box > b { font-size: 18px; }
+.nb2-ask-box ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13.5px; color: var(--m-fg-muted); }
+.nb2-ask-foot { display: grid; gap: 8px; width: 100%; margin-top: 6px; }
 .nb2-rust span { white-space: normal; text-align: center; }
-
-/* «Ещё»: версия загрузчика и буст FPS под одной строкой. */
-.nb2-more { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin: 0 0 8px; padding: 0; color: var(--m-fg-muted); font: 700 13px/1 var(--m-font); background: none; }
-.nb2-more svg { width: 14px; height: 14px; transition: transform var(--m-t-fast); }
-.nb2-more.on svg { transform: rotate(180deg); }
-@media (hover: hover) and (pointer: fine) { .nb2-more:hover { color: var(--m-fg); } }
-.nb2-vgrid { height: 184px; margin-bottom: 10px; }
-/* «Создать» видно всегда: в низком окне список версий уезжает под неё. */
-.nb2 > .nb-foot { position: sticky; z-index: 4; bottom: -24px; margin-inline: -24px; margin-bottom: -24px; padding: 12px 24px 24px; background: var(--m-raised); }

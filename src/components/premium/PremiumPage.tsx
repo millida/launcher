@@ -96,7 +96,7 @@ export function PremiumPage({ pack, plan, sub, onBack }: Props) {
             </button>
           ) : null}
           {shots.map((s) => (
-            <button key={s} className="pm-shot" onClick={() => openImage(s, undefined, shots)}>
+            <button key={s} className="pm-shot" onClick={() => openImage(s)}>
               <img src={s} alt="" draggable={false} />
             </button>
           ))}
