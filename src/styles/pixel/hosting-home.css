@@ -1,0 +1,121 @@
+/* Первый раздел своего сервера (как Realms): слоты миров и три блока. Имя, статус и кнопки — в шапке страницы.
+   Подложки со срезом 10px, рамка слоем .mk-px-ring (сплошная по ступенькам), плотные цвета, без градиентов. */
+.sh { display: flex; flex-direction: column; gap: 12px; }
+.sh-note { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--m-surface-2); clip-path: var(--px-5); font: 700 14px/1.2 var(--m-font); color: #fff; }
+.sh-note span { color: var(--m-fg-muted); font-weight: 600; }
+.sh-note .icon { width: 18px; height: 18px; }
+.sh-note.is-bad { background: #3a1616; }
+.sh-note .btn { margin-inline-start: auto; }
+
+.sh-worlds { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(184px, 1fr); gap: 14px; align-items: start; padding: 6px 4px; margin: 0 -4px; overflow-x: auto; scrollbar-width: none; }
+.sh-skel { height: clamp(112px, 15vh, 168px); }
+.sh-w { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.sh-w-pic { position: relative; display: grid; place-items: center; width: 100%; height: clamp(112px, 15vh, 168px); padding: 0; border: 0; background: var(--m-surface); clip-path: var(--px-5); cursor: pointer; overflow: hidden; color: #fff; font: 800 14px/1 var(--m-font); }
+.sh-w-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+.sh-w-pic .mk-px-ring { --px-n: 5px; --px-fw: 3px; --px-f: transparent; }
+.sh-w.is-on .sh-w-pic img { opacity: 1; }
+.sh-w.is-on .sh-w-pic .mk-px-ring { --px-f: var(--m-accent); }
+.sh-w-pic:not(:disabled):hover img, .sh-w-pic:not(:disabled):focus-visible img { opacity: .9; }
+.sh-w-pic:disabled { cursor: default; }
+.sh-w-pic.is-new { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--m-surface); color: var(--m-fg-muted); }
+.sh-w-pic.is-new:not(:disabled):hover { color: #fff; background: var(--m-surface-2); }
+.sh-w-pic.is-new .icon { width: 18px; height: 18px; }
+.sh-w-pic.is-static { cursor: default; }
+.sh-w-map .sh-w-pic img { opacity: 1; }
+.sh-prev-skel { width: 64px; height: 64px; }
+.sh-w-edit { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: rgba(6, 20, 10, .78); color: #fff; clip-path: var(--px-5); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.sh-w-edit .icon { width: 14px; height: 14px; }
+.sh-w-edit .mk-px-ring { --px-n: 5px; --px-fw: 2px; --px-f: var(--m-accent); }
+.sh-w:hover .sh-w-edit, .sh-w-edit:focus-visible { opacity: 1; }
+.sh-w-edit:disabled { cursor: default; }
+@media (hover: none) { .sh-w-edit { opacity: 1; } }
+.sh-w-name { font: 800 15px/1.2 var(--m-font); color: var(--m-fg-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-w.is-on .sh-w-name { color: #fff; }
+.sh-name { display: flex; gap: 8px; align-self: stretch; padding: 0 8px; }
+.sh-name input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; background: var(--m-inset); border: 0; outline: 0; color: #fff; font: 600 13px/1 var(--m-font); clip-path: var(--px-4); }
+.sh-name input:focus-visible { background: var(--m-surface-2); }
+.sh-inv .sh-name { padding: 0; }
+.sh-inv .sh-name input { height: 40px; }
+
+/* Две подложки рядом: кто здесь и правила. */
+.sh-top { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.sh-plate { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; background: var(--m-surface); clip-path: var(--px-10); }
+.sh-plate > .mk-px-ring { --px-f: rgba(255, 255, 255, .14); }
+.sh-plate h2 { display: flex; align-items: center; gap: 10px; margin: 0; font: 900 21px/1 var(--m-font); color: #fff; }
+.sh-plate h2 small { padding: 4px 8px 5px; font: 900 14px/1 var(--m-font); color: #06200e; background: #6fe05a; clip-path: var(--px-4); }
+
+/* Мир и те, кто в нём: картинка мира, люди стоят на её нижнем крае. */
+.sh-people { position: relative; min-height: clamp(300px, calc(100vh - 580px), 540px); }
+.sh-people > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: rgba(255, 255, 255, .22); pointer-events: none; }
+.sh-live { position: absolute; z-index: 5; left: 16px; top: 16px; padding: 7px 11px 8px; font: 900 15px/1 var(--m-font); color: #06200e; background: #6fe05a; clip-path: var(--px-4); }
+.crew { position: absolute; inset: 0; overflow: hidden; background: var(--m-surface) 50% 40% / cover; clip-path: var(--px-10); }
+.crew-floor { position: absolute; inset: 0; background: rgb(6 10 14 / .3); transition: background-color .6s linear; }
+.crew.is-night .crew-floor { background-color: rgb(8 14 46 / .66); }
+.crew-3d { position: absolute; left: 0; width: 100%; z-index: 1; pointer-events: none; }
+.crew-sh { position: absolute; z-index: 0; height: 12px; translate: -50% 0; background: rgb(0 0 0 / .5); clip-path: var(--px-4); }
+.crew-p { position: absolute; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0; border: 0; background: none; cursor: pointer; }
+.crew-tag { position: absolute; top: 0; display: flex; align-items: center; gap: 5px; max-width: calc(100% - 6px); padding: 5px 8px 6px; font: 800 14px/1.1 var(--m-font); color: rgb(255 255 255 / .72); background: rgb(6 10 14 / .72); clip-path: var(--px-4); white-space: nowrap; }
+.crew-tag bdi { overflow: hidden; text-overflow: ellipsis; }
+.crew-tag .icon { flex: none; width: 16px; height: 16px; }
+.crew-p.is-on .crew-tag { color: #fff; }
+.crew-p.is-pick .crew-tag, .crew-p:hover .crew-tag, .crew-p:focus-visible .crew-tag { color: #0a0f14; background: #fff; }
+.crew-p:focus-visible { outline: none; }
+.crew-flat { position: relative; }
+.crew-p:not(.is-on):not(.is-free) .crew-flat { filter: brightness(.42); }
+.crew-p.is-free svg .b { fill: rgb(6 10 14 / .5); }
+.crew-p.is-free svg .p { fill: #fff; }
+.crew-p.is-free:hover svg .b, .crew-p.is-free:focus-visible svg .b { fill: var(--m-accent); }
+.sh-face-acts { position: absolute; z-index: 5; right: 14px; top: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+.sh-rule-grid { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 10px; }
+.sh-rule { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 64px; padding: 0 14px 3px; border: 0; cursor: pointer; text-align: start; color: #fff; background: var(--m-surface-2); --px-n: 5px; clip-path: var(--px-5); transition: background-color 120ms linear; }
+.sh-rule:hover, .sh-rule:focus-visible { outline: none; background: color-mix(in srgb, var(--m-surface-2) 82%, #fff); }
+.sh-rule:active { translate: 0 2px; }
+.sh-rule:disabled { opacity: .6; cursor: default; }
+.sh-rule > .icon { flex: none; width: 36px; height: 36px; }
+.sh-rule span { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sh-rule small { font: 700 12px/1 var(--m-font); color: var(--m-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-rule b { font: 900 17px/1.05 var(--m-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-rule.is-on b { color: #8df07a; }
+
+/* Полка: моды, миры, карта, копия — картинками. */
+.sh-shelf { padding: 0; border: 0; background: none; cursor: pointer; }
+.sh-shelf .sh-w-pic { background: #2f6fd6; }
+.sh-w-map .sh-w-pic { background: #3f8f2e; }
+.sh-back .sh-w-pic { background: #7a3fe0; }
+.sh-shelf .sh-w-pic img, .sh-back .sh-w-pic img { opacity: 1; }
+/* Рендеры каталога вытянуты вверх: показываем предмет, а не середину картинки. */
+.sh-shelf .sh-w-pic img { object-position: 50% 12%; }
+.sh-back .sh-w-pic img { object-fit: contain; object-position: 50% 0; height: 118%; }
+.sh-shelf:hover .mk-px-ring, .sh-shelf:focus-visible .mk-px-ring { --px-f: #fff; }
+.sh-shelf:focus-visible { outline: none; }
+.sh-shelf .sh-w-name { color: #fff; }
+.sh-back-acts { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+.sh-back-acts .btn { flex: 1 1 0; min-width: 0; padding-inline: 6px; justify-content: center; }
+.sh-back-all { padding: 0; border: 0; background: none; cursor: pointer; text-align: start; }
+.sh-back-all:hover, .sh-back-all:focus-visible { outline: none; color: #fff; }
+
+/* Для тех, кому нужны: консоль, файлы, сеть. */
+.sh-pro { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.sh-pro button { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 0; background: none; cursor: pointer; color: var(--m-fg-muted); font: 750 14px/1 var(--m-font); clip-path: var(--px-5); }
+.sh-pro button:hover, .sh-pro button:focus-visible { outline: none; color: #fff; background: var(--m-surface-2); }
+.sh-pro .icon { width: 18px; height: 18px; }
+.sh-wake { font-variant-numeric: tabular-nums; }
+
+.sh-row-skel { width: 220px; height: 36px; }
+.sh-empty { font: 600 14px/1.3 var(--m-font); color: var(--m-fg-muted); }
+.sh-inv { display: flex; flex-direction: column; gap: 10px; }
+.sh-inv .sh-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--m-inset); clip-path: var(--px-5); min-height: 36px; }
+.sh-inv .sh-row b { flex: 1; min-width: 0; font: 700 14px/1.2 var(--m-font); color: #fff; }
+
+@media (max-width: 1100px) {
+  .sh-top { grid-template-columns: minmax(0, 1fr); }
+  .sh-rule-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-rule { transition: none; }
+}
+
+.sh-w-map { cursor: pointer; }
+.sh-w-map .sh-w-pic { position: relative; }
+.sh-w-map .sh-w-cta { position: absolute; left: 8px; right: 8px; bottom: 8px; justify-content: center; }

@@ -1,0 +1,6 @@
+/* «Войти», «Зайти к нему», «Быстрая игра»: зелёная в любой теме — новогодняя красит .primary в красный, а вход к людям должен отличаться от «Играть». */
+:root:root:root .btn.fh-go { flex: none; height: 52px; padding: 0 24px 3px; color: #06200e; font: 850 18px/1 var(--m-font); background-color: #6cd35a; --px-ol: #1d5a16; --px-ft: #a4ee93; --px-ft-w: 4px; --px-fb: #3c9331; --px-fb-w: 6px; --px-fl: #84e173; --px-fr: #4fae41; }
+:root:root:root .btn.fh-go:hover:not(:disabled) { background-color: #7de06b; }
+:root:root:root .btn.fh-go:active:not(:disabled) { --px-ft: #3c9331; --px-fb: #a4ee93; --px-fb-w: 3px; }
+:root:root:root .btn.fh-go svg { width: 18px; height: 18px; color: #06200e; }
+

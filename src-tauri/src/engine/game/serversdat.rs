@@ -32,20 +32,21 @@ fn matches_pin(record: &ServerRecord, auto_add: bool) -> bool {
     !record.extra.is_empty() && pin_tags(&record.name, &record.ip, auto_add).is_ok_and(|tags| tags == record.extra)
 }
 
+/// `true` — the address was already in the list without our tag: the entry stays as it is and only moves to the top.
 pub(crate) fn pin_record(
     list: &mut Vec<ServerRecord>,
     name: &str,
     ip: &str,
     auto_add: bool,
     replaces: &[ServerRecord],
-) -> Result<(), String> {
+) -> Result<bool, String> {
     list.retain(|s| s.ip == ip || !replaces.iter().any(|p| p.ip == s.ip && p.name == s.name));
     if let Some(i) = list.iter().position(|s| s.ip == ip) {
         let entry = &list[i];
         let managed = matches_pin(entry, auto_add) || (!auto_add && matches_pin(entry, true));
         if !managed {
             list[..=i].rotate_right(1);
-            return Ok(());
+            return Ok(true);
         }
         list.remove(i);
     } else if !auto_add && !name.is_empty() {
@@ -55,7 +56,7 @@ pub(crate) fn pin_record(
     }
     let extra = pin_tags(name, ip, auto_add)?;
     list.insert(0, ServerRecord { name: name.into(), ip: ip.into(), extra });
-    Ok(())
+    Ok(false)
 }
 
 fn pinned_place(record: &ServerRecord, place: &ServerRecord) -> bool {
@@ -70,8 +71,56 @@ pub(crate) fn drop_paid_records(list: &mut Vec<ServerRecord>, paid: &[ServerReco
     list.retain(|s| !matches_pin(s, true) && !paid.iter().any(|p| p.ip == s.ip));
 }
 
+/// Takes the auto-added servers out when the player switches them off. `written` are the places the launcher has on
+/// record as entries of its own making, `listed` the servers the service adds to every build.
+///
+/// Nothing uncertain leaves the list. The game drops our tag when it saves the file, and an untagged entry under our
+/// name and address may as well be the player's: it goes only when it is on record. A listed server carries the tag of
+/// a server pinned for a join, so it needs the name and the address besides the tag. A server the player has been on
+/// stays whoever added it.
+pub(crate) fn forget_auto_records(
+    list: &mut Vec<ServerRecord>,
+    written: &[ServerRecord],
+    listed: &[ServerRecord],
+    visited: &dyn Fn(&str) -> bool,
+) {
+    let among = |s: &ServerRecord, places: &[ServerRecord]| places.iter().any(|p| p.ip == s.ip && p.name == s.name);
+    list.retain(|s| {
+        let joined = matches_pin(s, false);
+        let ours = matches_pin(s, true) || (!joined && among(s, written)) || (joined && among(s, listed));
+        !ours || visited(&s.ip)
+    });
+}
+
+/// What a new build takes from the build played before it: every server but the ones the launcher
+/// added by itself. Those have their own terms and come to the new build on their own.
+fn own_records(list: Vec<ServerRecord>) -> Vec<ServerRecord> {
+    list.into_iter().filter(|s| !matches_pin(s, true)).collect()
+}
+
+/// A build made for another game version is a separate folder, so its server list starts empty and
+/// the player reads it as «changing the version deletes my servers» (23.12.2026). `sources` go from
+/// the build played last; the first with servers of the player's own seeds the list. A list that
+/// already exists is never touched. Returns how many servers came over.
+pub(crate) fn seed_server_file(target: &Path, sources: &[PathBuf]) -> Result<usize, String> {
+    let _guard = SERVER_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if load_server_file(target)?.is_some() { return Ok(0); }
+    for source in sources {
+        // One unreadable list must not cost the player the readable one behind it.
+        let Ok(Some(list)) = load_server_file(source) else { continue };
+        let own = own_records(list);
+        if own.is_empty() { continue; }
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        crate::engine::write_bytes_atomic(target, &write_servers(&own)?)?;
+        return Ok(own.len());
+    }
+    Ok(0)
+}
+
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub(crate) static SERVER_FILE_LOCK: Mutex<()> = Mutex::new(());
@@ -445,6 +494,83 @@ mod tests {
         let mut list = read_servers(&write_servers(&list).unwrap());
         drop_paid_records(&mut list, &paid);
         verdicts(&list, &cases);
+    }
+
+    #[test]
+    fn a_pin_says_when_the_address_was_the_players_already() {
+        let mut list = vec![ServerRecord::new("Friend", "friend.example"), ServerRecord::new("Offer", "own.example")];
+        assert_eq!(pin_record(&mut list, "Offer", "own.example", true, &[]), Ok(true), "the player added it first, even under the same name");
+        assert_eq!(list[0], ServerRecord::new("Offer", "own.example"), "and it gets no tag of ours");
+        assert_eq!(pin_record(&mut list, "Offer", "paid.example", true, &[]), Ok(false), "a new entry is ours");
+        assert_eq!(pin_record(&mut list, "Offer", "paid.example", true, &[]), Ok(false), "and stays ours on the next launch");
+    }
+
+    #[test]
+    fn switching_auto_add_off_takes_only_what_the_player_never_joined_and_never_added() {
+        let icon = |mut r: ServerRecord| {
+            r.extra = vec![8, 0, 4, 105, 99, 111, 110, 0, 1, 65];
+            r
+        };
+        let mut renamed = pinned("Offer", "renamed.example", true);
+        renamed.name = "Mine".into();
+        let cases: [(ServerRecord, bool, &str); 14] = [
+            (pinned("Offer", "paid.example", true), false, "a paid place, our tag intact"),
+            (pinned("Forgotten", "forgotten.example", true), false, "the tag alone is enough: a place the launcher no longer remembers"),
+            (rewritten_by_game(ServerRecord::new("Offer", "written.example")), false, "the game dropped our tag, the launcher has it on record that it wrote the entry"),
+            (pinned("Listed", "listed.example", false), false, "a server the service adds to every build, the tag it was pinned with intact"),
+            (rewritten_by_game(ServerRecord::new("Offer", "unknown.example")), true, "our name and address without the tag and without a record: it may be the player's own"),
+            (rewritten_by_game(ServerRecord::new("Listed", "listed-bare.example")), true, "the same for a server the service added"),
+            (pinned("Offer", "visited.example", true), true, "the player has been on it, so it is theirs now"),
+            (pinned("Listed", "visited-listed.example", false), true, "the same for a server the service added"),
+            (icon(ServerRecord::new("Мой любимый", "own.example")), true, "the player added the paid server under a name of their own"),
+            (renamed, true, "a paid place the player renamed"),
+            (pinned("Offer", "joined.example", false), true, "pinned for a join from the launcher: the player pressed the button"),
+            (pinned("Мой сервер", "host.example", false), true, "the player's own hosting server"),
+            (ServerRecord::new("Listed", "friend2.example"), true, "a name of ours at an address that is not ours"),
+            (icon(ServerRecord::new("Сервер друга", "friend.example")), true, "an unrelated server of the player with its icon"),
+        ];
+        let written = ["paid.example", "written.example", "visited.example", "own.example", "renamed.example", "joined.example"].map(|ip| ServerRecord::new("Offer", ip));
+        let listed = ["listed.example", "listed-bare.example", "visited-listed.example"].map(|ip| ServerRecord::new("Listed", ip));
+        let list = cases.iter().map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
+        let mut list = read_servers(&write_servers(&list).unwrap());
+        forget_auto_records(&mut list, &written, &listed, &|ip| ip.starts_with("visited"));
+        verdicts(&list, &cases);
+        let kept = cases.iter().filter(|(_, kept, _)| *kept).map(|(record, _, _)| record.clone()).collect::<Vec<_>>();
+        assert_eq!(list, kept, "what stays keeps its order, its icon and its flags byte for byte");
+    }
+
+    #[test]
+    fn a_build_for_another_version_starts_with_the_players_servers() {
+        let dir = std::env::temp_dir().join(format!("millida-seed-servers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let list = |build: &str| dir.join(build).join("servers.dat");
+        let put = |build: &str, records: &[ServerRecord]| {
+            std::fs::create_dir_all(dir.join(build)).unwrap();
+            std::fs::write(list(build), write_servers(records).unwrap()).unwrap();
+        };
+        let ips = |build: &str| -> Vec<String> {
+            load_server_file(&list(build)).unwrap().unwrap_or_default().into_iter().map(|s| s.ip).collect()
+        };
+        let mine = ServerRecord { name: "Mine".into(), ip: "mine.example".into(), extra: vec![1, 0, 6, b'h', b'i', b'd', b'd', b'e', b'n', 0] };
+        put("only-ours", &[pinned("Offer", "offer.example", true)]);
+        put("played", &[pinned("Offer", "offer.example", true), mine.clone(), pinned("Room", "room.example", false)]);
+        put("older", &[ServerRecord::new("Old", "old.example")]);
+        std::fs::create_dir_all(dir.join("broken")).unwrap();
+        std::fs::write(list("broken"), b"not nbt").unwrap();
+        let sources = [list("missing"), list("broken"), list("only-ours"), list("played"), list("older")];
+
+        assert_eq!(seed_server_file(&list("new"), &sources).unwrap(), 2);
+        assert_eq!(ips("new"), ["mine.example", "room.example"], "the player's servers in their order, without what the launcher added");
+        assert_eq!(load_server_file(&list("new")).unwrap().unwrap()[0], mine, "the game's own tags come over too");
+        assert_eq!(ips("played").len(), 3, "the old build keeps its list");
+
+        put("has-list", &[]);
+        assert_eq!(seed_server_file(&list("has-list"), &sources).unwrap(), 0, "a list the player emptied stays empty");
+        assert!(ips("has-list").is_empty());
+
+        assert_eq!(seed_server_file(&list("alone"), &[list("only-ours")]).unwrap(), 0);
+        assert!(!list("alone").exists(), "nothing to bring, no file");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -102,6 +102,12 @@ function isCodeFault(e: unknown, raw: string): boolean {
 }
 
 export function apiErrorText(e: unknown, fallback: string): string {
+  // Вещь «только с подпиской», а подписка кончилась или не дошла: вместе с подсказкой сразу окно подписки (18.12.2026).
+  const sub = e as { code?: string; tier?: string } | null
+  if (sub && sub.code === 'SUB_REQUIRED') {
+    void import('../components/shop/plusTermPick').then((m) => m.openPlusTermPick(sub.tier === 'DIAMOND' ? 'DIAMOND' : 'PLUS'))
+    return sub.tier === 'DIAMOND' ? t('Только с DIAMOND') : t('Только с PLUS')
+  }
   const waited = busyWait(e)
   if (waited) return busyText(waited)
   const raw = String((e as { message?: string } | null)?.message ?? e ?? '')

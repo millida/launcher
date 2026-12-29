@@ -118,10 +118,51 @@ export function hiddenBones(outfit: readonly CoverItem[], item: CoverItem): Set<
   const target = coverId(item)
   const bones = new Set<string>()
   for (const other of outfit) {
-    if (coverId(other) === target) continue
+    if (other.slot === 'EMOTE' || coverId(other) === target) continue
     for (const bone of hideRules(other.hides).get(target) ?? []) bones.add(bone.toLowerCase())
   }
   return bones
+}
+
+/** Parts of the skin a bone of an outfit stands for; the names are the bones the models really have. */
+const BONE_PARTS: Readonly<Record<string, readonly string[]>> = {
+  head: ['HEAD', 'HAT'],
+  body: ['BODY', 'JACKET'],
+  arm_right: ['RIGHT_ARM', 'RIGHT_SLEEVE'],
+  arm_left: ['LEFT_ARM', 'LEFT_SLEEVE'],
+  leg_right: ['RIGHT_LEG', 'RIGHT_PANTS'],
+  leg_left: ['LEFT_LEG', 'LEFT_PANTS'],
+}
+const KEEP = '#keep='
+
+/**
+ * A mask that leaves some parts of the skin alone (the mod: SkinMask.keeping). The neighbours took off the bones drawn
+ * there, and whoever took them brings a mask of its own; a jester's hat takes the whole shirt away and has nothing to
+ * put in its place, and then the skin is what stays.
+ */
+function keeping(url: string, hidden: ReadonlySet<string>): string {
+  const parts = Object.keys(BONE_PARTS).flatMap((bone) => (hidden.has(bone) ? BONE_PARTS[bone]! : []))
+  return parts.length ? url + KEEP + parts.join('+') : url
+}
+
+/** The address of a mask and the parts of the skin it must not cut, out of what maskUrls returns. */
+export function maskParts(mask: string): { url: string; keep: string[] } {
+  const at = mask.indexOf(KEEP)
+  return at < 0 ? { url: mask, keep: [] } : { url: mask.slice(0, at), keep: mask.slice(at + KEEP.length).split('+') }
+}
+
+/** Clears a mask in place over the parts it must not cut. */
+export function uncover(mask: Pixels, keep: readonly string[]): Pixels {
+  for (const part of SKIN_PARTS) {
+    if (!keep.includes(part.name)) continue
+    for (const [x0, y0, x1, y1] of part.wide) {
+      const fromX = Math.floor((x0 * mask.width) / MASK_SIZE)
+      const toX = Math.ceil((x1 * mask.width) / MASK_SIZE)
+      const toY = Math.min(mask.height, Math.ceil((y1 * mask.height) / MASK_SIZE))
+      for (let y = Math.floor((y0 * mask.height) / MASK_SIZE); y < toY; y += 1) mask.data.fill(0, (y * mask.width + fromX) * 4, (y * mask.width + toX) * 4)
+    }
+  }
+  return mask
 }
 
 export function pieceCover(outfit: readonly CoverItem[], item: CoverItem): PieceCover {
@@ -182,14 +223,18 @@ export function maskUrl(item: CoverItem, slim: boolean, side?: string): string |
   )
 }
 
-/** Skin masks of the outfit; an emote's own mask counts only while it plays. */
+/**
+ * Skin masks of the outfit; an emote's own mask counts only while it plays. Pass only what is really on the figure:
+ * a mask of an item whose model never came leaves a hole in the body.
+ */
 export function maskUrls(outfit: readonly CoverItem[], slim: boolean, playingEmote?: CoverItem): string[] {
   const urls: string[] = []
   const emote = playingEmote ? maskUrl(playingEmote, slim, playingEmote.side) : undefined
   if (emote) urls.push(emote)
   for (const item of outfit) {
     if (item.slot === 'EMOTE') continue
-    const url = maskUrl(item, slim, item.side)
+    const own = maskUrl(item, slim, item.side)
+    const url = own && keeping(own, hiddenBones(outfit, item))
     if (url && !urls.includes(url)) urls.push(url)
   }
   return urls.sort()

@@ -7,7 +7,7 @@ import { usePlus } from '../state/plus'
 import { hasMillidaAccount } from '../lib/api'
 import { loadInvites } from '../lib/referrals'
 import { loadEconomyProgress } from '../lib/rubies'
-import { APP_ICONS, chosenIcon, iconUnlocked, pickAppIcon } from '../lib/appIcon'
+import { chosenIcon, iconUnlocked, pickAppIcon, shownIcons } from '../lib/appIcon'
 import type { AppIconId } from '../lib/appIcon'
 import '../styles/pixel/invite.css'
 import { useT } from '../i18n'
@@ -55,7 +55,7 @@ export function AppIconPicker() {
 
   return (
     <div className="ico-grid" role="radiogroup" aria-label={t('Иконка приложения')}>
-      {APP_ICONS.map((i) => {
+      {shownIcons(access).map((i) => {
         const open = iconUnlocked(i.id, access)
         return (
           <button

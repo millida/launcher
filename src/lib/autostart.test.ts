@@ -7,111 +7,54 @@ const store = new Map<string, string>()
   removeItem: (k: string) => void store.delete(k),
 } as Storage
 
-const prefs = new Map<string, string>()
 const setCalls: boolean[] = []
-const questions: string[] = []
-const toasts: string[] = []
-let answer: 'yes' | 'no' | 'dismiss' = 'no'
-let enableFails = false
-
-mock.module('./prefs', () => ({
-  readPref: (k: string, fallback: string) => (prefs.has(k) ? prefs.get(k)! : fallback),
-  writePref: (k: string, v: string) => void prefs.set(k, v),
-  hydratePrefs: async () => {},
-}))
+let refuse = false
 mock.module('../ipc/tauri', () => ({ hasTauri: () => true }))
 mock.module('../ipc/commands', () => ({
   autostartState: async () => false,
   autostartSet: async (on: boolean) => {
     setCalls.push(on)
-    if (enableFails) throw new Error('Access is denied. (os error 5)')
+    if (refuse) throw new Error('Access is denied. (os error 5)')
     return on
   },
 }))
-mock.module('../state/confirm', () => ({
-  uiChoice: async (message: string) => {
-    questions.push(message)
-    return answer
-  },
-}))
-mock.module('../state/ui', () => ({
-  setScreen: () => {},
-  showToast: (msg: string) => void toasts.push(msg),
-}))
-
-const { initAutostart } = await import('./autostart')
-const { finishOnboarding, useOnboarding } = await import('../state/onboarding')
-const { stopTour, useTour } = await import('../state/tour')
-
-const tick = () => new Promise((r) => setTimeout(r, 5))
+const prefs = new Map<string, string>()
+mock.module('./prefs', () => ({ writePref: (k: string, v: string) => void prefs.set(k, v) }))
+const { autostartForNewcomer, setAutostart } = await import('./autostart')
 
 beforeEach(() => {
   store.clear()
   prefs.clear()
   setCalls.length = 0
-  questions.length = 0
-  toasts.length = 0
-  answer = 'no'
-  enableFails = false
-  useOnboarding.setState({ open: false, step: 0 })
-  useTour.setState({ active: false, index: 0 })
+  refuse = false
 })
 
-const settledCases: Array<{ answer: 'yes' | 'no' | 'dismiss'; stored: string | null; enabled: boolean[]; why: string }> = [
-  { answer: 'yes', stored: '1', enabled: [true], why: 'only an explicit yes may register the launcher at login' },
-  { answer: 'no', stored: '0', enabled: [], why: 'a refusal is remembered and the system is never touched' },
-  { answer: 'dismiss', stored: null, enabled: [], why: 'closing the window is no answer: stay off and ask next launch' },
-]
-
-for (const c of settledCases) {
-  test(`answer ${c.answer} after the first run`, async () => {
-    prefs.set('m-onb-done', '1')
-    answer = c.answer
-    await initAutostart()
-    expect(questions.length, 'the question must be asked once the first run is over').toBe(1)
-    expect(setCalls, c.why).toEqual(c.enabled)
-    expect(store.get('m-autostart') ?? null, c.why).toBe(c.stored)
-  })
-}
-
-test('nothing is enabled before the person answers', async () => {
-  answer = 'yes'
-  void initAutostart()
-  await tick()
-  expect(setCalls, 'the launcher turned autostart on silently while the wizard was still pending').toEqual([])
-  expect(questions, 'the question must wait for the wizard, not cover it').toEqual([])
-})
-
-test('the question waits for the wizard and the guide that follows it', async () => {
-  useOnboarding.setState({ open: true, step: 4 })
-  answer = 'yes'
-  const done = initAutostart()
-  await tick()
-  expect(questions, 'asked on top of the onboarding wizard').toEqual([])
-  finishOnboarding(true)
-  await tick()
-  expect(questions, 'asked on top of the guide that starts when the wizard closes').toEqual([])
-  stopTour()
-  await done
-  expect(questions.length, 'the question never came after the guide ended').toBe(1)
+test('новичку автозапуск включён сразу, второй раз систему не трогаем', async () => {
+  await autostartForNewcomer()
+  await autostartForNewcomer()
   expect(setCalls).toEqual([true])
+  expect(store.get('m-autostart')).toBe('1')
+  expect(prefs.get('m-autostart-note'), 'о первом старте с системой ядро должно сказать').toBe('due')
 })
 
-test('an earlier answer is never asked again', async () => {
-  prefs.set('m-onb-done', '1')
-  for (const stored of ['0', '1']) {
-    store.set('m-autostart', stored)
-    await initAutostart()
+test('кто ответил «Не нужно», выключил сам или уже включил, у того ничего не меняется', async () => {
+  for (const was of ['0', '1']) {
+    store.set('m-autostart', was)
+    await autostartForNewcomer()
+    expect(store.get('m-autostart')).toBe(was)
   }
-  expect(questions, 'people who already answered, or had it enabled by an older version, must not be asked').toEqual([])
-  expect(setCalls, 'an existing choice must not be changed silently').toEqual([])
+  await setAutostart(false)
+  setCalls.length = 0
+  await autostartForNewcomer()
+  expect(setCalls).toEqual([])
 })
 
-test('a system refusal is reported and remembered', async () => {
-  prefs.set('m-onb-done', '1')
-  answer = 'yes'
-  enableFails = true
-  await initAutostart()
-  expect(toasts.length, 'the person said yes and must learn it did not work').toBe(1)
-  expect(store.get('m-autostart'), 'without remembering, every start would ask and fail again').toBe('0')
+test('система отказала: больше не пробуем', async () => {
+  refuse = true
+  await autostartForNewcomer().catch(() => {})
+  expect(store.get('m-autostart')).toBe('0')
+  expect(prefs.size).toBe(0)
+  refuse = false
+  await autostartForNewcomer()
+  expect(setCalls).toEqual([true])
 })

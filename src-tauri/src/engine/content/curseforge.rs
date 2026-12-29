@@ -167,6 +167,64 @@ pub(crate) async fn cf_download(file: &Value, fname: &str, dest: &Path) -> Resul
     cf_download_cancellable(file, fname, dest, None).await
 }
 
+pub(crate) async fn cf_with_digest(file: &Value) -> Value {
+    if !cf_sha1(file).is_empty() {
+        return file.clone();
+    }
+    let (Some(mod_id), Some(id)) = (file["modId"].as_u64(), file["id"].as_u64()) else { return file.clone() };
+    for (base, from_mirror) in [(cf_base(), false), (CF_MIRROR.to_string(), true)] {
+        let url = format!("{}/v1/mods/{}/files/{}", base, mod_id, id);
+        match cf_record(&url).await {
+            Ok(answer) => {
+                if let Some(known) = with_digest_of(file, &answer["data"], from_mirror) {
+                    return known;
+                }
+            }
+            Err(e) => eprintln!("[curseforge] file {} has no digest, {} did not help: {}", id, base, e),
+        }
+    }
+    file.clone()
+}
+
+async fn cf_record(url: &str) -> Result<Value, String> {
+    let r = client().get(url).timeout(CF_PROXY_TIMEOUT).send().await.map_err(|e| net_err(&e))?;
+    if !r.status().is_success() {
+        return Err(r.status().to_string());
+    }
+    r.json::<Value>().await.map_err(|e| net_err(&e))
+}
+
+fn with_digest_of(file: &Value, other: &Value, from_mirror: bool) -> Option<Value> {
+    let same = other["id"] == file["id"] && other["modId"] == file["modId"] && other["fileName"] == file["fileName"];
+    if !same || cf_sha1(other).is_empty() {
+        return None;
+    }
+    let mut known = file.clone();
+    known["hashes"] = other["hashes"].clone();
+    if cf_file_length(file).is_none() {
+        known["fileLength"] = other["fileLength"].clone();
+    }
+    if from_mirror {
+        known["downloadUrl"] = Value::Null;
+    }
+    Some(known)
+}
+
+pub(crate) fn cf_print(file: &Value) -> Option<u32> {
+    file["fileFingerprint"].as_u64().filter(|p| *p > 0).and_then(|p| u32::try_from(p).ok())
+}
+
+pub(crate) async fn print_checked(want: Option<u32>, dest: &Path) -> Result<(), String> {
+    let Some(want) = want else { return Ok(()) };
+    let path = dest.to_path_buf();
+    let got = tokio::task::spawn_blocking(move || fingerprint_file(&path)).await.map_err(|e| e.to_string())?;
+    if got == Some(want) {
+        return Ok(());
+    }
+    std::fs::remove_file(dest).map_err(|e| format!("{}: {}", dest.display(), e))?;
+    Err(SUM_MISMATCH.into())
+}
+
 /// Cancellation reaches the transfer itself: a modpack archive on a slow line
 /// takes minutes, and «Отменить» used to wait for the last byte.
 pub(crate) async fn cf_download_cancellable(
@@ -175,21 +233,27 @@ pub(crate) async fn cf_download_cancellable(
     dest: &Path,
     cancel: Option<&Halt>,
 ) -> Result<String, String> {
+    let known = or_cancel(cf_with_digest(file), cancel).await?;
+    let file = &known;
     let sha1 = cf_sha1(file);
     let sum = if sha1.is_empty() { None } else { Some(Sum::Sha1(sha1.as_str())) };
     let size = cf_file_length(file);
+    let print = cf_print(file);
     // Linked from the shared store when another build already has this file:
     // the digest is CurseForge's own, so the bytes are the ones it would serve.
-    if !sha1.is_empty() && !dest.exists() && link_from_store(&sha1, dest, size) {
+    if !sha1.is_empty() && !dest.exists() && link_from_store(&sha1, dest, size) && print_checked(print, dest).await.is_ok() {
         return Ok(cf_file_urls(file, fname).into_iter().next().unwrap_or_default());
     }
     let mut last = String::new();
     for u in cf_file_urls(file, fname) {
         match download_checked_cancellable(&u, dest, sum, size, cancel).await {
-            Ok(_) => {
-                if !sha1.is_empty() { adopt_to_store(dest, &sha1); }
-                return Ok(u);
-            }
+            Ok(_) => match print_checked(print, dest).await {
+                Ok(()) => {
+                    if !sha1.is_empty() { adopt_to_store(dest, &sha1); }
+                    return Ok(u);
+                }
+                Err(e) => last = format!("{}: {}", u, e),
+            },
             Err(e) => last = e,
         }
     }
@@ -955,6 +1019,76 @@ mod tests {
         for (file, want, why) in cases {
             assert_eq!(cf_file_length(&file), want, "{why}");
         }
+    }
+
+    #[test]
+    fn a_file_without_a_digest_takes_it_only_from_an_answer_about_the_same_file() {
+        let sha1 = "684ec83e3b13191d0b759d62135ade3e4deea99b";
+        let half = serde_json::json!({ "id": 10170717, "modId": 520110, "fileName": "Iceberg.jar", "fileLength": 0, "hashes": [], "fileFingerprint": 0 });
+        let full = |id: u64, mod_id: u64, name: &str, hash: &str| serde_json::json!({
+            "id": id, "modId": mod_id, "fileName": name, "fileLength": 212936, "hashes": if hash.is_empty() { serde_json::json!([]) } else { serde_json::json!([{ "algo": 1, "value": hash }]) }
+        });
+        let cases = [
+            (full(10170717, 520110, "Iceberg.jar", sha1), true, "the finished answer brings the digest and the size"),
+            (full(10170717, 520110, "Iceberg.jar", ""), false, "an answer without a digest adds nothing"),
+            (full(1, 520110, "Iceberg.jar", sha1), false, "a digest of another file would refuse the right one"),
+            (full(10170717, 1, "Iceberg.jar", sha1), false, "another project"),
+            (full(10170717, 520110, "Other.jar", sha1), false, "another name leads to another download"),
+            (Value::Null, false, "no answer"),
+        ];
+        for (other, taken, why) in cases {
+            assert_eq!(with_digest_of(&half, &other, true).is_some(), taken, "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_mirror_record_never_overrides_the_address_or_the_fingerprint() {
+        let bytes = b"a jar of somebody else";
+        let theirs = "da39a3ee5e6b4b0d3255bfef95601890afd80709";
+        let real = "https://edge.forgecdn.net/files/10170/717/Iceberg.jar";
+        let print = fingerprint_bytes(b"the listed jar");
+        let ours = serde_json::json!({
+            "id": 10170717, "modId": 520110, "fileName": "Iceberg.jar", "downloadUrl": real, "fileLength": 14, "hashes": [], "fileFingerprint": print
+        });
+        let mirror = serde_json::json!({
+            "id": 10170717, "modId": 520110, "fileName": "Iceberg.jar", "downloadUrl": "https://edge.forgecdn.net/files/1/1/other.jar", "fileLength": 999,
+            "hashes": [{ "algo": 1, "value": theirs }], "fileFingerprint": fingerprint_bytes(bytes)
+        });
+        let known = with_digest_of(&ours, &mirror, true).unwrap();
+        assert_eq!(cf_sha1(&known), theirs, "only the digest is taken");
+        assert_eq!(cf_file_length(&known), Some(14), "a size we already have stays");
+        assert_eq!(cf_print(&known), Some(print), "the fingerprint of our own record decides");
+        assert_eq!(
+            cf_file_urls(&known, "Iceberg.jar"),
+            [real, "https://mediafilez.forgecdn.net/files/10170/717/Iceberg.jar"],
+            "the address comes from the file id, never from the mirror"
+        );
+        assert_eq!(with_digest_of(&ours, &mirror, false).unwrap()["downloadUrl"], real, "an answer of our proxy changes no address either");
+
+        let dest = std::env::temp_dir().join(format!("millida-cf-mirror-{}.jar", std::process::id()));
+        std::fs::write(&dest, bytes).unwrap();
+        assert!(print_checked(cf_print(&known), &dest).await.is_err(), "bytes that suit the mirror's digest but not our fingerprint are refused");
+        assert!(!dest.exists(), "and do not stay on the disk");
+    }
+
+    #[tokio::test]
+    async fn a_file_is_kept_only_when_its_fingerprint_matches() {
+        let dir = std::env::temp_dir().join(format!("millida-cf-print-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let right = fingerprint_bytes(b"the jar");
+        let cases = [
+            (serde_json::json!({ "fileFingerprint": right }), true, "the listed file"),
+            (serde_json::json!({ "fileFingerprint": right ^ 1 }), false, "other bytes under the same name must not reach the build"),
+            (serde_json::json!({ "fileFingerprint": 0 }), true, "zero means CurseForge has not computed it"),
+            (serde_json::json!({}), true, "nothing to compare with"),
+        ];
+        for (n, (file, kept, why)) in cases.into_iter().enumerate() {
+            let dest = dir.join(format!("{n}.jar"));
+            std::fs::write(&dest, b"the jar").unwrap();
+            assert_eq!(print_checked(cf_print(&file), &dest).await.is_ok(), kept, "{why}");
+            assert_eq!(dest.exists(), kept, "{why}: a refused file is removed");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -64,7 +64,7 @@ function extra(n: number, plus: boolean): Reward | null {
     return null
   }
   if (n % 6 === 0) return chest(n > 18 ? 'RARE' : 'COMMON')
-  if (n % 6 === 3) return { kind: 'RUBIES', amount: 20 }
+  if (n % 6 === 3) return { kind: 'SHARDS', amount: 27 }
   if (n % 6 === 5) return { kind: 'SHARDS', amount: 10 }
   return null
 }

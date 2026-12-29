@@ -3,6 +3,7 @@ import { t } from '../i18n'
 import { deliverPendingInvite, inviteServer, loadMyServers, queueInvites, sendServerInvite, usePlayInvite } from './playInvite'
 import type { InviteTarget } from './playInvite'
 import { openHostingPlans } from './hostingEntry'
+import { awakeInterval } from '../lib/renderGate'
 
 /**
  * «Создать свой сервер и позвать» одной кнопкой (29.11.2026): сервер есть — приглашения уходят сразу;
@@ -35,16 +36,16 @@ export function quickFreeServer(src: string): Promise<void> {
   return Promise.resolve()
 }
 
-let watching = 0
+let watching: ReturnType<typeof setInterval> | undefined
 
 /** Пока ждём адрес нового сервера, спрашиваем список раз в 4 с, не дольше трёх минут. */
 function watchForServer() {
   if (watching) return
   const until = Date.now() + 3 * 60_000
-  watching = window.setInterval(() => {
+  watching = awakeInterval(() => {
     if (Date.now() > until || !usePlayInvite.getState().pending.length) {
       window.clearInterval(watching)
-      watching = 0
+      watching = undefined
       return
     }
     void loadMyServers(0).then((l) => deliverPendingInvite(l))

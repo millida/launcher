@@ -14,6 +14,7 @@ import {
   updateFallbackStage,
   updateStableReturnStage,
   updateStaged,
+  updateUndone,
   type FallbackInstall,
   type FallbackUpdate,
 } from '../ipc/commands'
@@ -26,6 +27,7 @@ import { cancelAppExit, track, trackAppExit, trackFailure } from './telemetry'
 import { classifyError } from './errorKind'
 import { CheckBackoff, FailureSeries, isCriticalRelease } from './updatePolicy'
 import { t, tx } from '../i18n'
+import { keepUpdateWord, updateScreen } from './updateScreen'
 
 export interface UpdateInfo {
   version: string
@@ -137,10 +139,10 @@ const PLUGIN_CHECK_TIMEOUT_MS = 20_000
 async function timedCheck(): Promise<Update | null> {
   const t0 = performance.now()
   try {
-    const upd = await check({ timeout: PLUGIN_CHECK_TIMEOUT_MS })
+    const [upd, undone] = await Promise.all([check({ timeout: PLUGIN_CHECK_TIMEOUT_MS }), updateUndone().catch(() => null)])
     lastCheckMs = Math.round(performance.now() - t0)
     checkWorked('plugin', lastCheckMs, !!upd, !!upd && isCriticalRelease(upd.rawJson))
-    return upd
+    return upd && upd.version === undone ? null : upd
   } catch (e) {
     lastCheckMs = Math.round(performance.now() - t0)
     throw e
@@ -200,27 +202,9 @@ async function managedOutsideOnly(): Promise<boolean> {
   return updatesAllowed() && (await updatesManagedOutside())
 }
 
-/// Flatpak cannot install anything itself, but the player still has to learn
-/// that a new version is out: otherwise the launcher silently stays behind.
-async function noticeManagedUpdate(): Promise<FallbackUpdate | null> {
-  try {
-    const upd = await updateFallbackCheck()
-    if (!upd) return null
-    pending = { version: upd.version, notes: upd.notes || '', install: async () => applyUpdate() }
-    useUpdate.getState().set({ version: upd.version, staged: false, manual: true, failed: true })
-    return upd
-  } catch (e) {
-    updateFailed('updater-flatpak', e)
-    return null
-  }
-}
-
+/// Only the Flatpak repository knows which builds are available to this installation.
 function showManagedUpdateHint() {
-  const version = useUpdate.getState().version
-  showToast(
-    (version ? t('Вышла версия {version}.', { version }) + ' ' : '') +
-      t('Обнови лаунчер в магазине приложений или командой: {command}', { command: FLATPAK_UPDATE_COMMAND }),
-  )
+  showToast(t('Обнови лаунчер в магазине приложений или командой: {command}', { command: FLATPAK_UPDATE_COMMAND }))
 }
 
 /// The Update object is reused for the same version: rebuilding it under an in-flight download
@@ -286,6 +270,21 @@ function ensureDownloaded(): Promise<Update> {
       })
   }
   return downloading.then(() => upd)
+}
+
+/// The installer has no window of its own: until this copy is closed the launcher itself says «Обновляем…». On Windows the
+/// installer closes it, so the core answers only when the install ended without that, and then with an error.
+async function runUpdate(file: string): Promise<FallbackInstall> {
+  await flushPrefs()
+  updateScreen(true)
+  try {
+    const res = await updateFallbackRun(file)
+    if (!res.started) updateScreen(false)
+    return res
+  } catch (e) {
+    updateScreen(false)
+    throw e
+  }
 }
 
 async function quit(): Promise<void> {
@@ -385,6 +384,8 @@ function stageFallback(skipDelta = false): Promise<string | null> {
     const t0 = performance.now()
     fallbackStaging = updateFallbackStage(skipDelta || deltaBad(fallback?.version || ''))
       .then((res) => {
+        // The next start installs it before any translation is loaded.
+        keepUpdateWord()
         if (res) track('perf', { what: 'update_download', where: 'core' }, { durationMs: Math.round(performance.now() - t0), ok: true })
         fallbackFile = res ? res.path : null
         fallbackFileVersion = res ? res.version : null
@@ -508,7 +509,7 @@ async function installStagedAtBoot(version: string): Promise<boolean> {
   st.set({ bootPhase: 'installing', version })
   noteBootTry('staged:' + version)
   try {
-    const res = await updateFallbackRun(file)
+    const res = await runUpdate(file)
     if (!res.started) throw new Error(t('установщик не запустился'))
     await quit()
     return true
@@ -526,10 +527,6 @@ async function installStagedAtBoot(version: string): Promise<boolean> {
 /// up and nothing else is going on, and goes in when the launcher is closed (the banner says so)
 /// or when the player presses it. Returns true when the install started.
 export async function bootUpdate(): Promise<boolean> {
-  if (await managedOutsideOnly()) {
-    void noticeManagedUpdate()
-    return false
-  }
   if (!(await updatesReady())) return false
   const st = useUpdate.getState()
   st.set({ bootPhase: 'checking', bootPct: 0 })
@@ -564,7 +561,7 @@ export async function bootUpdate(): Promise<boolean> {
       if (!file) throw new Error(t('нет файла обновления'))
       st.set({ bootPhase: 'installing' })
       noteBootTry('fallback:' + f.version)
-      const res = await updateFallbackRun(file)
+      const res = await runUpdate(file)
       if (!res.started) throw new Error(t('установщик не запустился'))
       await quit()
       return true
@@ -639,12 +636,14 @@ export async function bootUpdate(): Promise<boolean> {
     useUpdate.getState().set({ bootPhase: 'installing', bootPct: 100 })
     trackAppExit()
     noteBootTry(upd.version)
+    updateScreen(true)
     await upd.install()
     await relaunch()
     return true
   } catch (e) {
     installing = false
     downloading = null
+    updateScreen(false)
     useUpdate.getState().set({ bootPhase: 'idle' })
     if (noticeIfTranslocated(e)) return false
     updateFailed('updater-boot', e)
@@ -663,10 +662,6 @@ export function pollUpdate(): void {
 
 /// Otherwise installed on exit: a background install would kill the running process.
 export async function autoUpdate(): Promise<{ version: string } | null> {
-  if (await managedOutsideOnly()) {
-    const f = await noticeManagedUpdate()
-    return f ? { version: f.version } : null
-  }
   if (!(await updatesReady())) return null
   if (await pluginGaveUp()) {
     const f = await probeFallback()
@@ -745,7 +740,7 @@ export async function applyFallback(): Promise<void> {
     await showAfterUpdate().catch((e) => void reportError('updater-show-after-update', e))
     let res
     try {
-      res = await updateFallbackRun(file)
+      res = await runUpdate(file)
     } catch (e) {
       if (!stagedByPatch()) throw e
       // The patched exe would not go in: the full installer, once, instead of an error the player can do nothing about.
@@ -753,7 +748,7 @@ export async function applyFallback(): Promise<void> {
       showToast(t('Качаем обновление {version}…', { version: st.version || '' }))
       file = await stageFallback(true)
       if (!file) throw new Error(t('нет файла обновления'))
-      res = await updateFallbackRun(file)
+      res = await runUpdate(file)
     }
     if (res.started) {
       await quit()
@@ -778,16 +773,15 @@ function manualInstallHint(path: string): string {
 export async function prepareStableReturn(): Promise<FallbackInstall | null> {
   if (!updatesAllowed()) return null
   if (await updatesManagedOutside()) {
-    showToast(t('Обнови лаунчер в магазине приложений или командой: {command}', { command: FLATPAK_UPDATE_COMMAND }))
+    showManagedUpdateHint()
     return null
   }
   return updateStableReturnStage()
 }
 
 export async function returnToStable(path: string): Promise<void> {
-  await flushPrefs()
   await showAfterUpdate().catch((e) => void reportError('updater-show-after-update', e))
-  const res = await updateFallbackRun(path, true)
+  const res = await runUpdate(path)
   if (res.started) {
     await quit()
     return
@@ -828,10 +822,12 @@ export async function applyUpdate(): Promise<void> {
     await showAfterUpdate().catch((e) => void reportError('updater-show-after-update', e))
     installing = true
     trackAppExit()
+    updateScreen(true)
     await upd.install()
     await relaunch()
   } catch (e) {
     installing = false
+    updateScreen(false)
     st.set({ busy: false })
     markPluginFailed(current.version)
     updateFailed('updater', e)
@@ -869,10 +865,8 @@ async function runCheck(loud: () => boolean, byHand: boolean): Promise<UpdateInf
     return null
   }
   if (await updatesManagedOutside()) {
-    const f = await noticeManagedUpdate()
-    if (f && loud()) showManagedUpdateHint()
-    else if (loud()) showToast(t('Установлена последняя версия'))
-    return f ? pending : null
+    if (loud()) showManagedUpdateHint()
+    return null
   }
   try {
     if (await pluginGaveUp()) {

@@ -151,6 +151,18 @@ export function faceOutside(rect: readonly number[], texW: number, texH: number)
   )
 }
 
+/** Размеры куба, которыми меряется грань: x, y или z. */
+const FACE_SIDES: Record<CubeFace, [number, number]> = { up: [0, 2], down: [0, 2], north: [0, 1], south: [0, 1], east: [2, 1], west: [2, 1] }
+
+/**
+ * Торец плоскости без толщины: рисовать там нечего. Но вещь на фигуре чуть раздута, торец получает волосок толщины и тянет
+ * на себя один ряд точек картинки - от короны, пальто и пламени в воздухе висели тонкие нити.
+ */
+export function faceFlat(size: readonly number[], face: CubeFace, inflate = 0): boolean {
+  const [a, b] = FACE_SIDES[face]
+  return Math.min(Math.abs(size[a] ?? 0), Math.abs(size[b] ?? 0)) + 2 * inflate < 1e-4
+}
+
 /** Прямоугольник грани в пикселях картинки или null, если грань не описана. */
 export function faceRect(cube: RawCube, face: CubeFace): number[] | null {
   const uv = cube.uv
@@ -230,7 +242,7 @@ function cubeQuads(
   const quads: MeshQuad[] = []
   for (const { face, corners: order } of FACES) {
     const rect = faceRect(cube, face)
-    if (!rect || faceOutside(rect, texW, texH)) continue
+    if (!rect || faceOutside(rect, texW, texH) || faceFlat(cube.size ?? [0, 0, 0], face, cube.inflate)) continue
     const [u1, v1, u2, v2] = rect as [number, number, number, number]
     const uv = [
       [u2 / texW, v1 / texH],

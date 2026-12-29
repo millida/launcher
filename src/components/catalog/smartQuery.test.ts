@@ -46,6 +46,23 @@ describe('умный поиск', () => {
   test('неправильная раскладка', () => {
     expect(smartQuery('[jhhjh', 'modpacks', PACKS).use).toBe('horror')
   })
+  test('название на латинице ищется целиком, даже если в нём слово раздела или темы', () => {
+    const lib = { categories: [...MODS.categories, 'хоррор'], uses: [] }
+    for (const name of ['skin deep', 'storage drawers', 'tech reborn', 'map atlases', 'horror elements', 'mob grinding utils']) {
+      const r = smartQuery(name, 'mods', lib)
+      expect({ name, q: r.q, section: r.section, category: r.category, use: r.use, chips: r.chips }).toEqual({
+        name, q: name, section: null, category: null, use: null, chips: [],
+      })
+    }
+    const v = smartQuery('skin deep 1.20.1 fabric', 'mods', lib)
+    expect([v.q, v.version, v.loader, v.chips]).toEqual(['skin deep', '1.20.1', 'fabric', ['1.20.1', 'Fabric']])
+  })
+  test('одно слово или раздел во множественном числе — по-прежнему фильтр', () => {
+    expect(smartQuery('horror', 'modpacks', PACKS).use).toBe('horror')
+    expect(smartQuery('shader', 'mods', MODS).section).toBe('shaders')
+    const r = smartQuery('complementary shaders', 'mods', MODS)
+    expect([r.section, r.q]).toEqual(['shaders', 'complementary'])
+  })
   test('обычное название остаётся текстом', () => {
     expect(smartQuery('Sodium', 'mods', MODS).q).toBe('sodium')
     expect(smartQuery('Arcania', 'modpacks', PACKS).q).toBe('arcania')

@@ -34,6 +34,8 @@ export interface Promo {
   serverList: readonly ListedServer[]
   /** Arcania 2.0 page and card skin are released; only an explicit true turns them on. */
   arcania2: boolean
+  /** The opening film of the launcher; only an explicit false takes it away. Read from the cached copy by public/intro.js. */
+  intro: boolean
 }
 
 export const DEFAULT_PROMO: Promo = {
@@ -43,6 +45,7 @@ export const DEFAULT_PROMO: Promo = {
   modesLead: ANARCHY_ID,
   serverList: [],
   arcania2: false,
+  intro: true,
 }
 
 const HOST = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::\d{1,5})?$/
@@ -108,6 +111,7 @@ export function readPromo(raw: unknown): Promo {
     modesLead: 'modesLead' in v ? readSlot(v.modesLead, DEFAULT_PROMO.modesLead) : DEFAULT_PROMO.modesLead,
     serverList: readServerList(v.serverList),
     arcania2: v.arcania2 === true,
+    intro: v.intro !== false,
   }
 }
 

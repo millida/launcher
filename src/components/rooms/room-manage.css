@@ -1,0 +1,31 @@
+/* «Управление комнатой» — RoomManage.tsx: слева кто внутри, справа кого позвать и настройки. */
+.rmn { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 24px; align-items: start; }
+.rmn h2 { display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0 0 10px; }
+.rmn h2 > small { font: 800 16px/1 var(--m-font); color: rgb(255 255 255 / .6); font-variant-numeric: tabular-nums; }
+.rmn h2 > .input { width: 200px; height: 36px; margin-inline-start: auto; }
+.rmn-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
+.rmn-p { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 12px; background: var(--m-surface); --px-n: 5px; clip-path: var(--px-5); }
+.rmn-p > :is(img, canvas) { flex: none; width: 40px; height: 40px; }
+.rmn-p.talking { background: color-mix(in srgb, var(--m-accent) 26%, var(--m-surface)); }
+.rmn-id { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rmn-id b { display: flex; align-items: center; gap: 6px; overflow: hidden; font: 800 15px/1.2 var(--m-font); color: #fff; white-space: nowrap; }
+.rmn-id b svg { flex: none; width: 16px; height: 16px; }
+.rmn small { font: 600 13px/1.25 var(--m-font); color: rgb(255 255 255 / .66); }
+.rmn small.bad { color: #ff8a7a; }
+.rmn-acts { flex: none; display: flex; gap: 6px; }
+.rmn-acts .btn { width: 38px; min-width: 38px; height: 36px; padding: 0; justify-content: center; }
+.rmn-acts .btn svg { width: 16px; height: 16px; }
+.rmn-acts .btn.on { background-color: var(--m-accent); color: var(--px-on-accent, #06200e); }
+.rmn-none { grid-column: 1 / -1; margin: 0; padding: 22px 0; font: 700 16px/1.3 var(--m-font); color: rgb(255 255 255 / .7); }
+.rmn-side { display: flex; flex-direction: column; gap: 22px; }
+.rmn-set { padding: 2px 16px; background: var(--m-surface); --px-n: 10px; clip-path: var(--px-10); }
+.rmn-row { display: flex; align-items: center; gap: 12px; min-height: 56px; border-bottom: 1px solid rgb(255 255 255 / .07); }
+.rmn-row:last-child { border-bottom: 0; }
+.rmn-row > :is(img, canvas) { flex: none; width: 32px; height: 32px; }
+.rmn-row > b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; font: 750 15px/1.2 var(--m-font); color: #fff; }
+.rmn-row > .input { flex: 0 1 240px; min-width: 0; height: 40px; }
+.rmn-row > .input.bad { --px-ol: var(--m-danger); }
+.rmn-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.rmn-voice { display: flex; gap: 8px; }
+.rmn-voice .btn.off { color: #ff8a7a; }
+@media (max-width: 1100px) { .rmn { grid-template-columns: minmax(0, 1fr); } .rmn-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

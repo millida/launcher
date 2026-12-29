@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useUi } from '../state/ui'
-import { tabTransitionMs } from '../state/viewPrefs'
+import { SCREEN_MS } from '../motion/bus'
 
 /**
  * Heavy one-off work (shader compilation, snapshot encoding, recolouring)
@@ -34,7 +34,7 @@ function whenIdle(): Promise<void> {
 
 export async function screenSettled(): Promise<void> {
   for (;;) {
-    const wait = settleDelay(performance.now(), changedAt, tabTransitionMs())
+    const wait = settleDelay(performance.now(), changedAt, SCREEN_MS)
     if (wait <= 0) break
     await new Promise((r) => setTimeout(r, wait))
   }
@@ -42,7 +42,7 @@ export async function screenSettled(): Promise<void> {
 }
 
 export function useScreenSettled(): boolean {
-  const [settled, setSettled] = useState(() => settleDelay(performance.now(), changedAt, tabTransitionMs()) <= 0)
+  const [settled, setSettled] = useState(() => settleDelay(performance.now(), changedAt, SCREEN_MS) <= 0)
   useEffect(() => {
     if (settled) return
     let alive = true

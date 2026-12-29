@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { pageRail, railEdges, type RailEdge } from './railScroll'
+import { cellsAhead, pageRail, railEdges, type RailEdge } from './railScroll'
 
 /**
  * Лента прокрутки: колесо листает вбок, мышью можно тащить, стрелки —
@@ -9,11 +9,14 @@ import { pageRail, railEdges, type RailEdge } from './railScroll'
 export function useRail(focus: unknown, step: number, focusSel?: string) {
   const ref = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState<RailEdge>({ l: false, r: false })
+  const [ahead, setAhead] = useState(0)
 
   const sync = () => {
     const el = ref.current
     if (!el) return
-    setEdge(railEdges(el, 2))
+    const e = railEdges(el, 2)
+    setEdge((was) => (was.l === e.l && was.r === e.r ? was : e))
+    setAhead(cellsAhead(el))
   }
 
   // Первая клетка, которую можно забрать (или ближайшая закрытая), — по
@@ -21,7 +24,12 @@ export function useRail(focus: unknown, step: number, focusSel?: string) {
   useLayoutEffect(() => {
     const el = ref.current
     const now = focusSel ? el?.querySelector<HTMLElement>(focusSel) : null
-    if (el && now) el.scrollLeft = now.offsetLeft + now.offsetWidth / 2 - el.clientWidth / 2
+    if (el && now) {
+      const to = now.offsetLeft + now.offsetWidth / 2 - el.clientWidth / 2
+      // Ряд встаёт на целую клетку: обрезанный край читается как ошибка (владелец 26.12.2026).
+      const starts = [...(now.parentElement?.children ?? [])].map((c) => (c as HTMLElement).offsetLeft - (now.parentElement!.firstElementChild as HTMLElement).offsetLeft)
+      el.scrollLeft = starts.reduce((a, b) => (Math.abs(b - to) < Math.abs(a - to) ? b : a), 0)
+    }
     sync()
   }, [focus])
 
@@ -71,7 +79,10 @@ export function useRail(focus: unknown, step: number, focusSel?: string) {
     el.addEventListener('pointercancel', up)
     el.addEventListener('click', click, true)
     el.addEventListener('scroll', sync, { passive: true })
+    const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
+    size?.observe(el)
     return () => {
+      size?.disconnect()
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('pointerdown', down)
       el.removeEventListener('pointermove', move)
@@ -84,7 +95,11 @@ export function useRail(focus: unknown, step: number, focusSel?: string) {
 
   const page = (dir: 1 | -1) => {
     const el = ref.current
-    if (el) pageRail(el, dir, step)
+    if (!el) return
+    // Шаг 0 — столько целых клеток, сколько видно, без одной: последняя остаётся на экране.
+    const cell = el.querySelector<HTMLElement>(':scope > * > *')
+    const w = cell ? cell.offsetWidth + 8 : 160
+    pageRail(el, dir, step || w * Math.max(1, Math.floor(el.clientWidth / w) - 1))
   }
-  return { ref, edge, page }
+  return { ref, edge, page, ahead }
 }

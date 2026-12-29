@@ -202,7 +202,11 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
       const err = new Error((shortfallMarker(body) ?? 'http ' + r.status) + (wait && (r.status === 429 || r.status === 503) && /^\d{1,6}$/.test(wait) ? '; Retry-After: ' + wait : ''))
       // Код службы (`{code,message}`) — экранам, которые различают ответы по нему, а не по статусу.
       const code = body && typeof (body as { code?: unknown }).code === 'string' ? (body as { code: string }).code : ''
-      throw code ? Object.assign(err, { code }) : err
+      // SUB_REQUIRED несёт нужный тир подписки (`tier`): экран сразу открывает окно подписки этого тира.
+      const tier = body && typeof (body as { tier?: unknown }).tier === 'string' ? (body as { tier: string }).tier : ''
+      // PRICE_CHANGED несёт новую цену (`price`): экран ящика показывает её в тосте и обновляет карточку.
+      const price = body && typeof (body as { price?: unknown }).price === 'number' ? (body as { price: number }).price : undefined
+      throw code ? Object.assign(err, tier ? { code, tier } : { code }, price !== undefined ? { price } : {}) : err
     }
     return r.json()
   }
@@ -223,6 +227,11 @@ export function forgetSharedGets(): void {
   inflightGets.clear()
 }
 
+// A mutation can finish while an earlier snapshot is still in flight.
+export function invalidateSharedGet(pathname: string): void {
+  for (const key of inflightGets.keys()) if (key.endsWith('|' + pathname)) inflightGets.delete(key)
+}
+
 const sharedRoute = (pathname: string): boolean => SHARED_GET.test(pathname) || isPolledRoute(pathname, 'GET')
 
 /** Each waiting caller keeps an answer of its own: one shared object would let one screen's edit leak into another. */
@@ -240,7 +249,9 @@ export function sharedGet<T>(pathname: string, variant: string, run: () => Promi
   const key = sessionEpoch + '|' + variant + '|' + pathname
   const live = inflightGets.get(key)
   if (live) return (live as Promise<T>).then(ownCopy)
-  const p = send().finally(() => inflightGets.delete(key))
+  const p = send().finally(() => {
+    if (inflightGets.get(key) === p) inflightGets.delete(key)
+  })
   inflightGets.set(key, p)
   return p
 }

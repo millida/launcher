@@ -33,6 +33,10 @@ export function publicCommitBody({ changes = [], source }) {
 const CYRILLIC = /[\u0400-\u04FF]/
 const CHANGELOG_TRAILER = /^Changelog:\s*(.+)$/im
 
+// GitHub starts nothing for a push whose commit message holds one of these. A subject carries it for our own
+// repository; copied into the public release commit it cancelled the installers of 2.29.2 (25.12.2026).
+const SKIP_CI = /\s*\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]/gi
+
 export function changesFromCommits(commits) {
   const seen = new Set()
   const out = []
@@ -40,7 +44,7 @@ export function changesFromCommits(commits) {
     const { subject, body = '' } = typeof commit === 'string' ? { subject: commit } : commit
     const typed = CHANGE_SUBJECT.exec(subject.trim())
     if (!typed) continue
-    const text = (CHANGELOG_TRAILER.exec(body)?.[1] ?? typed[1]).trim()
+    const text = (CHANGELOG_TRAILER.exec(body)?.[1] ?? typed[1]).replace(SKIP_CI, '').trim()
     if (!text || CYRILLIC.test(text)) continue
     const line = text[0].toUpperCase() + text.slice(1)
     if (seen.has(line)) continue

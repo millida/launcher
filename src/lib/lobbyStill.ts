@@ -1,5 +1,7 @@
 import { getAccount, lookOwner } from '../state/accounts'
 import { idbDel, idbGet, idbSet } from './idbCache'
+import { isGreyLook } from '../state/bareSkin'
+import { dockFeetAt } from './heroRoom'
 import { lobbyFigureBox } from './lobbyFrame'
 
 /**
@@ -26,6 +28,10 @@ export interface StageGeom {
   h: number
   top: number
   scene: number
+  /** Линия ног — доля высоты сцены: над полкой «Играть», в первых шагах — выше их кнопок. */
+  feetAt?: number
+  /** Герой виден целиком, во столько раз меньше обычного роста (lib/heroRoom). Нет — первые шаги или старый снимок. */
+  k?: number
 }
 
 export interface LobbyStill extends StageGeom {
@@ -37,7 +43,10 @@ export interface LobbyStill extends StageGeom {
 /** Место сцены на странице; у сцены его считает кадр фигуры (lobbyFrame). */
 export function stageGeom(el: HTMLElement): StageGeom {
   const h = el.clientHeight
-  return { w: el.clientWidth, h, top: el.offsetTop, scene: (el.offsetParent as HTMLElement | null)?.clientHeight || h }
+  const scene = (el.offsetParent as HTMLElement | null)?.clientHeight || h
+  const at = { w: el.clientWidth, h, top: el.offsetTop, scene }
+  const zoom = Number.parseFloat(document.documentElement.style.getPropertyValue('--lobby-z'))
+  return { ...at, feetAt: dockFeetAt(scene, window.innerWidth, zoom || 0), k: 1 }
 }
 
 export interface StillPlace {
@@ -54,8 +63,8 @@ export interface StillPlace {
  * так, что пиксели поплывут: лучше плоская фигурка.
  */
 export function stillPlacement(was: StageGeom, now: StageGeom): StillPlace | null {
-  const a = lobbyFigureBox(was.h, was.top, was.scene)
-  const b = lobbyFigureBox(now.h, now.top, now.scene)
+  const a = lobbyFigureBox(was.h, was.top, was.scene, was.feetAt, was.k)
+  const b = lobbyFigureBox(now.h, now.top, now.scene, now.feetAt, now.k)
   if (a.tall <= 0 || b.tall <= 0) return null
   const scale = b.tall / a.tall
   if (scale < MIN_SCALE || scale > MAX_SCALE) return null
@@ -75,7 +84,7 @@ export async function readLobbyStill(): Promise<LobbyStill | null> {
     const row = await idbGet<LobbyStill>(KEY + owner)
     if (!row || Date.now() - row.at > MAX_AGE_MS) return null
     const v = row.value
-    return v && v.blob instanceof Blob && v.w > 0 && v.h > 0 && v.scene > 0 ? v : null
+    return v && !isGreyLook(v.look || '') && v.blob instanceof Blob && v.w > 0 && v.h > 0 && v.scene > 0 ? v : null
   } catch {
     return null
   }

@@ -20,6 +20,9 @@ mod packdrop;
 mod display;
 mod window_state;
 mod webview_health;
+mod linux_window;
+#[cfg(any(target_os = "windows", test))]
+mod window_carry;
 mod uiwatch;
 mod navguard;
 mod cli;
@@ -66,6 +69,8 @@ fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
         tauri::RunEvent::ExitRequested { .. } => mark_exiting(),
         tauri::RunEvent::Exit => {
             mark_exiting();
+            #[cfg(target_os = "linux")]
+            linux_window::forget();
             // An update installing on the way out restarts the launcher itself if asked; a copy of ours
             // would hold the old exe and break the install.
             if RELAUNCH_ON_EXIT.swap(false, std::sync::atomic::Ordering::SeqCst) && !engine::update_takes_over() {
@@ -127,7 +132,6 @@ pub fn allow_assets(app: &tauri::AppHandle) {
 #[derive(Debug, PartialEq, Eq)]
 enum WebkitRenderer {
     Untouched,
-    DmabufOff,
     DmabufOverSharedMemory,
 }
 
@@ -136,16 +140,15 @@ enum WebkitRenderer {
 /// accelerated compositing (WebKit bug 265460): SIGSEGV at start on Mesa and NVIDIA
 /// alike. Its DMA-BUF renderer with shared-memory buffers paints on both, while GPU
 /// buffers fail on NVIDIA ("Failed to create GBM buffer") and on a newer host Mesa,
-/// leaving a black or grey window. A system WebKit on NVIDIA still needs the renderer
-/// off: it paints nothing there.
+/// leaving a black or grey window.
+///
+/// A system WebKit on NVIDIA takes the same path. With the renderer off, native
+/// Wayland kept only the last repainted rectangle and the desktop showed through the
+/// rest of the window (WebKitGTK 2.54.5 under sway: 82-99 % of it).
 #[cfg(any(target_os = "linux", test))]
 fn webkit_renderer(appimage: bool, nvidia_driver: bool, user_choice: bool) -> WebkitRenderer {
-    if user_choice {
-        WebkitRenderer::Untouched
-    } else if appimage {
+    if !user_choice && (appimage || nvidia_driver) {
         WebkitRenderer::DmabufOverSharedMemory
-    } else if nvidia_driver {
-        WebkitRenderer::DmabufOff
     } else {
         WebkitRenderer::Untouched
     }
@@ -156,15 +159,26 @@ fn nvidia_driver_loaded() -> bool {
     std::path::Path::new("/sys/module/nvidia").exists() || std::path::Path::new("/proc/driver/nvidia/version").exists()
 }
 
+/// Launchers before 2.30.2 turned the renderer off on NVIDIA themselves, and the update
+/// starts the new one with the same environment. On Wayland they also set the explicit
+/// sync variable, so the pair is theirs and not a choice of the player.
+#[cfg(any(target_os = "linux", test))]
+fn left_by_an_older_launcher(renderer_off: Option<&str>, explicit_sync_off: Option<&str>, nvidia_driver: bool) -> bool {
+    nvidia_driver && renderer_off == Some("1") && explicit_sync_off == Some("1")
+}
+
 #[cfg(target_os = "linux")]
 fn choose_webkit_renderer() {
     const DISABLE: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
     const FORCE: &str = "WEBKIT_FORCE_DMABUF_RENDERER";
     const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
+    let set = |var: &str| std::env::var(var).ok();
+    if left_by_an_older_launcher(set(DISABLE).as_deref(), set("__NV_DISABLE_EXPLICIT_SYNC").as_deref(), nvidia_driver_loaded()) {
+        std::env::remove_var(DISABLE);
+    }
     let user_choice = [DISABLE, FORCE, FORCE_SHM].iter().any(|var| std::env::var_os(var).is_some());
     match webkit_renderer(std::env::var_os("APPIMAGE").is_some(), nvidia_driver_loaded(), user_choice) {
         WebkitRenderer::Untouched => {}
-        WebkitRenderer::DmabufOff => std::env::set_var(DISABLE, "1"),
         WebkitRenderer::DmabufOverSharedMemory => {
             std::env::set_var(FORCE, "1");
             std::env::set_var(FORCE_SHM, "1");
@@ -336,29 +350,42 @@ pub fn run() {
         println!("{}", env!("MILLIDA_VERSION"));
         return;
     }
+    // The replaced copy of a patch update: starts the new one, sees that it opens, and is gone (engine/core/updatewatch.rs).
+    if engine::watch_update() {
+        return;
+    }
     if engine::uninstall_report_requested() {
         engine::report_uninstall();
         return;
     }
-    // A copy started by a patch update waits for the old launcher to end, so the single-instance guard below does not
-    // mistake it for a second start. The old exe it left beside itself stays until this copy's page has reported
-    // ready (engine::mark_frontend_ready): a new exe that cannot even open leaves the old one to go back to.
+    // A copy started by a launcher that is still closing waits for it to end, so the single-instance guard below does
+    // not mistake it for a second start.
     // Before the builder: Tauri creates the window from its config before our setup runs, and a
     // WebView2 that fails there panics with nobody listening (engine::install_panic_hook).
     engine::install_panic_hook(env!("MILLIDA_VERSION").to_string());
     webview_health::catch_open_errors();
+    #[cfg(target_os = "windows")]
+    webview_health::prepare_runtime();
     // A profile, and on that version the GPU switch, that an earlier rescue found working (webview_health.rs).
     webview_health::apply_saved_mode();
     engine::wait_for_parent();
     cli::remember_startup_args();
     #[cfg(target_os = "linux")]
     {
-        avoid_nvidia_explicit_sync();
+        // Before the explicit sync variable is set here: together they mean an older launcher.
         choose_webkit_renderer();
+        avoid_nvidia_explicit_sync();
         avoid_webkit_compositing_on_appimage_wayland();
         avoid_colrv1_fonts_on_appimage();
         avoid_host_gio_modules_on_appimage();
         avoid_host_gtk_modules_on_appimage();
+    }
+    let shown_after_update = engine::take_show_after_update();
+    // With the system the launcher starts in the tray, and the window is built when somebody opens it (background.rs).
+    let headless = background::starts_headless(&std::env::args().skip(1).collect::<Vec<_>>(), shown_after_update);
+    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    if headless {
+        context.config_mut().app.windows.iter_mut().for_each(|w| w.create = false);
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -385,9 +412,13 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![commands::system::AUTOSTART_ARG]),
         ))
-        .setup(|app| {
+        .setup(move |app| {
             engine::note_build_version(app.package_info().version.major);
-            webview_health::recover_unopened(app.handle());
+            if !headless {
+                webview_health::recover_unopened(app.handle());
+                #[cfg(target_os = "linux")]
+                linux_window::opening();
+            }
             #[cfg(debug_assertions)]
             app_icon::apply_from_env(app.handle());
             // Portable builds never run an installer, so the deep link scheme is
@@ -414,18 +445,27 @@ pub fn run() {
                 autostart_mac::migrate_legacy(&app.package_info().name);
             }
             // Запущен системой при входе: сразу в трей, окно не выскакивает.
-            let shown_after_update = engine::take_show_after_update();
             if commands::system::started_by_os() && !shown_after_update && tray::available() {
                 tray::hide_main(app.handle());
+                background::note_first_login_start(app.handle());
+            }
+            if headless {
+                background::begin_headless(app.handle());
             }
             // A second start while WebView2 was coming up asked for the window before Tauri listed it (background.rs).
             background::first_window_ready(app.handle());
             // An update that was downloaded and checked earlier goes in now, before the window is shown (update_start.rs).
+            if let Some(undone) = engine::rollback_to_tell() {
+                background::send_perf(app.handle(), vec![background::rollback_event(&undone)]);
+            }
             update_start::run(app.handle(), shown_after_update);
-            engine::arm_selfheal(app.handle());
+            if !headless {
+                engine::arm_selfheal(app.handle());
+            }
             engine::arm_mod_prefetch();
             engine::arm_dialogs(app.handle());
             engine::start_api_route();
+            engine::refresh_pack_heap();
             engine::start_captcha_solver(app.handle());
             background::mark_started();
             realtime_core::start();
@@ -493,6 +533,8 @@ pub fn run() {
             commands::content::lift_millida_mod_quarantine,
             commands::content::millida_mod_enabled,
             commands::content::set_millida_mod_enabled,
+            commands::content::game_menu,
+            commands::content::set_game_menu,
             commands::content::set_game_telemetry,
             commands::content::pvp_hud_default,
             commands::content::set_pvp_hud_default,
@@ -504,6 +546,7 @@ pub fn run() {
             commands::profiles::launch_profile,
             commands::profiles::warm_launch,
             commands::launch::raise_running,
+            commands::launch::running_profile,
             commands::profiles::install_modpack,
             commands::profiles::install_modpack_version,
             commands::profiles::migrate_plan,
@@ -546,6 +589,7 @@ pub fn run() {
             commands::system::save_library_wallpaper,
             commands::system::pick_texture,
             commands::system::copy_picture,
+            commands::invite::invite_code_in_clipboard,
             commands::system::save_picture_as,
             commands::system::update_delta_stage,
             commands::system::media_ready,
@@ -563,6 +607,7 @@ pub fn run() {
             commands::content::disable_mods_named,
             commands::content::restore_removed_deps,
             commands::content::settle_build_deps,
+            commands::content::undo_mod_swaps,
             commands::content::delete_mod,
             commands::profiles::delete_profile,
             commands::profiles::rename_profile,
@@ -680,6 +725,7 @@ pub fn run() {
             commands::launch::pin_server_dat,
             commands::launch::unpin_server_dat,
             commands::launch::unpin_paid_server_dat,
+            commands::launch::forget_auto_servers,
             commands::launch::write_visuals_preset,
             commands::launch::quick_play,
             commands::profiles::set_profile_icon,
@@ -784,7 +830,9 @@ pub fn run() {
             commands::system::update_fallback_run,
             commands::system::update_stable_return_stage,
             commands::system::show_after_update,
+            commands::system::update_undone,
             commands::system::frontend_ready,
+            commands::system::window_carry_put,
             commands::system::tray_available,
             commands::system::hide_to_tray,
             commands::system::main_window_visible,
@@ -804,6 +852,7 @@ pub fn run() {
             commands::overlay::overlay_set_card_ms,
             commands::overlay::overlay_toast,
             commands::overlay::overlay_hide,
+            commands::overlay::overlay_autostart_off,
             commands::overlay::overlay_ready,
             commands::overlay::overlay_cleared,
             commands::rewind::rewind_state,
@@ -813,6 +862,7 @@ pub fn run() {
             commands::moments::moment_put,
             commands::rewind::rewind_delete_clip,
             commands::rewind::rewind_open_folder,
+            commands::rewind::rewind_change_folder,
             commands::rewind::rewind_reveal_clip,
             commands::overlay::overlay_hit_areas,
             commands::overlay::overlay_open,
@@ -836,6 +886,7 @@ pub fn run() {
             commands::launch::game_notice,
             commands::launch::game_log_snapshot,
             commands::launch::ram_check,
+            commands::launch::mods_set,
             commands::launch::seed_video_options,
             commands::launch::tune_profile,
             commands::launch::set_auto_tune,
@@ -870,7 +921,7 @@ pub fn run() {
             commands::party_voice::party_voice_audio,
             commands::party_voice::party_voice_volume
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|app, event| on_run_event(app, &event));
 }
@@ -1192,11 +1243,11 @@ mod tests {
 
     #[test]
     fn webkit_renderer_avoids_the_null_backing_store_and_blank_windows() {
-        use crate::WebkitRenderer::{DmabufOff, DmabufOverSharedMemory, Untouched};
+        use crate::WebkitRenderer::{DmabufOverSharedMemory, Untouched};
         let cases: &[(bool, bool, bool, crate::WebkitRenderer, &str)] = &[
             (true, false, false, DmabufOverSharedMemory, "AppImage on Mesa: renderer off crashed at start (Intel UHD, Manjaro)"),
             (true, true, false, DmabufOverSharedMemory, "AppImage on NVIDIA: renderer off crashed, GPU buffers stayed black"),
-            (false, true, false, DmabufOff, "system WebKit on NVIDIA: the grey-window case"),
+            (false, true, false, DmabufOverSharedMemory, "system WebKit on NVIDIA: GPU buffers are grey, renderer off is see-through on Wayland"),
             (false, false, false, Untouched, "deb/rpm/Flatpak on Mesa keep the fast GPU path"),
             (true, true, true, Untouched, "a renderer variable set by the user wins"),
             (false, true, true, Untouched, "a renderer variable set by the user wins outside the AppImage too"),
@@ -1204,6 +1255,15 @@ mod tests {
         for (appimage, nvidia, user, expected, why) in cases {
             assert_eq!(&crate::webkit_renderer(*appimage, *nvidia, *user), expected, "appimage={appimage} nvidia={nvidia} user={user}: {why}");
         }
+    }
+
+    #[test]
+    fn an_update_from_an_older_launcher_does_not_keep_the_renderer_off() {
+        let old = crate::left_by_an_older_launcher;
+        assert!(old(Some("1"), Some("1"), true), "both variables come from the launcher that installed the update");
+        assert!(!old(Some("1"), None, true), "the player turned the renderer off");
+        assert!(!old(None, Some("1"), true), "nothing to undo");
+        assert!(!old(Some("1"), Some("1"), false), "an older launcher never sets them without NVIDIA");
     }
 
     #[test]

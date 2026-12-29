@@ -157,6 +157,13 @@ pub async fn settle_build_deps(app: tauri::AppHandle, profile: String) -> serde_
     serde_json::to_value(engine::settle_build(&app, &profile).await).unwrap_or_default()
 }
 
+/// «Вернуть» of the notice about mods the launcher moved by itself: the jars that were there come back
+/// and stay. `false` when it waits for the next start, because the game is starting or running.
+#[tauri::command(async)]
+pub fn undo_mod_swaps(profile: String, files: Vec<String>, starting: bool) -> Result<bool, String> {
+    engine::undo_mod_swaps(&profile, &files, starting)
+}
+
 #[tauri::command(async)]
 pub fn delete_mod(profile: String, name: String) -> Result<(), String> {
     engine::delete_content_user(&profile, "mod", &name)
@@ -467,6 +474,17 @@ pub fn set_game_telemetry(on: bool) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn set_millida_mod_enabled(on: bool) -> Result<(), String> {
     engine::set_millida_mod_enabled(on)
+}
+
+/// «Обычное меню Minecraft» as the build `profile` has it, or as it will get it on the next start.
+#[tauri::command(async)]
+pub fn game_menu(profile: String) -> engine::GameMenu {
+    engine::game_menu(&profile)
+}
+
+#[tauri::command(async)]
+pub fn set_game_menu(vanilla: bool) -> Result<(), String> {
+    engine::set_game_menu(vanilla)
 }
 
 #[tauri::command(async)]

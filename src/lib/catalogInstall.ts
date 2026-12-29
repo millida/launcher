@@ -39,6 +39,8 @@ import { askPlanForVersion, installExtras } from './install'
 import { keyCatalogPack, keyCfModpack, keyContent, keyMillida, keyMillidaModpack, keyMrModpack } from './installKeys'
 import { LOADER_NAME, loaderId } from './format'
 import { trackTimed } from './telemetry'
+import { fileNotCame, isFileOf, offerAfterFailedDownload } from './downloadFail'
+import { previousFile } from '../components/catalog/paid'
 import { addToWardrobe, applyCatalogCape, applyWardrobeItem } from './gameProfile'
 import { runInstall } from '../state/installs'
 import { useProfiles } from '../state/profiles'
@@ -160,6 +162,29 @@ function done(prof: string, kind: string, file: string, warning?: string) {
   )
 }
 
+/// The file did not come: again, the previous version of the card, or the build without it.
+/// `needed` — another mod waits for this one, the build is not playable without it.
+function failed(e: unknown, prof: string, kind: string, title: string, retry: () => void, item?: CatalogItem, needed = false) {
+  if (!fileNotCame(e)) {
+    showToast('' + e, 'error')
+    return
+  }
+  const pr = buildOf(prof)
+  const ours = item ? item.files.filter((f) => f.mirrored || f.privateFile) : []
+  const bad = ours.find((f) => isFileOf(e, f))
+  const older = item && bad ? ours.find((f) => f.id === previousFile(ours, bad.id, { version: (pr && pr.version) || '', loader: loaderId(pr) }, kind)?.id) : undefined
+  void offerAfterFailedDownload(e, {
+    kind,
+    title,
+    retry,
+    previous: item && older ? { version: older.version, install: () => viaOwnFile(prof, kind, item, older, {}) } : null,
+    play: kind === 'world' || needed ? null : prof,
+  })
+}
+
+const viaOwnFile = (prof: string, kind: string, item: CatalogItem, file: CatalogFile, opts: CatalogInstallOpts): boolean =>
+  file.mirrored && item.articleSlug ? viaMirror(prof, kind, item, file, opts) : viaSignedLink(prof, kind, item, file, opts)
+
 /// Тот же файл через Modrinth-путь лаунчера: точная версия по sha1 карточки,
 /// а если её не нашлось — лучшая под сборку.
 async function viaModrinth(prof: string, kind: string, mr: string, file: CatalogFile, title: string): Promise<boolean> {
@@ -179,7 +204,7 @@ async function viaModrinth(prof: string, kind: string, mr: string, file: Catalog
       installExtras(prof, kind, extras)
       done(prof, kind, r.file, r.warning)
     },
-    onError: (e) => showToast('' + e, 'error'),
+    onError: (e) => failed(e, prof, kind, title, () => void viaModrinth(prof, kind, mr, file, title)),
   })
 }
 
@@ -197,7 +222,7 @@ function viaCurseforge(prof: string, kind: string, cfid: number, file: CatalogFi
       trackTimed('content_install', startedAt, { name: title, kind, mc: (pr && pr.version) || '', source: 'millida-cf' })
       done(prof, kind, r.file, r.warning)
     },
-    onError: (e) => showToast('' + e, 'error'),
+    onError: (e) => failed(e, prof, kind, title, () => viaCurseforge(prof, kind, cfid, file, title)),
   })
 }
 
@@ -237,11 +262,11 @@ function viaMirror(prof: string, kind: string, item: CatalogItem, file: CatalogF
         void installFromCatalog('mods', d.slug!, { profile: prof, seen })
       }
     },
-    onError: (e) => showToast('' + e, 'error'),
+    onError: (e) => failed(e, prof, kind, item.title, () => viaMirror(prof, kind, item, file, opts), item, !!opts.seen),
   })
 }
 
-function viaSignedLink(prof: string, kind: string, item: CatalogItem, file: CatalogFile): boolean {
+function viaSignedLink(prof: string, kind: string, item: CatalogItem, file: CatalogFile, opts: CatalogInstallOpts): boolean {
   const startedAt = performance.now()
   return runInstall<ContentInstall>({
     key: keyMillida(prof, kind, item.slug),
@@ -252,7 +277,7 @@ function viaSignedLink(prof: string, kind: string, item: CatalogItem, file: Cata
       trackTimed('content_install', startedAt, { name: item.title, kind, source: 'millida' })
       done(prof, kind, r.file, r.warning)
     },
-    onError: (e) => showToast('' + e, 'error'),
+    onError: (e) => failed(e, prof, kind, item.title, () => viaSignedLink(prof, kind, item, file, opts), item, !!opts.seen),
   })
 }
 
@@ -261,7 +286,7 @@ const PLAN_KINDS = ['mod', 'resourcepack', 'shader', 'datapack']
 /// Установка по плану API вместе с зависимостями (как install_project_with_dependencies
 /// у Modrinth App). `null` — плана нет (эндпоинт ещё не выкачен, 404, сеть) или в
 /// нём нет самого материала под эту сборку: тогда идёт прежний путь одного файла.
-async function viaPlan(prof: string, kind: string, item: CatalogItem): Promise<boolean | null> {
+async function viaPlan(prof: string, kind: string, item: CatalogItem, needed: boolean): Promise<boolean | null> {
   const pr = buildOf(prof)
   if (!pr) return null
   const plan = await catalog.resolve(item.slug, pr.version, loaderId(pr)).catch(() => null)
@@ -292,7 +317,7 @@ async function viaPlan(prof: string, kind: string, item: CatalogItem): Promise<b
           run: () => openExt(sitePage(item.section || 'mods', item.slug)),
         })
     },
-    onError: (e) => showToast('' + e, 'error'),
+    onError: (e) => failed(e, prof, kind, item.title, () => void viaPlan(prof, kind, item, needed), item, needed),
   })
 }
 
@@ -313,7 +338,7 @@ async function installContentItem(section: string, slug: string, kind: string, o
   if (!prof) return false
   // Выбранная руками версия ставится как выбрана; иначе — план с зависимостями.
   if (!opts.fileId && PLAN_KINDS.includes(kind)) {
-    const planned = await viaPlan(prof, kind, item)
+    const planned = await viaPlan(prof, kind, item, !!opts.seen)
     if (planned !== null) return planned
   }
   const pr = buildOf(prof)
@@ -335,7 +360,7 @@ async function installContentItem(section: string, slug: string, kind: string, o
   const mr = kind === 'world' ? null : modrinthSlugOf(item.sourceUrl)
   if (kind === 'mod' && mr) return viaModrinth(prof, kind, mr, file, item.title)
   if (file.mirrored && item.articleSlug) return viaMirror(prof, kind, item, file, opts)
-  if (file.privateFile) return viaSignedLink(prof, kind, item, file)
+  if (file.privateFile) return viaSignedLink(prof, kind, item, file, opts)
   if (mr) return viaModrinth(prof, kind, mr, file, item.title)
   const cfid = kind === 'world' ? null : await cfProjectOf(item)
   if (cfid) return viaCurseforge(prof, kind, cfid, file, item.title)

@@ -1,12 +1,12 @@
-// Saving a clip to the "Videos\Millida Clips" folder: written to a temporary .part file and renamed on success. Clip list and delete.
+// Saving a clip to the "Millida Clips" folder: written to a temporary .part file and renamed on success. Clip list and delete.
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+use super::folder::{self, Folder};
 use super::mp4;
 use super::ring::Clip;
 use crate::engine::core::safe_child;
 
-const FOLDER: &str = "Millida Clips";
 const EXTENSION: &str = "mp4";
 const PARTIAL: &str = "part";
 const MAX_LISTED: usize = 300;
@@ -16,17 +16,11 @@ const MAX_LABEL: usize = 40;
 #[serde(rename_all = "camelCase")]
 pub struct ClipFile {
     pub name: String,
+    pub folder_id: String,
     pub path: String,
     pub size_bytes: u64,
     pub created_at: u64,
     pub duration_ms: u64,
-}
-
-pub fn folder() -> PathBuf {
-    dirs::video_dir()
-        .or_else(|| dirs::home_dir().map(|home| home.join("Videos")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join(FOLDER)
 }
 
 /// A build name turned into something every file system accepts.
@@ -48,22 +42,33 @@ pub fn file_name(profile: &str, stamp: &str, attempt: u32) -> String {
     }
 }
 
-fn unused(dir: &Path, profile: &str, stamp: &str) -> PathBuf {
-    (0..100)
-        .map(|attempt| dir.join(file_name(profile, stamp, attempt)))
-        .find(|path| !path.exists())
-        .unwrap_or_else(|| dir.join(file_name(profile, &format!("{} {}", stamp, std::process::id()), 0)))
+// Claim the draft exclusively: a pre-existing .part is not ours to overwrite
+// or clean up, and two games can save in the same second.
+fn draft(dir: &Path, profile: &str, stamp: &str) -> std::io::Result<(PathBuf, std::fs::File)> {
+    for attempt in 0..100 {
+        let target = dir.join(file_name(profile, stamp, attempt));
+        match target.symlink_metadata() {
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        match std::fs::File::create_new(target.with_extension(PARTIAL)) {
+            Ok(file) => return Ok((target, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// Writes next to the destination and renames on success, so a crash or a
 /// full disk never leaves a half-written clip in the list.
 pub fn save(dir: &Path, profile: &str, stamp: &str, clip: &Clip, audio_bitrate: u32) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Не удалось создать папку клипов {}: {}", dir.display(), e))?;
-    let target = unused(dir, profile, stamp);
+    let (target, file) = draft(dir, profile, stamp).map_err(|_| folder::UNAVAILABLE)?;
     let partial = target.with_extension(PARTIAL);
     let written = (|| -> std::io::Result<()> {
         // Writes the clip to a draft file next to the final one. It holds what was in the memory buffer when the key was pressed.
-        let file = std::fs::File::create(&partial)?;
         let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
         mp4::write(&mut out, clip, audio_bitrate)?;
         out.into_inner().map_err(|e| e.into_error())?.sync_all()
@@ -72,6 +77,11 @@ pub fn save(dir: &Path, profile: &str, stamp: &str, clip: &Clip, audio_bitrate: 
         let _ = std::fs::remove_file(&partial);
         return Err(format!("Клип не записан: {}. Проверь место на диске.", e));
     }
+    // Another writer may have finished between the first check and create_new.
+    if target.symlink_metadata().is_ok() {
+        let _ = std::fs::remove_file(&partial);
+        return Err(folder::UNAVAILABLE.into());
+    }
     std::fs::rename(&partial, &target).map_err(|e| {
         let _ = std::fs::remove_file(&partial);
         format!("Клип не записан: {}", e)
@@ -79,9 +89,9 @@ pub fn save(dir: &Path, profile: &str, stamp: &str, clip: &Clip, audio_bitrate: 
     Ok(target)
 }
 
-fn describe(path: PathBuf) -> Option<ClipFile> {
-    let meta = std::fs::metadata(&path).ok()?;
-    if !meta.is_file() {
+fn describe(folder: &Folder, path: PathBuf) -> Option<ClipFile> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || folder::linked(&meta) {
         return None;
     }
     let created_at = meta
@@ -90,8 +100,10 @@ fn describe(path: PathBuf) -> Option<ClipFile> {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let duration_ms = std::fs::File::open(&path).ok().and_then(|mut f| mp4::duration_ms(&mut f)).unwrap_or(0);
+    let duration = std::fs::File::open(&path).ok().and_then(|mut f| mp4::duration_ms(&mut f, folder.custom));
+    let duration_ms = if folder.custom { duration? } else { duration.unwrap_or(0) };
     Some(ClipFile {
+        folder_id: folder.id(),
         name: path.file_name()?.to_string_lossy().into_owned(),
         path: path.to_string_lossy().into_owned(),
         size_bytes: meta.len(),
@@ -100,33 +112,38 @@ fn describe(path: PathBuf) -> Option<ClipFile> {
     })
 }
 
-pub fn list(dir: &Path) -> Vec<ClipFile> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+pub fn list(folder: &Folder) -> Result<Vec<ClipFile>, String> {
+    folder.check()?;
+    let entries = match std::fs::read_dir(&folder.path) {
+        Ok(entries) => entries,
+        Err(e) if !folder.custom && e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(folder::UNAVAILABLE.into()),
+    };
     let mut clips: Vec<ClipFile> = entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION)))
-        .filter_map(describe)
+        .filter_map(|p| describe(folder, p))
         .collect();
     clips.sort_by_key(|c| std::cmp::Reverse(c.created_at));
     clips.truncate(MAX_LISTED);
-    clips
+    Ok(clips)
 }
 
 /// A name from the webview, resolved inside the clips folder only.
-pub fn resolve(dir: &Path, name: &str) -> Result<PathBuf, String> {
-    let path = safe_child(dir, name)?;
+pub fn resolve(folder: &Folder, name: &str) -> Result<PathBuf, String> {
+    let path = safe_child(&folder.path, name)?;
     if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION)) {
         return Err("Это не клип".into());
     }
-    if !path.is_file() {
+    if describe(folder, path.clone()).is_none() {
         return Err("Клип не найден — возможно, его уже удалили".into());
     }
     Ok(path)
 }
 
-pub fn delete(dir: &Path, name: &str) -> Result<(), String> {
-    let path = resolve(dir, name)?;
+pub fn delete(folder: &Folder, name: &str) -> Result<(), String> {
+    let path = resolve(folder, name)?;
     // The player deleted a clip: delete one mp4 from the Millida Clips folder.
     std::fs::remove_file(&path).map_err(|e| format!("Не удалось удалить клип: {}", e))
 }
@@ -174,12 +191,35 @@ mod tests {
         let second = save(&dir, "My build", "2026-10-09 21-00-00", &tiny(), 192_000).unwrap();
         assert_ne!(first, second, "two clips in the same second must not overwrite each other");
         assert!(second.to_string_lossy().ends_with("(2).mp4"));
-        let listed = list(&dir);
+        let folder = Folder { path: dir.clone(), custom: true };
+        let listed = list(&folder).unwrap();
         assert_eq!(listed.len(), 2);
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.path().to_string_lossy().ends_with(".part")), "no partial file stays behind");
-        delete(&dir, &listed[0].name).unwrap();
-        assert_eq!(list(&dir).len(), 1);
+        delete(&folder, &listed[0].name).unwrap();
+        assert_eq!(list(&folder).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_folder_ignores_foreign_videos_and_never_reuses_a_draft() {
+        let dir = scratch("foreign");
+        std::fs::create_dir_all(&dir).unwrap();
+        let folder = Folder { path: dir.clone(), custom: true };
+        let draft = dir.join("Game stamp.part");
+        std::fs::write(&draft, b"unrelated").unwrap();
+        let clip = save(&dir, "Game", "stamp", &tiny(), 192_000).unwrap();
+        assert!(clip.ends_with("Game stamp (2).mp4"));
+        assert_eq!(std::fs::read(draft).unwrap(), b"unrelated");
+        let mut other = std::fs::read(clip).unwrap();
+        let marker = other.windows(13).position(|w| w == b"Millida Video").unwrap();
+        other[marker] = b'X';
+        std::fs::write(dir.join("personal.mp4"), &other).unwrap();
+        let clips = list(&folder).unwrap();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].folder_id, folder.id());
+        assert!(delete(&folder, "personal.mp4").is_err());
+        assert_eq!(std::fs::read(dir.join("personal.mp4")).unwrap(), other);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -193,8 +233,9 @@ mod tests {
             ("notes.txt", "only mp4 files are clips"),
             ("missing.mp4", "a missing clip is an error, not a silent success"),
         ];
+        let folder = Folder { path: dir.clone(), custom: false };
         for (name, why) in cases {
-            assert!(resolve(&dir, name).is_err(), "{}", why);
+            assert!(resolve(&folder, name).is_err(), "{}", why);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

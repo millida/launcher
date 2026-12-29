@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { APP_ICONS, effectiveIcon, iconUnlocked } from './appIconRules'
+import { APP_ICONS, effectiveIcon, iconUnlocked, shownIcons } from './appIconRules'
 
 const none = { plus: false, diamond: false, perks: [] as string[] }
 
@@ -25,6 +25,12 @@ describe('app icon locks', () => {
       expect(iconUnlocked(id, { ...none, plus: true, diamond: true })).toBe(false)
     }
     expect(iconUnlocked('legend', { ...none, perks: ['icon-amethyst'] })).toBe(false)
+  })
+
+  test('Legend is no longer given out: seen only by those who have it', () => {
+    expect(shownIcons(none).map((i) => i.id)).not.toContain('legend')
+    expect(shownIcons(none)).toHaveLength(APP_ICONS.length - 1)
+    expect(shownIcons({ ...none, perks: ['icon-legend'] })).toEqual([...APP_ICONS])
   })
 
   test('plan icons say so plainly', () => {

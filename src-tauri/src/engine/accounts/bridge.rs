@@ -5,7 +5,7 @@
 // (a web page) or a foreign Host (DNS rebinding) is refused, and no token ever leaves: the list carries nick,
 // kind and uuid only. A Microsoft session is renewed here before the game is closed, so an expired one
 // is told to the player instead of costing them a running game.
-use super::session::{mc_token, ms_forget, ms_session_refresh, session_presence};
+use super::session::{is_known_player, mc_token, ms_forget, ms_session_refresh, session_presence};
 use super::store;
 use crate::engine::{last_launch, relaunch_as, AuthArgs};
 use serde_json::{json, Value};
@@ -327,10 +327,12 @@ impl Drop for SwitchSlot {
     }
 }
 
-/// The kind the launch pipeline knows the account by (the webview's launchAuthKind, without its Millida-nick special case).
-fn launch_kind(kind: &str) -> &'static str {
+/// The kind the launch pipeline knows the account by (the webview's launchAuthKind). `own` — the offline nick of the
+/// player signed in to Millida: the game starts on the Millida session.
+fn launch_kind(kind: &str, own: bool) -> &'static str {
     match kind {
         "microsoft" => "microsoft",
+        "offline" if own => "millida",
         "millida" | "tg" => "millida",
         _ => "offline",
     }
@@ -402,8 +404,9 @@ async fn switch(sh: &Shared, body: &[u8]) -> (u16, Value) {
     let app = sh.app.clone();
     let profile = sh.profile.clone();
     let nick = row["nick"].as_str().unwrap_or_default().to_string();
+    let own = is_known_player(&nick, row["uuid"].as_str()) && session_presence(&[]).map(|(millida, _)| millida).unwrap_or(false);
     let auth = AuthArgs {
-        kind: Some(launch_kind(&kind).to_string()),
+        kind: Some(launch_kind(&kind, own).to_string()),
         account_id: Some(id.clone()),
         uuid: row["uuid"].as_str().map(str::to_string),
         xuid: row["xuid"].as_str().map(str::to_string),
@@ -520,10 +523,12 @@ mod tests {
 
     #[test]
     fn an_account_is_launched_by_the_kind_the_pipeline_knows() {
-        assert_eq!(launch_kind("tg"), "millida");
-        assert_eq!(launch_kind("millida"), "millida");
-        assert_eq!(launch_kind("microsoft"), "microsoft");
-        assert_eq!(launch_kind("elyby"), "offline");
+        assert_eq!(launch_kind("tg", false), "millida");
+        assert_eq!(launch_kind("millida", false), "millida");
+        assert_eq!(launch_kind("microsoft", true), "microsoft");
+        assert_eq!(launch_kind("elyby", false), "offline");
+        assert_eq!(launch_kind("offline", false), "offline");
+        assert_eq!(launch_kind("offline", true), "millida", "the player's own nick keeps the skin and the servers that ask for the Millida session");
     }
 
     #[test]

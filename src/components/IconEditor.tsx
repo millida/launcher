@@ -1,8 +1,7 @@
-import { ModalX } from './ModalX'
+import { Overlay } from './v8/Overlay'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { IconGrid } from './IconGrid'
-import { backdropClose } from '../lib/dismiss'
 import {
   ICON_BACKGROUNDS,
   composeIcon,
@@ -51,18 +50,6 @@ export function IconEditor({
     }
   }, [recipe])
 
-  // Escape belongs to the editor while it is open: the app-wide handler would
-  // close the build window underneath instead.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      onCancel()
-    }
-    document.addEventListener('keydown', onKey, true)
-    return () => document.removeEventListener('keydown', onKey, true)
-  }, [onCancel])
-
   const save = () => {
     const hit = ready.current
     if (hit && hit.key === key) {
@@ -79,9 +66,8 @@ export function IconEditor({
   }
 
   return (
-    <div className="modal-bg open vis" style={{ zIndex: 620 }} {...backdropClose(onCancel)}>
-      <div className="modal mw-lg ic-ed">
-        <ModalX onClick={onCancel} />
+    <Overlay center size={720} z={620} onClose={onCancel}>
+      <div className="ic-ed">
         <div className="ic-ed-head">
           <div>
             <h3 style={{ margin: 0 }}>{t('Редактор иконки')}</h3>
@@ -162,6 +148,6 @@ export function IconEditor({
           </div>
         </div>
       </div>
-    </div>
+    </Overlay>
   )
 }

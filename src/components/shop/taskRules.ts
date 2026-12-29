@@ -54,7 +54,8 @@ export const serializeOpened = (opened: OpenedMap, now: number): string => JSON.
 
 export function taskStep(view: TaskView | null, opened: TaskOpened): TaskStep {
   if (!view || typeof view !== 'object' || view.claimed) return 'hidden'
-  if (!view.available || !(view.amount > 0 || view.item)) return 'hidden'
+  // Награда - вещь, не рубины (с 18.12.2026): скрывает задание только выключенная проверка.
+  if (!view.available) return 'hidden'
   if (!view.linked) return opened.link ? 'link-wait' : 'link'
   return opened.join ? 'check' : 'join'
 }
@@ -83,11 +84,11 @@ export function claimFailure(e: unknown): TaskFailure {
   return 'miss'
 }
 
-/** Рубины за все ещё не полученные задания: число в шапке блока. */
-export function totalReward(views: (TaskView | null)[]): number {
-  let sum = 0
-  for (const v of views) if (taskStep(v, { link: false, join: false }) !== 'hidden') sum += (v as TaskView).amount || 0
-  return sum
+/** Сколько вещей за задания ещё можно забрать: число в шапке блока. */
+export function openTasks(views: (TaskView | null)[]): number {
+  let n = 0
+  for (const v of views) if (taskStep(v, { link: false, join: false }) !== 'hidden') n += 1
+  return n
 }
 
 export function telegramLink(url: unknown): string | null {

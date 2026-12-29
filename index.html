@@ -22,14 +22,28 @@ setTimeout(function () {
 #boot{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;display:grid;place-items:center;background:#161718;transition:opacity .34s ease}
 #boot.gone{opacity:0;pointer-events:none}
 #boot img{width:52px;height:52px;animation:bootPulse 1.8s ease-in-out infinite}
+#boot.has-film{cursor:pointer;background:#000}
+#boot.has-film>img:not(#boot-film){display:none}
+#boot.has-film.gone{transition:opacity .4s ease}
+#boot-film{position:absolute;top:0;left:0;width:100%!important;height:100%!important;object-fit:cover;animation:none!important}
 #boot{flex-direction:column;gap:18px;padding:24px;text-align:center}
 #boot-recovery{max-width:560px;color:#fff;font:16px/1.5 sans-serif}
 @keyframes bootPulse{0%,100%{opacity:.95;transform:scale(1)}50%{opacity:.55;transform:scale(.95)}}
 @media (prefers-reduced-motion: reduce){#boot img{animation:none}}
+/* «Обновляем…» (public/boot.js): одна и та же картинка до закрытия старой копии и сразу после запуска новой. */
+#upd{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#161718;color:#fff;font:800 24px/1.2 'Geist Variable','Geist',system-ui,sans-serif;transition:opacity .34s ease;cursor:default;user-select:none;-webkit-user-select:none}
+#upd.gone{opacity:0;pointer-events:none}
+#upd img{width:88px;height:88px;pointer-events:none}
+#upd b{margin:28px 0 22px;font-weight:800;pointer-events:none}
+#upd i{position:relative;width:220px;height:12px;overflow:hidden;background:#2a2c2f;pointer-events:none;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
+#upd i::before{content:'';position:absolute;top:0;bottom:0;left:-72px;width:72px;background:#5ec64d;animation:updRun 1.4s linear infinite}
+@keyframes updRun{to{transform:translateX(292px)}}
+@media (prefers-reduced-motion: reduce){#upd i::before{left:74px;animation:none}}
 </style>
 </head>
 <body>
 <div id="boot"><img src="/millida-logo.svg" alt=""></div>
+<script src="/intro.js"></script>
 <div id="root"></div>
 <script type="module" src="/src/main.tsx"></script>
 </body>

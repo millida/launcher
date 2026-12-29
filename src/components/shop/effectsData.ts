@@ -1,5 +1,6 @@
 import { api } from '../../lib/api'
 import type { Rarity } from '../../lib/rubies'
+import { priceCut } from '../../lib/shopSale'
 
 export type EffectKind = 'kill_effect' | 'streak_banner' | 'swing_trail' | 'aura'
 
@@ -9,12 +10,18 @@ export interface EffectCard {
   name: string
   rarity: Rarity
   price: number
+  /** Идёт скидка магазина: прежняя цена и процент. Служба не прислала — скидки нет. */
+  cut?: { was: number; pct: number }
   /** Вид входит в PLUS: маленькая корона на карточке. */
   plus: boolean
   owned: boolean
   equipped: boolean
   /** Свой по подписке PLUS, а не покупкой. */
   viaPlus: boolean
+  /** Строка до покупки: на каких версиях игры эффект виден целиком. */
+  note?: string
+  /** Строка у своего вида: откуда он взялся, если его не покупали («вместо «Молнии»»). */
+  ownedNote?: string
 }
 
 export interface EffectShelf {
@@ -29,6 +36,13 @@ const RARITIES: readonly string[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGE
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+/** Скидка из ответа службы; кривой процент или прежняя цена не выше новой — скидки нет. */
+function cutOf(c: Record<string, unknown>, price: number): { was: number; pct: number } | undefined {
+  const pct = num(obj(c.sale).pct)
+  return pct > 0 && pct < 100 ? (priceCut({ priceRubies: price, priceWas: num(c.priceWas), sale: { pct, endsAt: str(obj(c.sale).endsAt) } }) ?? undefined) : undefined
+}
 
 /** Ответ службы -> витрина; чужое и кривое отбрасывается, пустые полки не показываются. */
 export function readShelves(raw: unknown): EffectShelf[] {
@@ -44,7 +58,7 @@ export function readShelves(raw: unknown): EffectShelf[] {
       const style = str(c.style)
       const price = c.price
       if (!code || !style || typeof price !== 'number' || !Number.isSafeInteger(price) || price <= 0) return []
-      return [{ code, style, name: str(c.name) || style, rarity: (RARITIES.includes(str(c.rarity)) ? str(c.rarity) : 'COMMON') as Rarity, price, plus: c.plus === true, owned: c.owned === true, equipped: c.equipped === true, viaPlus: c.viaPlus === true }]
+      return [{ code, style, name: str(c.name) || style, rarity: (RARITIES.includes(str(c.rarity)) ? str(c.rarity) : 'COMMON') as Rarity, price, cut: cutOf(c, price), plus: c.plus === true, owned: c.owned === true, equipped: c.equipped === true, viaPlus: c.viaPlus === true, note: str(c.note) || undefined, ownedNote: str(c.ownedNote) || undefined }]
     })
     if (!items.length) return []
     return [{ kind, title: str(row.title) || kind, items, equipped: str(row.equipped) || null }]
@@ -71,6 +85,12 @@ export const loadEffects = () => api<unknown>('/cosmetics/effects').then(readShe
 
 export const buyEffect = (code: string, expect: number) =>
   api<{ balance: number; code: string }>('/cosmetics/effects/buy', { method: 'POST', body: JSON.stringify({ code, expect }) })
+
+/** Эффект куплен или надет не из этой сетки: полки перечитываются. */
+export const EFFECTS_CHANGED = 'm-effects-changed'
+
+/** Эффект мода как товар: что показать в окне и чем купить. */
+export type EffectGoods = Pick<EffectCard, 'code' | 'style' | 'name' | 'rarity' | 'price' | 'cut' | 'note'> & { kind: EffectKind }
 
 /** code: null снимает эффект, и действует то, что выбрано в настройках мода. */
 export const equipEffect = (kind: EffectKind, code: string | null) =>

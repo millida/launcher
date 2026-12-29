@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
 import { useProfiles } from '../state/profiles'
@@ -10,23 +10,12 @@ import { prettyPartyCode } from '../lib/party'
 import { joinPartyByCode, partyInviteCode, usePartyStore } from '../state/party'
 import { markCoords, markDimension, markPreview, parseMark, type SharedMark } from '../lib/waypointShare'
 import { Head } from './Head'
-import { ELT_IDS, EltText, eltAlias, eltCode, eltUrl, loadEltAliases } from '../lib/eltaller'
+import { EltText, eltUrl } from '../lib/eltaller'
 import { fmtPlaytime, onAvatarError, whenText } from '../lib/format'
 import { refreshPlayStats, rememberServerName, usePlayStats } from '../state/playStats'
 import { quickJoin } from '../lib/joinServer'
-import {
-  deleteChatMessage,
-  dropFailedChat,
-  editChatMessage,
-  loadOlderChat,
-  pingTyping,
-  replyPreviewOf,
-  retryChat,
-  sendChat,
-  syncChat,
-  toggleChatReaction,
-  useFriends,
-} from '../state/friends'
+import { deleteChatMessage, dropFailedChat, editChatMessage, loadOlderChat, pingTyping, replyPreviewOf, retryChat, sendChat, toggleChatReaction } from '../state/chatThread'
+import { syncChat, useFriends } from '../state/friends'
 import type { ChatAttachment, ChatMessage, FriendProfile } from '../state/friends'
 import { offPlatformReason } from '../lib/offPlatform'
 import { copyText } from '../lib/clipboard'
@@ -41,20 +30,31 @@ import { dayKey, dayLabel, isGrouped, isRead } from '../lib/chatGroup'
 import { micErrorText } from '../lib/audioDevices'
 import { callLogTitle, parseCallLog, type CallLog } from '../lib/call/callLog'
 import { callFriend, callSupported, fmtCallTime, useCall } from '../state/call'
-import { nickInRooms, openRoomManage, useRooms, type Room } from '../state/rooms'
+import { nickInRooms, type Room } from '../state/rooms'
 import { RoomCallButton } from './RoomCall'
 import { apiErrorText } from '../lib/apiError'
 import { trackFailure } from '../lib/telemetry'
 import { inviteViaNewServer, loadMyServers, serverTitle, usePlayInvite } from '../state/playInvite'
 import type { InviteTarget } from '../state/playInvite'
-import { statusText } from './friends/FriendRow'
 import { Ticks } from './Ticks'
+import { CircleMessage, CircleRecording } from './messenger/Circle'
+import { ForwardPicker, useForward } from './messenger/ForwardPicker'
+import { ReportMenu, useReport } from './messenger/ReportMenu'
+import { SmilePop } from './messenger/SmilePop'
+import { CIRCLE_MIN_MS, cameraErrorText, canRecordCircle, recordCircle, uploadCircle, type CircleRecorder } from '../lib/circle'
+import { useJump, useMessenger } from '../state/chatSync'
+import type { Sticker } from '../state/stickers'
+import { chatKey } from '../lib/overlayChats'
+import { keepDraft, useChatLocal } from '../state/chatLocal'
+import { lineFromOpen } from '../state/chatLines'
+import { openPlayerProfile } from '../state/profileView'
 import { StreakFire } from './friends/StreakFire'
 import { useFriendStreaks } from '../state/friendStreaks'
 import { timeHM } from '../lib/format'
 import { getLocale, t, useT } from '../i18n'
 import { banReason, ensureChatRules, useChatSafety } from '../state/chatSafety'
 import { maskProfanity } from '../lib/chatProfanity'
+import '../styles/pixel/v8-chat.css'
 
 function InviteCard({ addr, name, version, me }: { addr: string; name: string; version?: string; me?: boolean }) {
   const t = useT()
@@ -230,38 +230,10 @@ function FriendStats({ p }: { p: FriendProfile }) {
   )
 }
 
-/// Смайлы в чате — только пиксельные eltaller (владелец 24.09.2026: «убери
-/// обычные смайлики и стикеры — вырежи, оставь только пиксельные»). Недавние
-/// встают первыми, как и было у обычных.
-const RECENT_ELT_KEY = 'm-chat-elt'
-const RECENT_ELT = 8
-
 const REC_BARS = 28
 
-function recentElt(): string[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(RECENT_ELT_KEY) || '[]')
-    return Array.isArray(raw)
-      ? raw.filter((x): x is string => typeof x === 'string' && ELT_IDS.includes(x)).slice(0, RECENT_ELT)
-      : []
-  } catch {
-    return []
-  }
-}
-
-function rememberElt(id: string) {
-  try {
-    localStorage.setItem(RECENT_ELT_KEY, JSON.stringify([id, ...recentElt().filter((x) => x !== id)].slice(0, RECENT_ELT)))
-  } catch {
-    /* приватное окно — недавние просто не запомнятся */
-  }
-}
-
-/**
- * Старое сообщение со стикером: стикеров больше не отправить, но переписка
- * остаётся как была. Картинка не загрузилась — подпись вместо пустого места.
- */
-function OldSticker({ url, name }: { url: string; name?: string }) {
+/** Стикер в ленте. Картинка не загрузилась — подпись вместо пустого места. */
+function StickerMessage({ url, name }: { url: string; name?: string }) {
   const t = useT()
   const [broken, setBroken] = useState(!isOwnMediaUrl(url))
   if (broken) return <span className="msg-gone">{name || t('Стикер')}</span>
@@ -278,6 +250,11 @@ function MessageBody({ m, onJump }: { m: ChatMessage; onJump: (id: string) => vo
     : nickInRooms(m.replyTo?.from || '') || t('Собеседник')
   return (
     <>
+      {m.forwardedFrom ? (
+        <button className="msg-fwd" data-track="msg_forward_author" onClick={() => openPlayerProfile(m.forwardedFrom!.id, m.forwardedFrom!.nickname)}>
+          {t('Переслано от {nick}', { nick: m.forwardedFrom.nickname })}
+        </button>
+      ) : null}
       {m.replyTo ? (
         <button
           className="msg-reply"
@@ -299,8 +276,9 @@ function MessageBody({ m, onJump }: { m: ChatMessage; onJump: (id: string) => vo
           <span className="msg-gone">{t('Вложение')}</span>
         )
       ) : null}
-      {att && att.kind === 'sticker' ? <OldSticker url={att.url} name={att.name} /> : null}
-      {m.text ? <span className="msg-text"><EltText text={filter && !m.me ? maskProfanity(m.text) : m.text} /></span> : null}
+      {att && att.kind === 'sticker' ? <StickerMessage url={att.url} name={att.name} /> : null}
+      {att && att.kind === 'video' ? <CircleMessage att={att} /> : null}
+      {m.text && att?.kind !== 'video' ? <span className="msg-text"><EltText text={filter && !m.me ? maskProfanity(m.text) : m.text} /></span> : null}
     </>
   )
 }
@@ -312,11 +290,14 @@ interface MenuAt {
 }
 
 const MENU_W = 210
-const MENU_H = 300
+const MENU_H = 340
 
 function MessageMenu({ at, close }: { at: MenuAt; close: () => void }) {
   const t = useT()
+  const messenger = useMessenger((s) => s.on)
   const m = at.m
+  // У кружка в тексте стоит подпись для старых версий: копировать и править в ней нечего.
+  const text = m.attachment?.kind === 'video' ? '' : m.text
   const run = (fn: () => void) => () => {
     close()
     fn()
@@ -353,12 +334,15 @@ function MessageMenu({ at, close }: { at: MenuAt; close: () => void }) {
       <button className="msg-menu-item" data-track="msg_reply" onClick={run(() => useFriends.getState().set({ chatReplyTo: m, chatEditing: null }))}>
         <Icon id="i-reply" /> {t('Ответить')}
       </button>
-      {m.text ? (
+      <button className="msg-menu-item" data-track="msg_forward" onClick={run(() => useForward.setState({ m }))}>
+        <Icon id="i-ext" /> {t('Переслать')}
+      </button>
+      {text ? (
         <button
           className="msg-menu-item"
           data-track="msg_copy_text"
           onClick={run(() => {
-            void copyText(m.text).then((ok) =>
+            void copyText(text).then((ok) =>
               ok ? showToast(t('Скопировано')) : showToast(t('Не удалось скопировать'), 'error'),
             )
           })}
@@ -376,13 +360,18 @@ function MessageMenu({ at, close }: { at: MenuAt; close: () => void }) {
           </button>
         </>
       ) : null}
-      {m.me && m.text ? (
+      {m.me && text ? (
         <button
           className="msg-menu-item"
           data-track="msg_edit"
           onClick={run(() => useFriends.getState().set({ chatEditing: m, chatReplyTo: null }))}
         >
           <Icon id="i-edit" /> {t('Изменить')}
+        </button>
+      ) : null}
+      {!m.me && messenger ? (
+        <button className="msg-menu-item" data-track="msg_report" onClick={run(() => useReport.setState({ at: { id: m.id || '', x: at.x, y: at.y } }))}>
+          <Icon id="i-alert" /> {t('Пожаловаться')}
         </button>
       ) : null}
       {m.me ? (
@@ -433,6 +422,7 @@ function ReactionArt({ emoji }: { emoji: string }) {
 
 function replyLabel(m: { text: string; deleted?: boolean; kind?: string | null }): string {
   if (m.deleted) return t('Сообщение удалено')
+  if (m.kind === 'video') return t('Видеосообщение')
   if (m.text) {
     const mark = parseMark(m.text)
     return mark ? markPreview(mark) : m.text
@@ -443,13 +433,26 @@ function replyLabel(m: { text: string; deleted?: boolean; kind?: string | null }
   return t('Вложение')
 }
 
-function Composer() {
+const FIELD_MAX = 148
+
+function Composer({ scope }: { scope: string }) {
   const t = useT()
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => useChatLocal.getState().drafts[scope] || '')
   const replyTo = useFriends((s) => s.chatReplyTo)
   const editing = useFriends((s) => s.chatEditing)
   const setChat = useFriends((s) => s.set)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  // Поле растёт вместе с текстом до шести строк; недописанное остаётся черновиком этого чата.
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = '0'
+    el.style.height = Math.min(FIELD_MAX, el.scrollHeight) + 'px'
+  }, [text])
+  useEffect(() => {
+    if (!editing) keepDraft(scope, text)
+  }, [scope, text, editing])
+  useEffect(() => inputRef.current?.focus({ preventScroll: true }), [])
 
   // Правка начинается из меню сообщения, а не из поля: текст переносится сюда,
   // чтобы человек видел его там же, где обычно печатает.
@@ -463,9 +466,6 @@ function Composer() {
     if (replyTo) inputRef.current?.focus()
   }, [replyTo])
   const [emojiOpen, setEmojiOpen] = useState(false)
-  useEffect(() => {
-    if (emojiOpen) void loadEltAliases()
-  }, [emojiOpen])
   // Выбор закрывается нажатием мимо него, как меню.
   useEffect(() => {
     if (!emojiOpen) return
@@ -482,11 +482,15 @@ function Composer() {
   recRef.current = rec
   const recAttempt = useRef(0)
   const recPending = useRef(false)
+  const messenger = useMessenger((s) => s.on)
+  const [circle, setCircle] = useState<CircleRecorder | null>(null)
+  const circleRef = useRef<CircleRecorder | null>(null)
 
   useEffect(
     () => () => {
       recAttempt.current++
       if (recRef.current) recRef.current.cancel()
+      circleRef.current?.cancel()
     },
     [],
   )
@@ -508,8 +512,9 @@ function Composer() {
     return () => document.removeEventListener('paste', onPaste)
   }, [])
 
-  const send = async (attachment?: ChatAttachment) => {
-    const body = text.trim()
+  /** `withText` — уходит ли набранное вместе с вложением: стикер и кружок едут сами, черновик остаётся в поле. */
+  const send = async (attachment?: ChatAttachment, withText = true) => {
+    const body = withText ? text.trim() : ''
     if (!body && !attachment) return
     if (!(await ensureChatRules())) return
     // Вложение всегда уходит новым сообщением: правка меняет только текст.
@@ -524,7 +529,7 @@ function Composer() {
       }
       return
     }
-    setText('')
+    if (withText) setText('')
     const quoted = replyTo
     setChat({ chatReplyTo: null })
     try {
@@ -612,7 +617,7 @@ function Composer() {
     } catch (error) {
       if (recAttempt.current !== mine) return
       showToast(micErrorText(error), 'error', undefined, {
-        label: t('Как исправить'),
+        label: t('Настроить'),
         run: () => openSettings('sound', 'mic'),
       })
     } finally {
@@ -620,11 +625,52 @@ function Composer() {
     }
   }
 
+  const startCircle = async () => {
+    if (recPending.current || circleRef.current || !(await ensureChatRules())) return
+    recPending.current = true
+    const mine = ++recAttempt.current
+    try {
+      const recorder = await recordCircle()
+      // Чат закрыли, пока система спрашивала про камеру: снимать уже некому.
+      if (recAttempt.current !== mine) return recorder.cancel()
+      circleRef.current = recorder
+      setCircle(recorder)
+    } catch (error) {
+      if (recAttempt.current === mine) showToast(cameraErrorText(error), 'error')
+    } finally {
+      recPending.current = false
+    }
+  }
+
+  const stopCircle = async (keep: boolean) => {
+    const r = circleRef.current
+    if (!r) return
+    circleRef.current = null
+    setCircle(null)
+    if (!keep) return r.cancel()
+    setBusy(true)
+    try {
+      const take = await r.stop()
+      if (take.durationMs < CIRCLE_MIN_MS) return showToast(t('Слишком коротко — держи запись дольше'))
+      await send(await uploadCircle(take), false)
+    } catch (e) {
+      trackFailure('chat', e, { step: 'circle' })
+      showToast(apiErrorText(e, t('Кружок не отправился')), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sendSticker = (s: Sticker) => {
+    setEmojiOpen(false)
+    void send({ url: s.url, kind: 'sticker', name: s.alt, stickerId: s.id }, false)
+  }
+
   if (rec) {
     const left = Math.max(0, VOICE_MAX_MS - recMs)
     return (
       <div className="chat-input chat-rec">
-        <button className="chat-rec-x" title={t('Отменить')} data-track="voice_cancel" onClick={() => void stopRecording(false)}>
+        <button className="tg-ic" aria-label={t('Отменить')} data-track="voice_cancel" onClick={() => void stopRecording(false)}>
           <Icon id="i-trash" />
         </button>
         <span className="chat-rec-dot" />
@@ -638,15 +684,12 @@ function Composer() {
           })}
         </div>
         {left < 10_000 ? <span className="chat-rec-left">{fmtVoiceTime(left)}</span> : null}
-        <button className="chat-send" title={t('Отправить')} data-track="voice_send" onClick={() => void stopRecording(true)}>
+        <button className="tg-ic send" aria-label={t('Отправить')} data-track="voice_send" onClick={() => void stopRecording(true)}>
           <Icon id="i-send" />
         </button>
       </div>
     )
   }
-
-  const recent = recentElt()
-  const eltList = [...recent, ...ELT_IDS.filter((id) => !recent.includes(id))]
 
   const quoted = editing || replyTo
   const bar = quoted ? (
@@ -657,7 +700,7 @@ function Composer() {
         <span><EltText text={replyLabel({ text: quoted.text, deleted: quoted.deleted, kind: quoted.attachment?.kind })} /></span>
       </span>
       <button
-        className="chat-quote-x"
+        className="btn sm ghost sq xs chat-quote-x"
         title={t('Отменить')}
         data-track="quote_cancel"
         onClick={() => {
@@ -672,27 +715,18 @@ function Composer() {
 
   return (
     <>
+    {circle ? <CircleRecording rec={circle} onCancel={() => void stopCircle(false)} onSend={() => void stopCircle(true)} /> : null}
     {bar}
     <div className="chat-input">
       {emojiOpen ? (
-        <div className="chat-emoji-pop elt-pop" onClick={(e) => e.stopPropagation()}>
-          {eltList.map((id) => (
-            <button
-              key={id}
-              className="chat-emoji elt"
-              data-track="emoji_pick"
-              title={eltAlias(id) || undefined}
-              onClick={() => {
-                rememberElt(id)
-                setText((t) => t + eltCode(id))
-                setEmojiOpen(false)
-                inputRef.current?.focus()
-              }}
-            >
-              <img className="elt-emoji" src={eltUrl(id)} alt={eltAlias(id) || eltCode(id)} draggable={false} />
-            </button>
-          ))}
-        </div>
+        <SmilePop
+          onSmile={(code) => {
+            setText((t) => t + code)
+            setEmojiOpen(false)
+            inputRef.current?.focus()
+          }}
+          onSticker={sendSticker}
+        />
       ) : null}
       <input
         ref={fileRef}
@@ -705,8 +739,38 @@ function Composer() {
           if (f) void attachImage(f)
         }}
       />
+      <button className="tg-ic" aria-label={t('Картинка')} disabled={busy} data-track="attach_image" onClick={() => fileRef.current?.click()}>
+        <Icon id="i-mo-image" flat />
+      </button>
+      <textarea
+        id="chatMsg"
+        ref={inputRef}
+        rows={1}
+        placeholder={busy ? t('Загружаем…') : editing ? t('Новый текст…') : t('Сообщение')}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          if (e.target.value && !editing) pingTyping()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            void send()
+          }
+          // Стрелка вверх в пустом поле — поправить своё последнее, как в Telegram.
+          if (e.key === 'ArrowUp' && !text && !quoted) {
+            const mine = useFriends.getState().chatMsgs.filter((m) => m.me && m.id && m.text && m.attachment?.kind !== 'video' && !m.deleted && !m.state).pop()
+            if (mine) (e.preventDefault(), setChat({ chatEditing: mine }))
+          }
+          if (e.key === 'Escape' && quoted) {
+            e.stopPropagation()
+            setChat({ chatReplyTo: null, chatEditing: null })
+            if (editing) setText('')
+          }
+        }}
+      />
       <button
-        className={'chat-emoji-btn chat-elt-btn' + (emojiOpen ? ' on' : '')}
+        className={'tg-ic' + (emojiOpen ? ' on' : '')}
         aria-label={t('Смайлы')}
         data-track="emoji_open"
         onClick={(e) => {
@@ -716,42 +780,21 @@ function Composer() {
       >
         <img className="elt-emoji" src={eltUrl('41')} alt="" draggable={false} />
       </button>
-      <button className="chat-emoji-btn" aria-label={t('Картинка')} disabled={busy} data-track="attach_image" onClick={() => fileRef.current?.click()}>
-        <Icon id="i-image" />
-      </button>
-      <div className="input sm">
-        <input
-          id="chatMsg"
-          ref={inputRef}
-          placeholder={busy ? t('Загружаем…') : editing ? t('Новый текст…') : t('Сообщение…')}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-            if (e.target.value && !editing) pingTyping()
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) void send()
-            if (e.key === 'Escape' && quoted) {
-              setChat({ chatReplyTo: null, chatEditing: null })
-              if (editing) setText('')
-            }
-          }}
-        />
-      </div>
       {text.trim() || editing ? (
-        <button
-          className="chat-send"
-          title={editing ? t('Сохранить') : t('Отправить')}
-          data-track={editing ? 'msg_save_edit' : 'send'}
-          disabled={busy || (!!editing && !text.trim())}
-          onClick={() => void send()}
-        >
-          <Icon id={editing ? 'i-check' : 'i-send'} />
+        <button className="tg-ic send" aria-label={editing ? t('Сохранить') : t('Отправить')} data-track={editing ? 'msg_save_edit' : 'send'} disabled={busy || (!!editing && !text.trim())} onClick={() => void send()}>
+          <Icon id={editing ? 'i-check' : 'i-send'} flat />
         </button>
       ) : (
-        <button className="chat-send" title={t('Записать голосовое')} disabled={busy} data-track="voice_record" onClick={() => void startRecording()}>
-          <Icon id="i-mic" />
-        </button>
+        <>
+          {messenger && canRecordCircle() ? (
+            <button className="tg-ic" aria-label={t('Записать видеосообщение')} disabled={busy} data-track="circle_record" onClick={() => void startCircle()}>
+              <Icon id="i-camera" flat />
+            </button>
+          ) : null}
+          <button className="tg-ic" aria-label={t('Записать голосовое')} disabled={busy} data-track="voice_record" onClick={() => void startRecording()}>
+            <Icon id="i-mic" flat />
+          </button>
+        </>
       )}
     </div>
     </>
@@ -764,7 +807,7 @@ function Composer() {
  * кнопка, непонятно»). Свой сервер Millida — первым; своего нет — строка
  * «Создать свой сервер», приглашение уйдёт само, когда он будет готов.
  */
-function InvitePlay({ target }: { target: InviteTarget }) {
+export function InvitePlay({ target }: { target: InviteTarget }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const [addr, setAddr] = useState('')
@@ -811,15 +854,15 @@ function InvitePlay({ target }: { target: InviteTarget }) {
   return (
     <div className="chat-invite-wrap">
       <button
-        className={'btn md primary chat-invite-btn' + (open ? ' on' : '')}
+        className={'tg-ic' + (open ? ' on' : '')}
+        aria-label={t('Позвать играть')}
         data-track="invite"
         onClick={(e) => {
           e.stopPropagation()
           setOpen((v) => !v)
         }}
       >
-        <Icon id="i-server" />
-        {t('Позвать играть')}
+        <Icon id="i-server" flat />
       </button>
       {open ? (
         <div className="chat-srv-pop" onClick={(e) => e.stopPropagation()}>
@@ -876,108 +919,39 @@ function InvitePlay({ target }: { target: InviteTarget }) {
   )
 }
 
-/// Swear masking for other people's messages; on by default, the player may turn it off.
-function FilterToggle() {
-  const t = useT()
-  const { filter, setFilter } = useChatSafety()
-  return (
-    <button
-      className={'tb-btn' + (filter ? ' on' : '')}
-      title={filter ? t('Фильтр мата включён') : t('Фильтр мата выключен')}
-      aria-pressed={filter}
-      onClick={() => setFilter(!filter)}
-    >
-      <Icon id="i-shield" />
-    </button>
-  )
-}
-
-function CallButton({ uid, nick }: { uid: string; nick: string }) {
+export function CallTool({ uid, nick }: { uid: string; nick: string }) {
   const t = useT()
   const status = useCall((s) => s.status)
   if (!uid || !callSupported()) return null
   return (
     <button
-      className="tb-btn call-start"
+      className="tg-ic"
       data-track="call"
-      title={status === 'idle' ? t('Позвонить') : t('Уже идёт звонок')}
+      aria-label={status === 'idle' ? t('Позвонить') : t('Уже идёт звонок')}
       disabled={status !== 'idle'}
       onClick={() => void callFriend(uid, nick)}
     >
-      <Icon id="i-phone" />
+      <Icon id="i-phone" flat />
     </button>
   )
 }
 
-/**
- * Шапка группы. Голос здесь не «позвонить», а «зайти»: разговор в комнате идёт
- * сам по себе, и кнопка показывает, сколько человек уже внутри.
- */
-function RoomHead({ room }: { room: Room }) {
-  const t = useT()
+/** Звонок группе: разговор идёт сам по себе, кнопка заводит внутрь. */
+export function RoomCallTool({ room }: { room: Room }) {
   const mode = useCall((s) => s.mode)
   const roomId = useCall((s) => s.roomId)
   const status = useCall((s) => s.status)
-  const inside = room.voice || []
-  const here = mode === 'room' && roomId === room.id && status !== 'idle'
-  return (
-    <>
-      <span className="room-ava">
-        <Icon id="i-users" />
-      </span>
-      <span className="chat-head-body">
-        <b>{room.title}</b>
-        <span className="chat-head-sub">
-          {t('{n} чел.', { n: room.members.length })}
-          {inside.length ? ' · ' + t('в разговоре {n}', { n: inside.length }) : ''}
-        </span>
-      </span>
-      <InvitePlay target={{ id: room.id, nick: room.title, room: true }} />
-      {callSupported() ? <RoomCallButton room={room} here={here} busy={status !== 'idle'} /> : null}
-      <FilterToggle />
-      <button className="tb-btn" title={t('Участники группы')} data-track="room_manage" onClick={() => openRoomManage(room.id)}>
-        <Icon id="i-dots" />
-      </button>
-    </>
-  )
+  return callSupported() ? <RoomCallButton room={room} here={mode === 'room' && roomId === room.id && status !== 'idle'} busy={status !== 'idle'} /> : null
 }
 
 const FLASH_MS = 1400
 const JUMP_PAGES = 20
 const JUMP_FRAMES = 12
 
-/// Одна строка о собеседнике в шапке: где он сейчас.
-function PeerHead({ uid, nick }: { uid: string; nick: string }) {
-  const streak = useFriendStreaks((s) => (uid ? s.byId[uid] : undefined))
-  const f = useFriends((s) => s.friends.find((x) => x.userId === uid))
-  const sub = f ? statusText(f) : ''
-  return (
-    <>
-      <Head id="chatAva" nick={nick || 'MHF_Steve'} size={36} />
-      <span className="chat-head-body">
-        <b id="chatNick">
-          {nick || '—'}
-          <StreakFire n={streak} />
-        </b>
-        {sub ? (
-          <span className={'chat-head-sub' + (f?.online ? ' on' : '')}>
-            {f?.online ? <span className="dot"></span> : null}
-            {sub}
-          </span>
-        ) : null}
-      </span>
-      {uid ? <InvitePlay target={{ id: uid, nick }} /> : null}
-      <CallButton uid={uid} nick={nick} />
-      <FilterToggle />
-    </>
-  )
-}
+/** Цвет ника в группе: у одного человека всегда тот же. */
+const nickTone = (nick = '') => [...nick].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 6
 
-/**
- * Открытая переписка на экране «Сообщения»: шапка, лента, поле ввода. Панелью
- * сбоку она больше не бывает (владелец 24.09.2026) — ширину, ручку и закрытие
- * кликом мимо держит экран, а не она.
- */
+/** Открытая переписка: лента и поле ввода. Шапку с человеком рисует экран «Друзья». */
 export function ChatThread() {
   const t = useT()
   const {
@@ -994,8 +968,8 @@ export function ChatThread() {
     chatPeerReadAt,
     chatTyping,
     chatTypers,
+    chatFresh,
   } = useFriends()
-  const room = useRooms((s) => s.rooms.find((r) => r.id === chatRoom))
   const peerStreak = useFriendStreaks((s) => (chatWith ? s.byId[chatWith] : undefined))
   useEffect(() => {
     if (chatOpen) void useFriendStreaks.getState().load()
@@ -1078,6 +1052,14 @@ export function ChatThread() {
     if (!chatOpen) setMenu(null)
   }, [chatOpen, chatWith, chatRoom])
 
+  /** Первое из непрочитанных: считаем чужие с конца. */
+  const freshAt = useMemo(() => {
+    let left = chatFresh
+    if (!left) return -1
+    for (let i = chatMsgs.length - 1; i >= 0; i--) if (!chatMsgs[i]!.me && --left === 0) return i
+    return -1
+  }, [chatFresh, chatMsgs])
+
   const scrollDown = useCallback(() => {
     const b = bodyRef.current
     if (b) b.scrollTop = b.scrollHeight
@@ -1094,12 +1076,26 @@ export function ChatThread() {
     scrollDown()
   }, [chatOpen, chatWith, chatRoom, scrollDown])
 
+  const jump = useJump((s) => s.id)
+  useEffect(() => {
+    if (!jump || !chatMsgs.length) return
+    useJump.setState({ id: '' })
+    jumpToMessage(jump)
+  }, [jump, chatMsgs.length, jumpToMessage])
+
+  const openKey = chatRoom ? chatKey(chatRoom, true) : chatKey(chatWith, false)
+  useEffect(() => lineFromOpen(openKey, chatMsgs, chatPeerReadAt), [openKey, chatMsgs, chatPeerReadAt])
+
   useEffect(() => {
     if (!chatOpen) return
     const sync = () => void syncChat()
     window.addEventListener('focus', sync)
     return () => window.removeEventListener('focus', sync)
   }, [chatOpen])
+
+  const seenLen = useRef(0)
+  if (atBottom) seenLen.current = chatMsgs.length
+  const missed = atBottom ? 0 : chatMsgs.slice(seenLen.current).filter((m) => !m.me).length
 
   const onScroll = () => {
     const b = bodyRef.current
@@ -1120,9 +1116,6 @@ export function ChatThread() {
 
   return (
     <div className="chat-thread" id="chat" data-private data-section="chat">
-      <div className={'chat-head' + (room ? ' room' : '')}>
-        {room ? <RoomHead room={room} /> : <PeerHead uid={chatWith} nick={chatNick} />}
-      </div>
       <div className="chat-body" id="chatBody" ref={bodyRef} onScroll={onScroll}>
         {chatOlderBusy ? <div className="chat-older skel" aria-hidden="true" /> : null}
         {chatHeader ? (
@@ -1152,7 +1145,13 @@ export function ChatThread() {
           const partyCard = m.text && !m.deleted ? parsePartyCard(m.text) : null
           const key = m.id || m.localId || 'i' + i
           const newDay = dayKey(m.ts) !== dayKey(chatMsgs[i - 1]?.ts)
-          const day = newDay && m.ts ? <div className="chat-day">{dayLabel(m.ts)}</div> : null
+          const day =
+            (newDay && m.ts) || i === freshAt ? (
+              <>
+                {newDay && m.ts ? <div className="chat-day">{dayLabel(m.ts)}</div> : null}
+                {i === freshAt ? <div className="chat-fresh">{t('Новые сообщения')}</div> : null}
+              </>
+            ) : null
           if (inv)
             return (
               <Fragment key={key}>
@@ -1197,26 +1196,26 @@ export function ChatThread() {
             window.getSelection()?.removeAllRanges()
             useFriends.getState().set({ chatReplyTo: m, chatEditing: null })
           }
-          // Подпись автора в группе ставится только у первого сообщения подряд:
-          // повторять ник над каждым пузырём одного человека — шум.
-          const author =
-            chatRoom && !m.me && (!isGrouped(chatMsgs, i) || newDay) ? (
-              <span className="msg-author">
-                <Head nick={m.fromNick} size={18} />
-                {m.fromNick || t('Игрок')}
-              </span>
-            ) : null
+          // Группа, как в Telegram: ник — в первом пузыре подряд, голова — у последнего.
+          const other = !!chatRoom && !m.me
+          const first = !isGrouped(chatMsgs, i) || newDay
+          const lastOne = !isGrouped(chatMsgs, i + 1)
+          const profile = () => openPlayerProfile(m.from || '', m.fromNick || '')
           return (
             <Fragment key={key}>
               {day}
               <div
-                className={'msg-row' + (m.me ? ' me' : '')}
+                className={'msg-row' + (m.me ? ' me' : '') + (other ? ' other' : '') + (lastOne ? ' last' : '')}
                 data-mid={m.id || undefined}
                 onContextMenu={openMenu}
                 onDoubleClick={replyOnDouble}
               >
-              {author}
               <div className="msg-line">
+              {other ? (
+                <button className="msg-ava" aria-label={m.fromNick || t('Игрок')} data-track="msg_author" tabIndex={lastOne ? 0 : -1} onClick={profile}>
+                  {lastOne ? <Head nick={m.fromNick} size={34} /> : null}
+                </button>
+              ) : null}
               <div
                 className={
                   'msg' +
@@ -1227,12 +1226,21 @@ export function ChatThread() {
                   (m.deleted ? ' gone' : '') +
                   (m.attachment && m.attachment.kind === 'sticker' && !m.text && !m.replyTo
                     ? ' sticker'
+                    : m.attachment?.kind === 'video'
+                      ? ' circle'
+                      : m.attachment?.kind === 'voice' && !m.text
+                        ? ' sound'
                     : m.attachment && !m.text
                       ? ' bare'
                       : '') +
                   (m.id && m.id === flashId ? ' flash' : '')
                 }
               >
+                {other && first ? (
+                  <button className={'msg-who c' + nickTone(m.fromNick)} data-track="msg_author" onClick={profile}>
+                    {m.fromNick || t('Игрок')}
+                  </button>
+                ) : null}
                 <MessageBody m={m} onJump={jumpToMessage} />
                 <span className="msg-meta">
                   {m.editedAt ? <span title={t('Отредактировано')}>{t('изм.')}</span> : null}
@@ -1245,7 +1253,7 @@ export function ChatThread() {
               {actionable ? (
                 <button
                   className="msg-act"
-                  title={t('Действия с сообщением')}
+                  aria-label={t('Действия с сообщением')}
                   data-track="msg_menu"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -1304,12 +1312,15 @@ export function ChatThread() {
         ) : null}
       </div>
       {!atBottom ? (
-        <button className="chat-down" title={t('К последним')} data-track="chat_scroll_down" onClick={scrollDown}>
-          <Icon id="i-arrow-dn" />
+        <button className="tg-down" aria-label={t('К последним')} data-track="chat_scroll_down" onClick={scrollDown}>
+          <Icon id="i-chev-d" flat />
+          {missed ? <em>{missed > 99 ? '99+' : missed}</em> : null}
         </button>
       ) : null}
       {menu ? <MessageMenu at={menu} close={() => setMenu(null)} /> : null}
-      <Composer />
+      <Composer key={openKey} scope={openKey} />
+      <ForwardPicker />
+      <ReportMenu />
     </div>
   )
 }

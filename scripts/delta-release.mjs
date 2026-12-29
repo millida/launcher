@@ -5,9 +5,10 @@
 //
 //   bun scripts/delta-release.mjs build --new <new-setup.exe> --version 2.0.280 \
 //        --prev 2.0.279=<old-setup.exe> --prev 2.0.278=<old-setup.exe> ... \
-//        --out artifacts/bundle-windows-x86_64/delta --url-base https://launcher-storage.millida.net/2.0.280/windows-x86_64/delta/ \
+//        --out artifacts/bundle-x86_64-pc-windows-msvc/delta --url-base https://launcher-storage.millida.net/2.0.280/x86_64-pc-windows-msvc/delta/ \
 //        [--mirror-base https://github.com/millida/launcher/releases/download/v2.0.280/] [--sign-cmd 'npx @tauri-apps/cli@2.11.4 signer sign {file}']
 //   bun scripts/delta-release.mjs merge --manifest v2-latest.json --offer <out>/offer.json [--platform windows-x86_64]
+//   bun scripts/delta-release.mjs previous --version 2.0.280 --cdn https://launcher-storage.millida.net   (the versions worth a patch, one per line)
 //
 // Needs 7z (to take millida-launcher.exe out of an NSIS installer) and zstd (>= 1.5) on the machine. The signing command
 // is the one the release already uses for the installer, run on the new executable; it must write <file>.sig.
@@ -20,8 +21,12 @@ import { spawnSync } from 'node:child_process'
 export const EXE_NAME = 'millida-launcher.exe'
 /// A patch bigger than this share of the executable saves too little to be worth a second road.
 export const MAX_PATCH_SHARE = 0.6
+/// The exe is 139 MB (27.12.2026): the patch has to see all of the old one, the client allows the same window (WINDOW_LOG_MAX).
+const WINDOW_LOG = 28
+/// 2.29.7 -> 2.29.8 took 8.7 MB at 12; higher levels cost minutes of the release and win little.
+const LEVEL = 12
 /// Files that are rewritten by every NSIS build and say nothing about what the release changed.
-const NOISE = [/^uninstall\.exe$/i, /^\$PLUGINSDIR\//i, /^\[NSIS\]/i, /^\$\d+\//i, /\.millida-setup$/i]
+const NOISE = [/^uninstall\.exe(\.nsis)?$/i, /^\$PLUGINSDIR\//i, /^\[NSIS\]/i, /^\$\d+\//i, /\.millida-setup$/i]
 
 export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 
@@ -47,7 +52,8 @@ export function sameCompanions(a, b) {
 export function buildOffer({ exe, signature, patches, urlBase, mirrorBase }) {
   const slash = (b) => (b.endsWith('/') ? b : b + '/')
   return {
-    v: 1,
+    // 1 was read by launchers with no way back from a bad exe (up to 2.29.8): they must not see this offer.
+    v: 2,
     exe: { size: exe.length, sha256: sha256(exe), signature },
     patches: patches.map((p) => ({
       from: p.from,
@@ -65,6 +71,25 @@ export function mergeOffer(manifest, platform, offer) {
   const entry = manifest.platforms?.[platform]
   if (!entry) throw new Error(`the manifest has no ${platform} entry`)
   return { ...manifest, platforms: { ...manifest.platforms, [platform]: { ...entry, delta: offer } } }
+}
+
+/// Which older versions get a patch: what everybody has, what the testers have, then the newest releases. Most players
+/// come from these; the rest take the installer.
+export function previousVersions({ version, live, releases, max = 4 }) {
+  const all = [...live, ...releases].map((v) => String(v || '').replace(/^v/, '')).filter((v) => /^\d+\.\d+\.\d+$/.test(v) && v !== version)
+  return [...new Set(all)].slice(0, max)
+}
+
+async function previous({ version, cdn, repo = 'millida/launcher' }) {
+  const get = async (url) => {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30_000), headers: process.env.GH_TOKEN && url.startsWith('https://api.github.com/') ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {} })
+    if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+    return res.json()
+  }
+  const base = cdn.replace(/\/+$/, '')
+  const live = await Promise.all(['latest', 'beta'].map((name) => get(`${base}/v2/${name}.json?_=${Date.now()}`).then((m) => m.version, () => null)))
+  const releases = await get(`https://api.github.com/repos/${repo}/releases?per_page=10`).then((list) => list.filter((r) => !r.draft).map((r) => r.tag_name), () => [])
+  return previousVersions({ version, live, releases })
 }
 
 function run(cmd, args, opts = {}) {
@@ -121,7 +146,7 @@ export function build(opts) {
       const oldExe = readFileSync(old.exePath)
       const file = `${sha256(oldExe)}-to-${version}.zst`
       const target = join(out, file)
-      run('zstd', ['-19', '--long=27', `--patch-from=${old.exePath}`, fresh.exePath, '-o', target, '-f', '-q'])
+      run('zstd', [`-${LEVEL}`, `--long=${WINDOW_LOG}`, '-T0', `--patch-from=${old.exePath}`, fresh.exePath, '-o', target, '-f', '-q'])
       const data = readFileSync(target)
       if (data.length > exe.length * MAX_PATCH_SHARE) {
         rmSync(target)
@@ -156,6 +181,7 @@ function args(argv) {
     else if (a === '--manifest') o.manifest = next()
     else if (a === '--offer') o.offer = next()
     else if (a === '--platform') o.platform = next()
+    else if (a === '--cdn') o.cdn = next()
     else throw new Error(`unknown argument ${a}`)
   }
   return o
@@ -175,8 +201,11 @@ if (import.meta.main ?? process.argv[1]?.endsWith('delta-release.mjs')) {
       const merged = mergeOffer(JSON.parse(readFileSync(o.manifest, 'utf8')), o.platform || 'windows-x86_64', JSON.parse(readFileSync(o.offer, 'utf8')))
       writeFileSync(o.manifest, JSON.stringify(merged, null, 2) + '\n')
       console.log(`${o.manifest}: delta offer added to ${o.platform || 'windows-x86_64'}`)
+    } else if (cmd === 'previous') {
+      if (!o.version || !o.cdn) throw new Error('--version and --cdn are required')
+      for (const v of await previous(o)) console.log(v)
     } else {
-      console.error('usage: bun scripts/delta-release.mjs build|merge ... (see the header of the file)')
+      console.error('usage: bun scripts/delta-release.mjs build|merge|previous ... (see the header of the file)')
       process.exit(2)
     }
   } catch (e) {
