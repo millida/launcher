@@ -1,0 +1,45 @@
+/* Плитка «Мой сервер» с живым сервером (src/components/lobby/MyServerTile.tsx). Рамка, арт и плашка — hubtile.css; здесь состояния и кнопка. */
+.mst .ht-band { padding-right: 58px; }
+.mst .mst-line { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.mst .mst-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mst-dot { flex: none; width: 8px; height: 8px; background: #8fa396; }
+.mst.is-play .mst-dot { background: #6fe05a; }
+.mst.is-wait .mst-dot { background: #ffc23a; animation: mst-blink 1s steps(1, end) infinite; }
+.mst.is-crash .mst-dot, .mst.is-off .mst-dot { background: #ff5a4f; }
+@keyframes mst-blink { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+/* Лица тех, кто играет: стоят на шве плашки, как лента у соседней плитки. */
+.mst-heads { position: absolute; z-index: 4; right: 9px; bottom: 50px; display: flex; align-items: center; gap: 3px; padding: 3px; background: var(--ht-ol); clip-path: var(--px-4); }
+.mst-heads img { display: block; }
+.mst-heads b { padding: 0 5px 0 3px; font: 900 13px/1 var(--m-font); color: #fff; }
+
+/* Спит: ночь на плитке, над головами всплывают «z». */
+.mst.is-sleep { --ht-bg: color-mix(in srgb, var(--m-accent) 30%, #10203a); --ht-bg-hi: color-mix(in srgb, var(--m-accent) 36%, #14284a); --ht-band: color-mix(in srgb, var(--m-accent) 14%, #0a1526); --ht-ol: #060d1a; --ht-ray: rgba(140, 175, 255, .13); }
+.mst.is-sleep .ht-art { filter: brightness(.72) saturate(.8); }
+.mst:hover.is-sleep .ht-art { filter: none; }
+.mst-zz i { position: absolute; right: 16px; top: 14px; font: 900 15px/1 var(--m-font); font-style: normal; color: #dfe9ff; opacity: 0; }
+.mst-zz i:nth-child(2) { right: 27px; top: 1px; font-size: 19px; }
+.mst-zz i:nth-child(3) { right: 12px; top: -15px; font-size: 24px; }
+.mst-zz i { animation: mst-zz 3.2s steps(1, end) infinite; }
+.mst-zz i:nth-child(2) { animation-delay: .5s; }
+.mst-zz i:nth-child(3) { animation-delay: 1s; }
+@keyframes mst-zz { 0%, 100% { opacity: 0; } 12%, 62% { opacity: 1; } }
+
+/* Просыпается: полоса по низу плашки. */
+.mst.is-wait .ht-band { padding-right: 10px; }
+.mst-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(0, 0, 0, .45); }
+.mst-bar i { display: block; height: 100%; background: #ffc23a; transform-origin: 0 50%; transition: transform 900ms linear; }
+
+/* Упал и кончился: красная рамка, остальное прежнее. */
+.mst.is-crash, .mst.is-off { --ht-ol: #6b120d; --ht-band: #3a0f0d; --ht-bg: #7c2a22; --ht-bg-hi: #8c342b; --ht-ray: rgba(255, 170, 150, .16); }
+.mst.is-off .ht-band { padding-right: 10px; }
+
+/* Срок на исходе: жёлтая строка вместо «Спит». */
+.mst.is-ending .mst-dot { background: #ffc23a; }
+.mst.is-ending .mst-line { color: #ffd36b; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mst.is-wait .mst-dot { animation: none; }
+  .mst-zz i { animation: none; opacity: 1; }
+  .mst-bar i { transition: none; }
+}

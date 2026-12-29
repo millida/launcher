@@ -1,0 +1,52 @@
+/*
+ * Верхняя полоса v8: разделы слева (Лобби, Библиотека, Каталог, Серверы, Магазин, Ещё), справа лупа, друзья, ник, настройки.
+ * Кнопки — обычные .btn md кита (срез 5px, подошва), значки 20px на одной оси. Рамок/обводок здесь нет, кроме меню «Ещё» (слой .mk-px-ring).
+ */
+.v8-tabs-nav { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.v8-tabs-nav .v8-tab { flex: none; gap: 0; padding: 0 12px; height: 40px; background: none !important; clip-path: none !important; box-shadow: none !important; color: rgba(255, 255, 255, .55) !important; filter: none !important; font: 700 16px/1 var(--m-font); position: relative; transition: color .15s; }
+.v8-tabs-nav .v8-tab:hover, .v8-tabs-nav .v8-tab:focus-visible { color: #fff !important; }
+.v8-tabs-nav .v8-tab.on { color: #fff !important; font-weight: 800; }
+.v8-tabs-nav .v8-tab.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 2px; height: 3px; background: #fff; }
+.v8-tabs-nav .v8-tab::before { display: none !important; }
+.v8-tabs-nav .v8-tab svg { display: none; }
+.v8-tabs-nav .v8-tab.v8-more-btn svg { display: inline; width: 16px; height: 16px; margin-inline-start: 4px; }
+.v8-tabs-nav.is-lobby { position: absolute; z-index: 61; left: 16px; top: 16px; padding: 0; background: none; }
+@media (max-width: 1100px) {
+  .v8-tabs-nav .v8-tab { padding: 0 9px; font-size: 15px; }
+}
+
+.v8-more-wrap { position: relative; }
+.v8-more {
+  position: absolute; z-index: 80; left: 0; top: calc(100% + 8px); min-width: 230px; padding: 8px; display: flex; flex-direction: column; gap: 2px;
+  background: #0a1c10; clip-path: var(--px-10); --px-n: 10px;
+}
+.v8-more .mk-px-ring { --px-n: 10px; --px-fw: 2px; --px-f: rgba(255, 255, 255, .16); }
+.v8-more-item {
+  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; color: #fff; font: 700 14.5px/1 var(--m-font); text-align: start; background: none; border: 0; outline: 0; cursor: pointer; clip-path: var(--px-5);
+}
+.v8-more-item svg { width: 20px; height: 20px; flex: none; }
+.v8-more-item:hover, .v8-more-item:focus-visible { color: #06200e; background: var(--m-accent); }
+
+/* правая часть полосы: лупа, друзья, ник, настройки */
+.v8-right { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; }
+.v8-chip {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; color: #fff; font: 800 14px/1 var(--m-font);
+  background: none; border: 0; outline: 0; cursor: pointer; flex: none; opacity: .8; transition: opacity .15s;
+}
+.v8-chip:hover, .v8-chip:focus-visible { opacity: 1; }
+.v8-chip:active { transform: translateY(1px); }
+.v8-chip.sq { width: 40px; padding: 0; justify-content: center; }
+.v8-chip svg { width: 20px; height: 20px; }
+.v8-chip .v8-heads { display: inline-flex; }
+.v8-chip .v8-heads > :where(:not(:first-child)) { margin-inline-start: -8px; }
+.v8-chip .v8-heads.off { opacity: .5; }
+.v8-chip .v8-nick { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v8-chip .ava { width: 28px; height: 28px; overflow: hidden; display: block; }
+.v8-chip-wrap { position: relative; display: inline-flex; flex: none; }
+.v8-chip-wrap > .tb-badge { top: -8px; right: -8px; }
+@media (max-width: 1100px) { .v8-chip .v8-nick, .v8-chip .v8-chev { display: none; } }
+@media (prefers-reduced-motion: reduce) { .v8-chip:active { transform: none; } }
+html.m-lite .v8-chip:active { transform: none; }
+
+/* лобби: плитки слева стоят под полосой разделов */
+:root:root .lobby-left { top: 92px; }

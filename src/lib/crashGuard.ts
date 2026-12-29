@@ -1,11 +1,12 @@
 // Самопочинка сборок: после вылета с известной причиной, перед «Играть» и фоном после старта
 // лаунчера. Решения — в crashGuardPlan.ts; здесь только шаги ядра (те же, что у окна вылета:
 // apply_crash_fix), уведомление и телеметрия `crash_guard`. Грузится лениво, по событию.
-import { applyCrashFix, listContent, listProfiles, loadProfileSettings, setProfileRam, settleBuildDeps, toggleContent } from '../ipc/commands'
-import type { BuildHealed, CrashInfo } from '../ipc/events'
+import { applyCrashFix, listContent, listProfiles, loadProfileSettings, setProfileRam, settleBuildDeps, toggleContent, undoModSwaps } from '../ipc/commands'
+import type { BuildHealed, CrashInfo, ModSwapNote } from '../ipc/events'
 import { hasTauri } from '../ipc/tauri'
 import { useCrash } from '../state/crash'
 import { useGame } from '../state/game'
+import { findProfile } from '../state/profiles'
 import { showToast, useUi, type ToastAction } from '../state/ui'
 import { t, tx } from '../i18n'
 import { waitGameGone } from './autoHeal'
@@ -189,11 +190,45 @@ export function guardCrash(info: CrashInfo, startedAt: number): void {
   else void heal(info, move)
 }
 
+/**
+ * «Вернуть» под уведомлением о смене версий: прежние файлы на место, и сами мы эти моды больше не
+ * меняем. Игра уже запускается — ядро вернёт их перед следующим запуском.
+ */
+function revertSwaps(list: { profile: string; swaps: ModSwapNote[] }[]): ToastAction {
+  const steps = list.flatMap((x) => x.swaps.map((s) => 'version-back:' + s.title)).join(',').slice(0, 200)
+  return {
+    label: t('Вернуть'),
+    run: () => {
+      const busy = launchInProgress() || useGame.getState().list.length > 0
+      void Promise.all(list.map((x) => undoModSwaps(x.profile, x.swaps.map((s) => s.file), busy)))
+        .then((done) => {
+          send('revert', 'wrong_version', steps, 'ok')
+          showToast(done.every(Boolean) ? t('Вернули прежние версии. Сами их больше не меняем') : t('Вернём прежние версии перед следующим запуском'), 'ok')
+        })
+        .catch((e) => {
+          send('revert', 'wrong_version', steps, 'fail')
+          showToast(tx(e), 'error')
+        })
+    },
+  }
+}
+
+/** Мод, который, по нашим наблюдениям, здесь падает, а загрузчик его берёт: игра запускается, человек предупреждён. */
+function warnGuesses(n: BuildHealed): void {
+  const list = n.problems.filter((p) => p.guess)
+  if (!list.length) return
+  send('auto_prelaunch', 'known_misfit', list.map((p) => 'warn:' + p.title).join(',').slice(0, 200), 'fail')
+  const [p] = list
+  const game = findProfile(n.profile)?.version ?? ''
+  showToast(p!.kind === 'clash' ? t('{mod} и {other} вместе не запускаются', { mod: p!.title, other: p!.dep ?? '' }) : t('{mod} — не для {game}', { mod: p!.title, game }), 'error')
+}
+
 /** Запуск сам доставил зависимости или переставил моды на нужную версию: одно уведомление. */
 export function buildHealed(n: BuildHealed): void {
   // Уведомление одно на экран: вопрос про включённый мод важнее отчёта о починке.
   const asked = !!n.switched_on?.length
   if (n.switched_on?.length) tellSwitchedOn(n.profile, n.switched_on)
+  warnGuesses(n)
   if (!(n.installed.length + n.moved.length + n.failed.length)) return
   const kind = P.prelaunchKind(n)
   const steps = healedSteps(n)
@@ -201,7 +236,11 @@ export function buildHealed(n: BuildHealed): void {
   send('auto_prelaunch', kind, steps, done ? 'ok' : 'fail')
   if (!done) return
   P.recordAttempt(n.profile, { action: 'auto_prelaunch', kind, steps })
-  if (!asked) showToast(P.healedText({ installed: n.installed.map(P.depTitle), moved: n.moved, off: [] }), 'ok')
+  const swaps = n.swaps ?? []
+  const text = P.healedText({ installed: n.installed.map(P.depTitle), swapped: P.swapNames(swaps), moved: P.movedOnly(n), off: [] })
+  // Смену версии говорим всегда: человек должен знать, что в его сборке другой файл, и мочь вернуть прежний.
+  if (swaps.length) window.setTimeout(() => showToast(text, 'ok', undefined, revertSwaps([{ profile: n.profile, swaps }]), REVERT_TOAST_MS), asked ? REVERT_TOAST_MS : 0)
+  else if (!asked) showToast(text, 'ok')
 }
 
 /**
@@ -264,6 +303,7 @@ export async function sweepBuilds(): Promise<void> {
   try {
     const names = P.sweepList(await listProfiles().catch(() => []))
     let fixed = 0
+    const swapped: { profile: string; swaps: ModSwapNote[] }[] = []
     for (const name of names) {
       await sleep(SWEEP_GAP_MS)
       if (!(await quiet())) return
@@ -275,10 +315,13 @@ export async function sweepBuilds(): Promise<void> {
       send('auto_startup', kind, steps, done ? 'ok' : 'fail')
       if (!done) continue
       fixed++
+      if (n.swaps?.length) swapped.push({ profile: name, swaps: n.swaps })
       P.recordAttempt(name, { action: 'auto_startup', kind, steps })
     }
     P.markSwept()
-    if (fixed) showToast(P.sweepText(fixed), 'ok')
+    if (!fixed) return
+    if (swapped.length) showToast(`${P.sweepText(fixed)}: ${P.swapsText(swapped.flatMap((x) => x.swaps))}`, 'ok', undefined, revertSwaps(swapped), REVERT_TOAST_MS)
+    else showToast(P.sweepText(fixed), 'ok')
   } finally {
     sweeping = false
   }

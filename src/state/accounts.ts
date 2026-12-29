@@ -2,6 +2,7 @@
 // account menu can read and change it while this window is unloaded); localStorage (m-accounts, m-active) is this window's
 // copy for its synchronous readers, and every change here goes to the core. No tokens here:
 // they are in the core store. On logout the core deletes the session (msSessionForget).
+import { playAsNick, type PlayProfile } from './playAs'
 import { create } from 'zustand'
 import { hasTauri } from '../ipc/tauri'
 import { accountsLoad, accountsSync, msSessionForget } from '../ipc/commands'
@@ -192,10 +193,13 @@ export const useAccounts = create<AccountsState>((set, get) => ({
     } else {
       l.push(acc)
     }
+    // Вход в Millida не меняет того, кто играет.
+    const player = isMillidaKind(acc.kind) ? l.find((x) => x.id === get().active && isGameAccountKind(x.kind)) : undefined
+    const active = player?.id ?? acc.id
     persist(l)
-    localStorage.setItem('m-active', acc.id)
-    set({ list: l, active: acc.id })
-    syncCore(l, acc.id)
+    localStorage.setItem('m-active', active)
+    set({ list: l, active })
+    syncCore(l, active)
     return acc
   },
   remove: (id) => {
@@ -270,6 +274,23 @@ export function restoreAccounts(): boolean {
   }
 }
 
+/**
+ * Профиль Millida известен: кто играл под аккаунтом Millida, дальше играет офлайн-ником с тем же именем и UUID (playAs).
+ * Зовёт gameNick после ответа службы; новичку ник даёт его первый экран, поэтому в сеансе первого входа не переносим.
+ */
+let newcomer = false
+export const holdPlayer = () => void (newcomer = true)
+export function settlePlayer(p: PlayProfile): void {
+  const { list, active } = useAccounts.getState()
+  if (newcomer && !list.some((a) => isGameAccountKind(a.kind))) return
+  const next = playAsNick(list, active, p, () => 'acc' + Date.now() + Math.floor(Math.random() * 1000))
+  if (!next) return
+  persist(next.list)
+  localStorage.setItem('m-active', next.active)
+  useAccounts.setState(next)
+  syncCore(next.list, next.active)
+}
+
 export function getAccount(): Account | null {
   const { list, active } = useAccounts.getState()
   if (!list.length) return null
@@ -293,6 +314,14 @@ export function getMillidaAccount(): Account | null {
   return list.find((a) => isMillidaKind(a.kind)) || null
 }
 
+/**
+ * Кто я на Millida: ник вошедшего аккаунта, а не строка, под которой сейчас играют. С офлайн-ником «sixseven67» активным
+ * профиль chief01 подписывался чужим именем (владелец 26.12.2026). Без входа — активная строка.
+ */
+export function ownNick(signedIn: boolean, accountNick = ''): string {
+  return (signedIn && (accountNick || getMillidaAccount()?.nick)) || getAccount()?.nick || ''
+}
+
 /// The Millida game profile carries its own name, and the game uses that one — the site
 /// login is not the in-game nick. Read from cache so callers stay synchronous.
 export const GAME_NICK_KEY = 'm-game-nick'
@@ -307,7 +336,7 @@ export const MILLIDA_USER_KEY = 'm-millida-uid'
 
 export function profileSlug(): string {
   const a = getAccount()
-  if (!a || !isMillidaKind(a.kind)) return ''
+  if (!a || !(isMillidaKind(a.kind) || (!!getMillidaAccount() && a.kind === 'offline' && a.nick === millidaGameNick()))) return ''
   return localStorage.getItem(PROFILE_SLUG_KEY) || ''
 }
 

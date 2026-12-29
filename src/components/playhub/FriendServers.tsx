@@ -49,7 +49,7 @@ function FriendCard({ s, onJoin, onLeave }: { s: PlayedServer; onJoin: () => voi
         <span className="hsv-meta">
           <span className={'hsv-st ' + (running ? 'on' : 'off')}>
             <span className="hsv-dot" aria-hidden="true"></span>
-            {running ? t('Работает') : t('Выключен')}
+            {running ? t('host|Работает') : t('Выключен')}
           </span>
           {running ? <span>{t('{n} в игре', { n: s.playersOnline + (s.maxPlayers ? ' / ' + s.maxPlayers : '') })}</span> : null}
           {s.owner ? <span>{t('Сервер {nick}', { nick: s.owner })}</span> : null}

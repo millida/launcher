@@ -118,7 +118,6 @@
 .rmw-seek i { width: 8px; height: 8px; background-color: var(--m-accent); animation: rmw-blink 1.4s steps(2) infinite; }
 @keyframes rmw-blink { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .rmw-seek i { animation: none; } }
-.rmw .rooms-field .input { height: 44px; }
 .rmw-nav { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; }
 .rmw-next { margin-inline-start: auto; }
 .rmw-nav-end { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
@@ -228,7 +227,7 @@
 /* v10: «Назад» слева сверху вместо крестика; шапка и фильтры переносятся под любую ширину окна. */
 :root .rooms-back { flex: none; height: 40px; padding: 0 16px; gap: 8px; font-size: 15px; white-space: nowrap; }
 .rooms-bar { justify-content: center; flex-wrap: wrap; gap: 8px; }
-:root .rooms-big { width: auto; flex: 1 1 150px; max-width: 210px; min-width: 0; }
+:root .rooms-big { width: auto; flex: 1 1 150px; max-width: 240px; min-width: 0; }
 :root .rooms-bar .rooms-refresh { position: static; flex: none; }
 .rooms-filters { flex-wrap: wrap; gap: 8px; }
 .rooms-filters .rsel { flex: none; }
@@ -239,7 +238,11 @@
 :root .rc-back { height: 28px; padding: 0 12px; gap: 6px; font-size: 13px; }
 
 /* Плашка запуска: бронь места, ход загрузки, причина отказа. */
-.rhold { position: fixed; z-index: 70; left: 50%; bottom: 150px; translate: -50% 0; display: flex; align-items: center; gap: 12px; width: min(620px, calc(100vw - 32px)); padding: 10px 12px; background-color: var(--m-raised); --px-n: 10px; clip-path: var(--px-10); }
+/* Внизу, под лентой: посреди экрана плашка закрывала «Принять» у заявки (25.12.2026). В лобби внизу «Играть» — она в углу сообщений. */
+.rhold { position: fixed; z-index: 70; left: 50%; bottom: 20px; translate: -50% 0; display: flex; align-items: center; gap: 12px; width: min(620px, calc(100vw - 32px)); padding: 10px 12px; background-color: var(--m-raised); --px-n: 10px; clip-path: var(--px-10); }
+#win[data-at='play'] .rhold { left: auto; right: 20px; bottom: auto; top: max(128px, var(--inst-low, 0px)); translate: none; width: 380px; }
+:root[data-hold] #win:not([data-at='play']) #toast { bottom: 100px; }
+:root[data-hold] #win[data-at='play'][data-at] #toast { top: calc(max(128px, var(--inst-low, 0px)) + 84px); }
 .rhold > svg { width: 22px; height: 22px; flex: none; color: var(--m-accent); }
 .rhold.bad > svg { color: var(--m-danger); }
 .rhold-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -305,3 +308,6 @@
 /* Нехватка баланса на шаге «Срок»: строка «С баланса» над «К оплате», мельче и тише. */
 .rmw-total.is-sub { padding-top: 6px; }
 .rmw-total.is-sub b { font-size: 18px; color: var(--m-fg-muted); }
+.rmw-voice { display: flex; align-items: center; gap: 12px; cursor: pointer; font: 800 15px/1.2 var(--m-font); }
+.rmw-voice svg { width: 22px; height: 22px; }
+.rmw-voice .tgl { margin-inline-start: auto; }

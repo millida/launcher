@@ -1,0 +1,31 @@
+/* Окно «Импорт»: найденные сборки строками с обложкой версии, снизу одна кнопка. */
+.imf-ways { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.imf-ways button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 4px; border: 0; color: var(--m-fg); background: var(--m-surface-2); clip-path: var(--px-5); cursor: pointer; }
+.imf-ways button:hover:not(:disabled), .imf-ways button.on { background: var(--m-raised); }
+.imf-ways button:disabled { opacity: .6; }
+.imf-ways svg { flex: none; width: 24px; height: 24px; }
+.imf-ways b { min-width: 0; font: 750 13px/1.15 var(--m-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imf-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; margin: 14px 0 8px; padding-inline-start: 4px; }
+.imf-tools label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.imf-tools label input { width: 20px; height: 20px; accent-color: var(--m-accent); }
+.imf-tools .input { width: min(260px, 50%); }
+.imf-list { display: flex; flex-direction: column; gap: 8px; max-height: min(calc(100vh - 380px), 420px); min-height: 92px; overflow-y: auto; }
+.imf-list .imf-row { flex: none; }
+.imf-row { background: var(--m-surface-2); clip-path: var(--px-5); opacity: .62; transition: opacity .12s; }
+.imf-row.is-on { opacity: 1; }
+.imf-main { display: flex; align-items: center; gap: 14px; padding: 10px 14px 10px 10px; cursor: pointer; }
+.imf-art { flex: none; width: 64px; height: 64px; overflow: hidden; background: var(--m-surface); clip-path: var(--px-5); }
+.imf-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.imf-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.imf-text b { font: 750 16px/1.2 var(--m-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imf-text span { font-size: 13px; color: var(--m-fg-subtle); }
+.imf-text small { font-size: 12px; color: var(--m-danger); }
+.imf-main input, .imf-extras input { flex: none; width: 20px; height: 20px; accent-color: var(--m-accent); }
+.imf-more { display: block; max-width: 100%; margin: -4px 14px 10px 88px; padding: 0; border: 0; background: none; color: var(--m-fg-subtle); font: 600 12px/1.3 var(--m-font); text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.imf-more:hover { color: var(--m-fg); }
+.imf-extras { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 12px 88px; font-size: 13px; }
+.imf-extras label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.imf-extras small { color: var(--m-fg-subtle); }
+.imf-go { width: 100%; margin-top: 14px; justify-content: center; }
+.imf-none { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 0 4px; }
+.imf-none .bx-chips { margin-top: 10px; justify-content: center; }

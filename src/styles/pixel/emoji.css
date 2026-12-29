@@ -23,23 +23,6 @@
   margin: -3px 1px;
 }
 
-/* Выбор: одна сетка пиксельных смайлов — обычных и стикеров больше нет
-   (владелец 24.09.2026, 13:33). */
-.chat-emoji-pop.elt-pop {
-  width: 336px;
-  max-height: 300px;
-  grid-template-columns: repeat(8, 1fr);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.chat-emoji.elt {
-  height: 36px;
-}
-.chat-emoji.elt .elt-emoji {
-  width: 28px;
-  height: 28px;
-  margin: 0;
-}
 /* Кнопка выбора — сам пиксельный смайл вместо контурного значка. */
 .chat-elt-btn .elt-emoji {
   width: 24px;

@@ -155,6 +155,15 @@ pub fn label_server(addr: &str, name: &str) {
     write_doc(&doc);
 }
 
+/// Every server the game reported a join to, in any build, as `canon_addr` keys.
+pub(crate) fn visited_servers() -> std::collections::HashSet<String> {
+    visited_in(&read_doc())
+}
+
+fn visited_in(doc: &Value) -> std::collections::HashSet<String> {
+    doc["servers"].as_object().map(|m| m.keys().map(|k| canon_addr(k)).collect()).unwrap_or_default()
+}
+
 /// Called when a build is deleted: otherwise a new build with the same name
 /// inherits the hours played by the old one.
 pub(crate) fn forget_playtime(profile: &str) {
@@ -237,6 +246,16 @@ mod tests {
             "one launch must stay one session no matter how many flushes it took"
         );
         assert_eq!(section["build"]["last"].as_u64(), Some(185), "last must track the newest flush");
+    }
+
+    #[test]
+    fn a_joined_server_is_visited_under_any_spelling() {
+        let doc = json!({ "servers": { "Play.Example.RU:25565": { "seconds": 0 }, "mc.example.net:25577": { "seconds": 40 } } });
+        let seen = visited_in(&doc);
+        for (addr, want) in [("play.example.ru", true), ("mc.example.net:25577", true), ("mc.example.net", false), ("other.example", false)] {
+            assert_eq!(seen.contains(&canon_addr(addr)), want, "{addr}");
+        }
+        assert!(visited_in(&json!({})).is_empty(), "a file without servers is nobody's history, not an error");
     }
 
     type WallCase<'a> = (&'a str, &'a [(u64, u64)], u64, &'a str);

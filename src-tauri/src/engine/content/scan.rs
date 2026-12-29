@@ -172,6 +172,14 @@ pub(crate) async fn find_sources(profile: &str, kind: &str, files: &[String]) {
     identify(profile, kind, &prep.by_hash).await;
 }
 
+/// The source of one file by its hash, even if the manifest names one already: a mod put in from our
+/// catalogue is mostly the author's own file, and only Modrinth and CurseForge list its other versions.
+pub(crate) async fn find_source_again(profile: &str, kind: &str, file_name: &str) {
+    let path = content_path(&profile_dir(profile).join(content_dir(kind)), file_name);
+    let Ok(Some(sha1)) = tauri::async_runtime::spawn_blocking(move || file_sha1(&path)).await else { return };
+    identify(profile, kind, &HashMap::from([(sha1, file_name.to_string())])).await;
+}
+
 /// Writes the source of each file (sha1 -> file name) a catalogue knows into the manifest. Returns how
 /// many Modrinth and CurseForge named.
 async fn identify(profile: &str, kind: &str, by_hash: &HashMap<String, String>) -> (u32, u32) {

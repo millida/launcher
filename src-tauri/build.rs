@@ -7,6 +7,7 @@ use std::fs;
 const OVERLAY_COMMANDS: &[&str] = &[
     "overlay_state",
     "overlay_hide",
+    "overlay_autostart_off",
     "overlay_ready",
     "overlay_cleared",
     "overlay_hit_areas",

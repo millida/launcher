@@ -10,6 +10,7 @@ import { webviewTimeZone } from './timeZone'
 import { DEMO_USER, ECONOMY_SHOWCASE, demoAnswer } from './demo'
 import { apiGate, backoffError, isPolledRoute } from './net/backoff'
 import { apiFetch } from './net/apiOrigins'
+import { siteUrl } from './siteUrl'
 
 // Dev-приложение открыто с http://localhost:5173, а прод по CORS пускает только
 // tauri://localhost — прямые запросы (каталог Modrinth, скины в WebGL) падали.
@@ -62,11 +63,10 @@ export function mirrorAsset(url: string | undefined | null): string | undefined 
   return LAUNCHER_API + '/launcher/dl?url=' + encodeURIComponent(url)
 }
 
-export const PROFILE_URL = 'https://millida.net/profile'
+// Called at the press, not once at start: the language may be changed meanwhile.
+export const plusManageUrl = () => siteUrl('/profile#plus')
 
-export const PLUS_MANAGE_URL = 'https://millida.net/profile#plus'
-
-export const SUPPORT_URL = 'https://millida.net/chats?tab=support'
+export const supportUrl = () => siteUrl('/chats?tab=support')
 
 // No Authorization here: authenticated calls go through the core, which holds
 // the token. The plain fetch path is the unauthenticated browser fallback.
@@ -202,7 +202,11 @@ async function apiOnce<T = any>(pathname: string, opts?: RequestInit): Promise<T
       const err = new Error((shortfallMarker(body) ?? 'http ' + r.status) + (wait && (r.status === 429 || r.status === 503) && /^\d{1,6}$/.test(wait) ? '; Retry-After: ' + wait : ''))
       // Код службы (`{code,message}`) — экранам, которые различают ответы по нему, а не по статусу.
       const code = body && typeof (body as { code?: unknown }).code === 'string' ? (body as { code: string }).code : ''
-      throw code ? Object.assign(err, { code }) : err
+      // SUB_REQUIRED несёт нужный тир подписки (`tier`): экран сразу открывает окно подписки этого тира.
+      const tier = body && typeof (body as { tier?: unknown }).tier === 'string' ? (body as { tier: string }).tier : ''
+      // PRICE_CHANGED несёт новую цену (`price`): экран ящика показывает её в тосте и обновляет карточку.
+      const price = body && typeof (body as { price?: unknown }).price === 'number' ? (body as { price: number }).price : undefined
+      throw code ? Object.assign(err, tier ? { code, tier } : { code }, price !== undefined ? { price } : {}) : err
     }
     return r.json()
   }
@@ -223,6 +227,11 @@ export function forgetSharedGets(): void {
   inflightGets.clear()
 }
 
+// A mutation can finish while an earlier snapshot is still in flight.
+export function invalidateSharedGet(pathname: string): void {
+  for (const key of inflightGets.keys()) if (key.endsWith('|' + pathname)) inflightGets.delete(key)
+}
+
 const sharedRoute = (pathname: string): boolean => SHARED_GET.test(pathname) || isPolledRoute(pathname, 'GET')
 
 /** Each waiting caller keeps an answer of its own: one shared object would let one screen's edit leak into another. */
@@ -240,7 +249,9 @@ export function sharedGet<T>(pathname: string, variant: string, run: () => Promi
   const key = sessionEpoch + '|' + variant + '|' + pathname
   const live = inflightGets.get(key)
   if (live) return (live as Promise<T>).then(ownCopy)
-  const p = send().finally(() => inflightGets.delete(key))
+  const p = send().finally(() => {
+    if (inflightGets.get(key) === p) inflightGets.delete(key)
+  })
   inflightGets.set(key, p)
   return p
 }

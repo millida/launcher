@@ -359,7 +359,7 @@ pub fn write<W: Write + Seek>(out: &mut W, clip: &Clip, audio_bitrate: u32) -> s
 
 /// Length of an MP4 in milliseconds, read from `mvhd` by walking box headers,
 /// so listing clips never reads their media.
-pub fn duration_ms<R: Read + Seek>(input: &mut R) -> Option<u64> {
+pub fn duration_ms<R: Read + Seek>(input: &mut R, require_millida: bool) -> Option<u64> {
     let total = input.seek(SeekFrom::End(0)).ok()?;
     let mut at = 0u64;
     let mut moov_end = None;
@@ -375,7 +375,7 @@ pub fn duration_ms<R: Read + Seek>(input: &mut R) -> Option<u64> {
             size = u64::from_be_bytes(large);
             header = 16;
         }
-        if size < header {
+        if size < header || size > total - at {
             return None;
         }
         match (&head[4..8], moov_end) {
@@ -387,14 +387,25 @@ pub fn duration_ms<R: Read + Seek>(input: &mut R) -> Option<u64> {
             (b"mvhd", Some(_)) => {
                 let mut body = [0u8; 32];
                 input.read_exact(&mut body).ok()?;
+                // Our muxer writes the video track first, right after mvhd.
+                // Inspect only the start of the index, never the media payload.
+                if require_millida {
+                    const HANDLER: &[u8] = b"vide\0\0\0\0\0\0\0\0\0\0\0\0Millida Video\0";
+                    let mut index = [0; 512];
+                    let len = moov_end?.checked_sub(input.stream_position().ok()?)?.min(index.len() as u64) as usize;
+                    input.read_exact(&mut index[..len]).ok()?;
+                    if !index[..len].windows(HANDLER.len()).any(|w| w == HANDLER) {
+                        return None;
+                    }
+                }
                 return if body[0] == 1 {
                     let scale = u32::from_be_bytes(body[20..24].try_into().ok()?) as u64;
                     let duration = u64::from_be_bytes(body[24..32].try_into().ok()?);
-                    (scale > 0).then(|| duration * 1000 / scale)
+                    (scale > 0).then(|| duration.saturating_mul(1000) / scale)
                 } else {
                     let scale = u32::from_be_bytes(body[12..16].try_into().ok()?) as u64;
                     let duration = u32::from_be_bytes(body[16..20].try_into().ok()?) as u64;
-                    (scale > 0).then(|| duration * 1000 / scale)
+                    (scale > 0).then(|| duration.saturating_mul(1000) / scale)
                 };
             }
             _ => {}
@@ -491,7 +502,7 @@ mod tests {
         let first = u64::from_be_bytes(moov_data[co64 + 12..co64 + 20].try_into().unwrap()) as usize;
         assert_eq!(&data[first..first + 5], &[0, 0, 0, 4, 0x65], "the first chunk offset points at the first video sample");
         assert!(find(moov_data, b"elst").is_some(), "audio starting after the picture is delayed by an edit list");
-        let length = duration_ms(&mut Cursor::new(&data)).unwrap();
+        let length = duration_ms(&mut Cursor::new(&data), true).unwrap();
         assert!((2990..=3000).contains(&length), "90 frames at 30 fps last 3 s, got {} ms", length);
     }
 
@@ -515,7 +526,7 @@ mod tests {
 
     #[test]
     fn duration_of_garbage_is_none() {
-        assert_eq!(duration_ms(&mut Cursor::new(vec![0u8; 3])), None);
-        assert_eq!(duration_ms(&mut Cursor::new(vec![0, 0, 0, 4, b'm', b'o', b'o', b'v'])), None, "a box smaller than its header must not loop");
+        assert_eq!(duration_ms(&mut Cursor::new(vec![0u8; 3]), false), None);
+        assert_eq!(duration_ms(&mut Cursor::new(vec![0, 0, 0, 4, b'm', b'o', b'o', b'v']), false), None, "a box smaller than its header must not loop");
     }
 }

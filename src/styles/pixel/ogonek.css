@@ -98,11 +98,6 @@
 /* Облачко «Наденем сразу?» под названием награды. */
 .rw-say { margin-top: 4px; }
 
-/* ── Запуск: Милли идёт по полоске загрузки над «Играть» ─────────────────────────────── */
-.ogk-run { position: fixed; z-index: 40; pointer-events: none; line-height: 0; }
-.ogk-run.is-trip .ogk { animation: run-trip 0.5s steps(5) both; }
-@keyframes run-trip { 0% { transform: none; } 30% { transform: translate(8px, 6px); } 60% { transform: translate(4px, 2px); } 100% { transform: none; } }
-
 /* Вход: Милли машет вместо логотипа (худи с логотипом Millida на нём же). */
 .login-logo.login-milli { width: auto; height: auto; background: none; clip-path: none; box-shadow: none; }
 /* Подсказка внутри облачка мельче реплики. */

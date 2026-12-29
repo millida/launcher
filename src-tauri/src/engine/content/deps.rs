@@ -25,12 +25,28 @@ pub(crate) fn cmp_version(a: &str, b: &str) -> Ordering {
     })
 }
 
+/// The part before a dash is compared whole before the part after it, the way Maven does it for
+/// Forge and NeoForge: `1.21.1-3.9.6` meets `>=1.21-2.29.0`. Read as one row of numbers, the last
+/// 1 of the game version met the 2 of the library's, and Moonlight, Patchouli and Caelus were
+/// refused in builds they run in (about 950 players a week, 26.12.2026).
 fn cmp_numeric(a: &str, b: &str) -> Ordering {
+    let plain = |s: &'_ str| s.split('+').next().unwrap_or_default().to_string();
+    let (a, b) = (plain(a), plain(b));
+    let (mut xs, mut ys) = (a.split('-'), b.split('-'));
+    loop {
+        let step = match (xs.next(), ys.next()) {
+            (None, None) => return Ordering::Equal,
+            (x, y) => cmp_dotted(x.unwrap_or_default(), y.unwrap_or_default()),
+        };
+        if step != Ordering::Equal {
+            return step;
+        }
+    }
+}
+
+fn cmp_dotted(a: &str, b: &str) -> Ordering {
     let parts = |s: &str| -> Vec<i64> {
-        s.split('+')
-            .next()
-            .unwrap_or(s)
-            .split(['.', '-'])
+        s.split('.')
             .map(|p| p.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
             .map(|p| p.parse::<i64>().unwrap_or(0))
             .collect()
@@ -43,6 +59,13 @@ fn cmp_numeric(a: &str, b: &str) -> Ordering {
         }
     }
     Ordering::Equal
+}
+
+/// Whether a jar's version says anything. `0.0.0+forge` and `0.0NONE` are what a jar shows when its
+/// author left the number out of the manifest: the mod is there, its version is not known, and a
+/// requirement can not be judged by it.
+pub(crate) fn version_known(version: &str) -> bool {
+    version.starts_with(|c: char| c.is_ascii_digit()) && cmp_numeric(version, "0") != Ordering::Equal
 }
 
 const PRE_RELEASE_WORDS: [&str; 5] = ["alpha", "beta", "rc", "pre", "snapshot"];
@@ -108,7 +131,7 @@ pub(crate) fn version_satisfies(version: &str, range: &str) -> bool {
 
 /// Forge and NeoForge write ranges the Maven way, `(,1.13.3]` or `[1.0,2.0),[3.0,)`; a comma
 /// separates both the bounds and the alternatives, so the split is after a closing bracket.
-fn maven_ranges(spec: &str) -> Vec<&str> {
+pub(super) fn maven_ranges(spec: &str) -> Vec<&str> {
     let mut out = vec![];
     let mut start = 0;
     for (i, c) in spec.char_indices() {
@@ -480,7 +503,7 @@ impl Installed {
 /// declares `depends: {"fabric": "*"}`, and asking Modrinth for a project called
 /// "fabric" gets a 404 — so the launcher listed "нужен мод «fabric»" and had
 /// nothing to offer, on the single most common missing dependency there is.
-const ID_TO_SLUG: [(&str, &str); 14] = [
+const ID_TO_SLUG: [(&str, &str); 46] = [
     ("yet_another_config_lib_v3", "yacl"),
     ("cloth_config", "cloth-config"),
     ("sophisticatedcore", "sophisticated-core"),
@@ -495,6 +518,39 @@ const ID_TO_SLUG: [(&str, &str); 14] = [
     ("roughlyenoughitems", "rei"),
     ("kotlinforforge", "kotlin-for-forge"),
     ("ritchiesprojectilelib", "rpl"),
+    // Each read out of the published jar on 24.12.2026: the ids players asked for and got nothing.
+    ("cloth-config2", "cloth-config"),
+    ("farmersdelight", "farmers-delight"),
+    ("irons_spellbooks", "irons-spells-n-spellbooks"),
+    ("supermartijn642corelib", "supermartijn642s-core-lib"),
+    ("supermartijn642configlib", "supermartijn642s-config-lib"),
+    ("createbigcannons", "create-big-cannons"),
+    ("entity_texture_features", "entitytexturefeatures"),
+    ("codechickenlib", "codechicken-lib"),
+    ("cofh_core", "cofh-core"),
+    ("voicechat", "simple-voice-chat"),
+    ("voicechat_api", "simple-voice-chat"),
+    ("superbwarfare", "superb-warfare"),
+    ("tacz", "timeless-and-classics-zero"),
+    ("cataclysm", "l_enders-cataclysm"),
+    ("taczmeshloader", "tacz-mesh-loader"),
+    ("owo", "owo-lib"),
+    ("gamestages", "game-stages"),
+    ("resourcefullib", "resourceful-lib"),
+    ("resourcefulconfig", "resourceful-config"),
+    ("xaeroworldmap", "xaeros-world-map"),
+    ("xaerominimap", "xaeros-minimap"),
+    ("mousetweaks", "mouse-tweaks"),
+    ("cristellib", "cristel-lib"),
+    ("valkyrienskies", "valkyrien-skies"),
+    ("epicfight", "epic-fight"),
+    ("sodiumdynamiclights", "sodium-dynamic-lights"),
+    ("cyclopscore", "cyclops-core"),
+    ("prettypipes", "pretty-pipes"),
+    ("octolib", "shatterbyte-lib"),
+    ("ohthetreesyoullgrow", "oh-the-trees-youll-grow"),
+    ("kleiders_custom_renderer", "kleiders-custom-renderer-api"),
+    ("lostcities", "the-lost-cities"),
 ];
 
 /// The catalog slug for a mod id read out of a jar. Ids the table does not know
@@ -505,11 +561,22 @@ pub(crate) async fn dependency_item(ctx: &Ctx, id: &str, range: &str) -> Result<
 }
 
 pub(crate) fn catalog_slug(mod_id: &str) -> &str {
+    if fabric_api_module(mod_id) {
+        return "fabric-api";
+    }
     ID_TO_SLUG
         .iter()
-        .find(|(id, _)| *id == mod_id)
+        .find(|(id, _)| id.eq_ignore_ascii_case(mod_id))
         .map(|(_, slug)| *slug)
         .unwrap_or(mod_id)
+}
+
+/// A part of Fabric API asked for by its own name (`fabric-resource-loader-v0`, `fabric-api-base`).
+/// No such project exists: the whole API is what is missing. Permissions API only sounds like one.
+pub(crate) fn fabric_api_module(id: &str) -> bool {
+    let low = id.to_ascii_lowercase().replace('_', "-");
+    let versioned = low.rsplit_once("-v").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    low == "fabric-api-base" || low.starts_with("fabric-") && versioned && low != "fabric-permissions-api-v0"
 }
 
 const DEP_PACK_KINDS: [&str; 3] = ["resourcepack", "shader", "datapack"];
@@ -1095,28 +1162,6 @@ pub(crate) async fn bulk_versions(ids: &[String]) -> HashMap<String, Value> {
     out
 }
 
-/// A jar declares the game versions it targets in free form: an exact list
-/// ("1.21, 1.21.1"), a range (">=1.21.11") or nothing. Only an exact list can be
-/// judged, so a range is never reported as a mismatch.
-pub(crate) fn declared_mismatch(declared: &str, build: &str) -> bool {
-    if declared.trim().is_empty() || build.trim().is_empty() {
-        return false;
-    }
-    let parts: Vec<&str> = declared
-        .split([',', ';', '/'])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if parts.is_empty() {
-        return false;
-    }
-    let ranged = |p: &str| p.chars().any(|c| "<>~^*=[](),".contains(c)) || p.contains('-') || p.ends_with(".x") || p == "x";
-    if parts.iter().any(|p| ranged(p)) {
-        return false;
-    }
-    !parts.iter().any(|p| *p == build.trim())
-}
-
 /// Quilt loads Fabric mods; nothing else crosses over.
 pub(crate) fn loader_mismatch(declared: &str, build_loader: &str) -> bool {
     if declared.is_empty() || build_loader.is_empty() || build_loader == "vanilla" {
@@ -1189,6 +1234,14 @@ pub(crate) fn manifest_on<'a>(m: &'a LocalMeta, runs: &[String]) -> Option<&'a L
     })
 }
 
+pub(crate) fn declared_game<'a>(m: &'a LocalMeta, runs: &[String]) -> &'a str {
+    let from_other_manifest = match manifest_on(m, runs) {
+        Some(r) => r.loader != m.loader,
+        None => !m.loaders.is_empty() && loaders_mismatch(std::slice::from_ref(&m.loader), runs) && !loaders_mismatch(&m.loaders, runs),
+    };
+    if from_other_manifest { "" } else { &m.mc }
+}
+
 /// A version requirement one jar of a build puts on another that the pair
 /// does not meet: the loader stops on it before the game window opens.
 #[derive(Debug, Clone, PartialEq)]
@@ -1226,7 +1279,7 @@ pub(crate) fn version_demands<'a>(m: &'a LocalMeta, runs: &[String]) -> &'a [Bre
 /// another jar has a version of its own that the outer manifest does not show.
 fn unmet_demand(by: &LocalMeta, on: &LocalMeta, runs: &[String]) -> Option<VersionClash> {
     let rule = version_demands(by, runs).iter().find(|r| r.id == on.mod_id)?;
-    let judged = exact_range(&rule.range) && on.version.starts_with(|c: char| c.is_ascii_digit());
+    let judged = exact_range(&rule.range) && version_known(&on.version);
     (judged && !version_satisfies(&on.version, &rule.range)).then(|| VersionClash {
         by: by.file_name.clone(),
         text: format!("«{}» нужен «{}» версии {}, а не {}", by.title, on.title, rule.range, on.version),
@@ -1451,6 +1504,34 @@ pub(crate) fn loader_too_old_text(title: &str, pin: &LoaderPin, range: &str) -> 
     )
 }
 
+fn jar_issue(kind: &str, m: &LocalMeta, detail: String) -> AuditIssue {
+    AuditIssue { kind: kind.into(), title: m.title.clone(), detail, file_name: m.file_name.clone(), ..Default::default() }
+}
+
+/// What the jars of the enabled mods say against the build: another game, another loader, a mod they refuse.
+/// The game is judged by the check a launch makes: `mcversion` of an old mcmod.info is a note for people, and
+/// «1.12» there called mods foreign on a 1.12.2 build that ran them.
+fn jar_issues(on: &[LocalMeta], runs: &[String], loader_id: &str, game: &str) -> Vec<AuditIssue> {
+    let mut out: Vec<AuditIssue> = vec![];
+    for m in on {
+        for wrong in wrong_game_mods(std::slice::from_ref(m), runs, game) {
+            out.push(jar_issue("version", m, format!("файл собран под MC {}, а сборка на {}", wrong.range, game)));
+        }
+        let Some((_, breaks)) = relations_on(m, runs) else {
+            let declared: &[String] = if m.loaders.is_empty() { std::slice::from_ref(&m.loader) } else { &m.loaders };
+            out.push(jar_issue("loader", m, wrong_loader_text(declared, loader_id)));
+            continue;
+        };
+        for b in breaks {
+            let refused = on.iter().find(|o| o.file_name != m.file_name && answers_for(o, &b.id) && version_satisfies(&o.version, &b.range));
+            if let Some(o) = refused {
+                out.push(jar_issue("conflict", m, format!("объявляет несовместимость с «{}»", o.title)));
+            }
+        }
+    }
+    out
+}
+
 /// Checks a build as it stands: hard dependencies nobody satisfies, mods that
 /// declare each other incompatible, and files built for another version or
 /// loader. Everything that can be fixed comes back with the fix attached.
@@ -1464,73 +1545,19 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
     if is_catalog_pack(&profile) {
         return Ok(shipped_pack_audit(locals.len()));
     }
-    let manifest: Vec<ContentEntry> = load_content_manifest(&profile).into_iter().filter(|e| e.kind == "mod").collect();
+    // The loader never opens a mod that is switched off, so it has no problems and causes none. As an answer to
+    // a requirement it still counts: the launch switches it on, and the page must not download a second copy.
+    let enabled = enabled_mod_files(&profile);
+    let locals: Vec<LocalMeta> = locals.into_iter().filter(|m| enabled.contains(&m.file_name)).collect();
+    let manifest: Vec<ContentEntry> =
+        load_content_manifest(&profile).into_iter().filter(|e| e.kind == "mod" && enabled.contains(&e.file_name)).collect();
     let installed = installed_index(&profile);
-    let runs: Vec<String> = std::iter::once(ctx.loader_id.clone()).chain(ctx.bridge.iter().cloned()).collect();
-    let mut audit = DepAudit { checked: locals.len() as u32, issues: vec![] };
+    let running = index_of(manifest.clone(), locals.clone(), &enabled);
+    let runs = build_runs(&ctx);
+    let mut audit = DepAudit { checked: locals.len() as u32, issues: jar_issues(&locals, &runs, &ctx.loader_id, &ctx.game_version) };
     let mut wanted: HashMap<String, String> = HashMap::new();
-    // The installed version of whatever a `breaks` rule points at — needed to
-    // tell a real conflict from a minimum-version guard the build already clears.
-    let version_of: HashMap<&str, &str> = locals
-        .iter()
-        .flat_map(|m| {
-            let mut ids: Vec<&str> = vec![];
-            if !m.mod_id.is_empty() {
-                ids.push(&m.mod_id);
-            }
-            ids.extend(m.provides.iter().map(String::as_str));
-            ids.into_iter().map(move |id| (id, m.version.as_str()))
-        })
-        .collect();
-
     for m in &locals {
-        if declared_mismatch(&m.mc, &ctx.game_version) {
-            audit.issues.push(AuditIssue {
-                kind: "version".into(),
-                title: m.title.clone(),
-                detail: format!("файл собран под MC {}, а сборка на {}", m.mc, ctx.game_version),
-                file_name: m.file_name.clone(),
-                fix: None,
-                dep: String::new(),
-                dep_kind: String::new(),
-            });
-        }
-        let Some((requires, breaks)) = relations_on(m, &runs) else {
-            let declared: &[String] =
-                if m.loaders.is_empty() { std::slice::from_ref(&m.loader) } else { &m.loaders };
-            audit.issues.push(AuditIssue {
-                kind: "loader".into(),
-                title: m.title.clone(),
-                detail: wrong_loader_text(declared, &ctx.loader_id),
-                file_name: m.file_name.clone(),
-                fix: None,
-                dep: String::new(),
-                dep_kind: String::new(),
-            });
-            continue;
-        };
-        for b in breaks {
-            if installed.mod_ids.contains(&b.id) {
-                let other_version = version_of.get(b.id.as_str()).copied().unwrap_or("");
-                if !version_satisfies(other_version, &b.range) {
-                    continue;
-                }
-                let other = locals
-                    .iter()
-                    .find(|o| o.mod_id == b.id || o.provides.contains(&b.id))
-                    .map(|o| o.title.clone())
-                    .unwrap_or_else(|| b.id.clone());
-                audit.issues.push(AuditIssue {
-                    kind: "conflict".into(),
-                    title: m.title.clone(),
-                    detail: format!("объявляет несовместимость с «{}»", other),
-                    file_name: m.file_name.clone(),
-                    fix: None,
-                    dep: String::new(),
-                    dep_kind: String::new(),
-                });
-            }
-        }
+        let Some((requires, _)) = relations_on(m, &runs) else { continue };
         for r in requires {
             if installed.mod_ids.contains(r) || loader_provides(&ctx.loader_id, loader_version.as_deref(), r) {
                 continue;
@@ -1546,7 +1573,7 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
         for dep in mr_deps(v) {
             if dep.relation == "incompatible" {
                 let title = fetch_project_meta(&dep.project_id).await.1;
-                if installed.has(&dep.project_id, &title) {
+                if running.has(&dep.project_id, &title) {
                     audit.issues.push(AuditIssue {
                         kind: "conflict".into(),
                         title: e.title.clone(),
@@ -1633,22 +1660,43 @@ fn retry_dep(picked: &Result<DepNode, String>, project: &str) -> String {
 /// Mod ids the enabled mods of a build require and nothing enabled answers for, with the title
 /// of the first mod that asks for each. Read from the jars alone: no catalogue, no network.
 pub(crate) fn launch_missing(locals: &[LocalMeta], runs: &[String], loader_id: &str, loader_version: Option<&str>) -> Vec<(String, String)> {
-    let have: HashSet<&str> = locals
+    let bridged = runs.len() > 1;
+    let have: HashSet<String> = locals
         .iter()
         .flat_map(|m| std::iter::once(m.mod_id.as_str()).chain(m.provides.iter().map(String::as_str)))
         .filter(|id| !id.is_empty())
+        .map(|id| compared_id(id, bridged))
         .collect();
+    let has_fabric_api = ["fabric-api", "fabric_api", "fabric"].iter().any(|id| have.contains(*id));
     let mut out: Vec<(String, String)> = vec![];
     for m in locals {
         let Some((requires, _)) = relations_on(m, runs) else { continue };
-        for id in requires {
-            if have.contains(id.as_str()) || is_env_mod_id(id) || loader_provides(loader_id, loader_version, id) || out.iter().any(|(o, _)| o == id) {
+        let unwritten = unwritten_need(m, runs, |id| have.contains(id));
+        for id in requires.iter().map(String::as_str).chain(unwritten) {
+            // With the API in place a module it lacks is a mod for another game: that id stays as it is.
+            let id = if !has_fabric_api && fabric_api_module(id) { "fabric-api" } else { id };
+            if have.contains(&compared_id(id, bridged)) || is_env_mod_id(id) || loader_provides(loader_id, loader_version, id) || out.iter().any(|(o, _)| o == id) {
                 continue;
             }
-            out.push((id.clone(), if m.title.is_empty() { m.file_name.clone() } else { m.title.clone() }));
+            out.push((id.to_string(), if m.title.is_empty() { m.file_name.clone() } else { m.title.clone() }));
         }
     }
     out
+}
+
+/// A mod id as two jars are compared by it. The case is not told apart: a wrong «нет мода» stops a
+/// build that works. Under Sinytra Connector a Fabric mod asks a Forge one, whose id cannot hold a
+/// dash, and two libraries go by another name there (ConnectorUtil.DEFAULT_GLOBAL_MOD_ALIASES).
+fn compared_id(id: &str, bridged: bool) -> String {
+    let low = id.to_ascii_lowercase();
+    if !bridged {
+        return low;
+    }
+    match low.replace('-', "_").as_str() {
+        "cloth_config2" => "cloth_config".into(),
+        "player_animator" => "playeranimator".into(),
+        same => same.to_string(),
+    }
 }
 
 /// Fewest-first cap on what one launch looks for: a build that misses more than this is broken in
@@ -1700,7 +1748,7 @@ impl LaunchDeps {
     /// Something the game cannot start with, as the player is shown it.
     pub(crate) fn problems(&self) -> Vec<ModProblem> {
         let missing = self.unfound.iter().map(|m| ModProblem { kind: "missing_dep", file: m.by_file.clone(), title: m.by_title.clone(), need: m.id.clone(), ..Default::default() });
-        let wrong = self.wrong_game.iter().map(|g| ModProblem { kind: "wrong_game", file: g.file.clone(), title: g.title.clone(), need: g.range.clone(), ..Default::default() });
+        let wrong = self.wrong_game.iter().map(|g| ModProblem { kind: "wrong_game", file: g.file.clone(), title: g.title.clone(), need: g.range.clone(), guess: g.guess, ..Default::default() });
         missing.chain(self.stuck.iter().map(VersionDemand::problem)).chain(wrong).collect()
     }
 }
@@ -2424,6 +2472,29 @@ mod tests {
         assert!(missing(&[api], None).is_empty(), "a complete build costs no lookup at all");
     }
 
+    /// 24.12.2026: `fabric-api-base` was looked for in vain on 410 computers in three days. (build,
+    /// loaders it runs) -> what is really missing.
+    #[test]
+    fn fabric_api_and_its_forge_port_answer_for_their_modules() {
+        let asks = |ids: &[&str]| declared_jar("asks.jar", "asks", "1", ids, &[]);
+        let missing = |locals: &[LocalMeta], runs: &[&str]| -> Vec<String> {
+            let runs: Vec<String> = runs.iter().map(|s| s.to_string()).collect();
+            launch_missing(locals, &runs, &runs[0], Some("0.16.10")).into_iter().map(|(id, _)| id).collect()
+        };
+        let mut port = declared_jar("forgified.jar", "fabric_api", "0.92", &[], &[]);
+        port.loader = "forge".into();
+        port.provides = vec!["fabric_api_base".into(), "fabric_rendering_v1".into()];
+        let mut cloth = declared_jar("cloth.jar", "cloth_config", "11", &[], &[]);
+        cloth.loader = "forge".into();
+        let wants = asks(&["fabric-api-base", "fabric-rendering-v1", "cloth-config2", "fabric-api"]);
+        assert!(missing(&[wants.clone(), port, cloth.clone()], &["forge", "fabric"]).is_empty(), "a Forge id cannot hold a dash");
+        assert_eq!(missing(&[wants, cloth], &["fabric"]), ["fabric-api", "cloth-config2"], "without a bridge ids are ids, and three modules are one API");
+        let api = declared_jar("fabric-api.jar", "fabric-api", "0.150", &[], &[]);
+        assert_eq!(missing(&[asks(&["fabric-resource-loader-v0"]), api], &["fabric"]), ["fabric-resource-loader-v0"], "the API is there and has no such module: another API will not help");
+        assert_eq!(missing(&[asks(&["fabric-permissions-api-v0"])], &["fabric"]), ["fabric-permissions-api-v0"], "a mod of its own");
+        assert!(missing(&[asks(&["Waila"]), declared_jar("w.jar", "waila", "1", &[], &[])], &["fabric"]).is_empty(), "the case is not told apart");
+    }
+
     /// (files leaving the build, who must be named, why). A removal warns only about mods that
     /// lose the last jar answering for something they require.
     #[test]
@@ -2475,6 +2546,41 @@ mod tests {
         assert!(known_misses(&record, "k2", 1000 + 3600).is_empty(), "the mods changed: asked again");
         assert!(known_misses(&record, "k1", 1000 + 25 * 3600).is_empty(), "a day later: asked again");
         assert!(known_misses(&serde_json::Value::Null, "k1", 0).is_empty());
+    }
+
+    #[test]
+    fn the_audit_says_what_the_loader_would() {
+        let game = |mut m: LocalMeta, loader: &str, range: &str| {
+            m.loader = loader.into();
+            m.relations = vec![LoaderRelations { loader: loader.into(), game_range: range.into(), breaks: m.breaks.clone(), ..Default::default() }];
+            m
+        };
+        let sodium = declared_jar("sodium.jar", "sodium", "0.6.13", &[], &[]);
+        let refuses = declared_jar("culling.jar", "moreculling", "1.0.10", &[], &[("sodium", "<=0.6.13")]);
+        let cleared = declared_jar("culling.jar", "moreculling", "1.0.10", &[], &[("sodium", "<0.6.0")]);
+        let itself = declared_jar("fork.jar", "fork", "1.0", &[], &[("fork", "*")]);
+        let forge = game(declared_jar("create.jar", "create", "6.0", &[], &[]), "forge", "");
+        let jei = game(declared_jar("jei.jar", "jei", "19.21", &[], &[]), "neoforge", "[1.21,1.21.1)");
+        let old_game = game(declared_jar("old.jar", "old", "1.0", &[], &[]), "fabric", "1.20.1");
+        let legacy = LocalMeta { loader: "forge".into(), mc: "1.12".into(), ..declared_jar("mantle.jar", "mantle", "1.3", &[], &[]) };
+        // (enabled mods, loader, game, kinds of issues, why)
+        type Case<'a> = (&'a [&'a LocalMeta], &'a str, &'a str, &'a [&'a str], &'a str);
+        let cases: [Case; 9] = [
+            (&[&refuses, &sodium], "fabric", "1.21.1", &["conflict"], "both are on"),
+            (&[&refuses], "fabric", "1.21.1", &[], "the refused mod is switched off"),
+            (&[&cleared, &sodium], "fabric", "1.21.1", &[], "only older versions are refused"),
+            (&[&itself], "fabric", "1.21.1", &[], "a mod does not clash with itself"),
+            (&[&forge], "fabric", "1.21.1", &["loader"], "a Forge jar on Fabric"),
+            (&[&forge], "forge", "1.20.1", &[], "its own loader"),
+            (&[&jei], "neoforge", "1.21.1", &[], "NeoForge runs mods of 1.21 on 1.21.1"),
+            (&[&old_game], "fabric", "1.21.1", &["version"], "the loader refuses it"),
+            (&[&legacy], "forge", "1.12.2", &[], "mcversion of mcmod.info stops nobody"),
+        ];
+        for (mods, loader, game, want, why) in cases {
+            let on: Vec<LocalMeta> = mods.iter().map(|m| (*m).clone()).collect();
+            let got = super::jar_issues(&on, &[loader.to_string()], loader, game);
+            assert_eq!(got.iter().map(|i| i.kind.as_str()).collect::<Vec<_>>(), want, "{why}");
+        }
     }
 
     #[test]
@@ -2547,6 +2653,39 @@ mod tests {
         assert!(version_satisfies("1.2.3", "^1.0.0"), "an unparsed operator is treated as still matching");
     }
 
+    /// Installed version, what another mod asks -> met or not. Every pair is from telemetry of
+    /// 19-26.12.2026: the first five were refused while the game takes them.
+    #[test]
+    fn a_game_version_before_the_dash_is_compared_whole() {
+        let cases: [(&str, &str, bool); 12] = [
+            ("1.21.1-3.9.6", ">=1.21-2.29.0", true),
+            ("1.21.1-3.9.7", ">=1.21-3.2.3", true),
+            ("1.16.4-53.3", ">=1.16-42", true),
+            ("1.19.2-3.0.0.6", ">=1.19-3.0.0.3", true),
+            ("1.18.1-3.0.0.2", ">=1.18-3.0.0.1", true),
+            ("1.21.1-2.28.0", ">=1.21.1-2.29.0", false),
+            ("1.21-2.28.0", ">=1.21-2.29.0", false),
+            ("1.20.1-9.9.9", ">=1.21-2.29.0", false),
+            ("2.14.11", ">=2.14.22", false),
+            ("1.21.0-2.29.0", ">=1.21-2.29.0", true),
+            ("0.9.3-beta.5", ">=0.9.3", false),
+            ("3.4.0-fabric", ">=3.4.0", true),
+        ];
+        for (version, range, met) in cases {
+            assert_eq!(version_satisfies(version, range), met, "{version} for {range}");
+        }
+    }
+
+    #[test]
+    fn a_jar_without_a_version_is_not_refused_for_it() {
+        for v in ["0.0.0+forge", "0.0.0+neoforge", "0.0NONE", "${file.jarVersion}", ""] {
+            assert!(!version_known(v), "{v}");
+        }
+        for v in ["0.0.1", "0.5.11", "1.20.1-3.8.2"] {
+            assert!(version_known(v), "{v}");
+        }
+    }
+
     /// Installed version, NeoForge `incompatible` range -> whether the guard trips.
     #[test]
     fn maven_incompatibility_ranges_flag_only_the_versions_inside() {
@@ -2572,13 +2711,23 @@ mod tests {
     /// looked like from the player's side.
     #[test]
     fn declared_mod_ids_reach_their_catalog_project() {
-        let cases: [(&str, &str, &str); 6] = [
+        let cases: [(&str, &str, &str); 16] = [
+            ("supermartijn642corelib", "supermartijn642s-core-lib", "the crash window answered 404: Modrinth search finds nothing by this id"),
+            ("supermartijn642configlib", "supermartijn642s-config-lib", "the second library of the same author, named the same way"),
             ("fabric", "fabric-api", "самая частая зависимость вообще: на Modrinth нет проекта «fabric»"),
             ("architectury", "architectury-api", "то же самое у второй по частоте библиотеки"),
             ("ritchiesprojectilelib", "rpl", "Create Big Cannons: поиск по id не находит Ritchie's Projectile Library, его slug — rpl"),
             ("roughlyenoughitems", "rei", "id и slug разошлись исторически"),
             ("cloth-config", "cloth-config", "совпадающие id проходят насквозь"),
             ("sodium", "sodium", "неизвестный id — сам себе slug, иначе таблица стала бы белым списком"),
+            ("tacz", "timeless-and-classics-zero", "по id такого проекта нет, и окно вело на пустую страницу"),
+            ("CodeChickenLib", "codechicken-lib", "на 1.7.10 тот же мод пишет id с большими буквами"),
+            ("voicechat_api", "simple-voice-chat", "API голосового чата лежит внутри самого мода"),
+            ("farmersdelight", "farmers-delight", "26.12: 1 421 players a week needed it, none got it"),
+            ("fabric-api-base", "fabric-api", "a piece of Fabric API is not published on its own"),
+            ("fabric-resource-loader-v0", "fabric-api", "the same for a versioned piece"),
+            ("fabric-language-kotlin", "fabric-language-kotlin", "a mod of its own, not a piece"),
+            ("fabric-permissions-api-v0", "fabric-permissions-api-v0", "only sounds like a piece of Fabric API"),
         ];
         for (id, want, why) in cases {
             assert_eq!(catalog_slug(id), want, "«{id}» обязан вести на «{want}». Зачем случай закреплён: {why}");
@@ -2658,18 +2807,6 @@ mod tests {
         }
     }
 
-    /// A jar that targets another game version is the top cause of a build that
-    /// will not start, but a declared range says nothing and must stay silent.
-    #[test]
-    fn version_mismatch_only_for_exact_lists() {
-        assert!(declared_mismatch("1.21.1", "1.20.1"));
-        assert!(!declared_mismatch("1.21, 1.21.1", "1.21.1"));
-        assert!(!declared_mismatch(">=1.21.11", "1.20.1"), "a range is not a verdict");
-        assert!(!declared_mismatch("1.20.x", "1.20.1"));
-        assert!(!declared_mismatch("", "1.20.1"));
-        assert!(!declared_mismatch("1.21.1", ""));
-    }
-
     #[test]
     fn loader_mismatch_lets_quilt_load_fabric() {
         assert!(loader_mismatch("forge", "fabric"));
@@ -2691,6 +2828,25 @@ mod tests {
         assert!(!loaders_mismatch(&all, &fabric));
         assert!(loaders_mismatch(&fabric, &neoforge), "a Fabric-only file is still foreign");
         assert!(!loaders_mismatch(&[], &neoforge), "a file we could not read judges nothing");
+    }
+
+    #[test]
+    fn the_game_version_comes_from_the_manifest_the_build_reads() {
+        let portals = LocalMeta { mc: "1.19.3".into(), ..jar(&["fabric", "forge"], &[("fabric", &[]), ("forge", &[])]) };
+        let fabric_only = LocalMeta { mc: "1.19.3".into(), ..jar(&["fabric"], &[("fabric", &[])]) };
+        let with_mcmod = LocalMeta { mc: "1.19.3".into(), ..jar(&["fabric", "forge"], &[("fabric", &[])]) };
+        type Case<'a> = (&'a LocalMeta, &'a [&'a str], &'a str, &'a str);
+        let cases: [Case; 5] = [
+            (&portals, &["forge"], "", "Immersive Portals 3.0.7 for Forge 1.20.1 keeps an old fabric.mod.json that says 1.19.3"),
+            (&portals, &["forge", "fabric"], "", "with Sinytra Connector the jar is still loaded as a Forge mod"),
+            (&portals, &["fabric"], "1.19.3", "a Fabric build reads exactly this manifest"),
+            (&fabric_only, &["forge"], "1.19.3", "a foreign file keeps what it says"),
+            (&with_mcmod, &["forge"], "", "an old Forge mod names its loader in mcmod.info only"),
+        ];
+        for (m, runs, want, why) in cases {
+            let runs: Vec<String> = runs.iter().map(|r| r.to_string()).collect();
+            assert_eq!(declared_game(m, &runs), want, "{why}");
+        }
     }
 
     fn jar(loaders: &[&str], relations: &[(&str, &[&str])]) -> LocalMeta {

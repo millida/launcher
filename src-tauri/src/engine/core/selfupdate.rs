@@ -116,6 +116,9 @@ pub struct FallbackInstall {
     pub version: String,
     pub path: String,
     pub started: bool,
+    /// The installer is at work and closes this copy itself when it comes to the exe: the window stays until then.
+    #[serde(skip)]
+    pub holds: bool,
 }
 
 /// What the new copy does after an install the launcher started itself.
@@ -284,12 +287,14 @@ async fn find_update(app: &AppHandle, by_hand: bool) -> Result<Option<FallbackUp
     let let_in = LET_IN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let look = look(endpoints(app), staged, &platform_keys()?, rollout::computer_seed, by_hand, let_in.as_deref()).await?;
     if let Some(version) = &look.stopped {
-        drop_stopped(version);
+        drop_version(version);
     }
     if look.found.from == "manual" {
         *LET_IN.lock().unwrap_or_else(|e| e.into_inner()) = Some(look.found.version.clone());
     }
-    Ok(update_acceptable(&look.found.version, &current, true).then_some(look.found))
+    // A version that did not open on this computer is not brought back (updatewatch.rs).
+    let undone = super::updatewatch::rolled_back().is_some_and(|v| v == look.found.version);
+    Ok((!undone && update_acceptable(&look.found.version, &current, true)).then_some(look.found))
 }
 
 fn staged_endpoints(app: &AppHandle) -> Vec<String> {
@@ -356,7 +361,7 @@ async fn staged_manifest(urls: Vec<String>, keys: &[String]) -> Option<(Fallback
 
 /// A stopped release that was downloaded and waits for an exit must not go in. A download still on its way holds the
 /// turn; the next check finds its file.
-fn drop_stopped(version: &str) {
+fn drop_version(version: &str) {
     let Ok(_turn) = staging_turn().try_lock() else { return };
     drop_version_in(&updates_dir(), version);
 }
@@ -681,10 +686,14 @@ pub fn staged_update(app: &AppHandle) -> Option<FallbackInstall> {
     }
     let key = pubkey(app).ok()?;
     let current = app.package_info().version.to_string();
+    let undone = super::updatewatch::rolled_back();
     for (path, version) in staged_candidates(staged_found(&updates_dir()), &current) {
+        if undone.as_deref() == Some(version.as_str()) {
+            continue;
+        }
         let Ok(signature) = std::fs::read_to_string(sig_path(&path)) else { continue };
         match verify(&path, signature.trim(), &key) {
-            Ok(()) => return Some(FallbackInstall { version, path: path.to_string_lossy().to_string(), started: false }),
+            Ok(()) => return Some(FallbackInstall { version, path: path.to_string_lossy().to_string(), started: false, holds: false }),
             Err(e) => eprintln!("[update] staged {} is not usable: {e}", path.display()),
         }
     }
@@ -730,7 +739,14 @@ pub(crate) fn before_install(staged: Option<&str>, manifest: Option<&str>, curre
 pub async fn refresh_staged(app: &AppHandle) {
     let Some(staged) = staged_hint_version(app) else { return };
     let current = app.package_info().version.to_string();
-    let look = tokio::time::timeout(MANIFEST_LOOK, fallback_check(app)).await;
+    let swaps = staged_found(&updates_dir()).iter().any(|(file, _)| selfdelta::is_delta_file(file));
+    let closed = async { swaps && crate::engine::game::fast_update_off().await };
+    let (look, closed) = tokio::join!(tokio::time::timeout(MANIFEST_LOOK, fallback_check(app)), closed);
+    if closed {
+        // Stopped on the server while the exe waited here: the next download brings the installer.
+        drop_version(&staged);
+        return;
+    }
     let Ok(Ok(Some(upd))) = look else { return };
     if before_install(Some(&staged), Some(&upd.version), &current) != BeforeInstall::FetchNewer {
         return;
@@ -848,6 +864,9 @@ async fn stage_delta(app: &AppHandle, upd: &FallbackUpdate) -> Result<Option<Pat
         tokio::task::spawn_blocking(move || selfdelta::sha256_file(&path)).await.map_err(|e| e.to_string())??
     };
     let Some(patch) = selfdelta::pick(offer, &base_sha).cloned() else { return Ok(None) };
+    if crate::engine::game::fast_update_off().await {
+        return Ok(None);
+    }
     let dir = updates_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dest = dir.join(safe_file_name(&selfdelta::staged_name(&upd.version))?);
@@ -922,6 +941,10 @@ pub fn fallback_run(app: &AppHandle, path: &str, restart: bool) -> Result<Fallba
 /// itself: the next stage takes the full installer, whoever asked (the window, the tray, the start of the launcher).
 pub fn fallback_run_as(app: &AppHandle, path: &str, restart: Restart) -> Result<FallbackInstall, String> {
     refuse_inside_flatpak()?;
+    // The start of the launcher and its page may both find the same file: one installer is enough.
+    if update_takes_over() {
+        return Ok(FallbackInstall { version: String::new(), path: path.to_string(), started: true, holds: installer_holds() });
+    }
     let file = std::path::Path::new(path)
         .canonicalize()
         .map_err(|e| format!("обновление не найдено: {}", e))?;
@@ -940,13 +963,14 @@ pub fn fallback_run_as(app: &AppHandle, path: &str, restart: Restart) -> Result<
             return Err(e);
         }
     };
-    Ok(FallbackInstall { version: String::new(), path: file.to_string_lossy().to_string(), started })
+    let holds = started && holds_window(std::env::consts::OS, selfdelta::is_delta_file(&file), restart);
+    Ok(FallbackInstall { version: String::new(), path: file.to_string_lossy().to_string(), started, holds })
 }
 
 pub async fn fallback_stage_latest(app: &AppHandle, skip_delta: bool) -> Result<Option<FallbackInstall>, String> {
     let Some(upd) = fallback_check(app).await? else { return Ok(None) };
     let file = if skip_delta { fallback_stage(app, &upd).await? } else { fallback_stage_prefer_delta(app, &upd).await? };
-    Ok(Some(FallbackInstall { version: upd.version, path: file.to_string_lossy().to_string(), started: false }))
+    Ok(Some(FallbackInstall { version: upd.version, path: file.to_string_lossy().to_string(), started: false, holds: false }))
 }
 
 pub async fn stable_return_stage(app: &AppHandle) -> Result<Option<FallbackInstall>, String> {
@@ -968,25 +992,25 @@ pub async fn stable_return_stage(app: &AppHandle) -> Result<Option<FallbackInsta
         return Err("подпись обновления не сошлась".to_string());
     }
     let file = fallback_stage(app, &stable).await?;
-    Ok(Some(FallbackInstall { version: stable.version, path: file.to_string_lossy().to_string(), started: false }))
+    Ok(Some(FallbackInstall { version: stable.version, path: file.to_string_lossy().to_string(), started: false, holds: false }))
 }
 
-/// Same switches the updater plugin passes. Without `/UPDATE` the NSIS wizard
+/// Same switches the updater plugin passes. `/S`: the installer shows nothing, the launcher says «Обновляем…» itself
+/// (27.12.2026; before that `/P` drew a wizard page with a progress bar). Without `/UPDATE` the NSIS wizard
 /// defaults to running the old uninstaller with its "delete app data" box,
 /// which wipes the game folder and the saved login.
 #[cfg(any(windows, test))]
-const NSIS_UPDATE_ARGS: [&str; 2] = ["/P", "/UPDATE"];
+const NSIS_UPDATE_ARGS: [&str; 2] = ["/S", "/UPDATE"];
 
 /// `/R` makes the installer start the launcher again. An install on exit must
 /// not pass it: the player closed the launcher and expects it to stay closed.
-/// An install while nobody looks runs silent (`/S`: no progress window at all) and starts the new copy with the login
-/// flag, which keeps it in the tray. The updater plugin passes the old copy's arguments the same way, after `/ARGS`.
+/// An install while nobody looks starts the new copy with the login flag, which keeps it in the tray. The updater plugin passes the old copy's arguments the same way, after `/ARGS`.
 #[cfg(any(windows, test))]
 fn nsis_args(restart: Restart) -> Vec<&'static str> {
     match restart {
         Restart::No => NSIS_UPDATE_ARGS.to_vec(),
         Restart::Show => NSIS_UPDATE_ARGS.iter().copied().chain(["/R"]).collect(),
-        Restart::Tray => vec!["/S", "/UPDATE", "/R", "/ARGS", TRAY_START_ARG],
+        Restart::Tray => NSIS_UPDATE_ARGS.iter().copied().chain(["/R", "/ARGS", TRAY_START_ARG]).collect(),
     }
 }
 
@@ -1007,6 +1031,71 @@ static UPDATE_TAKES_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 /// The installer itself starts the launcher again when it was asked to.
 pub fn update_takes_over() -> bool {
     UPDATE_TAKES_OVER.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The installer that works while this copy still shows «Обновляем…».
+static INSTALLER: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+
+fn installer() -> std::sync::MutexGuard<'static, Option<std::process::Child>> {
+    INSTALLER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What an installer that ended under a living launcher means.
+#[derive(Debug, PartialEq, Eq)]
+enum InstallerEnd {
+    /// The files are in place and this copy was only moved aside: the new one has to be started by us.
+    Installed,
+    Failed(String),
+}
+
+fn installer_end(code: Option<i32>) -> InstallerEnd {
+    match code {
+        Some(0) => InstallerEnd::Installed,
+        // No code at all: it was killed.
+        code => InstallerEnd::Failed(format!("установщик закончил с кодом {}", code.unwrap_or(-1))),
+    }
+}
+
+/// The installer is at work next to this copy, which waits to be closed by it.
+pub fn installer_holds() -> bool {
+    installer().is_some()
+}
+
+/// Waits next to the installer. It unpacks the new exe while the old one runs and closes this copy only to swap them, so
+/// normally this never returns. An answer is a failed install: the launcher is whole and goes on.
+pub async fn outlive_installer(app: &AppHandle) -> String {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let end = match installer().as_mut().map(|child| child.try_wait()) {
+            Some(Ok(None)) => continue,
+            Some(Ok(Some(status))) => installer_end(status.code()),
+            Some(Err(e)) => {
+                eprintln!("[update] the installer cannot be watched: {e}");
+                installer_end(None)
+            }
+            // Another waiter has met its end already.
+            None => installer_end(None),
+        };
+        installer().take();
+        match end {
+            InstallerEnd::Installed => {
+                let _ = mark_show_after_update();
+                selfdelta::relaunch_after_exit();
+                app.exit(0);
+                std::future::pending::<()>().await;
+            }
+            InstallerEnd::Failed(why) => {
+                UPDATE_TAKES_OVER.store(false, std::sync::atomic::Ordering::SeqCst);
+                return why;
+            }
+        }
+    }
+}
+
+/// Whether this copy waits for the installer with its window open: Windows, the full installer, and a player who is
+/// looking. A patch and the other systems swap the files at once; an install on exit or in the tray has nobody to show to.
+fn holds_window(os: &str, delta: bool, restart: Restart) -> bool {
+    os == "windows" && !delta && restart == Restart::Show
 }
 
 /// Same, with the choice of what starts afterwards.
@@ -1033,11 +1122,14 @@ fn run_installer_inner(file: &Path, restart: Restart) -> Result<bool, String> {
     }
     #[cfg(windows)]
     {
-        // Runs the downloaded NSIS installer with /P /UPDATE. The file just passed the signature check in fallback_run.
+        // Runs the downloaded NSIS installer with /S /UPDATE. The file just passed the signature check in fallback_run.
         let mut cmd = std::process::Command::new(file);
         cmd.args(nsis_args(restart));
         super::proc::quiet(&mut cmd);
-        cmd.spawn().map_err(|e| format!("установщик не запустился: {}", e))?;
+        let child = cmd.spawn().map_err(|e| format!("установщик не запустился: {}", e))?;
+        if holds_window(std::env::consts::OS, false, restart) {
+            *installer() = Some(child);
+        }
         Ok(true)
     }
     #[cfg(target_os = "macos")]
@@ -1466,8 +1558,8 @@ mod tests {
             "без /UPDATE мастер NSIS запускает старый деинсталлятор с галкой «Удалить данные» — игрок теряет сборки и вход"
         );
         assert!(
-            NSIS_UPDATE_ARGS.contains(&"/P"),
-            "без /P установщик открывает полный мастер вместо тихой установки поверх"
+            NSIS_UPDATE_ARGS.contains(&"/S") && !NSIS_UPDATE_ARGS.contains(&"/P"),
+            "27.12.2026: «Почему на винде какой-то установщик» — /P рисует окно мастера, /S нет"
         );
     }
 
@@ -1495,9 +1587,27 @@ mod tests {
     fn a_tray_install_is_silent_and_returns_to_the_tray() {
         let args = nsis_args(Restart::Tray);
         assert_eq!(args, ["/S", "/UPDATE", "/R", "/ARGS", "--autostart"]);
-        assert!(!args.contains(&"/P"), "/P рисует окно с полосой под тем, кто не смотрит");
         assert_eq!(args.last(), Some(&TRAY_START_ARG));
-        assert_eq!(nsis_args(Restart::Show), ["/P", "/UPDATE", "/R"], "кнопка и старт с окном остаются как были");
+        assert_eq!(nsis_args(Restart::Show), ["/S", "/UPDATE", "/R"], "по кнопке лаунчер открывается снова, с окном");
+        assert_eq!(nsis_args(Restart::No), ["/S", "/UPDATE"], "вышел — ничего не открывается");
+    }
+
+    #[test]
+    fn the_window_stays_only_while_a_windows_installer_works_for_someone_looking() {
+        assert!(holds_window("windows", false, Restart::Show));
+        assert!(!holds_window("windows", false, Restart::No), "the player has quit");
+        assert!(!holds_window("windows", false, Restart::Tray), "nobody looks");
+        assert!(!holds_window("windows", true, Restart::Show), "a patch swaps the exe at once");
+        assert!(!holds_window("macos", false, Restart::Show) && !holds_window("linux", false, Restart::Show));
+        assert_eq!(installer_end(Some(0)), InstallerEnd::Installed);
+        assert!(matches!(installer_end(Some(2)), InstallerEnd::Failed(why) if why.contains('2')));
+        assert!(matches!(installer_end(None), InstallerEnd::Failed(_)));
+    }
+
+    #[test]
+    fn both_roads_of_an_update_are_silent() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.conf.json"))).unwrap();
+        assert_eq!(conf["plugins"]["updater"]["windows"]["installMode"], "quiet", "the plugin's road shows no wizard either");
         assert_eq!(TRAY_START_ARG, crate::commands::system::AUTOSTART_ARG, "флаг входа — один и тот же в ядре и в запуске системой");
     }
 

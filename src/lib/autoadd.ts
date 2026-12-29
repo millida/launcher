@@ -1,10 +1,13 @@
 import { hasTauri } from '../ipc/tauri'
-import { loadProfileSettings, pinServerDat, unpinPaidServerDat, unpinServerDat, type ServerEntry } from '../ipc/commands'
+import { forgetAutoServers, loadProfileSettings, pinServerDat, unpinPaidServerDat, unpinServerDat, type ServerEntry } from '../ipc/commands'
 import { getMarket } from '../i18n'
 import type { Market } from '../i18n/locales'
+import { usePromo } from '../state/promo'
 import { api } from './api'
+import { autoAddOn } from './autoaddPref'
 import { ONEBLOCK_PACK } from './ownServer'
 import { catalogPackSlug } from './packUpdate'
+import { forgetApplied } from './promoApplied'
 
 type AutoAddEntry = { name: string; ip: string }
 
@@ -55,24 +58,33 @@ export function pinnedPlace(stored: unknown): ServerEntry | null {
   return { name: typeof name === 'string' ? name : '', ip }
 }
 
-function pinnedBefore(profile: string): ServerEntry[] {
+/**
+ * The pinned places the launcher wrote into the list itself: the core said the address was not there before. The game
+ * drops our tag when it saves the list, and without this record such an entry cannot be told from the player's own.
+ */
+const WRITTEN_KEY = 'm-autoadd-written'
+
+const places = (stored: unknown): ServerEntry[] =>
+  Array.isArray(stored) ? stored.map(pinnedPlace).filter((p): p is ServerEntry => p !== null) : []
+
+function byProfile(key: string): Record<string, unknown> {
   try {
-    const all = JSON.parse(localStorage.getItem(PINNED_KEY) || '{}') as Record<string, unknown>
-    const stored = all[profile]
-    if (!Array.isArray(stored)) return []
-    return stored.map(pinnedPlace).filter((p): p is ServerEntry => p !== null)
+    const all: unknown = JSON.parse(localStorage.getItem(key) || '{}')
+    return all && typeof all === 'object' ? (all as Record<string, unknown>) : {}
   } catch {
-    return []
+    return {}
   }
 }
 
-function rememberPinned(profile: string, places: ServerEntry[]): void {
+const remembered = (key: string, profile: string): ServerEntry[] => places(byProfile(key)[profile])
+
+function remember(key: string, profile: string, list: ServerEntry[]): void {
   try {
-    const all = JSON.parse(localStorage.getItem(PINNED_KEY) || '{}') as Record<string, unknown>
-    all[profile] = places
-    localStorage.setItem(PINNED_KEY, JSON.stringify(all))
+    localStorage.setItem(key, JSON.stringify({ ...byProfile(key), [profile]: list }))
   } catch {}
 }
+
+const samePlace = (a: ServerEntry, b: ServerEntry): boolean => a.ip === b.ip && a.name === b.name
 
 async function clearPaidPlaces(profile: string): Promise<void> {
   const live = await loadAutoAdd(autoaddPath(getMarket())).catch((e): AutoAddEntry[] => {
@@ -81,10 +93,21 @@ async function clearPaidPlaces(profile: string): Promise<void> {
   })
   await unpinPaidServerDat(profile, [
     ...live.map((e) => ({ name: pinName(e), ip: e.ip })),
-    ...pinnedBefore(profile),
+    ...remembered(PINNED_KEY, profile),
     ...PLACES_FORGOTTEN_BY_OLDER_LAUNCHERS,
   ])
-  rememberPinned(profile, [])
+  remember(PINNED_KEY, profile, [])
+}
+
+/**
+ * The switch is off: the servers the launcher added leave every build, except the ones the player has been on and the
+ * ones that may be the player's own. The record stays until the player turns the switch on again: a running game
+ * writes its own copy of the list back, so every launch cleans it once more.
+ */
+export async function forgetAutoAdded(): Promise<void> {
+  const written = Object.values(byProfile(WRITTEN_KEY)).flatMap(places)
+  const listed = usePromo.getState().promo.serverList.map((s) => ({ name: s.name, ip: s.addr }))
+  forgetApplied(await forgetAutoServers(written.filter((p, i) => written.findIndex((x) => samePlace(x, p)) === i), listed))
 }
 
 /**
@@ -95,6 +118,10 @@ async function clearPaidPlaces(profile: string): Promise<void> {
 export async function pinAutoAdd(profile: string): Promise<void> {
   if (!hasTauri() || !profile) return
   try {
+    if (!autoAddOn()) {
+      await forgetAutoAdded()
+      return
+    }
     const settings = await loadProfileSettings(profile)
     if (!takesPaidPlaces(catalogPackSlug(settings))) {
       await clearPaidPlaces(profile)
@@ -102,9 +129,16 @@ export async function pinAutoAdd(profile: string): Promise<void> {
     }
     const list = await loadAutoAdd(autoaddPath(getMarket()))
     const now = list.map((e) => ({ name: pinName(e), ip: e.ip }))
-    const expired = pinnedBefore(profile).filter((p) => !now.some((e) => e.ip === p.ip))
+    const expired = remembered(PINNED_KEY, profile).filter((p) => !now.some((e) => e.ip === p.ip))
     if (expired.length) await unpinServerDat(profile, expired)
-    for (const e of shuffle(list).reverse()) await pinServerDat(profile, pinName(e), e.ip, true)
-    rememberPinned(profile, now)
+    const wrote = remembered(WRITTEN_KEY, profile)
+    const written: ServerEntry[] = []
+    for (const e of shuffle(list).reverse()) {
+      const place = { name: pinName(e), ip: e.ip }
+      const had = await pinServerDat(profile, place.name, place.ip, true)
+      if (had === false || wrote.some((p) => samePlace(p, place))) written.push(place)
+    }
+    remember(PINNED_KEY, profile, now)
+    remember(WRITTEN_KEY, profile, written)
   } catch {}
 }

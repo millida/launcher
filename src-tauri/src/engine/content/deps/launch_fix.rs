@@ -15,6 +15,10 @@ pub(crate) struct VersionDemand {
     pub on_version: String,
     /// What is asked, in predicate syntax.
     pub range: String,
+    /// The same for the catalogue, when it numbers the files another way than their jars do. Empty: `range`.
+    pub numbers: &'static str,
+    /// Asked by the table of known pairs, not by a jar.
+    pub known: bool,
     /// The mod that asks.
     pub by_file: String,
     pub by_title: String,
@@ -24,33 +28,44 @@ impl VersionDemand {
     /// What the player is told when no file meets the demand. The mod is there, so the window must not
     /// say that it is missing.
     pub(super) fn problem(&self) -> ModProblem {
+        // Neither jar asks for anything, the pair is known to fall: the mod in the wrong version comes first, and it is the
+        // one to switch off. Blaming the other («Моду Sodium нужна другая версия Iris») offered to switch Sodium off, and
+        // Iris does not run without it (seen in the live check of 29.12.2026).
+        if self.known && !self.by_file.is_empty() {
+            return ModProblem { kind: "clash", file: self.on_file.clone(), title: self.on_title.clone(), need: self.by_file.clone(), dep: self.by_title.clone(), have: self.on_version.clone(), range: self.range.clone(), tried: false, guess: true };
+        }
+        // Asked by the loader or by the game itself: there is no jar to switch off but the mod's own.
+        let (file, title) = if self.by_file.is_empty() { (&self.on_file, &self.on_title) } else { (&self.by_file, &self.by_title) };
         ModProblem {
             kind: "wrong_dep",
-            file: self.by_file.clone(),
-            title: self.by_title.clone(),
+            file: file.clone(),
+            title: title.clone(),
             need: self.on_id.clone(),
             dep: self.on_title.clone(),
             have: self.on_version.clone(),
             range: self.range.split_whitespace().map(|c| c.trim_end_matches(".+")).collect::<Vec<_>>().join(" "),
+            tried: false,
+            guess: self.known,
         }
     }
 }
 
 /// The enabled mods of the build whose version another enabled mod refuses. A requirement the range
-/// reader cannot judge exactly, or a mod whose version does not start with a digit, is never listed.
+/// reader cannot judge exactly, or a mod whose version is not known, is never listed.
 pub(crate) fn unmet_launch_demands(locals: &[LocalMeta], runs: &[String]) -> Vec<VersionDemand> {
     let mut out: Vec<VersionDemand> = vec![];
     for by in locals {
         for rule in version_demands(by, runs).iter().filter(|r| exact_range(&r.range)) {
             let Some(on) = locals.iter().find(|o| o.mod_id == rule.id && o.file_name != by.file_name) else { continue };
-            let readable = on.version.starts_with(|c: char| c.is_ascii_digit());
-            if readable && !version_satisfies(&on.version, &rule.range) && !out.iter().any(|d| d.on_file == on.file_name) {
+            if version_known(&on.version) && !version_satisfies(&on.version, &rule.range) && !out.iter().any(|d| d.on_file == on.file_name) {
                 out.push(VersionDemand {
                     on_file: on.file_name.clone(),
                     on_id: on.mod_id.clone(),
                     on_title: shown_title(on),
                     on_version: on.version.clone(),
                     range: rule.range.clone(),
+                    numbers: "",
+                    known: false,
                     by_file: by.file_name.clone(),
                     by_title: shown_title(by),
                 });
@@ -66,6 +81,24 @@ enum Breaker {
     Loader(&'static str),
     /// Another mod of the build, from this version of it on.
     Mod(&'static str, &'static str),
+    /// Another mod of the build older than this version of it.
+    OldMod(&'static str, &'static str),
+}
+
+/// What a mod needs and its jar forgot to say: (loader, mod, its versions, what it needs, the mod it is known not to run
+/// with either way).
+///
+/// Iris 1.8.14-beta.1, the release for NeoForge 1.21.1 since June 2026, lost the line about Sodium that 1.8.12 had. Without
+/// Sodium the loader lets it in, and the start ends on «ClassNotFoundException: …serializer.VertexSerializer»: 31 computers
+/// in 60 hours of 26–28.12.2026.
+const UNWRITTEN: [(&str, &str, &str, &str, &str); 1] = [("neoforge", "iris", ">=1.8.14-beta.1 <1.8.15", "sodium", "embeddium")];
+
+/// The mod `m` needs without a word of it in the jar. `have` tells whether an id is in the build.
+pub(super) fn unwritten_need(m: &LocalMeta, runs: &[String], have: impl Fn(&str) -> bool) -> Option<&'static str> {
+    UNWRITTEN
+        .iter()
+        .find(|(loader, id, versions, _, instead)| *id == m.mod_id && runs.iter().any(|r| r == loader) && version_satisfies(&m.version, versions) && !have(instead))
+        .map(|(_, _, _, needs, _)| *needs)
 }
 
 /// A pair no jar declares: found in crashes and proved by the bytecode of both sides.
@@ -78,7 +111,7 @@ struct KnownBreak {
     range: &'static str,
 }
 
-const KNOWN_BREAKS: [KnownBreak; 3] = [
+const KNOWN_BREAKS: [KnownBreak; 9] = [
     // The mod is woven into GameData.postRegisterEvents at a call Forge changed in 47.4.28; its own
     // 1.1.25a is the first to know both («Critical injection failure: Callback method
     // postRegisterEvents», 228 computers in two weeks of December 2026).
@@ -88,7 +121,32 @@ const KNOWN_BREAKS: [KnownBreak; 3] = [
     // 26.2 Fabric, 2,253 installs in two weeks. The betas from 1.8.3 on know the new Sodium.
     KnownBreak { mc: "26.2", loader: "fabric", by: Breaker::Mod("sodium", "0.9.4-beta.1"), id: "moreculling", range: ">=1.8.3" },
     KnownBreak { mc: "26.3", loader: "fabric", by: Breaker::Mod("sodium", "0.9.3"), id: "moreculling", range: ">=1.9.2" },
+    // From 0.20 on it aims at a mixin of Sodium 0.5 (`ItemRendererMixin.renderModelFast`), and the only Sodium for 1.20
+    // is 0.4.10, which has no such class: the first chunk of the menu kills the game. 48 computers in 60 hours of
+    // 26–28.12.2026. 0.19.0 does not look into Sodium. 1.20.1 has its own files and is not touched.
+    KnownBreak { mc: "1.20", loader: "fabric", by: Breaker::Mod("sodium", "0"), id: "moreculling", range: "<1.20.4" },
+    // 1.0.6 exists for Fabric only and asks the Fabric port of Farmer's Delight (`com.nhoryzon`), which no Forge build
+    // has: Connector lets the jar in, the villagers of it kill the start. 57 computers in the same 60 hours.
+    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Loader("0"), id: "chefsdelight", range: "<1.0.6" },
+    // It asks Iris by the name of its classes, and Oculus moved them from `net.coderbot` to `net.irisshaders`: 1.2.10 dies on
+    // «ClassNotFoundException: net.coderbot.iris.vertices.ImmediateState», 21 computers in 60 hours of 26–28.12.2026.
+    // 1.2.11 is the first file that knows both names (every file for 1.20.1 read on 29.12.2026).
+    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Mod("oculus", "1.7"), id: "immediatelyfast", range: ">=1.2.11" },
+    // Armor Durability HUD opens a web page through JavaFX once a day (`JavaFXWebView.toggle()`, the time is kept
+    // in its config), and no Java of the game has JavaFX: the first start of every day dies, the next one runs.
+    // 393 computers in the two weeks to 28.12.2026, almost half of them more than once. 8.1.0.0 is the same mod without it.
+    KnownBreak { mc: "1.21.11", loader: "fabric", by: Breaker::Loader("0"), id: "mc-armor-hud", range: "<8.1.1" },
+    KnownBreak { mc: "1.21.10", loader: "fabric", by: Breaker::Loader("0"), id: "mc-armor-hud", range: "<8.1.1" },
+    // The same Iris is written for Sodium 0.8 (`SodiumOptions$PerformanceSettings`) and does not say so: next to 0.6.13 the
+    // game opens and dies as it enters a world, and the crash names only Sodium. 55 computers in 60 hours of
+    // 26–28.12.2026. Iris goes back, not Sodium forward: 1.8.12 is the pair of 0.6.13, and the add-ons of the build are made for that Sodium.
+    KnownBreak { mc: "1.21.1", loader: "neoforge", by: Breaker::OldMod("sodium", "0.7"), id: "iris", range: "<1.8.13" },
 ];
+
+/// Where the catalogue numbers the files of a mod another way than their jars: (game, mod, versions there). More Culling
+/// for 1.20 is `1.20.4-0.21.0` in the jar and `v0.21.0-1.20.x` on Modrinth, where every file is «below 1.20.4»: the range of
+/// the jar picked the file that was already there (found on 29.12.2026 before the release, by the numbers of the catalogue).
+const CATALOGUE_NUMBERS: [(&str, &str, &str); 1] = [("1.20", "moreculling", "<0.20")];
 
 /// The mods of the build its loader or another of its mods is known to break. A build with no pinned
 /// loader runs the newest one.
@@ -104,6 +162,10 @@ pub(crate) fn known_break_demands(mc: &str, loader: &str, pinned: Option<&str>, 
                     let by = locals.iter().find(|m| m.mod_id == id && since(&m.version, first))?;
                     (by.file_name.clone(), shown_title(by))
                 }
+                Breaker::OldMod(id, below) => {
+                    let by = locals.iter().find(|m| m.mod_id == id && version_known(&m.version) && !since(&m.version, below))?;
+                    (by.file_name.clone(), shown_title(by))
+                }
             };
             let on = locals.iter().find(|m| m.mod_id == k.id)?;
             let readable = on.version.starts_with(|c: char| c.is_ascii_digit());
@@ -113,6 +175,8 @@ pub(crate) fn known_break_demands(mc: &str, loader: &str, pinned: Option<&str>, 
                 on_title: shown_title(on),
                 on_version: on.version.clone(),
                 range: k.range.to_string(),
+                numbers: CATALOGUE_NUMBERS.iter().find(|(mc, id, _)| *mc == k.mc && *id == k.id).map_or("", |(_, _, numbers)| numbers),
+                known: true,
                 by_file,
                 by_title,
             })
@@ -139,8 +203,9 @@ pub(crate) fn demanded_range(locals: &[LocalMeta], runs: &[String], id: &str) ->
 /// One thing the launch did about a dependency, as telemetry sends it: `result` is installed,
 /// enabled (it lay switched off), refitted, not_found, error (the network or the catalogue failed),
 /// timeout (the stage ran out of time), present (on in the build under another id) or kept_off (the
-/// player left it off); `source` is slug_table, modrinth, modrinth_search, curseforge, switched_off
-/// or player.
+/// player left it off) or locked (the player pinned the version); `source` is slug_table, modrinth,
+/// modrinth_search, curseforge, switched_off, player, declared_break (a jar refuses the other) or
+/// known_crash (neither says so, the game does).
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DepStep {
     pub id: String,
@@ -179,7 +244,7 @@ pub(crate) async fn settle_version_demands(profile: &str, demands: Vec<VersionDe
             continue;
         }
         let started = std::time::Instant::now();
-        let got = set_content_version_in_range(profile, "mod", &d.on_file, &d.range).await;
+        let got = set_content_version_in_range(profile, "mod", &d.on_file, if d.numbers.is_empty() { &d.range } else { d.numbers }).await;
         let ms = started.elapsed().as_millis() as u64;
         match got {
             Ok(_) => {
@@ -218,6 +283,27 @@ async fn search_slug(ctx: &Ctx, id: &str) -> Option<String> {
         .and_then(|h| h["slug"].as_str().map(String::from))
 }
 
+/// Mods Modrinth does not have and a CurseForge search by id does not find: (mod id, whether the
+/// row is for Fabric and Quilt, project).
+const ID_TO_CURSEFORGE: [(&str, bool, u32); 8] = [
+    ("ftbquests", false, 289412),
+    ("ftbquests", true, 438496),
+    ("ftblibrary", false, 404465),
+    ("ftblibrary", true, 438495),
+    ("ftbteams", false, 404468),
+    ("twilightforest", false, 227639),
+    ("twilightforest", true, 227639),
+    ("codechickenlib", false, 242818),
+];
+
+fn known_curseforge_id(loader_id: &str, id: &str) -> Option<u32> {
+    let fabric = matches!(loader_id, "fabric" | "quilt");
+    ID_TO_CURSEFORGE.iter().find(|(known, f, _)| *f == fabric && known.eq_ignore_ascii_case(id)).map(|(_, _, project)| *project)
+}
+
+/// Projects that carry the same mod id for another loader.
+const OTHER_LOADER_SLUG: [(&str, &str); 1] = [("farmersdelight", "farmers-delight-refabricated")];
+
 /// The same on CurseForge (through the launcher's proxy), for a mod Modrinth does not have.
 async fn search_curseforge_id(ctx: &Ctx, id: &str) -> Option<u32> {
     let query = id.replace(['_', '-'], " ");
@@ -245,6 +331,7 @@ async fn pick_launch_dep_from(ctx: &Ctx, id: &str, range: &str) -> Result<(Pick,
     if !slugs.contains(&dashed) {
         slugs.push(dashed);
     }
+    slugs.extend(OTHER_LOADER_SLUG.iter().filter(|(known, _)| *known == id).map(|(_, slug)| slug.to_string()));
     let mut last = String::new();
     for (i, slug) in slugs.iter().enumerate() {
         match pick_in_range(ctx, slug, range).await {
@@ -257,7 +344,11 @@ async fn pick_launch_dep_from(ctx: &Ctx, id: &str, range: &str) -> Result<(Pick,
             return Ok((p, "modrinth_search"));
         }
     }
-    if let Some(cf) = search_curseforge_id(ctx, id).await {
+    let cf = match known_curseforge_id(&ctx.loader_id, id) {
+        Some(known) => Some(known),
+        None => search_curseforge_id(ctx, id).await,
+    };
+    if let Some(cf) = cf {
         if let Ok(p) = pick_curseforge(ctx, cf, None).await {
             return Ok((p, "curseforge"));
         }
@@ -282,11 +373,102 @@ mod tests {
             ("1.20.1", "neoforge", Some("47.1.106"), "1.1.20", false, "another loader"),
             ("1.19.2", "forge", None, "1.1.20", false, "another game"),
         ];
+        let chef = |version: &str| [LocalMeta { file_name: "chefs-delight.jar".into(), mod_id: "chefsdelight".into(), version: version.into(), ..Default::default() }];
+        for (loader, version, moved, why) in [
+            ("forge", "1.0.6-fa-1.20.1", true, "the Fabric file in a Forge build"),
+            ("forge", "1.0.5-forge-1.20.1", false, "the file for Forge"),
+            ("fabric", "1.0.6-fa-1.20.1", false, "at home on Fabric"),
+        ] {
+            for pinned in [None, Some("47.2.0")] {
+                assert_eq!(!known_break_demands("1.20.1", loader, pinned, &chef(version)).is_empty(), moved, "{why}, {pinned:?}");
+            }
+        }
+        for (oculus, fast, moved, why) in [
+            ("1.8.0", "1.2.10+1.20.4", true, "looks for the classes by their old name"),
+            ("1.7.0", "1.2.4+1.20.1", true, "the first Oculus with the new names"),
+            ("1.8.0", "1.2.11+1.20.4", false, "knows both names"),
+            ("1.6.9", "1.2.10+1.20.4", false, "the old names on both sides"),
+        ] {
+            let mods = [("oculus", oculus), ("immediatelyfast", fast)].map(|(id, version)| LocalMeta { file_name: format!("{id}.jar"), mod_id: id.into(), version: version.into(), ..Default::default() });
+            assert_eq!(!known_break_demands("1.20.1", "forge", None, &mods).is_empty(), moved, "{why}");
+        }
         for (mc, loader, pinned, version, moved, why) in cases {
             let mods = [LocalMeta { file_name: "corelib.jar".into(), mod_id: "supermartijn642corelib".into(), version: version.into(), ..Default::default() }];
             assert_eq!(!known_break_demands(mc, loader, pinned, &mods).is_empty(), moved, "{why}");
         }
     }
+
+    /// Every rule against the numbers Modrinth had on 29.12.2026, newest first: the file it picks, or none.
+    #[test]
+    fn every_known_break_picks_the_right_file_of_the_catalogue() {
+        let listed: [(&str, &str, &[&str], Option<&str>); 9] = [
+            ("1.20.1", "supermartijn642corelib", &["1.1.30-forge-mc1.20.1", "1.1.26-forge-mc1.20.1", "1.1.25a-forge-mc1.20.1", "1.1.20-forge-mc1.20.1"], Some("1.1.30-forge-mc1.20.1")),
+            ("1.20", "moreculling", &["v0.21.0-1.20.x", "v0.20.3-1.20.x", "v0.19.0-1.20.x", "v0.18.1-1.20.x"], Some("v0.19.0-1.20.x")),
+            ("26.2", "moreculling", &["1.8.4", "1.8.3", "1.8.2", "1.8.1"], Some("1.8.4")),
+            ("26.3", "moreculling", &["1.9.2", "1.9.1", "1.9.0"], Some("1.9.2")),
+            ("1.20.1", "chefsdelight", &["1.0.5-forge-1.20.1", "1.0.4-forge-1.20.1"], Some("1.0.5-forge-1.20.1")),
+            ("1.20.1", "immediatelyfast", &["1.5.7+1.20.4-forge", "1.2.11+1.20.4-forge", "1.2.10+1.20.4-forge"], Some("1.5.7+1.20.4-forge")),
+            ("1.21.11", "mc-armor-hud", &["8.1.1.3", "8.1.1.2", "8.1.0.0"], Some("8.1.0.0")),
+            ("1.21.10", "mc-armor-hud", &["8.1.1.3", "8.1.1.2", "8.1.0.0"], Some("8.1.0.0")),
+            ("1.21.1", "iris", &["1.8.14-beta.1+1.21.1-neoforge", "1.8.12+1.21.1-neoforge", "1.8.8+1.21.1-neoforge"], Some("1.8.12+1.21.1-neoforge")),
+        ];
+        for k in &KNOWN_BREAKS {
+            let (_, _, numbers, want) = listed.iter().find(|(mc, id, _, _)| *mc == k.mc && *id == k.id).unwrap_or_else(|| panic!("{} for {}: add the numbers of its files", k.id, k.mc));
+            let range = CATALOGUE_NUMBERS.iter().find(|(mc, id, _)| *mc == k.mc && *id == k.id).map_or(k.range, |(_, _, r)| r);
+            assert_eq!(numbers.iter().find(|n| super::super::super::versions::number_in_range(n, range, k.mc)), want.as_ref(), "{} for {}", k.id, k.mc);
+        }
+    }
+
+    #[test]
+    fn a_file_that_dies_on_its_own_goes_back_to_the_one_that_runs() {
+        let hud = |version: &str| [LocalMeta { file_name: "armorhud.jar".into(), mod_id: "mc-armor-hud".into(), title: "Armor HUD".into(), version: version.into(), ..Default::default() }];
+        for (mc, version, moved, why) in [
+            ("1.21.11", "8.1.1.3", true, "opens JavaFX once a day"),
+            ("1.21.10", "8.1.1.2", true, "the same code a day earlier"),
+            ("1.21.11", "8.1.0.0", false, "no JavaFX in it"),
+            ("26.3", "8.2.1.0", false, "another game, other files"),
+        ] {
+            let found = known_break_demands(mc, "fabric", None, &hud(version));
+            assert_eq!(!found.is_empty(), moved, "{why}");
+            // No jar asks for it: what the window offers to switch off is the mod itself, never an empty name.
+            for d in found {
+                let p = d.problem();
+                assert_eq!((p.kind, p.file.as_str(), p.title.as_str()), ("wrong_dep", "armorhud.jar", "Armor HUD"));
+            }
+        }
+    }
+
+    /// Versions as the jars of Modrinth have them on 29.12.2026.
+    #[test]
+    fn iris_that_forgot_to_name_sodium_gets_the_one_it_runs_with() {
+        let build = |mods: &[(&str, &str)]| -> Vec<LocalMeta> {
+            mods.iter().map(|(id, version)| LocalMeta { kind: "mod".into(), loader: "neoforge".into(), file_name: format!("{id}.jar"), mod_id: id.to_string(), title: id.to_string(), version: version.to_string(), ..Default::default() }).collect()
+        };
+        let (new, old) = (("iris", "1.8.14-beta.1+mc1.21.1"), ("iris", "1.8.12-snapshot+mc1.21.1-local"));
+        for (mc, mods, back, why) in [
+            ("1.21.1", vec![new, ("sodium", "0.6.13+mc1.21.1")], true, "written for Sodium 0.8"),
+            ("1.21.1", vec![new, ("sodium", "0.8.15+mc1.21.1")], false, "the pair of its page"),
+            ("1.21.1", vec![old, ("sodium", "0.6.13+mc1.21.1")], false, "the pair of last year"),
+            ("1.21.1", vec![new], false, "no Sodium: it is put in, Iris stays"),
+        ] {
+            let found = known_break_demands(mc, "neoforge", None, &build(&mods));
+            assert_eq!(!found.is_empty(), back, "{why}");
+            for p in found.iter().map(VersionDemand::problem) {
+                assert_eq!((p.kind, p.file.as_str(), p.dep.as_str(), p.range.as_str()), ("clash", "iris.jar", "sodium", "<1.8.13"), "Iris is the one to switch off: it does not run without Sodium");
+            }
+        }
+        for (runs, mods, asked, why) in [
+            ("neoforge", vec![new], vec!["sodium"], "nothing in the jar asks for it"),
+            ("neoforge", vec![new, ("sodium", "0.8.15+mc1.21.1")], vec![], "it is there"),
+            ("neoforge", vec![new, ("embeddium", "1.0.15+mc1.21.1")], vec![], "the loader refuses the pair, and Sodium with Embeddium as well"),
+            ("neoforge", vec![old], vec![], "this one says it itself: the reader of the jar has it"),
+            ("fabric", vec![new], vec![], "another loader, another jar"),
+        ] {
+            let found: Vec<String> = launch_missing(&build(&mods), &[runs.to_string()], runs, None).into_iter().map(|(id, _)| id).collect();
+            assert_eq!(found, asked, "{why}");
+        }
+    }
+
     #[test]
     fn a_mod_another_one_has_left_behind_is_moved_before_the_start() {
         let build = |sodium: &str, culling: &str| {
@@ -300,6 +482,10 @@ mod tests {
             ("26.3", "0.9.4+mc26.3", "1.9.1", true, "the same change a version later"),
             ("26.3", "0.9.4+mc26.3", "1.9.2", false, "knows it"),
             ("1.21.11", "0.9.4+mc1.21.11", "1.6.0", false, "nothing known there"),
+            ("1.20", "0.4.10", "1.20.4-0.21.0", true, "aims at a Sodium 1.20 never got"),
+            ("1.20", "0.4.10", "1.20.4-0.20.3", true, "the first files that do"),
+            ("1.20", "0.4.10", "1.20.1-0.19.0", false, "does not look into Sodium"),
+            ("1.20.1", "0.5.13", "1.20.1-0.24.6", false, "1.20.1 has its own files"),
         ] {
             let got = known_break_demands(mc, "fabric", None, &build(sodium, culling));
             assert_eq!(!got.is_empty(), moved, "{why}");
@@ -372,6 +558,27 @@ mod tests {
         ];
         assert_eq!(demanded_range(&locals, &runs, "sodium"), ">=0.9.4 <0.10");
         assert_eq!(demanded_range(&locals, &runs, "iris"), "*");
+    }
+
+    #[test]
+    fn a_mod_only_curseforge_has_is_found_for_the_loader_of_the_build() {
+        assert_eq!(known_curseforge_id("neoforge", "ftbquests"), Some(289412));
+        assert_eq!(known_curseforge_id("fabric", "ftbquests"), Some(438496));
+        assert_eq!(known_curseforge_id("forge", "CodeChickenLib"), Some(242818));
+        assert_eq!(known_curseforge_id("fabric", "sodium"), None);
+    }
+
+    /// 26.12.2026: a build with Moonlight 1.21.1-3.9.6 was asked to move it on every start.
+    #[test]
+    fn a_library_that_fits_is_not_moved_at_launch() {
+        let runs = ["fabric".to_string()];
+        let locals = vec![
+            jar("moonlight.jar", "moonlight", "1.21.1-3.9.6", &[]),
+            jar("amendments.jar", "amendments", "1.0", &[("moonlight", ">=1.21-2.29.0")]),
+            jar("pehkui.jar", "pehkui", "0.0.0+forge", &[]),
+            jar("origins.jar", "origins", "1.0", &[("pehkui", ">=3.4.0")]),
+        ];
+        assert!(unmet_launch_demands(&locals, &runs).is_empty());
     }
 
     #[test]

@@ -2,8 +2,9 @@ import { Icon } from '../components/Icon'
 import { useT } from '../i18n'
 import { openExt } from '../lib/api'
 import { BRAND_SVG, SEC_SECTIONS, TRUST_ROWS, type BrandId } from '../lib/securityContent'
+import { siteUrl } from '../lib/siteUrl'
 
-export const SECURITY_URL = 'https://millida.net/launcher/bezopasnost'
+export const securityUrl = () => siteUrl('/launcher/bezopasnost')
 
 function Logo({ id }: { id: BrandId }) {
   const b = BRAND_SVG[id]
@@ -98,7 +99,7 @@ export function SecurityInfo({ onBack }: { onBack?: () => void }) {
       <button
         className="btn md primary"
         style={{ width: '100%', marginTop: '14px' }}
-        onClick={() => openExt(SECURITY_URL)}
+        onClick={() => openExt(securityUrl())}
       >
         <Icon id="i-ext" />
         {t('Подробнее на сайте')}

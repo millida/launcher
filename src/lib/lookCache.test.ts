@@ -33,12 +33,24 @@ describe('lookCache', () => {
       'an unread cape does not cost the kept skin',
     ],
   ]
+  test('the grey figure with a question mark, remembered by an older version, is not shown again', async () => {
+    store.set('lobby-look:v1:Old', { at: Date.now(), value: { skin: 'data:image/png;base64,iVBORw0KyoIoev//wBGWnv3ErjXGQAAAABJRU5ErkJggg==', slim: false, cape: null } })
+    expect(await keptLookSkin('Old')).toBeNull()
+  })
   for (const [nick, look, want, why] of cases) {
     test(why, async () => {
       await keepLookSkin(nick, look)
       expect(await keptLookSkin(nick), why).toEqual(want)
     })
   }
+
+  test('a skin from the build itself replaces the kept one: a stranger\'s old skin stood in the chest for good', async () => {
+    await keepLookSkin('Swap', { skin: 'https://ok/old', slim: false, cape: null })
+    const web = globalThis.fetch
+    globalThis.fetch = (async () => new Response('own')) as unknown as typeof fetch
+    await keepLookSkin('Swap', { skin: '/skins/own.png', slim: true, cape: null }).finally(() => (globalThis.fetch = web))
+    expect(await keptLookSkin('Swap')).toEqual({ skin: 'data:image/png;base64,b3du', slim: true, cape: null })
+  })
 
   test('one player never gets another player\'s kept skin after switching accounts', async () => {
     await keepLookSkin('Owner', { skin: 'https://ok/owner', slim: false, cape: null })

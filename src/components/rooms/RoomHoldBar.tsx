@@ -23,6 +23,12 @@ export function RoomHoldBar() {
     // Время брони вышло: место освободилось, плашка уходит; ошибку не прячем.
     if (room && !error && now > until + 1000) useRoomHold.getState().clear()
   }, [now, until, room, error])
+  // Сообщения выходят внизу справа: пока плашка на экране, они встают выше неё (pixel/rooms-v4.css).
+  const shown = !!room
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-hold', shown)
+    return () => document.documentElement.removeAttribute('data-hold')
+  }, [shown])
   if (!room) return null
   const s = Math.max(0, Math.round((until - now) / 1000))
   const time = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
