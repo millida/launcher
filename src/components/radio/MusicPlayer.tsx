@@ -77,7 +77,7 @@ export function MusicPlayer() {
   return (
     <>
       <Row
-        title={t('Плеер')}
+        title={t('Громкость')}
         hint={cur ? (live?.title || cur.title) + ' · ' + (live?.author || cur.author || 'Millida') : undefined}
         keys="музыка громкость плеер трек"
       >
@@ -121,7 +121,7 @@ export function MusicPlayer() {
           onRemove: () => void removeOwn(t.file || ''),
         }))}
       >
-        <button className="btn sm primary" data-track="music_add" onClick={() => void addOwn()}>
+        <button className="btn sm secondary" data-track="music_add" onClick={() => void addOwn()}>
           <Icon id="i-plus" />
           {t('Добавить треки')}
         </button>

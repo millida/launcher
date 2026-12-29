@@ -1,0 +1,33 @@
+/* Ряд плиток библиотеки: нижняя зона одной высоты, подписи в одну строку, значки 64 px на одной оси, бейджи внутри среза. */
+:root:root:root:root:root:root:root .hub-grid.v8-grid > .ph-card > .ph-card-body { height: 62px; min-height: 62px; justify-content: flex-start; padding: 12px 12px 0; }
+:root:root:root:root:root:root:root .hub-grid.v8-grid > .ph-card > .ph-card-body b { display: block; -webkit-line-clamp: unset; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root:root:root:root:root:root:root .hub-grid.v8-grid > .ph-card > .ph-card-body .ph-card-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root:root:root:root:root:root:root .hub-grid.v8-grid > .v8-add > .ph-card-art svg,
+:root:root:root:root:root:root:root .hub-grid.v8-grid .v8-tile-fb svg { width: 64px; height: 64px; }
+:root:root:root:root:root:root:root .hub-grid.v8-grid .v8-badges { left: 14px; top: 14px; max-width: calc(100% - 28px); }
+
+/* «Импорт · нашли N»: две мини-обложки найденных сборок и знаки источников */
+.hub-imp { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #12201a; padding: 14px 14px 12px; }
+.hub-imp-row { display: flex; gap: 8px; width: 100%; justify-content: center; }
+.hub-imp-cov { position: relative; flex: 1 1 0; max-width: 84px; aspect-ratio: 1; overflow: hidden; background: #0a120d; clip-path: var(--px-5); display: flex; flex-direction: column; justify-content: flex-end; }
+.hub-imp-cov img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hub-imp-cov b, .hub-imp-cov i { position: relative; z-index: 1; display: block; padding: 0 6px; font: 750 11px/1.3 var(--m-font); font-style: normal; color: #fff; background: rgba(7, 20, 10, .86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-imp-cov i { font-weight: 500; color: rgba(255, 255, 255, .8); padding-bottom: 3px; }
+.hub-imp-cov b { padding-top: 3px; }
+.hub-imp-src { display: flex; gap: 6px; }
+.hub-imp-lg { width: 18px; height: 18px; display: grid; place-items: center; font: 800 11px/1 var(--m-font); color: #06140a; clip-path: var(--px-3, var(--px-5)); }
+
+/* «Мои серверы»: мир сервера, статус, игроки */
+.hub-srv { position: absolute; inset: 0; background: #12201a; overflow: hidden; }
+.hub-srv-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+.hub-srv-ic { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 64px; height: 64px; display: grid; place-items: center; background: #07140a; color: #fff; clip-path: var(--px-5); overflow: hidden; }
+.hub-srv-ic img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.hub-srv-ic svg { width: 36px; height: 36px; }
+.hub-srv-st, .hub-srv-pl { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; font: 800 12px/1 var(--m-font); color: #fff; background: #07140a; clip-path: var(--px-5); }
+.hub-srv-st { left: 14px; top: 14px; }
+.hub-srv-st i { width: 7px; height: 7px; background: rgba(255, 255, 255, .45); }
+.hub-srv-st.on i { background: var(--m-accent); }
+.hub-srv-st.wait i { background: #f0c14b; }
+.hub-srv-st.off { color: rgba(255, 255, 255, .78); }
+.hub-srv-pl { left: 14px; bottom: 14px; }
+.hub-srv-pl svg { width: 14px; height: 14px; }

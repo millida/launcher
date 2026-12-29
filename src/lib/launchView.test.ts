@@ -52,7 +52,7 @@ describe('счётчик файлов рядом с процентом', () => {
   ]
   for (const [msg, want] of cases) test(String(msg), () => expect(prelaunchCounter(msg)).toBe(want))
   test('кнопка показывает его, пока он есть', () =>
-    expect(playButtonState({ modeKind: 'build', selected: 'A', running: [], prelaunch: { ...busy, msg: 'Ассеты 5/10' } })).toEqual({ kind: 'installing', stage: 'Ассеты и библиотеки', pct: 82, count: '5/10' }))
+    expect(playButtonState({ modeKind: 'build', selected: 'A', running: [], prelaunch: { ...busy, msg: 'Ассеты 5/10' } })).toEqual({ kind: 'installing', stage: 'Файлы игры', pct: 82, count: '5/10' }))
 })
 
 describe('prelaunchStageName и prelaunchPct — подпись и число в тосте и на кнопке', () => {

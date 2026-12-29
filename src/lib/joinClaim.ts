@@ -1,6 +1,7 @@
 import { api, hasMillidaAccount } from './api'
 import { getAccount, isMillidaKind, millidaGameNick, type Account } from '../state/accounts'
 import { useGame } from '../state/game'
+import { awakeInterval } from './renderGate'
 
 /// The control plane keeps a claim for at most a minute, so it is renewed a little earlier.
 export const CLAIM_EVERY_MS = 50_000
@@ -37,7 +38,7 @@ export function watchJoinClaims(): () => void {
   let timer: ReturnType<typeof setInterval> | null = null
   const sync = (running: boolean) => {
     if (running && !timer) {
-      timer = setInterval(() => void claimJoin(), CLAIM_EVERY_MS)
+      timer = awakeInterval(() => void claimJoin(), CLAIM_EVERY_MS)
     } else if (!running && timer) {
       clearInterval(timer)
       timer = null

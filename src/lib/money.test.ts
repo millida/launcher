@@ -168,7 +168,8 @@ const URLS: Array<[why: string, locale: Locale, ask: { currency: MoneyCurrency; 
   ['Russian lives at the root of the site, /ru/ is a 404 there', 'ru', { currency: 'RUB', amountMinor: 10000 }, 'https://millida.net/profile?tab=wallet&topup=RUB&amount=10000'],
   ['English opens the English wallet with the dollar sum', 'en', { currency: 'USD', amountMinor: 166 }, 'https://millida.net/en/profile?tab=wallet&topup=USD&amount=166'],
   ['the site spells Brazilian Portuguese in lower case', 'pt-BR', null, 'https://millida.net/pt-br/profile?tab=wallet'],
-  ['a language the site lacks opens in English', 'zh', null, 'https://millida.net/en/profile?tab=wallet'],
+  ['every language has its own page', 'zh', null, 'https://millida.net/zh/profile?tab=wallet'],
+  ['a Ukrainian pays in dollars, as before: the Ukrainian page counts in rubles', 'uk', null, 'https://millida.net/en/profile?tab=wallet'],
 ]
 
 for (const [why, locale, ask, want] of URLS) {

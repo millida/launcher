@@ -13,6 +13,7 @@ import {
 import type { CrashEntry, DeviceSpecs, JavaRuntime, Profile, SkinDiag } from '../ipc/commands'
 import { hasTauri } from '../ipc/tauri'
 import { detectGpu } from './gpu'
+import { linuxPaces } from './linuxWindow'
 import { recentIssues } from './crash'
 import { installId, telemetryEnabled } from './telemetry'
 import { soundMode, soundVolume } from './sound'
@@ -137,6 +138,8 @@ export async function buildDiagnostics(): Promise<string> {
     'GPU: ' + (detectGpu() || 'неизвестно'),
     'Экран: ' + (window.screen?.width || 0) + 'x' + (window.screen?.height || 0) + ' @' + (window.devicePixelRatio || 1),
     'Окно: ' + window.innerWidth + 'x' + window.innerHeight,
+    specs?.window ? 'Окно Linux: ' + specs.window : null,
+    specs?.window && linuxPaces() ? 'Кадры: ' + linuxPaces() : null,
     'Локаль: ' + (navigator.language || '—') + ' · ' + (Intl.DateTimeFormat().resolvedOptions().timeZone || '—'),
     'Сеть: ' + (navigator.onLine ? 'онлайн' : 'офлайн'),
     'WebView: ' + navigator.userAgent,

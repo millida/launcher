@@ -48,6 +48,15 @@ export interface ReadLook {
   skinFailed?: boolean
 }
 
+/**
+ * Удачное чтение. Прежний объект остаётся, только если он уже показывает то же самое: сцена не переодевается зря.
+ * Сверять с последним прочитанным образом нельзя — он общий у лобби и фигуры магазина: магазин читал новую вещь
+ * первым, и лобби считало её своей, оставаясь без неё до перезапуска (нимб новичка, 23.12.2026).
+ */
+export function lookAfterRead<L extends ReadLook>(cur: L | null, read: L, key: (l: L) => string): L {
+  return cur && !cur.provisional && key(cur) === key(read) ? cur : read
+}
+
 export function lookAfterFailedRead<L extends ReadLook>(cur: L | null, read: L, last: L | null): L {
   if (cur && (!cur.provisional || read.skinFailed)) return cur
   if (cur) return { ...cur, skin: read.skin, slim: read.slim, cape: read.cape }

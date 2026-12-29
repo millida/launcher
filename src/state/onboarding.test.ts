@@ -16,11 +16,15 @@ mock.module('../lib/prefs', () => ({
     if (diskDone) prefs.set('m-onb-done', diskDone)
   },
 }))
+let played = false
+mock.module('../components/daily/playedOnce', () => ({ hasPlayedOnce: () => played }))
 mock.module('./ui', () => ({ setScreen: (s: string) => void screens.push(s) }))
 
-const { closeOnboardingStep, finishOnboarding, markMillidaEver, maybeStartOnboarding, millidaEver, onboardingBack, onboardingNext, useOnboarding } = await import(
-  './onboarding'
-)
+const opened: string[] = []
+mock.module('./firstStart', () => ({ openFirstStart: async () => void opened.push('open'), passFirstStart: () => void prefs.set('m-onb-done', '1') }))
+mock.module('../lib/heldInvite', () => ({ askHeldInvite: async () => {} }))
+
+const { markMillidaEver, maybeStartOnboarding, millidaEver } = await import('./onboarding')
 const { TOUR_STEPS, startTour, stopTour, tourDone, tourNext, tourPrev, useTour } = await import('./tour')
 
 beforeEach(() => {
@@ -28,35 +32,33 @@ beforeEach(() => {
   screens.length = 0
   diskDone = ''
   hydrated = 0
-  useOnboarding.setState({ open: false, step: 0 })
+  played = false
+  opened.length = 0
   useTour.setState({ active: false, index: 0 })
 })
 
-test('first run opens the wizard, a finished one never does again', async () => {
+test('the first run opens once; a finished one never does again', async () => {
   await maybeStartOnboarding()
-  expect(useOnboarding.getState().open).toBe(true)
-  finishOnboarding(false)
-  expect(useOnboarding.getState().open).toBe(false)
+  expect(opened).toEqual(['open'])
   diskDone = '1'
   await maybeStartOnboarding()
-  expect(useOnboarding.getState().open).toBe(false)
+  expect(opened, 'the first start came back to a person who had passed it').toEqual(['open'])
+})
+
+test('a person who has already played is not a newcomer, even without the mark of the old wizard', async () => {
+  played = true
+  await maybeStartOnboarding()
+  expect(opened).toEqual([])
+  expect(prefs.get('m-onb-done')).toBe('1')
 })
 
 /// Web storage is cleared by every "reset the launcher" advice on the internet;
 /// the durable file is what the decision must be based on.
-test('the wizard decision waits for the durable prefs file', async () => {
+test('the first run decision waits for the durable prefs file', async () => {
   diskDone = '1'
   await maybeStartOnboarding()
   expect(hydrated).toBe(1)
-  expect(useOnboarding.getState().open).toBe(false)
-})
-
-test('finishing with the guide starts the tour, without it does not', () => {
-  finishOnboarding(true)
-  expect(useTour.getState().active).toBe(true)
-  useTour.setState({ active: false, index: 0 })
-  finishOnboarding(false)
-  expect(useTour.getState().active).toBe(false)
+  expect(opened).toEqual([])
 })
 
 test('the Millida-login flag is off until a login marks it, and then it sticks', () => {
@@ -104,30 +106,4 @@ test('every step points at a selector and carries text', () => {
     ).toBeGreaterThan(0)
     expect(s.title.length && s.text.length, 'step ' + i + ' is missing title or text').toBeTruthy()
   })
-})
-
-test('the inviter step is passed over for a player without a Millida account, both ways', () => {
-  useOnboarding.setState({ open: true, step: 0 })
-  onboardingNext(true)
-  expect(useOnboarding.getState().step).toBe(2)
-  onboardingBack(true)
-  expect(useOnboarding.getState().step).toBe(0)
-  onboardingNext(false)
-  expect(useOnboarding.getState().step).toBe(1)
-})
-
-test('the close X and Esc close the current tip, the onboarding goes on', async () => {
-  const { ONBOARDING_STEPS } = await import('./onboarding')
-  useOnboarding.setState({ open: true, step: 0 })
-  closeOnboardingStep()
-  expect(useOnboarding.getState().open, 'closing the first tip must not end the onboarding').toBe(true)
-  expect(useOnboarding.getState().step).toBe(1)
-  expect(prefs.get('m-onb-done'), 'not marked done halfway').toBeUndefined()
-  useOnboarding.setState({ step: 0 })
-  closeOnboardingStep(true)
-  expect(useOnboarding.getState().step, 'without an account the inviter step is skipped, as with «Next»').toBe(2)
-  useOnboarding.setState({ step: ONBOARDING_STEPS - 1 })
-  closeOnboardingStep()
-  expect(useOnboarding.getState().open, 'the last tip closed ends the onboarding').toBe(false)
-  expect(prefs.get('m-onb-done')).toBe('1')
 })

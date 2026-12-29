@@ -1,0 +1,7 @@
+/* «Докупи до 10 января» (TopUpRise): карточки «Почти собрано» столбиком, цена потом — рядом с кнопкой, а не вместо неё. */
+.tr-list > .al-item > .sic-act { align-items: center; gap: 14px; }
+.tr-list > .al-item > .sic-act > .btn { min-width: 158px; }
+.tr-next { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font: 800 12px/1 var(--m-font); color: var(--m-fg-muted); }
+.tr-next > b { display: inline-flex; align-items: center; gap: 4px; font: 900 16px/1 var(--m-font); font-variant-numeric: tabular-nums; color: var(--m-fg); }
+/* Строка у заголовка «Почти собрано»: открывает окно. */
+.al-rise { margin-inline-start: auto; }

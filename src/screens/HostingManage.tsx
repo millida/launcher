@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import '../styles/18-v8-servers.css'
+import { Tabs } from '../components/v8/Tabs'
 import { Icon } from '../components/Icon'
 import { formatFixed, intlTag, t, useT } from '../i18n'
 import { Select } from '../components/Select'
+import { AddToServerButton } from '../components/hosting/AddToServerButton'
 import { api } from '../lib/api'
 import { track } from '../lib/telemetry'
 import { consoleParts, logLevelClass } from '../lib/ansi'
@@ -20,7 +23,6 @@ import { listenHostConsole, listenHostConsoleReplayEnd } from '../ipc/events'
 import { usePolling } from '../lib/usePolling'
 import { hasLegacySpawnProperties } from '../lib/hostingSpawnProps'
 import type { HostServer } from './Hosting'
-import { Head } from '../components/Head'
 import { ApplyField, Cap, Empty, NumField, Row, Seg, TextField, Toggle } from './hosting/kit'
 import { host, errText, P } from './hosting/api'
 import type { HostingSubscription } from './hosting/api'
@@ -31,9 +33,20 @@ import { TabSchedule } from './hosting/TabSchedule'
 import { TabNetwork } from './hosting/TabNetwork'
 import { TabAccess } from './hosting/TabAccess'
 import { Journal, TabPlan } from './hosting/TabPlan'
-import { HostScene, HostStat, PixMeter } from '../components/hosting/HostScene'
+import { HOST_ST, PixMeter } from '../components/hosting/HostScene'
+import { HostIcon } from '../components/hosting/hostLook'
+import { StagePage } from '../stage/StagePage'
+import { PageMenu } from '../stage/PageMenu'
+import { copyText } from '../lib/clipboard'
+import { openExt } from '../lib/api'
+import '../components/servers/server-page.css'
 import { BalancePill } from '../components/hosting/HostKit'
-import { hostingPlanPrice, moneyText, useMoney } from '../lib/useMoney'
+import { ServerHome, HostInvite } from './hosting/ServerHome'
+import { clock, serverKind } from '../lib/myServer'
+import { liveInterval } from '../lib/liveInterval'
+import { useMyServerPlay } from '../state/myServerPlay'
+import { TabPlayers } from './hosting/TabPlayers'
+import { useMoney } from '../lib/useMoney'
 
 // Console error prefix: a word, not a "⚠" dingbat (rule 5.1 — Lucide icons only).
 // The .err class is applied by matching this same prefix.
@@ -142,12 +155,6 @@ const BACKUP_ST = (): Record<string, string> => ({
   failed: t('не собралась'),
 })
 
-const ROLE_LABEL = (): Record<string, string> => ({
-  OWNER: t('владелец'),
-  ADMIN: t('админ'),
-  MODERATOR: t('модератор'),
-  PLAYER: t('игрок'),
-})
 
 // Подсказки в консоли: нажал — команда встала в поле. Раньше это была строка текста.
 const CMD_HINTS = () => [t('say привет'), 'time set day', 'weather clear']
@@ -222,14 +229,25 @@ async function iconFromDataUrl(src: string): Promise<string> {
   return cv.toDataURL('image/png')
 }
 
+/** Сколько уже просыпается. Свои часы у числа: страница ради секунд не перерисовывается. */
+function WakeClock({ since }: { since: number }) {
+  const [from] = useState(() => since || Date.now())
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => liveInterval(() => setNow(Date.now()), 1000), [])
+  return <span className="sh-wake">{clock(now - from)}</span>
+}
+
 export function HostingManage({
   server,
   onBack,
   onRefreshList,
   onUpgrade,
   onPlay,
+  openTab,
 }: {
   server: HostServer
+  /** Раздел, с которого открыть: с плитки «Срок закончился» — тариф. */
+  openTab?: string
   onBack: () => void
   /// Войти в игру на этот сервер — та же логика, что у «Играть» в списке.
   onPlay?: () => void
@@ -238,7 +256,7 @@ export function HostingManage({
 }) {
   const t = useT()
   useMoney()
-  const [tab, setTab] = useState('overview')
+  const [tab, setTab] = useState(openTab || 'overview')
   const [detail, setDetail] = useState<Detail | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
   const [cpuHist, setCpuHist] = useState<number[]>([])
@@ -248,11 +266,13 @@ export function HostingManage({
   const [backups, setBackups] = useState<Backup[]>([])
   const [cmd, setCmd] = useState('')
   const [busyPower, setBusyPower] = useState(false)
-  const [newPlayer, setNewPlayer] = useState('')
   const [moreOpen, setMoreOpen] = useState(false)
+  const [invite, setInvite] = useState(false)
   const [advOpen, setAdvOpen] = useState(false)
+  /** Картинка открытого мира: живёт только в рамке с игроками. */
+  const [art, setArt] = useState<string | null>(null)
   const [statsWait, setStatsWait] = useState(true)
-  const [crash, setCrash] = useState<{ reason: string | null; hint: { title: string; advice: string } | null; lines: string[] } | null>(null)
+  const [crash, setCrash] = useState<{ reason: string | null; hint: { title: string; advice: string; upgradeTo?: string } | null; lines: string[] } | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const log = useHostConsole((s) => consoleLines(s, server.id))
 
@@ -266,7 +286,7 @@ export function HostingManage({
   useEffect(() => {
     setCpuHist([])
     setMemHist([])
-    setTab('overview')
+    setTab(openTab || 'overview')
     setStatsWait(true)
     const t = setTimeout(() => setStatsWait(false), 15_000)
     return () => clearTimeout(t)
@@ -465,19 +485,6 @@ export function HostingManage({
       .catch((e) => showToast(t('Ошибка: {error}', { error: errText(e) }), 'error'))
   }
 
-  const addPlayer = async () => {
-    const nick = newPlayer.trim()
-    if (!nick) return
-    try {
-      await host.addPlayer(server.id, nick)
-      setNewPlayer('')
-      showToast(t('{nick} добавлен в команду', { nick }))
-      reload()
-    } catch (e) {
-      showToast(errText(e), 'error')
-    }
-  }
-
   const changeRole = async (p: RosterPlayer, role: string) => {
     try {
       await host.changeRole(server.id, p.id, role)
@@ -491,16 +498,6 @@ export function HostingManage({
     try {
       await host.banPlayer(server.id, p.id, !p.banned)
       showToast(p.banned ? t('Разбанен') : t('Забанен'))
-      reload()
-    } catch (e) {
-      showToast(errText(e), 'error')
-    }
-  }
-
-  const removeRoster = async (p: RosterPlayer) => {
-    if (!(await uiConfirm(t('Убрать {nick} из команды сервера?', { nick: p.nickname }), { confirmLabel: t('Убрать') }))) return
-    try {
-      await host.removePlayer(server.id, p.id)
       reload()
     } catch (e) {
       showToast(errText(e), 'error')
@@ -573,11 +570,12 @@ export function HostingManage({
   // Пять крупных вкладок самого нужного, остальное — в «Ещё» (правка владельца
   // 23.09.2026: «всё то же, что в веб-панели, только проще»). Все разделы
   // веб-панели на месте: Консоль, Моды, Игроки, Мир и копии — на виду;
+  const pluginCore = /^(paper|spigot|bukkit|purpur|folia|pufferfish|leaf|velocity|bungee|waterfall)/i.test((detail || server).core || '')
   // Настройки, Файлы, Сеть, Автоматика и журнал, Доступ, Тариф — в «Ещё».
   const MAIN_TABS: [string, string, string][] = [
-    ['overview', 'i-play', t('Обзор')],
+    ['overview', 'i-play', t('Главное')],
     ['console', 'i-list', t('Консоль')],
-    ['content', 'i-blocks', /^(paper|spigot|bukkit|purpur|folia|pufferfish|leaf|velocity|bungee|waterfall)/i.test((detail || server).core || '') ? t('Плагины') : t('Моды')],
+    ['content', 'i-blocks', pluginCore ? t('Плагины') : t('Моды')],
     ['players', 'i-users', t('Игроки')],
     ['world', 'i-map', t('Мир')],
   ]
@@ -588,6 +586,7 @@ export function HostingManage({
     ['schedule', 'i-clock', t('Автоматика')],
     ['access', 'i-key', t('Доступ')],
     ['plan', 'i-star', t('Тариф')],
+    ['load', 'i-zap', t('Нагрузка')],
   ]
   const moreCur = MORE_TABS.find((m) => m[0] === tab)
 
@@ -597,7 +596,6 @@ export function HostingManage({
   const maxSlots = server.planMaxPlayers && server.planMaxPlayers > 0 ? server.planMaxPlayers : 1000
   const onl = cur.playersOnline || 0
   const maxP = cur.maxPlayers || cur.planMaxPlayers || 0
-  const ramCap = stats?.memoryLimitMb || cur.planRamMb || cur.ramMb || 0
   const canKill = status === 'CRASHED' || status === 'STOPPING' || running
   const coreTag = [cur.core, cur.version].filter(Boolean).join(' ')
 
@@ -613,138 +611,168 @@ export function HostingManage({
     power('/stop', t('Останавливаем…'), t('Сервер остановлен'))
   }
 
+  const st = HOST_ST[status] || [status || '—', 'off']
+  const kind = serverKind(status)
+  const flow = useMyServerPlay()
+  const waking = kind === 'wait' || flow.id === server.id
+  const upgradeCore = async (version: string) => {
+    if (!(await uiConfirm(t('Мир сохранён в версии новее. Сервер обновится до {version}, постройки останутся.', { version }), { title: t('Обновить сервер?'), confirmLabel: t('Обновить'), danger: false }))) return
+    setBusyPower(true)
+    try {
+      await host.changeCore(server.id, { version })
+      reload()
+      onPlay?.()
+    } catch (e) {
+      showToast(errText(e), 'error')
+    } finally {
+      setBusyPower(false)
+    }
+  }
+  const until = detail?.subscription?.paidUntil ?? cur.expiresAt
+  const left = until ? Math.ceil((new Date(until).getTime() - Date.now()) / 86_400_000) : null
+  const name = cur.name || server.slug || t('Мой сервер')
+  const renew = () => onUpgrade && onUpgrade(server.id, cur.planCode)
+  const copyAddr = async () => {
+    if (!cur.address) return
+    showToast((await copyText(cur.address)) ? t('Адрес скопирован: {ip}', { ip: cur.address }) : t('Скопируй адрес вручную: {ip}', { ip: cur.address }))
+  }
+
   return (
-    <div className="host-manage hsx-manage">
-      <div className="hsx-manage-top">
-        <button className="btn sm ghost hsx-back" onClick={onBack}>
-          <Icon id="i-chev-l" /> {t('К серверам')}
-        </button>
-        <span className="hsx-manage-top-r">
-          <button className="btn sm secondary" data-track="host_refresh" onClick={refreshAll}>
-            <Icon id="i-restart" /> {t('Обновить данные')}
-          </button>
-          <BalancePill />
-        </span>
-      </div>
-
-      <HostScene
-        name={cur.name || server.slug || t('Мой сервер')}
-        status={status}
-        address={cur.address || ''}
-        icon={cur.icon}
-        free={free}
-        tag={coreTag}
-        compact
-        actions={
-          running ? (
-            <>
-              <button className="btn lg primary hsx-main" onClick={() => onPlay && onPlay()}>
-                <Icon id="i-play" /> {t('Играть')}
-              </button>
-              <button
-                className="btn lg secondary"
-                disabled={busyPower}
-                onClick={() => power('/restart', t('Перезапускаем…'), t('Перезапуск запущен'))}
-              >
-                <Icon id="i-restart" /> {t('Перезапустить')}
-              </button>
-            </>
-          ) : (
-            <button
-              className="btn lg primary hsx-main hs-power"
-              disabled={busyPower || status === 'STARTING' || status === 'INSTALLING' || status === 'STOPPING'}
-              onClick={() => power('/start', t('Запускаем…'), t('Сервер запускается'))}
-            >
-              <Icon id="i-power" /> {t('Запустить сервер')}
+    <StagePage
+      portal
+      icon={<HostIcon server={cur.icon ? { ...server, icon: cur.icon } : server} />}
+      title={name}
+      label={t('Управлять')}
+      section="server_manage"
+      onClose={onBack}
+      line={
+        <>
+          <span className={'svp-live is-' + st[1]}>
+            <i />
+            {st[0]}
+          </span>
+          <span>{t('{n} в игре', { n: onl + (maxP ? ' / ' + maxP : '') })}</span>
+          <span className={!free && left != null && left <= 3 ? 'sh-warn' : undefined}>
+            {free ? t('Бесплатно') : left == null ? '' : left > 0 ? t('Осталось {n} дн.', { n: left }) : t('Закончилась')}
+            <button className="sh-link" data-track="host_renew" onClick={renew}>
+              {free ? t('Сменить тариф') : t('Продлить')}
             </button>
-          )
-        }
-        stats={
-          <>
-            <HostStat
-              block={32}
-              big={
+          </span>
+          {coreTag ? <span className="sh-core">{coreTag}</span> : null}
+        </>
+      }
+      corner={
+        <>
+          <BalancePill />
+          <AddToServerButton servers={[{ id: server.id, name }]} />
+        </>
+      }
+      acts={
+        <>
+          <button className="btn lg secondary sh-call-btn" data-track="host_invite_friends" onClick={() => setInvite(true)}>
+            <Icon id="i-users" flat /> {t('Позвать друга')}
+          </button>
+          {kind === 'off' ? (
+            <button className="btn lg primary sp-play" data-autofocus data-track="host_renew" onClick={renew}>
+              {t('Продлить')}
+            </button>
+          ) : kind === 'crash' && crash?.hint?.upgradeTo ? (
+            <button className="btn lg primary sp-play" data-autofocus data-track="host_fix_version" disabled={busyPower} onClick={() => void upgradeCore(crash.hint!.upgradeTo!)}>
+              <Icon id="i-hammer" flat /> {t('Обновить до {version}', { version: crash.hint.upgradeTo })}
+            </button>
+          ) : (
+            <button className="btn lg primary sp-play" data-autofocus data-track={kind === 'crash' ? 'host_fix' : 'host_play'} disabled={waking || busyPower} onClick={() => onPlay && onPlay()}>
+              {waking ? (
                 <>
-                  {onl}
-                  {maxP ? <small> / {maxP}</small> : null}
+                  {t('Просыпается')} <WakeClock since={flow.since} />
                 </>
-              }
-              small={t('игроков в сети')}
-              pct={maxP ? (onl / maxP) * 100 : null}
-            />
-            <HostStat
-              block={20}
-              big={
-                stats && running ? (
-                  <>
-                    {gb(stats.memoryUsedMb)}
-                    <small> / {t('{n} ГБ', { n: gb(stats.memoryLimitMb) })}</small>
-                  </>
-                ) : ramCap ? (
-                  <>
-                    {gb(ramCap)}
-                    <small> {t('ГБ')}</small>
-                  </>
-                ) : (
-                  '—'
-                )
-              }
-              small={stats && running ? t('памяти занято') : t('памяти')}
-              pct={stats && running ? memPct : null}
-            />
-            {stats && running ? (
-              <HostStat block={19} big={Math.round(stats.cpuPercent) + '%'} small={t('процессор')} pct={stats.cpuPercent} />
+              ) : (
+                <>
+                  <Icon id={kind === 'crash' ? 'i-hammer' : 'i-play'} flat /> {kind === 'crash' ? t('Починить') : t('Играть')}
+                </>
+              )}
+            </button>
+          )}
+          <PageMenu
+            items={[
+              ...(cur.address ? [{ icon: 'i-copy', label: t('Скопировать адрес'), track: 'host_copy_addr', run: () => void copyAddr() }] : []),
+              ...(running ? [{ icon: 'i-pause', label: t('Остановить'), track: 'host_stop', run: () => void stop() }] : []),
+              ...(running ? [{ icon: 'i-power', label: t('Перезапустить'), run: () => power('/restart', t('Перезапускаем…'), t('Перезапуск запущен')) }] : []),
+              { icon: 'i-restart', label: t('Обновить'), track: 'host_refresh', run: refreshAll },
+              { icon: 'i-ext', label: t('Веб-панель'), run: () => openExt('https://millida.net/hosting') },
+            ]}
+          />
+        </>
+      }
+      tabs={tab === 'overview' ? undefined : (
+        <nav className="hsx-tabs" aria-label={t('Разделы сервера')}>
+          <Tabs value={tab} onChange={setTab} label={t('Разделы сервера')} tabs={MAIN_TABS.map(([key, icon, label]) => ({ key, icon, label }))} />
+          <div className="hsx-more">
+            <button
+              className={'hsx-tab' + (moreCur ? ' on' : '')}
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={(e) => {
+                e.stopPropagation()
+                setMoreOpen(!moreOpen)
+              }}
+            >
+              <Icon id={moreCur ? moreCur[1] : 'i-dots'} /> {moreCur ? moreCur[2] : t('Ещё')}
+              <Icon id="i-chev-d" />
+            </button>
+            {moreOpen ? (
+              <div className="hsx-more-pop" role="menu" onClick={(e) => e.stopPropagation()}>
+                {MORE_TABS.map(([id, ic, label]) => (
+                  <button
+                    key={id}
+                    role="menuitem"
+                    className={'hsx-more-item' + (tab === id ? ' on' : '')}
+                    onClick={() => {
+                      setTab(id)
+                      setMoreOpen(false)
+                    }}
+                  >
+                    <Icon id={ic} /> {label}
+                  </button>
+                ))}
+              </div>
             ) : null}
-            <HostStat
-              block={1}
-              big={free ? (moneyText(0, null) ?? '') : (hostingPlanPrice(cur.planCode) ?? '—')}
-              small={free ? cur.planName || t('Бесплатный') : cur.planName ? t('в месяц · {plan}', { plan: cur.planName }) : t('в месяц')}
-              onClick={() => setTab('plan')}
-            />
-          </>
-        }
-      />
-
-      <nav className="hsx-tabs" aria-label={t('Разделы сервера')}>
-        {MAIN_TABS.map(([id, ic, label]) => (
-          <button key={id} className={'hsx-tab' + (tab === id ? ' on' : '')} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
-            <Icon id={ic} /> {label}
-          </button>
-        ))}
-        <div className="hsx-more">
-          <button
-            className={'hsx-tab' + (moreCur ? ' on' : '')}
-            aria-expanded={moreOpen}
-            onClick={(e) => {
-              e.stopPropagation()
-              setMoreOpen(!moreOpen)
-            }}
-          >
-            <Icon id={moreCur ? moreCur[1] : 'i-dots'} /> {moreCur ? moreCur[2] : t('Ещё')}
-            <Icon id="i-chev-d" />
-          </button>
-          {moreOpen ? (
-            <div className="hsx-more-pop" role="menu" onClick={(e) => e.stopPropagation()}>
-              {MORE_TABS.map(([id, ic, label]) => (
-                <button
-                  key={id}
-                  role="menuitem"
-                  className={'hsx-more-item' + (tab === id ? ' on' : '')}
-                  onClick={() => {
-                    setTab(id)
-                    setMoreOpen(false)
-                  }}
-                >
-                  <Icon id={ic} /> {label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </nav>
-
-      <div className="host-manage-body">
+          </div>
+        </nav>
+      )}
+    >
+      <div className="host-manage hsx-manage hsx-page">
         {tab === 'overview' ? (
+          <ServerHome
+            serverId={server.id}
+            name={name}
+            status={status}
+            address={cur.address || ''}
+            version={cur.version}
+            inviteUrl={cur.inviteUrl}
+            rules={rules}
+            roster={(detail?.players || []).map((r) => ({ id: r.id, nickname: r.nickname, role: (r.role || '').toUpperCase(), banned: r.banned }))}
+            art={art || '/bg/bg3-wide.webp'}
+            saving={saving}
+            busyPower={busyPower}
+            pendingRestart={!!(cur.pendingRestart && cur.pendingRestart.length)}
+            crash={crash ? { title: crash.hint?.title || t('Сервер упал'), text: crash.hint?.advice || crash.reason || t('Причина — в консоли') } : null}
+            online={onl}
+            plugins={pluginCore}
+            onPower={power}
+            onSave={save}
+            onGo={setTab}
+            onInvite={() => setInvite(true)}
+            onRole={(r, role) => void changeRole(r as RosterPlayer, role)}
+            onChanged={() => {
+              reload()
+              onRefreshList()
+            }}
+            onArt={setArt}
+          />
+        ) : null}
+      <div className="host-manage-body">
+        {tab === 'load' ? (
           <div className="hsx-overview">
             {crash ? (
               <div className="host-crash">
@@ -836,9 +864,6 @@ export function HostingManage({
         {tab === 'settings' ? (
           <div className="hsx-settings">
             <div className="card set-group hsx-plate hsx-main-set">
-              <Row k={t('Название')}>
-                <ApplyField value={cur.name || ''} label={t('Сохранить')} busy={saving === 'name'} onApply={rename} />
-              </Row>
               <Row k={t('Режим')}>
                 <Seg
                   value={rules.gamemode || 'survival'}
@@ -867,10 +892,10 @@ export function HostingManage({
               <Row k="PvP">
                 <Toggle on={!!rules.pvp} busy={saving === 'pvp'} onChange={(v) => save({ pvp: v }, 'pvp')} />
               </Row>
-              <Row k={t('Вайтлист')} sub={t('Только приглашённые')}>
+              <Row k={t('Белый список')} sub={t('Только свои')}>
                 <Toggle on={!!rules.whitelist} busy={saving === 'whitelist'} onChange={(v) => save({ whitelist: v }, 'whitelist')} />
               </Row>
-              <Row k={t('Максимум игроков')}>
+              <Row k={t('Мест')}>
                 <NumField
                   value={rules.maxPlayers ?? (server.planMaxPlayers && server.planMaxPlayers > 0 ? server.planMaxPlayers : 20)}
                   min={1}
@@ -879,15 +904,21 @@ export function HostingManage({
                   onSave={(v) => save({ maxPlayers: v }, 'maxPlayers')}
                 />
               </Row>
+              <Row k={t('Командные блоки')}>
+                <Toggle on={!!rules.commandBlocks} busy={saving === 'commandBlocks'} onChange={(v) => save({ commandBlocks: v }, 'commandBlocks')} />
+              </Row>
             </div>
             <button className={'hsx-adv' + (advOpen ? ' open' : '')} aria-expanded={advOpen} onClick={() => setAdvOpen(!advOpen)}>
               <Icon id="i-settings" />
-              <b>{t('Для опытных')}</b>
+              <b>{t('Расширенные')}</b>
               <Icon id="i-chev-d" />
             </button>
             {advOpen ? (
               <div className="card set-group host-set-grid hsx-plate">
                 <Cap first>{t('Сервер')}</Cap>
+                <Row k={t('Название')}>
+                  <ApplyField value={cur.name || ''} label={t('Сохранить')} busy={saving === 'name'} onApply={rename} />
+                </Row>
                 <Row k={t('Иконка')} sub={detail?.iconLocked ? t('На бесплатном — логотип Millida') : 'PNG, 64×64'}>
                   {cur.icon ? (
                     <img
@@ -1009,9 +1040,6 @@ export function HostingManage({
                 <Row k={t('Полёт')} sub={t('Не кикать за полёт')}>
                   <Toggle on={!!rules.allowFlight} busy={saving === 'allowFlight'} onChange={(v) => save({ allowFlight: v }, 'allowFlight')} />
                 </Row>
-                <Row k={t('Командные блоки')}>
-                  <Toggle on={!!rules.commandBlocks} busy={saving === 'commandBlocks'} onChange={(v) => save({ commandBlocks: v }, 'commandBlocks')} />
-                </Row>
 
                 <Cap>{t('Производительность')}</Cap>
                 <Row k={t('Прорисовка, чанков')} sub={t('Сильнее всего грузит сервер')}>
@@ -1131,7 +1159,7 @@ export function HostingManage({
               <div className="side-cap" style={{ padding: 0, flex: 1 }}>
                 {t('Резервные копии')}
               </div>
-              <button className="btn sm primary" onClick={runBackup}>
+              <button className="btn sm secondary" onClick={runBackup}>
                 <Icon id="i-plus" /> {t('Создать копию')}
               </button>
             </div>
@@ -1169,116 +1197,33 @@ export function HostingManage({
         ) : null}
 
         {tab === 'players' ? (
-          <div className="card" style={{ padding: '18px' }}>
-            <div className="side-cap" style={{ padding: '0 2px 8px' }}>
-              {t('Сейчас на сервере — {n}', { n: online.length })}
-            </div>
-            {online.length ? (
-              <div className="stack">
-                {online.map((p) => (
-                  <div className="fr-row" key={p.uuid || p.name}>
-                    <Head nick={p.name} size={32} />
-                    <span className="fr-body">
-                      <span className="fr-nick">{p.name}</span>
-                    </span>
-                    {/* Семь одинаковых серых кнопок сливались в полосу. Теперь: что
-                        сделать с игроком — тихие кнопки словами, наказания — иконками
-                        в конце строки. */}
-                    <span className="hs-row-acts">
-                      <button className="btn sm ghost" onClick={() => playerAction(p.name, 'op', t('Выдаём права {nick}…', { nick: p.name }))}>
-                        <Icon id="i-key" /> OP
-                      </button>
-                      <button className="btn sm ghost" onClick={() => playerAction(p.name, 'creative', t('Творческий для {nick}…', { nick: p.name }))}>
-                        {t('Творческий')}
-                      </button>
-                      <button className="btn sm ghost" onClick={() => playerAction(p.name, 'survival', t('Выживание для {nick}…', { nick: p.name }))}>
-                        {t('Выживание')}
-                      </button>
-                      <button className="btn sm ghost" onClick={() => playerAction(p.name, 'heal', t('Лечим {nick}…', { nick: p.name }))}>
-                        {t('Лечить')}
-                      </button>
-                      <button className="btn sm ghost" onClick={() => playerAction(p.name, 'spawn', t('На спавн {nick}…', { nick: p.name }))}>
-                        {t('На спавн')}
-                      </button>
-                      <button className="btn sm ghost" aria-label={t('Кикнуть')} data-tip={t('Кикнуть')} onClick={() => playerAction(p.name, 'kick', t('Кикаем {nick}…', { nick: p.name }))}>
-                        <Icon id="i-logout" />
-                      </button>
-                      <button className="btn sm ghost hs-danger-ic" aria-label={t('Забанить')} data-tip={t('Забанить')} onClick={() => playerAction(p.name, 'ban', t('Баним {nick}…', { nick: p.name }))}>
-                        <Icon id="i-ban" />
-                      </button>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Empty icon={running ? 'i-users' : 'i-power'} text={running ? t('Никого нет в игре') : t('Сервер выключен')} />
-            )}
-
-            <div className="side-cap" style={{ padding: '18px 2px 8px' }}>
-              {t('Команда сервера')}
-            </div>
-            <div className="host-ask">
-              <div className="input sm" style={{ flex: 1 }}>
-                <input
-                  placeholder={t('Ник в Minecraft')}
-                  value={newPlayer}
-                  onChange={(e) => setNewPlayer(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && void addPlayer()}
-                />
-              </div>
-              <button className="btn sm primary" disabled={!newPlayer.trim()} onClick={() => void addPlayer()}>
-                <Icon id="i-plus" /> {t('Добавить')}
-              </button>
-            </div>
-            {detail?.players && detail.players.length ? (
-              <div className="stack" style={{ marginTop: '10px' }}>
-                {detail.players.map((raw) => {
-                  // Роль приходит заглавными (OWNER/ADMIN…); старые записи — строчными.
-                  const p = { ...raw, role: (raw.role || '').toUpperCase() }
-                  return (
-                  <div className="fr-row" key={p.id}>
-                    <Head nick={p.nickname} size={32} />
-                    <span className="fr-body">
-                      <span className="fr-nick">{p.nickname}</span>
-                      <span className="fr-status">
-                        {ROLE_LABEL()[p.role] || p.role}
-                        {p.banned ? ' · ' + t('забанен') : ''}
-                        {p.lastJoinAt ? ' · ' + t('заходил {date}', { date: new Date(p.lastJoinAt).toLocaleDateString(intlTag()) }) : ''}
-                      </span>
-                    </span>
-                    {p.role !== 'OWNER' ? (
-                      <>
-                        <Select
-                          value={p.role}
-                          width={150}
-                          options={[
-                            { value: 'ADMIN', label: t('Админ') },
-                            { value: 'MODERATOR', label: t('Модератор') },
-                            { value: 'PLAYER', label: t('Игрок') },
-                          ]}
-                          onChange={(v) => void changeRole(p, v)}
-                        />
-                        <button
-                          className="btn sm ghost"
-                          aria-label={p.banned ? t('Разбанить') : t('Забанить')}
-                          data-tip={p.banned ? t('Разбанить') : t('Забанить')}
-                          onClick={() => void banRoster(p)}
-                        >
-                          <Icon id={p.banned ? 'i-check' : 'i-ban'} />
-                        </button>
-                        <button className="btn sm ghost" aria-label={t('Убрать из команды')} data-tip={t('Убрать из команды')} onClick={() => void removeRoster(p)}>
-                          <Icon id="i-trash" />
-                        </button>
-                      </>
-                    ) : null}
-                  </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <Empty icon="i-users" text={t('Пока никого')} />
-            )}
-          </div>
+          <TabPlayers
+            running={running}
+            online={online}
+            roster={(detail?.players || []).map((r) => ({ id: r.id, nickname: r.nickname, role: (r.role || '').toUpperCase(), banned: r.banned }))}
+            loading={!detail}
+            onInvite={() => setInvite(true)}
+            onOp={(n) => playerAction(n, 'op', t('Выдаём права {nick}…', { nick: n }))}
+            onKick={(n) => playerAction(n, 'kick', t('Кикаем {nick}…', { nick: n }))}
+            onRole={(p, role) => void changeRole(p as RosterPlayer, role)}
+            onWhitelist={async (n) => {
+              try {
+                await host.addPlayer(server.id, n)
+                showToast(t('{nick} добавлен в команду', { nick: n }))
+                reload()
+              } catch (e) {
+                showToast(errText(e), 'error')
+              }
+            }}
+            onBan={(n) => playerAction(n, 'ban', t('Баним {nick}…', { nick: n }))}
+            onUnban={(p) => void banRoster(p as RosterPlayer)}
+          />
+        ) : null}
+        {invite ? (
+          <HostInvite
+            p={{ serverId: server.id, name: cur.name || t('Мой сервер'), address: cur.address || '', version: cur.version, inviteUrl: cur.inviteUrl }}
+            onClose={() => setInvite(false)}
+          />
         ) : null}
 
         {tab === 'console' ? (
@@ -1398,6 +1343,7 @@ export function HostingManage({
           />
         ) : null}
       </div>
-    </div>
+      </div>
+    </StagePage>
   )
 }

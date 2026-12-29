@@ -359,6 +359,19 @@ describe('очередь телеметрии', () => {
     T.setTelemetryEnabled(true)
   })
 
+  // Самолечение открывает окно с чистым профилем: localStorage пуст, и окно заводило второй номер (25.12.2026).
+  test('окно с чистым профилем берёт номер установки у ядра, а не заводит новый', async () => {
+    const { hydratePrefs } = await import('./prefs')
+    const own = store.get('m-install-id')
+    store.delete('m-install-id')
+    diskPrefs = { 'm-install-id': 'kept-by-the-core' }
+    await hydratePrefs()
+    diskPrefs = {}
+    expect(T.installId()).toBe('kept-by-the-core')
+    if (own) store.set('m-install-id', own)
+    else store.delete('m-install-id')
+  })
+
   test('тип диска уходит одним словом и один раз на версию', async () => {
     disk = 'hdd'
     await T.initTelemetry(1)

@@ -1,5 +1,6 @@
 import { applyOutput } from '../audioDevices'
 import { soundEnabled, soundVolume } from '../sound'
+import { awakeInterval } from '../renderGate'
 
 type Ring = 'incoming' | 'outgoing' | 'ended'
 
@@ -88,7 +89,7 @@ export function startRing(kind: Ring) {
     }
   }
   play()
-  if (pattern.repeatMs) timer = setInterval(play, pattern.repeatMs)
+  if (pattern.repeatMs) timer = awakeInterval(play, pattern.repeatMs)
   // Одиночный сигнал сам за собой убирает: держать контекст открытым незачем.
   else setTimeout(stopRing, 1500)
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { Head } from '../Head'
 import { api } from '../../lib/api'
@@ -7,6 +7,12 @@ import { uiConfirm } from '../../state/confirm'
 import { showToast } from '../../state/ui'
 import { useFriends } from '../../state/friends'
 import { useT } from '../../i18n'
+import { useCall, toggleMute, toggleDeafen } from '../../state/call'
+import { quickJoin } from '../../lib/joinServer'
+import { Toggle } from '../SetKit'
+import { StagePage } from '../../stage/StagePage'
+import type { Scene } from '../../lib/sceneArt'
+import './room-manage.css'
 
 interface Player {
   name: string
@@ -37,9 +43,9 @@ const minutes = (since: number) => Math.max(0, Math.floor((Date.now() - since) /
 
 /**
  * «Управление комнатой» у хозяина: кто сейчас внутри и быстрые кик, бан и модератор у каждого, поиск по нику;
- * ниже — название, вход по коду, белый список и «Закрыть комнату». Ручки — `/v2/rooms/:id/*` (millida-services #359).
+ * рядом — кого позвать, название, вход по коду, белый список и «Закрыть комнату». Ручки — `/v2/rooms/:id/*` (millida-services #359).
  */
-export function RoomManage({ room, back, closed }: { room: Room; back: () => void; closed: () => void }) {
+export function RoomManage({ room, look, back, closed }: { room: Room; look: { scene: Scene | null; icon: ReactNode; title: string }; back: () => void; closed: () => void }) {
   const t = useT()
   const base = '/rooms/' + encodeURIComponent(room.id)
   const [players, setPlayers] = useState<Player[] | null>(null)
@@ -156,126 +162,146 @@ export function RoomManage({ room, back, closed }: { room: Room; back: () => voi
       },
     )
 
-  return (
-    <div className="rooms-manage">
-      <div className="rooms-manage-col">
-        <div className="rooms-manage-cap">
-          <b>{t('Игроки')}</b>
-          <span>{players ? players.length + (room.max ? '/' + room.max : '') : ''}</span>
-        </div>
-        {players && players.length > 6 ? (
-          <label className="rooms-search">
-            <Icon id="i-search" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Ник')} aria-label={t('Поиск по нику')} maxLength={16} />
-          </label>
-        ) : null}
-        <div className="rooms-players">
-          {players === null ? (
-            [0, 1, 2].map((i) => <div key={i} className="rooms-player rooms-skel" aria-hidden="true" />)
-          ) : shown.length ? (
-            shown.map((p) => (
-              <div key={p.uuid || p.name} className="rooms-player">
-                <Head nick={p.name} size={28} />
-                <span className="rooms-text">
-                  <b>
-                    {p.name}
-                    {mods.has(p.name) ? <Icon id="i-shield" className="icon rooms-mod-mark" /> : null}
-                  </b>
-                  <i>{t('{n} мин', { n: minutes(p.since) })}</i>
-                </span>
-                {guarded(p) ? (
-                  <span className="rooms-player-acts">
-                    {p.role === 'owner' ? <Icon id="i-crown" className="icon rooms-mod-mark" /> : null}
-                  </span>
-                ) : (
-                <span className="rooms-player-acts">
-                  <button className="pty-ico" aria-label={t('Кикнуть {nick}', { nick: p.name })} title={t('Кикнуть')} disabled={!!busy} onClick={() => void kick(p)}>
-                    <Icon id="i-logout" />
-                  </button>
-                  <button className="pty-ico danger" aria-label={t('Забанить {nick}', { nick: p.name })} title={t('Забанить')} disabled={!!busy} onClick={() => ban(p)}>
-                    <Icon id="i-ban" />
-                  </button>
-                  {owner ? (
-                  <button
-                    className={'pty-ico' + (mods.has(p.name) ? ' on' : '')}
-                    aria-pressed={mods.has(p.name)}
-                    aria-label={t('Модератор {nick}', { nick: p.name })}
-                    title={mods.has(p.name) ? t('Снять модератора') : t('Сделать модератором')}
-                    disabled={!!busy}
-                    onClick={() => void mod(p)}
-                  >
-                    <Icon id="i-shield" />
-                  </button>
-                  ) : null}
-                </span>
-                )}
-              </div>
-            ))
-          ) : (
-            <div className="pim-empty">
-              <b>{players.length ? t('Никого с таким ником') : t('В комнате пока пусто')}</b>
-            </div>
-          )}
-        </div>
-      </div>
+  const call = useCall()
+  const inCall = call.status === 'active'
+  const speaking = new Set(call.parts.filter((p) => p.speaking && !p.muted).map((p) => p.nick))
+  const play = () => {
+    if (room.address) void quickJoin(room.address, room.name).then(back).catch(() => {})
+  }
 
-      {owner ? (
-      <div className="rooms-manage-col rooms-settings">
-        <div className="rooms-manage-cap">
-          <b>{t('Настройки')}</b>
-        </div>
-        <label className="rooms-field">
-          <span>{t('Название')}</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={48} />
-        </label>
-        <div className="rooms-field rooms-fact">
-          <span>{t('Слоты')}</span>
-          <b>{room.max || '—'}</b>
-          <i>{t('как у сервера')}</i>
-        </div>
-        <div className="rooms-field rooms-fact">
-          <span>{t('Версия')}</span>
-          <b>{room.version || '—'}</b>
-          <i>{room.modpack || room.loader || t('Ванилла')}</i>
-        </div>
-        <button className={'rooms-switch' + (priv ? ' on' : '')} aria-pressed={priv} onClick={() => setPriv((v) => !v)}>
-          <Icon id="i-lock" />
-          <span>{t('Вход по коду')}</span>
-          <i aria-hidden="true" />
-        </button>
-        {priv ? (
-          <label className={'rooms-field' + (codeBad ? ' bad' : '')}>
-            <span>{t('Код')}</span>
-            <input value={code} onChange={(e) => setCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 12))} placeholder="ABCD12" />
-            {codeBad ? <i>{t('4–12 латинских букв или цифр')}</i> : null}
-          </label>
-        ) : null}
-        <button className={'rooms-switch' + (whitelist ? ' on' : '')} aria-pressed={whitelist} onClick={() => setWhitelist((v) => !v)}>
-          <Icon id="i-users" />
-          <span>{t('Белый список')}</span>
-          <i aria-hidden="true" />
-        </button>
-        {whitelist ? <p className="rooms-note">{t('Применится со следующего запуска сервера')}</p> : null}
-        <button className="btn secondary rooms-invite" data-track="rooms_invite" disabled={busy === 'invite'} onClick={invite}>
-          <Icon id="i-link" />
-          {t('Пригласить')}
-        </button>
-        <FriendCall roomId={room.id} />
-        <div className="rooms-settings-acts">
-          <button className="btn primary" disabled={busy === 'save' || codeBad || !name.trim()} onClick={save}>
-            {t('Сохранить')}
+  return (
+    <StagePage
+      key="manage"
+      {...look}
+      line={<span>{t('Управление')}</span>}
+      onClose={back}
+      section="room_manage"
+      acts={
+        <>
+          <button className="btn lg secondary" data-track="rooms_invite" disabled={busy === 'invite'} onClick={invite}>
+            <Icon id="i-link" />
+            {t('Пригласить')}
           </button>
-          <button className="btn secondary" onClick={back}>
-            {t('Назад')}
+          <button className="btn lg primary sp-play" data-track="rooms_manage_play" disabled={!room.address} onClick={play}>
+            <Icon id="i-play" flat />
+            {t('Играть')}
           </button>
+        </>
+      }
+    >
+      <div className={'rmn' + (owner ? '' : ' is-mod')}>
+        <section className="rmn-who">
+          <h2>
+            {t('Игроки')}
+            {players ? <small>{players.length + (room.max ? ' / ' + room.max : '')}</small> : null}
+            {players && players.length > 12 ? (
+              <label className="input">
+                <Icon id="i-search" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Ник')} aria-label={t('Поиск по нику')} maxLength={16} />
+              </label>
+            ) : null}
+          </h2>
+          <div className="rmn-list" role="list" aria-label={t('Игроки')}>
+            {players === null ? (
+              [0, 1, 2, 3, 4].map((i) => <div key={i} className="rmn-p skel" aria-hidden="true" />)
+            ) : shown.length ? (
+              shown.map((p) => (
+                <div key={p.uuid || p.name} role="listitem" className={'rmn-p' + (speaking.has(p.name) ? ' talking' : '')}>
+                  <Head nick={p.name} size={40} />
+                  <span className="rmn-id">
+                    <b>
+                      {p.name}
+                      {p.role === 'owner' ? <Icon id="i-crown" /> : mods.has(p.name) ? <Icon id="i-shield" /> : null}
+                      {call.parts.find((c) => c.nick === p.name)?.muted ? <Icon id="i-mic-off" /> : null}
+                    </b>
+                    <small>{t('{n} мин', { n: minutes(p.since) })}</small>
+                  </span>
+                  {guarded(p) ? null : (
+                    <span className="rmn-acts">
+                      {owner ? (
+                        <button className={'btn sm secondary' + (mods.has(p.name) ? ' on' : '')} aria-pressed={mods.has(p.name)} aria-label={mods.has(p.name) ? t('Снять модератора') : t('Сделать модератором')} disabled={!!busy} onClick={() => void mod(p)}>
+                          <Icon id="i-shield" />
+                        </button>
+                      ) : null}
+                      <button className="btn sm secondary" aria-label={t('Кикнуть {nick}', { nick: p.name })} disabled={!!busy} onClick={() => void kick(p)}>
+                        <Icon id="i-logout" />
+                      </button>
+                      <button className="btn sm secondary" aria-label={t('Забанить {nick}', { nick: p.name })} disabled={!!busy} onClick={() => ban(p)}>
+                        <Icon id="i-ban" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+              ))
+            ) : (
+              <p className="rmn-none">{players.length ? t('Никого с таким ником') : t('В комнате пока пусто')}</p>
+            )}
+          </div>
+        </section>
+
+        <div className="rmn-side">
+          {inCall ? (
+            <section>
+              <h2>{t('Голос')}</h2>
+              <div className="rmn-voice">
+                <button className={'btn md secondary' + (call.muted ? ' off' : '')} aria-pressed={call.muted} onClick={toggleMute}>
+                  <Icon id={call.muted ? 'i-mic-off' : 'i-mic'} />
+                  {call.muted ? t('Включить микрофон') : t('Выключить микрофон')}
+                </button>
+                <button className={'btn md secondary' + (call.deafened ? ' off' : '')} aria-pressed={call.deafened} aria-label={call.deafened ? t('Включить звук') : t('Заглушить звук')} onClick={toggleDeafen}>
+                  <Icon id={call.deafened ? 'i-headset-off' : 'i-headset'} />
+                </button>
+              </div>
+            </section>
+          ) : null}
+          <FriendCall roomId={room.id} />
+          {owner ? (
+            <section>
+              <h2>{t('Настройки')}</h2>
+              <div className="rmn-set">
+                <label className="rmn-row">
+                  <b>{t('Название')}</b>
+                  <span className="input">
+                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={48} />
+                  </span>
+                </label>
+                <div className="rmn-row">
+                  <b>{t('Вход по коду')}</b>
+                  <Toggle label={t('Вход по коду')} on={priv} onChange={() => setPriv((v) => !v)} />
+                </div>
+                {priv ? (
+                  <label className="rmn-row">
+                    <b>
+                      {t('Код')}
+                      {codeBad ? <small className="bad">{t('4–12 латинских букв или цифр')}</small> : null}
+                    </b>
+                    <span className={'input' + (codeBad ? ' bad' : '')}>
+                      <input value={code} onChange={(e) => setCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 12))} placeholder="ABCD12" />
+                    </span>
+                  </label>
+                ) : null}
+                <div className="rmn-row">
+                  <b>
+                    {t('Белый список')}
+                    {whitelist ? <small>{t('Применится со следующего запуска сервера')}</small> : null}
+                  </b>
+                  <Toggle label={t('Белый список')} on={whitelist} onChange={() => setWhitelist((v) => !v)} />
+                </div>
+              </div>
+              <div className="rmn-foot">
+                <button className="btn md secondary" disabled={busy === 'close'} onClick={closeRoom}>
+                  <Icon id="i-x" />
+                  {t('Закрыть комнату')}
+                </button>
+                <button className="btn md primary" disabled={busy === 'save' || codeBad || !name.trim()} onClick={save}>
+                  {t('Сохранить')}
+                </button>
+              </div>
+            </section>
+          ) : null}
         </div>
-        <button className="btn secondary rooms-close" disabled={busy === 'close'} onClick={closeRoom}>
-          <Icon id="i-x" />
-          {t('Закрыть комнату')}
-        </button>
       </div>
-      ) : null}
-    </div>
+    </StagePage>
   )
 }
 
@@ -296,16 +322,19 @@ function FriendCall({ roomId }: { roomId: string }) {
     }
   }
   return (
-    <div className="rooms-friendcall">
-      {list.map((f) => (
-        <div key={f.userId} className="rooms-fc">
-          <Head nick={f.nickname} size={24} />
-          <b>{f.nickname}</b>
-          <button className="btn secondary" data-track="rooms_friend_invite" disabled={sent.has(f.userId)} onClick={() => void call(f.userId)}>
-            {sent.has(f.userId) ? <Icon id="i-check" /> : t('Позвать')}
-          </button>
-        </div>
-      ))}
-    </div>
+    <section>
+      <h2>{t('Друзья в сети')}</h2>
+      <div className="rmn-set">
+        {list.map((f) => (
+          <div key={f.userId} className="rmn-row">
+            <Head nick={f.nickname} size={32} />
+            <b>{f.nickname}</b>
+            <button className="btn sm secondary" data-track="rooms_friend_invite" disabled={sent.has(f.userId)} onClick={() => void call(f.userId)}>
+              {sent.has(f.userId) ? <Icon id="i-check" /> : t('Позвать')}
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }

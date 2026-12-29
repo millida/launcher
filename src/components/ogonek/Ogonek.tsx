@@ -1,6 +1,6 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react'
 import { liveInterval } from '../../lib/liveInterval'
-import { uiClicksEnabled, soundVolume } from '../../lib/sound'
+import { effectsEnabled, soundVolume } from '../../lib/sound'
 import { reducedMotion } from '../milli/motion/reduced'
 import { PxIcon } from '../PxIcon'
 import '../../styles/pixel/ogonek.css'
@@ -134,7 +134,7 @@ function Tail() {
 let ctx: AudioContext | null = null
 /** Щелчок печати: 6 мс шума через высокий фильтр, в 10 раз тише кликов интерфейса. */
 function tick() {
-  if (!uiClicksEnabled()) return
+  if (!effectsEnabled()) return
   try {
     ctx ??= new AudioContext()
     if (ctx.state !== 'running') return

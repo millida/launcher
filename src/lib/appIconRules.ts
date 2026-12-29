@@ -60,6 +60,9 @@ export function iconUnlocked(id: AppIconId, a: IconAccess): boolean {
   return false
 }
 
+/** «Легенду» больше не выдают: за 50 друзей теперь один значок у ника (владелец 29.12.2026). Видна только тому, у кого открыта. */
+export const shownIcons = (a: IconAccess): AppIconDef[] => APP_ICONS.filter((i) => i.id !== 'legend' || iconUnlocked(i.id, a))
+
 export const isIconId = (v: unknown): v is AppIconId => APP_ICONS.some((i) => i.id === v)
 
 /// Выбор хранится, пока иконку не отобрали (кончился PLUS): тогда показываем

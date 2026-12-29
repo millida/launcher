@@ -8,7 +8,7 @@ import {
   shareProfile,
 } from '../ipc/commands'
 import type { Profile } from '../ipc/commands'
-import { identityOf, launchAgreed, launchBlock, nextLaunch, sameIdentity, type LaunchMark, type PartyHave, type PartyLaunch, type PartyTarget } from './party'
+import { identityOf, launchAgreed, launchBlock, nextLaunch, sameIdentity, type LaunchMark, type Party, type PartyHave, type PartyLaunch, type PartyTarget } from './party'
 import type { LobbyMode } from '../state/lobbyMode'
 import { useLobby } from '../state/lobbyMode'
 import { installedPack, openPremiumPack } from './lobbyPlay'
@@ -32,6 +32,7 @@ import {
   usePartyStore,
   type PackConfirmAnswer,
 } from '../state/party'
+import { dropPartyStarting, markPartyStarting, partyStarting } from '../state/partyStarting'
 import { t, tx } from '../i18n'
 
 const PACKS_KEY = 'm-party-packs'
@@ -181,20 +182,26 @@ async function buildFor(target: PartyTarget): Promise<string | null> {
   return localBuild(target)
 }
 
+function notStarted(e: unknown) {
+  dropPartyStarting()
+  console.error('[party] join', e)
+}
+
 /** Everybody starts the same build and lands on the same server when there is one. */
 export async function runLaunch(launch: PartyLaunch): Promise<void> {
   const { target, addr } = launch
   if (target.kind === 'server') {
-    await quickJoin(target.ref, target.title).catch((e) => console.error('[party] join', e))
+    await quickJoin(target.ref, target.title).catch(notStarted)
     return
   }
   const name = await buildFor(target)
   if (!name) {
+    dropPartyStarting()
     showToast(t('Сборки пати нет на компьютере — поставь её и нажми «Готов»'), 'error')
     return
   }
   if (addr) {
-    await joinWithAuth(name, null, addr, target.title).catch((e) => console.error('[party] join', e))
+    await joinWithAuth(name, null, addr, target.title).catch(notStarted)
     return
   }
   realLaunch(name)
@@ -235,6 +242,9 @@ export function maybeRunLaunch() {
     showToast(t('Лидер запустил игру, но ты не отмечал «Готов» на эту цель — игра не запущена'), 'error')
     return
   }
+  // Лидер со старым лаунчером жмёт «Играть» раз в секунду: игра уже поднимается, второй раз не начинаем.
+  if (partyStarting(launch.target)) return
+  markPartyStarting(launch.target)
   const where = launch.target.kind === 'server' ? launch.target.ref : launch.addr
   if (where && !isLeader(party, me)) showToast(t('Пати заходит на сервер {server}', { server: where }))
   void runLaunch(launch)
@@ -271,6 +281,7 @@ async function leaderAddr(target: PartyTarget): Promise<string | null> {
 }
 
 let readyBusy = false
+let playBusy = false
 
 /** Ready-up for a member: install what the leader picked, then report what is on disk. */
 export async function toggleReady(): Promise<void> {
@@ -308,6 +319,16 @@ export async function partyPlayPressed(mode: LobbyMode | null): Promise<void> {
     await toggleReady()
     return
   }
+  if (playBusy) return
+  playBusy = true
+  try {
+    await leaderPlays(party, mode)
+  } finally {
+    playBusy = false
+  }
+}
+
+async function leaderPlays(party: Party, mode: LobbyMode | null): Promise<void> {
   // С предложениями цель у пати общая: «Играть» запускает то, о чём договорились,
   // а не то, что стоит у лидера в «Сегодня играем».
   if (Array.isArray(party.chat) && partyWithOthers(party)) {
@@ -361,6 +382,10 @@ export async function partyPlayPressed(mode: LobbyMode | null): Promise<void> {
  * цель сам, остальные видят, что игра началась, и заходят по «Готов».
  */
 async function launchTogether(target: PartyTarget): Promise<boolean> {
+  if (partyStarting(target)) {
+    showToast(t('Игра уже запускается'))
+    return true
+  }
   const addr = await leaderAddr(target)
   if (!addr && target.kind !== 'server') {
     // Без сервера каждый окажется в своём одиночном мире, и встроенный голос сборки
@@ -375,6 +400,7 @@ async function launchTogether(target: PartyTarget): Promise<boolean> {
   }
   // Свой запуск лидер стартует сам: отметка запуска могла ещё не видеть эту пати,
   // и тогда maybeRunLaunch принял бы его за историю.
+  markPartyStarting(target)
   const launch = res.launch
   if (launch && ran !== res.id + ':' + launch.seq) {
     ran = res.id + ':' + launch.seq

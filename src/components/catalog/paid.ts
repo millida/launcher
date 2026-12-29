@@ -143,7 +143,19 @@ export interface FilePick {
 }
 
 /**
+ * Файл, у которого площадка не назвала версию игры, а в имени она есть и чужая:
+ * voicechat-fabric-2.6.27-26.4.jar. Чужой считаем только ту, что есть у других файлов
+ * карточки: «1.7.4» в имени бывает и версией самого мода.
+ */
+const namedForAnother = (f: CatalogFile, version: string, known: Set<string>): boolean => {
+  const inName: string[] = f.fileName?.match(/\d+(?:\.\d+)+/g) || []
+  return !inName.includes(version) && inName.some((v) => known.has(v))
+}
+
+/**
  * Файл материала для сборки: самый свежий под её версию игры и загрузчик.
+ * Файл без версии игры берём, только если под версию сборки ничего нет: у Simple Voice Chat такой
+ * был самым свежим, и сборки 26.3 получали мод для 26.4 (24.12.2026).
  * Не нашлось — самый свежий под загрузчик (или вообще), с `fits: false`:
  * решает игрок, как и у Modrinth-установки.
  */
@@ -157,9 +169,21 @@ export function pickFile(files: CatalogFile[] | null | undefined, build: { versi
   const versions = [...new Set(sorted.flatMap((f) => f.gameVersions || []))].slice(0, 8)
   if (!build) return { file: sorted[0]!, fits: true, versions }
   const byLoader = sorted.filter((f) => loaderFits(f, build.loader, kind))
-  const exact = byLoader.find((f) => !build.version || !(f.gameVersions || []).length || f.gameVersions.includes(build.version))
+  const known = new Set(sorted.flatMap((f) => f.gameVersions || []))
+  const exact = !build.version
+    ? byLoader[0]
+    : byLoader.find((f) => f.gameVersions?.includes(build.version)) ||
+      byLoader.find((f) => !f.gameVersions?.length && !namedForAnother(f, build.version, known))
   if (exact) return { file: exact, fits: true, versions }
   return { file: byLoader[0] || sorted[0]!, fits: false, versions }
+}
+
+/** The newest file of the same build besides the one that did not download. */
+export function previousFile(files: CatalogFile[] | null | undefined, failed: string, build: { version: string; loader: string } | null, kind: string): CatalogFile | null {
+  const list = Array.isArray(files) ? files : []
+  const bad = list.find((f) => f?.id === failed)
+  const pick = pickFile(list.filter((f) => f?.id !== failed && f?.version !== bad?.version && !(bad && time(f) > time(bad))), build, kind)
+  return pick?.fits ? pick.file : null
 }
 
 /* ── Покупки: /catalog/purchases/me ── */

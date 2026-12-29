@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ANARCHY, OWN_SERVER_ADDR, anarchyMode, joinAddr, modeAction, targetsAnarchy, targetsOwnServer } from './ownServer'
+import { ANARCHY, OWN_SERVER_ADDR, anarchyMode, joinAddr, modeAction, takesMillidaAccount, targetsAnarchy, targetsOwnServer } from './ownServer'
 import { searchTerm } from '../components/playhub/data'
 import type { LobbyMode } from '../state/lobbyMode'
 
@@ -84,4 +84,18 @@ describe('targetsAnarchy', () => {
   test('the anarchy tile does not fall into the OneBlock launch', () => {
     expect(modeAction(ANARCHY.mode), 'modeAction launches only OneBlock; the anarchy has its own branch').toBe('open')
   })
+})
+
+describe('takesMillidaAccount: на наших серверах лицензию не спрашиваем', () => {
+  const cases: Array<[string, boolean]> = [
+    ['mpvp.millida.host', true],
+    ['smp.millida.net', true],
+    ['SMP.millida.net:25565', true],
+    [ANARCHY.addr, true],
+    [OWN_SERVER_ADDR, true],
+    ['alvor.millida.host', false],
+    ['mc.hypixel.net', false],
+    ['', false],
+  ]
+  for (const [addr, want] of cases) test(addr || 'пустой адрес', () => expect(takesMillidaAccount(addr)).toBe(want))
 })

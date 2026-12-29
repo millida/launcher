@@ -3,6 +3,7 @@ import { api } from './api'
 import { apiErrorText } from './apiError'
 import type { ChestTier } from './rubies'
 import { t } from '../i18n'
+import { siteUrl } from './siteUrl'
 
 /**
  * Код автора (как Support-a-Creator в Fortnite, 24.09.2026). Контракт службы:
@@ -30,7 +31,7 @@ export interface CreatorBonus {
 export type CreatorAnswer = CreatorSupport & { bonus?: CreatorBonus | null }
 
 /** Лендинг «Стать автором» (делается параллельно). */
-export const CREATORS_URL = 'https://millida.net/creators?utm_source=launcher&utm_medium=shop&utm_campaign=creator_code'
+export const creatorsUrl = () => siteUrl('/creators?utm_source=launcher&utm_medium=shop&utm_campaign=creator_code')
 
 const PATH = '/launcher/creator-code'
 

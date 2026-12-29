@@ -1,0 +1,16 @@
+/* Строка подписчика и ряд Лавки в магазине (components/plus/TierCards). Сами карточки PLUS и DIAMOND — plus-offer.css. */
+.tc { --px-n: 10px; container-type: inline-size; position: relative; overflow: hidden; cursor: pointer; background: color-mix(in srgb, var(--a) 22%, #14161a); clip-path: var(--px-10); }
+.tc > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: var(--a); position: absolute; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
+.tc-name { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 0; border: 0; background: none; color: #fff; font: inherit; text-align: left; cursor: pointer; }
+.tc-name > b { font: 900 27px/1 var(--m-font); letter-spacing: .01em; }
+.tc-name:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.tc-own-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tc-own-items > small { grid-column: 1 / -1; font: 800 13px/1.2 var(--m-font); color: color-mix(in srgb, var(--a) 55%, #fff); }
+:root .tc .pv-main { width: 100%; height: 50px; min-height: 0; padding: 0 16px 4px; font-size: 19px; }
+.tc .pv-main b { white-space: nowrap; }
+.tc.tc-own { display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 13px; cursor: default; }
+.tc-own > .tc-name { flex: 1; }
+.tc-own .tc-name > span { font: 800 15px/1 var(--m-font); color: rgb(255 255 255 / .82); }
+:root .tc.tc-own > .btn, :root .tc.tc-own > .pv-main { flex: none; width: auto; height: 36px; padding: 0 16px 3px; font-size: 15px; }
+.tc-own { min-height: 0; }
+.pv-lavka.tc-lavka { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); column-gap: 12px; }

@@ -161,8 +161,32 @@ const LOADER_RX = LOADERS.map(([rx, id, label]) => [uni(rx), id, label] as const
 const THEME_RX = THEMES.map(([rx, label, values]) => [uni(rx), label, values] as const)
 const NAME_RX = NAMES.map(([rx, name]) => [uni(rx), name] as const)
 
+/** Разделы, названные по-английски во множественном числе: «complementary shaders» — раздел, «skin deep» — имя. */
+const PLAIN_SECTION = /(?:^| )(?:shaders|textures|texture ?packs?|resource ?packs?|skins|capes|seeds|plugins|data ?packs?|maps|modpacks)(?= |$)/
+
+/**
+ * A name in Latin is searched as typed. «skin deep», «storage drawers» and «tech reborn» are mods, but
+ * the words were read as a section or a filter, cut out, and only «deep» went to the search.
+ * One word that means a section or a theme («horror», «shaders») still works as a filter.
+ */
 export function smartQuery(raw: string, section: string, facets: SmartFacets | null): SmartResult {
-  const out: SmartResult = { q: '', section: null, category: null, use: null, version: null, loader: null, chips: [] }
+  const parsed = parse(raw, section, facets)
+  const { rest, ...out } = parsed
+  const filtered = out.section !== null || out.category !== null || out.use !== null
+  if (!filtered || !out.q || /[а-я]/.test(rest) || PLAIN_SECTION.test(rest)) return out
+  return {
+    ...out,
+    q: rest.split(' ').filter((w) => w && !JUNK.has(w)).join(' '),
+    section: null,
+    category: null,
+    use: null,
+    chips: out.chips.slice(0, (out.version ? 1 : 0) + (out.loader ? 1 : 0)),
+  }
+}
+
+function parse(raw: string, section: string, facets: SmartFacets | null): SmartResult & { rest: string } {
+  /** `rest` — запрос без версии и ядра: из него ещё ничего не вычеркнуто. */
+  const out: SmartResult & { rest: string } = { q: '', section: null, category: null, use: null, version: null, loader: null, chips: [], rest: '' }
   let text = norm(raw)
   if (!text) return out
   if (!/[а-я]/.test(text) && /[a-z]/.test(text)) {
@@ -183,6 +207,8 @@ export function smartQuery(raw: string, section: string, facets: SmartFacets | n
       text = cut(text, rx)
       break
     }
+
+  out.rest = text.replace(/\s+/g, ' ').trim()
 
   let sec = section
   for (const [rx, id, label] of SECTION_RX)

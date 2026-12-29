@@ -74,6 +74,13 @@ pub fn overlay_hide(app: tauri::AppHandle) {
     overlay::hide(&app);
 }
 
+/// «Выключить» on the card of the first start with the system.
+#[tauri::command]
+pub fn overlay_autostart_off(app: tauri::AppHandle) -> Result<(), String> {
+    overlay::hide(&app);
+    super::system::autostart_set(app, false).map(|_| ())
+}
+
 /// Where the passive cards are on screen right now, in CSS pixels relative to
 /// the overlay window. Only these spots take the pointer; everywhere else the
 /// click belongs to the game.

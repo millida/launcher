@@ -144,7 +144,7 @@ export function ScreenshotGallery({ profile }: Props) {
         <div className="shot-grid">
           {shown.map((shot) => (
             <figure className="shot-card" key={shot.path}>
-              <button className="shot-thumb" onClick={() => openImage(src(shot), { path: shot.path })} aria-label={t('Открыть')}>
+              <button className="shot-thumb" onClick={() => openImage(src(shot), { path: shot.path }, shown.map((x) => ({ src: src(x), ref: { path: x.path } })))} aria-label={t('Открыть')}>
                 <img src={src(shot)} alt={shot.name} loading="lazy" />
               </button>
               <figcaption>

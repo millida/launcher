@@ -39,6 +39,7 @@ pub fn list_content(profile: &str, kind: &str) -> Vec<ModFile> {
     let dir = profile_dir(profile).join(content_dir(kind));
     let manifest = load_content_manifest(profile);
     let local = local_meta_map(profile, kind);
+    let runs = build_runs(&ctx_of(profile, kind));
     let mut out = vec![];
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for e in rd.flatten() {
@@ -66,7 +67,7 @@ pub fn list_content(profile: &str, kind: &str) -> Vec<ModFile> {
                 icon_url: pick(meta.map(|m| m.icon_url.clone()), emb.map(|m| m.icon.clone())),
                 author: pick(meta.and_then(author_name), emb.map(|m| m.authors.clone())),
                 description: pick(meta.map(|m| m.description.clone()), emb.map(|m| m.description.clone())),
-                mc: emb.map(|m| m.mc.clone()).filter(|x| !x.is_empty()),
+                mc: emb.map(|m| declared_game(m, &runs).to_string()).filter(|x| !x.is_empty()),
                 loader: emb.map(|m| m.loader.clone()).filter(|x| !x.is_empty()),
                 loaders: emb.map(|m| m.loaders.clone()).unwrap_or_default(),
                 size: e.metadata().map(|m| m.len()).unwrap_or(0),

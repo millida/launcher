@@ -8,8 +8,9 @@ import { toCard } from '../../state/servers'
 import type { RatingServer } from '../../state/servers'
 import type { SnapshotServer } from '../../lib/snapshot'
 import { ANARCHY, ONEBLOCK_PACK, OWN_SERVER_ADDR, OWN_SERVER_MODE, OWN_SERVER_SLUG } from '../../lib/ownServer'
-import { getLocale, t } from '../../i18n'
+import { getLocale, getMarket, t } from '../../i18n'
 import { marketPacks } from '../../lib/paidPacks'
+import { feedOrder, feedStep } from './feedOrder'
 
 /**
  * Каталог режимов «Во что играем». Серверный режим — не сервер, а занятие:
@@ -262,8 +263,10 @@ export async function loadFeedPage(
   category?: string,
   search?: string,
   sort: FeedSort = 'rating',
-): Promise<{ servers: SnapshotServer[]; total: number }> {
-  const q = new URLSearchParams({ limit: '30', offset: String(offset), sort })
+): Promise<{ servers: SnapshotServer[]; total: number; next: number }> {
+  const market = getMarket()
+  const step = feedStep(market)
+  const q = new URLSearchParams({ limit: String(step), offset: String(offset), sort })
   if (category) q.set('category', category)
   if (search) q.set('search', searchTerm(search))
   // Зависший запрос не должен держать серые плитки вечно: через 15 с — «Повторить».
@@ -271,10 +274,13 @@ export async function loadFeedPage(
     api<{ servers?: RatingServer[]; total?: number }>('/rating/servers?' + q.toString()),
     new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 15000)),
   ])
-  const raw = Array.isArray(r.servers) ? r.servers : []
+  const got = Array.isArray(r.servers) ? r.servers : []
+  // Искали по имени или просили свой порядок — отдаём как есть.
+  const raw = sort === 'rating' && !search ? feedOrder(got, market) : got
   return {
     servers: raw.map((s, i) => toCard(s, offset + i + 1)),
     total: typeof r.total === 'number' ? r.total : offset + raw.length,
+    next: offset + step,
   }
 }
 

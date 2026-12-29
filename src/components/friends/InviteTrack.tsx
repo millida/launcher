@@ -5,6 +5,7 @@ import { PlusMark } from '../premium/PlusMark'
 import { RewardArt } from '../daily/rewards'
 import { useRail } from '../daily/useRail'
 import { daysText, friendsText, tierRewardText } from '../../lib/referrals'
+import { LEGEND, LegendBadge } from './LegendBadge'
 import { colFill, trackPos } from './inviteTrackPos'
 import type { InviteOverview, InvitePerk, InviteTier } from '../../lib/referrals'
 import type { ChestTier } from '../../lib/rubies'
@@ -24,8 +25,27 @@ interface Art {
 
 const PERK_PX: Record<InvitePerk['kind'], string> = { badge: 'star', title: 'crown', frame: 'shield', icon: 'image' }
 
+const perkLabel = (p: InvitePerk, t: ReturnType<typeof useT>) =>
+  p.kind === 'icon'
+    ? t('Иконка «{name}»', { name: p.name })
+    : p.kind === 'badge'
+      ? t('Значок «{name}»', { name: p.name })
+      : p.kind === 'frame'
+        ? t('Рамка «{name}»', { name: p.name })
+        : t('Титул «{name}»', { name: p.name })
+
+const CHEST_PIC: Record<string, string> = { COMMON: 'common', RARE: 'rare', EPIC: 'epic', LEGEND: 'legend', LEGENDARY: 'legend', MYTHIC: 'mythic', DARK: 'dark' }
+
+/** Сундук по коду из службы. `still` — картинкой: мелкому сундуку на постоянном экране живая модель ни к чему. Кейсы магазина живой модели здесь не имеют. */
+export const chestArt = (tier: string, size: number, still = false): ReactNode =>
+  still || tier === 'MYTHIC' || tier === 'DARK' ? (
+    <img className="ivp-chest" src={'/chests/' + (CHEST_PIC[tier] ?? 'common') + '.png'} alt="" width={size} height={size} draggable={false} />
+  ) : (
+    <RewardArt reward={{ kind: 'CHEST', tier: (tier === 'LEGENDARY' ? 'LEGEND' : tier) as ChestTier }} size={size} />
+  )
+
 /** Every reward of a step as a picture: PLUS days, the chest, the app icon, the badge. */
-function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>): Art[] {
+export function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>, still = false): Art[] {
   const out: Art[] = []
   if (tier.plusDays > 0)
     out.push({
@@ -38,20 +58,38 @@ function tierArts(tier: InviteTier, size: number, t: ReturnType<typeof useT>): A
         </span>
       ),
     })
-  if (tier.chest)
+  if (tier.diamondDays)
+    out.push({
+      key: 'diamond',
+      label: daysText(tier.diamondDays) + ' DIAMOND',
+      node: (
+        <span className="ivp-plus dia" style={{ '--ra-size': size + 'px' } as CSSProperties}>
+          <b>{tier.diamondDays}</b>
+          <PlusMark tier="DIAMOND" height={Math.max(10, Math.round(size * 0.16))} />
+        </span>
+      ),
+    })
+  if (tier.chest) {
+    const n = tier.chests || 1
     out.push({
       key: 'chest',
-      label: tier.chestName || t('Сундук'),
-      node: <RewardArt reward={{ kind: 'CHEST', tier: tier.chest as ChestTier }} size={size} />,
+      label: (n > 1 ? n + ' × ' : '') + (tier.chestName || t('Сундук')),
+      node: chestArt(tier.chest, size, still),
     })
+  }
+  // За 50 друзей один значок, не два (владелец 26.12.2026): одноимённая иконка рядом с ним не стоит.
+  const legend = tier.perks.some((p) => p.id === LEGEND)
   for (const p of tier.perks) {
+    if (legend && p.id === 'icon-legend') continue
     // Same files as APP_ICONS (/app-icons/<id>.png); importing that list here would split it out of
     // the startup appIcon chunk and lengthen every preload list.
     const iconId = p.kind === 'icon' && /^icon-[a-z]+$/.test(p.id) ? p.id.slice(5) : null
     out.push({
       key: p.id,
-      label: p.kind === 'icon' ? t('Иконка «{name}»', { name: p.name }) : p.name,
-      node: iconId ? (
+      label: perkLabel(p, t),
+      node: p.id === LEGEND ? (
+        <LegendBadge size={Math.max(16, Math.round(size / 16) * 16)} />
+      ) : iconId ? (
         <img className="ivp-icon" src={'/app-icons/' + iconId + '.png'} alt="" width={size} height={size} draggable={false} />
       ) : (
         <span className={'ivp-perk ' + p.kind} style={{ '--ra-size': size + 'px' } as CSSProperties}>

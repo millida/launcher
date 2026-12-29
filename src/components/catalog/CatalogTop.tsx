@@ -33,7 +33,10 @@ export function CatalogFor({
   onScope,
   onNew,
   custom = false,
+  hideScope = false,
 }: {
+  /** Без «Подходит к сборке»: на главной ряды и так под сборку. */
+  hideScope?: boolean
   /** Выдача сужена своими версией/ядром, не под сборку. */
   custom?: boolean
   build: Profile | null
@@ -65,32 +68,32 @@ export function CatalogFor({
   const n = (v: number | null) => (v == null ? '' : v.toLocaleString(intlTag()))
   return (
     <div className="cfor-wrap" data-private ref={ref}>
-      <section className="card cfor" aria-label={t('Для какой сборки')}>
-        <div className="cfor-h">{t('Ставлю в сборку')}</div>
-        <div className="cfor-row">
-          <span className="cfor-cover">
-            {build ? <BuildIcon icon={build.icon} name={build.name} size={40} /> : <Cover url={null} />}
-          </span>
-          <span className="cfor-text">
-            <b>{build ? build.name : t('Сборка не выбрана')}</b>
+      {/* «Ставим в: сборка» — крупно над каталогом, смена в один клик (владелец 16.12.2026: «какую сборку собираешь — непонятно»). */}
+      <section className="cfor-bar" aria-label={t('Для какой сборки')}>
+        <span className="cfor-lead">{t('Ставим в:')}</span>
+        {build || builds.length ? (
+          <button type="button" className="btn md secondary cfor-pick" aria-haspopup="listbox" aria-expanded={open} data-track="for_build" onClick={() => setOpen((v) => !v)}>
+            <span className="cfor-cover">{build ? <BuildIcon icon={build.icon} name={build.name} size={32} /> : <Cover url={null} />}</span>
+            <b className="cfor-name">{build ? build.name : t('Выбрать сборку')}</b>
             {build ? (
-              <small>
+              <span className="cfor-meta">
                 {build.version} · <span style={{ color: loaderTone(loaderId(build)) || undefined }}>{LOADER_NAME(build)}</span>
-              </small>
+              </span>
             ) : null}
-          </span>
-        </div>
-        <button type="button" className="btn sm secondary cfor-change" aria-haspopup="listbox" aria-expanded={open} data-track="for_build" onClick={() => setOpen((v) => !v)}>
-          {build ? t('Сменить сборку') : t('Выбрать сборку')}
-          <Icon id="i-chev-d" />
-        </button>
-        {build ? (
-          <button type="button" className="cfor-fit" role="switch" aria-checked={scoped} data-track={scoped ? 'for_build_all' : 'for_build_fit'} onClick={() => onScope(!scoped)}>
-            <span className={'tgl sm' + (scoped ? ' on' : '')} aria-hidden="true" />
-            <span className="cfor-fit-t">
-              <b>{t('Только подходящее')}</b>
-              <small>{scoped ? (fitCount != null ? t('{n} запустится в этой сборке', { n: n(fitCount) }) : t('то, что запустится в этой сборке')) : (custom ? t('свои фильтры версии и ядра') : t('показано всё')) + (allCount != null ? ' · ' + n(allCount) : '')}</small>
-            </span>
+            <Icon id="i-chev-d" />
+          </button>
+        ) : (
+          <>
+            <span className="cfor-none">{t('Сборок пока нет')}</span>
+            <button type="button" className="btn md primary cfor-new-btn" data-track="for_build_new" onClick={onNew}>
+              <Icon id="i-plus" /> {t('Создать сборку')}
+            </button>
+          </>
+        )}
+        {build && !hideScope ? (
+          <button type="button" className={'seg cfor-fitchip' + (scoped ? ' on' : '')} aria-pressed={scoped} title={scoped ? (fitCount != null ? t('{n} запустится в этой сборке', { n: n(fitCount) }) : t('то, что запустится в этой сборке')) : (custom ? t('свои фильтры версии и ядра') : t('показано всё')) + (allCount != null ? ' · ' + n(allCount) : '')} data-track={scoped ? 'for_build_all' : 'for_build_fit'} onClick={() => onScope(!scoped)}>
+            {scoped ? <Icon id="i-check" /> : null}
+            {t('Подходит к сборке')}
           </button>
         ) : null}
       </section>

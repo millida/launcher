@@ -84,8 +84,13 @@ function abId(): string {
   try {
     const active = localStorage.getItem('m-active') || ''
     const list = JSON.parse(localStorage.getItem('m-accounts') || '[]')
-    const acc = Array.isArray(list) ? list.find((a: { id?: string; kind?: string }) => a?.id === active) : null
+    const acc = Array.isArray(list) ? list.find((a: { id?: string; kind?: string; uuid?: string }) => a?.id === active) : null
     if (acc && (acc.kind === 'millida' || acc.kind === 'tg')) return String(acc.id)
+    // Играл под аккаунтом Millida, теперь — офлайн-ником с его UUID (state/playAs): группа опыта та же.
+    if (acc?.kind === 'offline' && acc.uuid) {
+      const own = list.find((a: { id?: string; kind?: string }) => a?.kind === 'millida' || a?.kind === 'tg')
+      if (own?.id) return String(own.id)
+    }
     return localStorage.getItem('m-install-id') || 'anon'
   } catch {
     return 'anon'

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { MAX_PATCH_SHARE, buildOffer, companions, mergeOffer, sameCompanions, sha256 } from './delta-release.mjs'
+import { MAX_PATCH_SHARE, buildOffer, companions, mergeOffer, previousVersions, sameCompanions, sha256 } from './delta-release.mjs'
 
 // Читает предложение так же строго, как ядро (selfdelta.rs parse_offer): хеши — 64 строчные hex-цифры, ссылки https.
 const hex = (s) => /^[0-9a-f]{64}$/.test(s)
@@ -13,7 +13,7 @@ test('предложение для манифеста: то, что ядро с
     urlBase: 'https://launcher-storage.millida.net/2.0.280/windows-x86_64/delta',
     mirrorBase: 'https://github.com/millida/launcher/releases/download/v2.0.280/',
   })
-  expect(offer.v).toBe(1)
+  expect(offer.v, 'лаунчеры до 2.29.8 читают 1 и отката не умеют').toBe(2)
   expect(offer.exe).toEqual({ size: exe.length, sha256: sha256(exe), signature: 'c2lnbmF0dXJl' })
   expect(hex(offer.exe.sha256) && hex(offer.patches[0].from) && hex(offer.patches[0].sha256)).toBe(true)
   expect(offer.patches[0].url).toBe('https://launcher-storage.millida.net/2.0.280/windows-x86_64/delta/abc-to-2.0.280.zst')
@@ -27,6 +27,7 @@ test('патч только на exe: другие установленные ф
     'millida-launcher.exe': 'e1',
     'WebView2Loader.dll': 'dll1',
     'uninstall.exe': 'u-' + Math.random(),
+    'uninstall.exe.nsis': 'u-' + Math.random(),
     '$PLUGINSDIR/System.dll': 'p',
     '[NSIS].nsi': 'n',
     ...extra,
@@ -49,4 +50,10 @@ test('предложение вставляется в запись платфо
   expect(manifest.platforms['windows-x86_64'].delta, 'исходный объект не меняется').toBeUndefined()
   expect(() => mergeOffer(manifest, 'linux-x86_64', {})).toThrow()
   expect(MAX_PATCH_SHARE).toBeLessThan(1)
+})
+
+test('патч делается от того, что стоит у людей и у тестеров, потом от свежих выпусков', () => {
+  const releases = ['v2.29.9', 'v2.29.8', 'v2.29.7', 'v2.29.6', 'v2.29.5']
+  expect(previousVersions({ version: '2.29.9', live: ['2.28.0', '2.29.8'], releases })).toEqual(['2.28.0', '2.29.8', '2.29.7', '2.29.6'])
+  expect(previousVersions({ version: '2.29.9', live: [null, 'junk'], releases: [] })).toEqual([])
 })

@@ -116,11 +116,13 @@ pub fn change<F: FnOnce(&mut Book) -> bool>(f: F) -> Result<Book, String> {
 }
 
 /// What the game may see: who is on the list and which one it runs as. No tokens (the book has none), no balance.
+/// The Millida sign-in is not a player: it is shown only while a game still runs as it.
 pub fn public_list(book: &Book, current: &str) -> Value {
     let current = if current.is_empty() { book.active.as_str() } else { current };
     let rows: Vec<Value> = book
         .accounts
         .iter()
+        .filter(|r| !matches!(r["kind"].as_str(), Some("millida" | "tg")) || row_id(r) == current)
         .map(|r| {
             json!({
                 "id": r["id"],
@@ -207,6 +209,14 @@ mod tests {
         assert_eq!(list["accounts"][0]["current"], false);
         assert_eq!(list["accounts"][1]["current"], true);
         assert_eq!(public_list(&book, "")["accounts"][0]["current"], true, "the launcher's active account stands in when the game names none");
+    }
+
+    #[test]
+    fn the_millida_sign_in_is_not_a_player_in_the_game_list() {
+        let book = normalized(vec![row("m", "Steve", "millida"), row("a", "Steve", "offline"), row("b", "Alex", "microsoft")], "a");
+        let ids = |current: &str| public_list(&book, current)["accounts"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids("a"), ["a", "b"]);
+        assert_eq!(ids("m"), ["m", "a", "b"], "a game started before the change still sees who it runs as");
     }
 
     #[test]
