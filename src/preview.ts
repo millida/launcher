@@ -153,9 +153,6 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window) && new URLSearchPa
     setTimeout(() => void import('./state/confirm').then((m) => m.uiChoice('Лаунчер будет ждать в трее и напомнит о сундуке и серии. Выключается в Настройках.', { title: 'Запускать вместе с системой?', confirmLabel: 'Включить', cancelLabel: 'Не нужно', danger: false })), 3000)
   if (q.get('ask') === 'held')
     setTimeout(() => void import('./state/confirm').then((m) => m.uiConfirm('«Наш выживач» · 3 играют', { title: 'Kirpich зовёт к себе', confirmLabel: 'Играть', cancelLabel: 'Позже', danger: false })), 3000)
-  // `&first=move|play` — первый запуск: перенос (`&found=1…12` — сколько нашли) и выбор версии.
-  const first = q.get('first')
-  if (first) void import('./lib/demoFirst').then((m) => m.showFirstStart(first, Number(q.get('found') ?? 6)))
   if (q.get('reward') === 'big')
     setTimeout(
       () =>

@@ -11,6 +11,7 @@ import { siteUrl } from '../../lib/siteUrl'
 import { showLogin } from '../../lib/session'
 import { hoverSkin } from '../../lib/shopTry'
 import { detectSlimFromUrl } from '../../lib/skinArms'
+import { dataUrlOf, readSkin } from '../../lib/skinFile'
 import { lastWins } from '../../lib/lastWins'
 import { scrollRoot } from '../../lib/scrollRoot'
 import { syncLocalLook } from '../../lib/localLook'
@@ -23,7 +24,6 @@ import { draftPngOk, draftUrl, useSkinDraft } from '../../state/skinDraft'
 import { WardrobeSearch } from './WardrobeBar'
 import '../../styles/pixel/character.css'
 
-const ok64 = (im: HTMLImageElement) => im.naturalWidth === 64 && (im.naturalHeight === 64 || im.naturalHeight === 32)
 /** Модель рук текущего скина (Steve — широкие, Alex — тонкие): выбор игрока помнится по адресу скина. */
 const modelKey = (url: string) => 'm-skin-model:' + url
 const readModel = (it: { url: string; model: string }): boolean => {
@@ -40,17 +40,6 @@ const SHELVES = [
   { id: 'shop-skins-random', kind: 'random', title: 'Случайные' },
 ] as const
 const NICK_RE = /^[A-Za-z0-9_]{3,16}$/
-
-/** Картинка по адресу → data URL (скин игрока по нику или ссылке). */
-async function dataUrlOf(url: string): Promise<string> {
-  const blob = await (await fetch(url)).blob()
-  return await new Promise<string>((ok, bad) => {
-    const r = new FileReader()
-    r.onload = () => ok(String(r.result))
-    r.onerror = () => bad(r.error)
-    r.readAsDataURL(blob)
-  })
-}
 
 /**
  * Скины внутри магазина (владелец 18.12.2026): мои скины, смена одним нажатием, «Загрузить».
@@ -139,20 +128,11 @@ export function ShopSkins() {
   }
 
   const stage = async (name: string, data: string, from: typeof source) => {
-    const ok = await new Promise<boolean>((done) => {
-      const im = new Image()
-      im.onload = () => done(/^data:image\/png/i.test(data) || !data.startsWith('data:') ? ok64(im) : false)
-      im.onerror = () => done(false)
-      im.src = data
-    })
-    if (!ok) return showToast(t('Нужен PNG 64×64 или 64×32'), 'error')
-    let slim = false
-    try {
-      slim = await detectSlimFromUrl(data)
-    } catch {}
+    const skin = await readSkin(data)
+    if (!skin) return showToast(t('Нужен PNG 64×64 или 64×32'), 'error')
     if (!alive.current) return
     setSource(from)
-    setStaged({ name, data, slim })
+    setStaged({ name, data, slim: skin.slim })
     setArms(null)
   }
   // Скин из редактора сайта: показываем его тем же окном, что и загрузку, — без нажатия ничего не меняется.

@@ -12,9 +12,15 @@ const RUN_KEY = 'm-guest-run'
 
 const heroOf = (code: string): LookSkin => ({ skin: '/skins/heroes/' + code.slice(0, 3) + '.png', slim: code[3] === 's', cape: null })
 
+/** Окно «Твой скин»: десять из тех же девятнадцати, соседи не похожи. Снимки — public/skins/pick. */
+export const PICK_HEROES = (['010s', '411s', '443c', '415c', '127s', '499s', '269s', '542c', '138s', '466c'] as const).map((code) => ({ code: code.slice(0, 3), look: heroOf(code) }))
+
 export const heroAt = (run: number): LookSkin => heroOf(HEROES[((run % HEROES.length) + HEROES.length) % HEROES.length]!)
 
-/** Главная героиня: запасной скин, когда свой не приехал. */
+/** Вошёл, а своего скина нет: белый человечек и рядом «Поставить скин» (владелец 29.12.2026). */
+export const BARE_LOOK: LookSkin = { skin: '/skins/white.png', slim: false, cape: null }
+
+/** Главная героиня: запасной скин, когда свой есть, но не приехал. */
 export const MAIN_HERO: LookSkin = heroAt(0)
 
 let run: number | null = null

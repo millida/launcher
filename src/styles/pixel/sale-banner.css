@@ -1,5 +1,5 @@
 /* Баннер распродажи вверху магазина (components/shop/SaleBanner): кадр из игры, отсчёт, крестик. */
-.slb { container: slb / inline-size; position: relative; display: flex; align-items: stretch; height: 232px; margin: 0 0 20px; overflow: hidden; color: #fff; clip-path: var(--px-10); }
+.slb { container: slb / inline-size; position: relative; display: flex; align-items: stretch; height: 232px; margin: 0; overflow: hidden; color: #fff; clip-path: var(--px-10); }
 .slb > .mk-px-ring { --px-n: 10px; --px-fw: 3px; position: absolute; z-index: 2; inset: 0; pointer-events: none; background: var(--px-f); clip-path: var(--px-ring-10); }
 .slb-art { position: absolute; inset: 0; background-repeat: no-repeat; background-size: cover; }
 .slb-say { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 20px; }

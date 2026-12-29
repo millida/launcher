@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
-import { flagSpots } from './InviteFlag'
+
+// Голова на знамени знает, чей это ник, а список аккаунтов читают при загрузке.
+globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {}, key: () => null, length: 0 } as Storage
+const { flagSpots } = await import('./InviteFlag')
 
 test('лица на каждом знамени лежат внутри полотна и не налезают друг на друга', () => {
   for (const n of [1, 3, 5, 10, 25, 50]) {

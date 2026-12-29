@@ -21,7 +21,7 @@ mock.module('../components/daily/playedOnce', () => ({ hasPlayedOnce: () => play
 mock.module('./ui', () => ({ setScreen: (s: string) => void screens.push(s) }))
 
 const opened: string[] = []
-mock.module('./firstStart', () => ({ openFirstStart: async () => void opened.push('open'), passFirstStart: () => void prefs.set('m-onb-done', '1') }))
+mock.module('./firstStart', () => ({ firstStart: () => void opened.push('open'), passFirstStart: () => void prefs.set('m-onb-done', '1') }))
 mock.module('../lib/heldInvite', () => ({ askHeldInvite: async () => {} }))
 
 const { markMillidaEver, maybeStartOnboarding, millidaEver } = await import('./onboarding')

@@ -1,0 +1,16 @@
+/* «Твой скин»: десять скинов, ниже ник, свой файл и весь каталог. */
+.skp-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.skp-card { position: relative; height: clamp(132px, 21vh, 176px); margin: 0; padding: 0; overflow: hidden; border: 0; outline: 0; cursor: pointer; background: #2c3f6b; clip-path: var(--px-10); }
+.skp-card:nth-child(3n) { background: #3c2f63; }
+.skp-card:nth-child(4n) { background: #2a5a46; }
+.skp-card > img { position: absolute; left: 50%; bottom: 0; height: 94%; transform: translateX(-50%); transition: transform 110ms var(--m-ease-smooth); }
+.skp-card > .mk-px-ring { --px-n: 10px; --px-fw: 3px; --px-f: rgb(255 255 255 / .16); }
+.skp-card:is(:hover, :focus-visible, .now) > .mk-px-ring { --px-fw: 5px; --px-f: #fff; }
+.skp-card:is(:hover, :focus-visible) > img { transform: translate(-50%, -4px); }
+.skp-card.now > img { opacity: .4; }
+.skp-card > .spin { position: absolute; left: calc(50% - 16px); top: calc(50% - 16px); width: 32px; height: 32px; }
+.skp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; }
+.skp-nick { height: 52px; font-size: 17px; }
+.skp-nick img { width: 32px; height: 32px; }
+@media (prefers-reduced-motion: reduce) { .skp-card > img { transition: none; } }
+html.m-lite .skp-card > img { transition: none; }

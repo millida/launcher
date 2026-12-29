@@ -21,10 +21,10 @@ test('первый день — без окон: каждое окно, что �
 
 test('на первом лобби справа ничего не висит', () => {
   const play = read('screens/Play.tsx')
-  for (const tag of ['<Recommend', '<ModOffNote', '<SkinCta']) expect(play, tag).toMatch(new RegExp('calm \\? null : ' + tag))
+  for (const tag of ['<Recommend', '<ModOffNote']) expect(play, tag).toMatch(new RegExp('calm \\? null : ' + tag))
 })
 
 test('в первом запуске нет вопросов: автозапуск, опрос, музыка, графика, гайд, посох', () => {
-  const screen = read('components/firststart/FirstStart.tsx') + read('state/firstStart.ts') + read('state/onboarding.ts')
+  const screen = read('state/firstStart.ts') + read('state/onboarding.ts')
   expect(screen).not.toMatch(/uiChoice|uiConfirm|SeasonGift|Survey|startTour|setMusic|PcStep/)
 })

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, type CSSProperties } from 'react'
+import { useEffect, type CSSProperties } from 'react'
 import { emsOf, twoLineEms } from '../lib/playFit'
 import { Icon } from '../components/Icon'
 import { PxIcon } from '../components/PxIcon'
@@ -8,10 +8,9 @@ import { Installs } from '../components/Installs'
 import { RunningGames } from '../components/lobby/RunningGames'
 import { LobbyFigure } from '../components/lobby/LobbyFigure'
 import { EmoteBubble } from '../components/lobby/EmoteBubble'
-import { FirstStart, VoteHost } from '../components/hosts'
+import { VoteHost } from '../components/hosts'
 import { SkinCta } from '../components/lobby/SkinCta'
 import { ModOffNote } from '../components/ModOffNote'
-import { useFirstStart } from '../state/firstStart'
 import { useFirstDay } from '../lib/quietFirstDay'
 import { PartyBar } from '../components/lobby/PartyBar'
 import { PartyPanel } from '../components/lobby/PartyPanel'
@@ -75,13 +74,7 @@ export function Play({ on }: { on: boolean }) {
   const loadLobby = useLobby((s) => s.load)
   const locale = useLocale()
   const wp = useWallpaper()
-  const starting = useFirstStart((s) => s.phase !== 'off')
   const calm = useFirstDay()
-  // Идёт первый запуск: от лобби остаётся фон, остальное прячет класс (firststart/first-start.css).
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle('fst-on', on && starting)
-    return () => document.documentElement.classList.remove('fst-on')
-  }, [on, starting])
   // Обои убраны (владелец 23.09.2026): фон — только цветная сцена PixelField.
   const hero = useHeroWallpaper(false)
   const updates = useModUpdates()
@@ -225,7 +218,7 @@ export function Play({ on }: { on: boolean }) {
       </div>
       <LobbyFigure />
       <PartyBar on={on} />
-      <FirstStart />
+      <SkinCta at="lobby" />
       <EmoteBubble />
       {/* Баннер справа — со второго дня: на первом лобби справа ничего не висит (владелец 26.12.2026). */}
       {social ? <PartyPanel on={on} mode={mode} modeTitle={modeTitle} /> : calm ? null : <Recommend on={on} />}
@@ -243,7 +236,6 @@ export function Play({ on }: { on: boolean }) {
       <div className="lobby-notes">
         <VoteHost />
         {calm ? null : <ModOffNote profile={vTarget?.profile} on={!!on} />}
-        {calm ? null : <SkinCta />}
         <RunningGames />
         <Installs inLobby />
       </div>

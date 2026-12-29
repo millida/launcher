@@ -22,8 +22,8 @@ import { usePlusAsk } from '../state/plusAsk'
 import { useGameChest } from '../state/gameChest'
 import { usePayQr } from '../lib/payQr'
 import { useVisuals } from '../lib/visualsPreset'
+import { useSkinPick } from '../state/skinPick'
 import { useProfileView } from '../state/profileView'
-import { useFirstStart } from '../state/firstStart'
 import { quietFirstDay } from '../lib/quietFirstDay'
 import { useAfterGame } from '../state/afterGame'
 import { lateMount, lazyHost, lazyHostWith } from '../lib/lateMount'
@@ -51,6 +51,8 @@ export const ConfirmModal = lazyHost(() => import('./ConfirmModal').then((m) => 
 export const BuildPicker = lazyHost(() => import('./BuildPicker').then((m) => ({ default: m.BuildPicker })), () => useBuildPicker((s) => s.open))
 /** «Визуалы под…»: набор мода Millida для сборки (ссылка «Под PvP» на плашке лобби и строка в настройках). */
 export const VisualsPicker = lazyHost(() => import('./VisualsPicker').then((m) => ({ default: m.VisualsPicker })), () => useVisuals((s) => !!s.picker))
+/** «Твой скин»: белый человечек выбирает скин. */
+export const SkinPick = lazyHost(() => import('./skins/SkinPick').then((m) => ({ default: m.SkinPick })), () => useSkinPick((s) => s.open))
 export const PackKeyHost = lazyHost(() => import('./PackKeyHost').then((m) => ({ default: m.PackKeyHost })), () => usePackKey((s) => !!s.slug))
 export const PackCodeHost = lazyHost(() => import('./PackCodeHost').then((m) => ({ default: m.PackCodeHost })), () => usePackCode((s) => s.open))
 export const DepPlanModal = lazyHost(() => import('./DepPlanModal').then((m) => ({ default: m.DepPlanModal })), () => useDepPlan((s) => s.open))
@@ -112,9 +114,6 @@ export const PlayhubBar = lazyHost(
 
 /** «Голосовать» после выхода с сервера, где за голос дают награду (state/afterGame). */
 export const VoteHost = quietFirstDay(lazyHost(() => import('./lobby/VoteNote'), () => useAfterGame((s) => !!s.vote)))
-
-/** Первый запуск поверх лобби: перенос найденных сборок и выбор версии (state/firstStart). */
-export const FirstStart = lazyHost(() => import('./firststart/FirstStart').then((m) => ({ default: m.FirstStart })), () => useFirstStart((s) => s.phase !== 'off'))
 
 /*
  * Окна, которые лаунчер открывает сам. В первый день их нет (владелец 26.12.2026: «слишком много окон»): запрет один,

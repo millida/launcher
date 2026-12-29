@@ -19,6 +19,12 @@ export const QUIET_FIRST_MID_MS = 250
 export const MAX_WAIT_MS = 5000
 /** То же, когда код уже разобран: ждём только свободный кадр. */
 export const QUIET_RETURN_MS = 250
+/**
+ * The figure the player is looking at waits so long at most, however busy the window is. Quiet never came in the shop: every
+ * scroll and every heavy card starts the count anew, and a 144 Hz screen has no 8 ms free in a frame at all, so the hero stood
+ * flat for the whole MAX_WAIT_MS (29.12.2026, an RTX 5060: ten seconds with the clothes).
+ */
+export const WAITED_MAX_MS = 1000
 
 let loaded = false
 let firstIdle: Promise<void> | null = null
@@ -65,16 +71,21 @@ function afterFirstFrame(cb: () => void): () => void {
   }
 }
 
-/** Хук: `true`, когда пора монтировать 3D-сцену (после простоя); на слабом ПК не наступает никогда. */
-export function useIdle3d(active: boolean): boolean {
+/** Хук: `true`, когда пора монтировать 3D-сцену (после простоя). `waited` — на неё сейчас смотрят: тишины не ждём. */
+export function useIdle3d(active: boolean, waited = false): boolean {
   const allowed = lobby3dAllowed()
   const [want, setWant] = useState(false)
   useEffect(() => {
     if (!allowed || want || !active) return
     const go = () => setWant(true)
+    if (loaded && waited) {
+      // The screen itself goes first: its own frames are over by then.
+      const timer = window.setTimeout(go, QUIET_RETURN_MS)
+      return () => window.clearTimeout(timer)
+    }
     if (loaded) return whenIdle(go, QUIET_RETURN_MS, MAX_WAIT_MS)
     const quiet = firstQuietMs()
-    return quiet === null ? afterFirstFrame(go) : whenIdle(go, quiet, MAX_WAIT_MS)
-  }, [allowed, want, active])
+    return quiet === null ? afterFirstFrame(go) : whenIdle(go, quiet, waited ? WAITED_MAX_MS : MAX_WAIT_MS)
+  }, [allowed, want, active, waited])
   return allowed && want
 }

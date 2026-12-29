@@ -44,6 +44,7 @@ import {
   AccountAddModal,
   AccountManagerModal,
   BuildPicker,
+  SkinPick,
   VisualsPicker,
   BuyModal,
   RubyTopupModal,
@@ -1365,6 +1366,7 @@ export function App() {
         <ModpackVersionsOverlay />
         <MigrateBuildModal />
         <BuildPicker />
+        <SkinPick />
         <VisualsPicker />
         <PackKeyHost />
         <DepPlanModal />

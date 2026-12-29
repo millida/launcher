@@ -114,11 +114,15 @@ export function Rubies({ on }: { on: boolean }) {
   const feed = (
     <ShopShelfCtx.Provider value="full">
       <ShopGridCtx.Provider value>
-        {tab === 'shop' ? <SaleBanner on={on} /> : null}
-        {tab === 'shop' && coll ? <CollectionsSection acts={s.todayActs} day={day} only={coll} /> : null}
         {tab === 'shop' ? (
           <>
-            <BonusStrip on={on} s={s} />
+            {/* Any of them may be missing: the distance belongs to the list (.shop-plates), not to a plate. */}
+            <div className="shop-plates">
+              {gift}
+              <SaleBanner on={on} />
+              {coll ? <CollectionsSection acts={s.todayActs} day={day} only={coll} /> : null}
+              <BonusStrip on={on} s={s} />
+            </div>
             {part('cases')}
             {pieces > 1 ? part('plus') : null}
             {pieces > 2 ? part('pass') : null}
@@ -159,7 +163,6 @@ export function Rubies({ on }: { on: boolean }) {
           {!signedIn && !skins ? (
             // Гость: вход, коллекции и вся лента вещей — каталог открыт всем, купить предложит войти.
             <>
-              {gift}
               {tab === 'mine' ? (
                 <section className="sv-sec sv-guest" data-section="guest">
                   <h2>{t('Мои вещи')}</h2>
@@ -172,7 +175,10 @@ export function Rubies({ on }: { on: boolean }) {
                 <>
                   <WardrobeBar guest />
                   <div className="shc-feed">
-                    <SaleBanner on={on} />
+                    <div className="shop-plates">
+                      {gift}
+                      <SaleBanner on={on} />
+                    </div>
                     <ShopFeed s={s} />
                     <ShopGridCtx.Provider value>
                       <div className="v8-shop-panel">
@@ -185,16 +191,13 @@ export function Rubies({ on }: { on: boolean }) {
             </>
           ) : error && !day && !skins ? (
             <>
-              {gift}
+              <div className="shop-plates">{gift}</div>
               <LoadFail shape="page" retryKey="shop" track="retry" onRetry={reloadShop} />
             </>
           ) : (
             <>
               <WardrobeBar />
-              <div className="shc-feed">
-                {gift}
-                {feed}
-              </div>
+              <div className="shc-feed">{feed}</div>
             </>
           )}
         </div>

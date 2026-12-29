@@ -5309,7 +5309,6 @@
   "Твоя камера": "Tvoja kamera",
   "Тебя видят в поиске": "Si viditeľný vo vyhľadávaní",
   "Тебя найдут по нику {nick}": "Iní ťa nájdu pod prezývkou {nick}",
-  "Тебя пригласил": "Pozval ťa",
   "Текст": "Text",
   "Текст лицензии": "Text licencie",
   "Текст лицензии CC BY 4.0": "Text licencie CC BY 4.0",
@@ -8034,8 +8033,6 @@
   "Код автора или промокод": "Kód tvorcu alebo promo kód",
   "Код принят": "Kód prijatý",
   "Кто посоветовал Millida?": "Kto ti odporučil Millidu?",
-  "Ник или код автора": "Prezývka alebo kód tvorcu",
-  "Убрать автора": "Odstrániť tvorcu",
   "Авторы": "Tvorcovia",
   "Уже привязан автор {name}": "Tvorca {name} je už priradený",
   "Свой код не считается": "Vlastný kód sa nepočíta",
@@ -8302,10 +8299,10 @@
   "дни": "dni",
   "часы": "hodiny",
   "секунды": "sekundy",
-  "Нашли твой Minecraft": "Našli sme tvoj Minecraft",
-  "Перенести всё": "Preniesť všetko",
-  "Переносим {n} из {max}": "Prenášame {n} z {max}",
-  "Во что играть?": "Čo budeš hrať?",
-  "Не перенеслось сборок: {n}. Они остались на месте": "Neprenesené balíky: {n}. Zostali na svojom mieste",
-  "Запустились вместе с системой": "Spustené spolu so systémom"
+  "Запустились вместе с системой": "Spustené spolu so systémom",
+  "Поставить скин": "Nastaviť skin",
+  "Твой скин": "Tvoj skin",
+  "Скин по нику": "Skin podľa nicku",
+  "Надеть скин": "Nosiť skin",
+  "С друзьями": "S priateľmi"
 }

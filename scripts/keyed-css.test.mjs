@@ -61,7 +61,7 @@ test('every class put on <html> is known', () => {
     if (/\.test\./.test(f)) continue
     for (const m of readFileSync(f, 'utf8').matchAll(/documentElement\.classList\.(?:add|toggle)\(\s*'([\w-]+)'/g)) seen.add(m[1])
   }
-  expect(seen.size).toBeGreaterThan(4)
+  expect(seen.size).toBeGreaterThan(3)
   expect([...seen].filter((c) => !ROOT_CLASSES.includes(c))).toEqual([])
 })
 

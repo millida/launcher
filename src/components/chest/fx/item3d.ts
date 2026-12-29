@@ -1,6 +1,7 @@
 import { Box3, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, Vector3, type Material, type Object3D, type Texture } from 'three'
 import type { ItemRef } from '../../../lib/rubies'
 import { cosmeticModel } from '../../../lib/characterStage'
+import { keepInside } from '../../../lib/darkMaterial'
 import { buildCosmetic } from '../../../lib/cosmeticModel'
 import { anchorRest, anchorShift } from '../../../lib/cosmeticPlacement'
 import { loadCosmeticCatalog, type CosmeticItem } from '../../../lib/gameProfile'
@@ -56,6 +57,7 @@ export function newCells(): Cells {
 /** Вписать шейдер клеток в обычный материал. Порядок клеток — снизу вверх с рваным краем: вещь наполняется, как полоса. */
 export function patch(mat: Material, cells: Cells) {
   mat.onBeforeCompile = (s) => {
+    keepInside(s)
     Object.assign(s.uniforms, { uShow: cells.show, uEdge: cells.edge, uGhost: cells.ghost, uGhostColor: cells.ghostColor, uLit: cells.lit, uShade: cells.shade, uCell: cells.cell, uDim: cells.dim, uHeat: cells.heat, uHeatTone: cells.heatTone })
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aUp;\nvarying vec3 vCell;\nvarying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCell = position - normal * 0.05;\nvUp = aUp;')
     s.fragmentShader = s.fragmentShader

@@ -14,7 +14,7 @@ const toasts: string[] = []
 
 mock.module('../ipc/tauri', () => ({ hasTauri: () => true, tauri: () => null }))
 mock.module('../ipc/commands', () => ({ millidaLoginPoll: async () => ({ status: 'pending' }), openUrl: (u: string) => void opened.push(u) }))
-mock.module('./accounts', () => ({ holdPlayer() {}, MILLIDA_USER_KEY: 'u', useAccounts: { getState: () => ({ add() {} }) } }))
+mock.module('./accounts', () => ({ MILLIDA_USER_KEY: 'u', useAccounts: { getState: () => ({ add() {} }) } }))
 mock.module('./gameNick', () => ({ resetGameNick() {} }))
 mock.module('./ui', () => ({ showToast: (m: string) => void toasts.push(m) }))
 mock.module('../lib/session', () => ({ enterApp() {} }))

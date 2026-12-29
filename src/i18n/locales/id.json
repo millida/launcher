@@ -3587,7 +3587,6 @@
   "Получено": "Diterima",
   "{what} скопирована": "{what} disalin",
   "Не удалось загрузить приглашения": "Gagal memuat undangan",
-  "Тебя пригласил": "Kamu diundang oleh",
   "Пригласи друга — получи PLUS": "Undang teman — dapatkan PLUS",
   "+{days} PLUS за друга · {hours} ч за {n} дня": "+{days} PLUS per teman · {hours} jam dalam {n} hari",
   "Засчитано: {friends}": "Dihitung: {friends}",
@@ -8038,8 +8037,6 @@
   "Код автора или промокод": "Kode kreator atau promo",
   "Код принят": "Kode diterima",
   "Кто посоветовал Millida?": "Siapa yang merekomendasikan Millida?",
-  "Ник или код автора": "Nickname atau kode kreator",
-  "Убрать автора": "Hapus kreator",
   "Авторы": "Kreator",
   "Уже привязан автор {name}": "Kreator {name} sudah terhubung",
   "Свой код не считается": "Kode sendiri tidak dihitung",
@@ -8306,10 +8303,10 @@
   "дни": "hari",
   "часы": "jam",
   "секунды": "detik",
-  "Нашли твой Minecraft": "Kami menemukan Minecraft-mu",
-  "Перенести всё": "Pindahkan semua",
-  "Переносим {n} из {max}": "Memindahkan {n} dari {max}",
-  "Во что играть?": "Mau main apa?",
-  "Не перенеслось сборок: {n}. Они остались на месте": "Modpack yang tidak pindah: {n}. Semuanya tetap di tempatnya",
-  "Запустились вместе с системой": "Terbuka bersama sistem"
+  "Запустились вместе с системой": "Terbuka bersama sistem",
+  "Поставить скин": "Pasang skin",
+  "Твой скин": "Skin kamu",
+  "Скин по нику": "Skin dari nickname",
+  "Надеть скин": "Pakai skin",
+  "С друзьями": "Bareng teman"
 }

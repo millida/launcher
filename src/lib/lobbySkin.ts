@@ -1,11 +1,12 @@
 import { nickSkinUrl } from './characterStage'
-import { loadWardrobe, textureVersion } from './gameProfile'
+import { loadWardrobe, skinSource, textureVersion } from './gameProfile'
 import { lookHint } from './lookHint'
 import { lookOwner } from '../state/accounts'
 import { detectSlimFromUrl, slimDrawnFromUrl } from './skinArms'
 import { answerOr, type Wait } from './lobbyLook'
 import { noteBareSkin } from '../state/bareSkin'
-import { MAIN_HERO, guestLook } from './guestHero'
+import { noteOwnFace } from '../state/ownFace'
+import { BARE_LOOK, guestLook } from './guestHero'
 
 /** Скин, плащ и тип рук игрока: то, во что одета фигура на главной до косметики. */
 export interface LookSkin {
@@ -50,7 +51,10 @@ export async function nickLookSkin(nick: string, wait?: Wait): Promise<LookSkin>
 }
 
 export async function loadLookSkin(nick: string, signedIn: boolean): Promise<LookSkin> {
-  if (!signedIn) return guestLook(signedIn) ?? nickLookSkin(nick)
+  if (!signedIn) {
+    void noteOwnFace(null)
+    return guestLook(signedIn) ?? nickLookSkin(nick)
+  }
   // Скин только что применили здесь же (lib/lookHint) — берём ответ применения, гардероб не спрашиваем.
   const applied = lookHint(lookOwner())?.texture
   let wardrobeFailed = false
@@ -65,14 +69,21 @@ export async function loadLookSkin(nick: string, signedIn: boolean): Promise<Loo
   // вещей скин не меняет, и картинка берётся из памяти (lib/textureSource).
   const fresh = (u: string) => (textureVersion && !/^(data|blob):/i.test(u) ? u + (u.includes('?') ? '&' : '?') + 'v=' + textureVersion : u)
   const cape = active?.capeUrl ? fresh(active.capeUrl) : null
-  // Гардероб ответил и своего скина нет: стоит главная героиня, а не манекен и не Стив (владелец 26.12.2026).
+  // Гардероб ответил и своего скина нет: белый человечек (владелец 29.12.2026).
+  // По лицензии играют своим скином Mojang: он есть, даже когда гардероб пуст.
+  if (active && !active.skinUrl && skinSource() === 'mojang') {
+    noteBareSkin(false)
+    void noteOwnFace(null)
+    return { ...(await nickLookSkin(nick)), cape }
+  }
   if (active && !active.skinUrl) {
     noteBareSkin(true)
-    return { ...MAIN_HERO, cape }
+    return { ...BARE_LOOK, cape }
   }
   if (active?.skinUrl) noteBareSkin(false)
   if (active?.skinUrl) {
     const skin = fresh(active.skinUrl)
+    void noteOwnFace(skin)
     return { skin, slim: await wornSlim(skin, active.model === 'slim'), cape }
   }
   const byNick = { ...(await nickLookSkin(nick)), cape }

@@ -222,6 +222,8 @@ const OUTFIT_WAIT_MS = 2500
  * scene stayed empty; the wardrobe skin replaces the stand-in when it arrives.
  */
 const WARDROBE_WAIT_MS = 3500
+/** Главный герой магазина: скин уже на нём, а вещи ещё едут — столько ждём их, потом показываем героя, и вещи встают по приходу. */
+const CLOTHES_WAIT_MS = 400
 
 /** Герой в покое рисуется в общем такте со снегом и волной (lib/beat). */
 const REST_PACE = { request: requestBeat, cancel: cancelBeat }
@@ -383,6 +385,7 @@ export function LobbyCharacter({
   on,
   dress,
   shop,
+  early,
   portrait,
   number: given,
   fill: height = SHOP_FILL,
@@ -403,6 +406,8 @@ export function LobbyCharacter({
    */
   dress?: { code: string }[]
   shop?: boolean
+  /** Главный герой магазина: первый раз показать его, не дожидаясь вещей. */
+  early?: boolean
   /** Страница игрока (вместе с `shop`): фигура крупно и целиком, голова идёт за курсором, позы реже. */
   portrait?: boolean
   /** Страница игрока: номер вещи на пьедестале под ним. */
@@ -625,6 +630,18 @@ export function LobbyCharacter({
     }, 5000)
     return () => window.clearTimeout(t)
   }, [ready, waitsFor, shop, nick])
+
+  // Магазин ждал все вещи разом: одна медленная модель держала плоскую картинку до сторожа, пять секунд. Только первый показ:
+  // дальше новый образ собирается за кадром, а прежний стоит.
+  const bareKey = early && shop && ready && look && !shopShownOnce.current && skinFor === lookKey(look) && dressedFor !== outfitKey(look) ? outfitKey(look) : ''
+  useEffect(() => {
+    if (!bareKey) return
+    const timer = window.setTimeout(() => {
+      fit()
+      setDressedFor(bareKey)
+    }, CLOTHES_WAIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [bareKey])
 
   // Номер лучшей из надетых вещей: под героем встаёт пьедестал с ним.
   const wornIds = useMemo(() => (shop ? [] : (look?.items ?? []).map((x) => x.item.id)), [look, shop])

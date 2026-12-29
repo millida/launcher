@@ -3941,7 +3941,6 @@
   "Твоя камера": "Kameran",
   "Тебя видят в поиске": "Aramada görünürsün",
   "Тебя найдут по нику {nick}": "Diğerleri seni {nick} takma adıyla bulabilir",
-  "Тебя пригласил": "Seni davet eden",
   "Текст": "Metin",
   "Текст лицензии": "Lisans metni",
   "Текст лицензии CC BY 4.0": "CC BY 4.0 lisans metni",
@@ -8034,8 +8033,6 @@
   "Код автора или промокод": "Yayıncı veya promosyon kodu",
   "Код принят": "Kod kabul edildi",
   "Кто посоветовал Millida?": "Millida'yı sana kim önerdi?",
-  "Ник или код автора": "Takma ad veya içerik üretici kodu",
-  "Убрать автора": "İçerik üreticisini kaldır",
   "Авторы": "İçerik üreticiler",
   "Уже привязан автор {name}": "{name} zaten bağlı",
   "Свой код не считается": "Kendi kodun sayılmaz",
@@ -8302,10 +8299,10 @@
   "дни": "gün",
   "часы": "saat",
   "секунды": "saniye",
-  "Нашли твой Minecraft": "Minecraft'ını bulduk",
-  "Перенести всё": "Hepsini taşı",
-  "Переносим {n} из {max}": "{n} / {max} taşınıyor",
-  "Во что играть?": "Ne oynayacaksın?",
-  "Не перенеслось сборок: {n}. Они остались на месте": "Taşınamayan paketler: {n}. Yerlerinde duruyorlar",
-  "Запустились вместе с системой": "Sistemle birlikte açıldı"
+  "Запустились вместе с системой": "Sistemle birlikte açıldı",
+  "Поставить скин": "Skin tak",
+  "Твой скин": "Skinin",
+  "Скин по нику": "Nick ile skin",
+  "Надеть скин": "Skini giy",
+  "С друзьями": "Arkadaşlarla"
 }

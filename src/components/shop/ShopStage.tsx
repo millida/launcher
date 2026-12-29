@@ -6,6 +6,7 @@ import { whenNear } from '../../lib/near'
 import { NO_GL, PORTRAIT_FEET, SHOP_FEET, SHOP_FILL } from '../../lib/shopFrame'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Suspense, lazy, type ReactNode } from 'react'
+import { heroEnd, heroStep } from '../../lib/heroTiming'
 import { lobby3dAllowed, useIdle3d } from '../../lib/lazy3d'
 import { loadWardrobe } from '../../lib/gameProfile'
 import { wornSlim } from '../../lib/lobbySkin'
@@ -159,6 +160,7 @@ export function ShopStage({
   tone,
   fill = SHOP_FILL,
   whole,
+  timed,
 }: {
   on: boolean
   items: ItemRef[]
@@ -178,6 +180,8 @@ export function ShopStage({
   behind?: boolean
   /** Цвет задника: редкость вещи. */
   tone?: string
+  /** Главный герой магазина: по нему меряем, за сколько он стал объёмным (lib/heroTiming). */
+  timed?: boolean
   /** Рост фигуры, доля высоты сцены. */
   fill?: number
   /** Вещь видна целиком: высокая или широкая — фигура мельче `fill`, но ничего не уходит за край. */
@@ -199,7 +203,7 @@ export function ShopStage({
   const key = items.map((it) => it.code).join(',')
   const dress = useMemo(() => items.map((it) => ({ code: it.code })), [key])
   const allowed = lobby3dAllowed()
-  const want3d = useIdle3d(on && vis)
+  const want3d = useIdle3d(on && vis, !!loader)
   // Видеокарта 3D не дала: на пьедестале стоит плоская фигура в своём скине, вещь — картинкой рядом.
   const noGl = dressed?.n === NO_GL
   const worn = skin ?? own
@@ -220,6 +224,14 @@ export function ShopStage({
   if (ready) shownOnce.current = true
   const [seen, setSeen] = useState(false)
   const hero = still === undefined
+  // Герой магазина: чего он ждал, пока стоял плоским (lib/heroTiming).
+  useEffect(() => {
+    if (!timed) return
+    if (want3d) heroStep('idle')
+    if (ready) heroStep('dressed')
+    if (noGl) heroEnd('nogl')
+    else if (seen) heroEnd('shown')
+  }, [on, timed, want3d, ready, noGl, seen])
   const hold = !!loader && (shownOnce.current || (hero && seen)) && allowed && !failed
   const flat = !!items.length && !hold && !bare && (failed || !allowed || !settled)
   // Without a WebGL context the figure never dresses: after a while the flat preview comes back instead of an endless spinner.
@@ -237,7 +249,7 @@ export function ShopStage({
       <SceneBack feet={feet} />
       {want3d ? (
         <Suspense fallback={null}>
-          <LobbyCharacter on={on && vis} shop fill={fill} whole={whole} dress={dress} emoteReplay={emoteReplay} skinOverride={skin} lead={lead} behind={behind} onShown={() => setSeen(true)} onDressed={(n) => setDressed((was) => (was?.key === key && was.n === n ? was : { key, n }))} />
+          <LobbyCharacter on={on && vis} shop early={timed} fill={fill} whole={whole} dress={dress} emoteReplay={emoteReplay} skinOverride={skin} lead={lead} behind={behind} onShown={() => setSeen(true)} onDressed={(n) => setDressed((was) => (was?.key === key && was.n === n ? was : { key, n }))} />
         </Suspense>
       ) : null}
       {noGl ? (

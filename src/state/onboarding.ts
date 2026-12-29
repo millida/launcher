@@ -1,6 +1,6 @@
 import { hydratePrefs, readPref, writePref } from '../lib/prefs'
 import { hasPlayedOnce } from '../components/daily/playedOnce'
-import { openFirstStart, passFirstStart } from './firstStart'
+import { firstStart, passFirstStart } from './firstStart'
 
 const DONE = 'm-onb-done'
 const EVER = 'm-mil-ever'
@@ -21,7 +21,7 @@ export async function maybeStartOnboarding() {
   if (onboardingDone()) return
   // Уже играл: мастер прошлых версий бросали на середине, метки «пройден» нет, а новичком человек давно не является.
   if (hasPlayedOnce()) return passFirstStart()
-  void openFirstStart()
+  firstStart()
   // Поставил лаунчер по ссылке друга — зовём к другу сразу, не заставляя искать ссылку снова.
   void import('../lib/heldInvite').then((m) => m.askHeldInvite()).catch(() => {})
 }

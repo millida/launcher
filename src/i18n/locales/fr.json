@@ -3742,7 +3742,6 @@
   "Получено": "Reçu",
   "{what} скопирована": "{what} copié(e)",
   "Не удалось загрузить приглашения": "Impossible de charger les invitations",
-  "Тебя пригласил": "Tu as été invité par",
   "Пригласи друга — получи PLUS": "Invite un ami — gagne PLUS",
   "+{days} PLUS за друга · {hours} ч за {n} дня": "+{days} de PLUS par ami · {hours} h en {n} jours",
   "Засчитано: {friends}": "Validés : {friends}",
@@ -8035,8 +8034,6 @@
   "Код автора или промокод": "Code créateur ou promo",
   "Код принят": "Code accepté",
   "Кто посоветовал Millida?": "Qui t’a recommandé Millida ?",
-  "Ник или код автора": "Pseudo ou code créateur",
-  "Убрать автора": "Retirer le créateur",
   "Авторы": "Créateurs",
   "Уже привязан автор {name}": "Créateur {name} déjà associé",
   "Свой код не считается": "Ton propre code ne compte pas",
@@ -8303,10 +8300,10 @@
   "дни": "jours",
   "часы": "heures",
   "секунды": "secondes",
-  "Нашли твой Minecraft": "On a trouvé ton Minecraft",
-  "Перенести всё": "Tout transférer",
-  "Переносим {n} из {max}": "Transfert {n} sur {max}",
-  "Во что играть?": "À quoi tu joues ?",
-  "Не перенеслось сборок: {n}. Они остались на месте": "Packs non transférés : {n}. Ils sont restés à leur place",
-  "Запустились вместе с системой": "Lancé avec le système"
+  "Запустились вместе с системой": "Lancé avec le système",
+  "Поставить скин": "Mettre un skin",
+  "Твой скин": "Ton skin",
+  "Скин по нику": "Skin par pseudo",
+  "Надеть скин": "Mettre le skin",
+  "С друзьями": "Avec des amis"
 }

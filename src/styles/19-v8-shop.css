@@ -38,6 +38,10 @@
 :root:root .v8-shop .sh-block, :root:root .v8-shop .card.sh-block { --px-ol: transparent; --px-ft: transparent; --px-fb: transparent; --px-fl: transparent; --px-fr: transparent; --px-ft-w: 0px; --px-fb-w: 0px; clip-path: none !important; }
 .v8-shop .v8-shop-fig .sv-podium, .v8-shop .v8-shop-fig .sv-floor { display: none; }
 .v8-shop-body .v8-shop-panel + .v8-shop-panel { margin-top: 28px; }
+/* Плашки над сундуками: подарок новичку, распродажа, коллекция с баннера, бонус дня. Любой может не быть, поэтому расстояние держит
+   список, а не плашка: у подарка своего отступа не было, и распродажа стояла к нему вплотную (владелец 29.12.2026). */
+.shop-plates { --plates-gap: 20px; display: flex; flex-direction: column; gap: var(--plates-gap); margin-bottom: var(--plates-gap); }
+.shop-plates:empty { display: none; }
 /* Раздел без содержимого (нет заданий и т. п.) не оставляет пустую полосу 56 px между соседями (20.12). */
 .v8-shop-body .v8-shop-panel:has(> .sh-flow:empty) { display: none; }
 .sv-myskin .pk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

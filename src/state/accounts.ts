@@ -276,13 +276,10 @@ export function restoreAccounts(): boolean {
 
 /**
  * Профиль Millida известен: кто играл под аккаунтом Millida, дальше играет офлайн-ником с тем же именем и UUID (playAs).
- * Зовёт gameNick после ответа службы; новичку ник даёт его первый экран, поэтому в сеансе первого входа не переносим.
+ * Зовёт gameNick после ответа службы: и новичку сразу после входа, отдельного экрана с ником нет (владелец 29.12.2026).
  */
-let newcomer = false
-export const holdPlayer = () => void (newcomer = true)
 export function settlePlayer(p: PlayProfile): void {
   const { list, active } = useAccounts.getState()
-  if (newcomer && !list.some((a) => isGameAccountKind(a.kind))) return
   const next = playAsNick(list, active, p, () => 'acc' + Date.now() + Math.floor(Math.random() * 1000))
   if (!next) return
   persist(next.list)

@@ -3941,7 +3941,6 @@
   "Твоя камера": "Twoja kamera",
   "Тебя видят в поиске": "Jesteś widoczny w wyszukiwaniu",
   "Тебя найдут по нику {nick}": "Inni znajdą cię po nicku {nick}",
-  "Тебя пригласил": "Zaproszenie od",
   "Текст": "Tekst",
   "Текст лицензии": "Treść licencji",
   "Текст лицензии CC BY 4.0": "Treść licencji CC BY 4.0",
@@ -8034,8 +8033,6 @@
   "Код автора или промокод": "Kod twórcy lub promocyjny",
   "Код принят": "Kod przyjęty",
   "Кто посоветовал Millida?": "Kto polecił ci Millidę?",
-  "Ник или код автора": "Nick lub kod twórcy",
-  "Убрать автора": "Usuń twórcę",
   "Авторы": "Twórcy",
   "Уже привязан автор {name}": "Twórca {name} jest już przypisany",
   "Свой код не считается": "Własny kod się nie liczy",
@@ -8302,10 +8299,10 @@
   "дни": "dni",
   "часы": "godz.",
   "секунды": "sek.",
-  "Нашли твой Minecraft": "Znaleźliśmy twojego Minecrafta",
-  "Перенести всё": "Przenieś wszystko",
-  "Переносим {n} из {max}": "Przenosimy {n} z {max}",
-  "Во что играть?": "W co gramy?",
-  "Не перенеслось сборок: {n}. Они остались на месте": "Nieprzeniesione paczki: {n}. Zostały na swoim miejscu",
-  "Запустились вместе с системой": "Uruchomiono razem z systemem"
+  "Запустились вместе с системой": "Uruchomiono razem z systemem",
+  "Поставить скин": "Ustaw skin",
+  "Твой скин": "Twój skin",
+  "Скин по нику": "Skin po nicku",
+  "Надеть скин": "Załóż skin",
+  "С друзьями": "Ze znajomymi"
 }

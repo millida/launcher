@@ -3717,7 +3717,6 @@
   "Получено": "Primljeno",
   "{what} скопирована": "{what} je kopirana",
   "Не удалось загрузить приглашения": "Pozivi se nisu učitali",
-  "Тебя пригласил": "Pozvao te je",
   "Пригласи друга — получи PLUS": "Pozovi prijatelja — dobij PLUS",
   "+{days} PLUS за друга · {hours} ч за {n} дня": "+{days} PLUS-a za prijatelja · {hours} h za {n} dana",
   "Засчитано: {friends}": "Priznato: {friends}",
@@ -8034,8 +8033,6 @@
   "Код автора или промокод": "Kod autora ili promo kod",
   "Код принят": "Kod prihvaćen",
   "Кто посоветовал Millida?": "Ko ti je preporučio Millidu?",
-  "Ник или код автора": "Nadimak ili kod kreatora",
-  "Убрать автора": "Ukloni kreatora",
   "Авторы": "Kreatori",
   "Уже привязан автор {name}": "Autor {name} je već povezan",
   "Свой код не считается": "Sopstveni kod se ne računa",
@@ -8302,10 +8299,10 @@
   "дни": "дани",
   "часы": "сати",
   "секунды": "секунде",
-  "Нашли твой Minecraft": "Našli smo tvoj Minecraft",
-  "Перенести всё": "Prenesi sve",
-  "Переносим {n} из {max}": "Prenosimo {n} od {max}",
-  "Во что играть?": "Šta ćeš igrati?",
-  "Не перенеслось сборок: {n}. Они остались на месте": "Paketi koji nisu preneti: {n}. Ostali su na svom mestu",
-  "Запустились вместе с системой": "Pokrenuto zajedno sa sistemom"
+  "Запустились вместе с системой": "Pokrenuto zajedno sa sistemom",
+  "Поставить скин": "Postavi skin",
+  "Твой скин": "Tvoj skin",
+  "Скин по нику": "Skin po niku",
+  "Надеть скин": "Obuci skin",
+  "С друзьями": "Sa prijateljima"
 }

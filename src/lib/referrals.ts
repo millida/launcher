@@ -87,9 +87,6 @@ export const loadInvites = () => api<InviteOverview>('/launcher/referrals/me')
 export const applyInviteCode = (code: string) =>
   api<InviteOverview>('/launcher/referrals/apply', { method: 'POST', body: JSON.stringify({ code }) })
 
-export const onboardingInvite = (query: string) =>
-  api<InviteOverview>('/launcher/referrals/onboarding', { method: 'POST', body: JSON.stringify({ code: query }) })
-
 export const lookupInviter = (query: string) =>
   api<{ found: boolean; nickname: string | null }>('/launcher/referrals/lookup', {
     method: 'POST',

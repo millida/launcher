@@ -1,4 +1,7 @@
-/* Манекен без своего скина: кнопка в лобби на месте гардероба, чуть выше (под ногами фигуры). */
-.lobby-skin-cta { animation: newbie-nudge 2.4s var(--m-ease-smooth) infinite; }
-@keyframes newbie-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-@media (prefers-reduced-motion: reduce) { .lobby-skin-cta { animation: none; } }
+/* Белый человечек без своего скина: «Поставить скин» сбоку от него, на фигуру не ложится. */
+:root:root .skin-cta { position: absolute; z-index: 5; height: 46px; padding: 0 20px 3px; font-size: 17px; font-weight: 800; }
+:root:root .skin-cta.at-lobby { inset-inline-start: calc(50% + max(116px, 14.6vh)); top: 42%; }
+:root:root .skin-cta.at-shop { position: relative; width: 100%; justify-content: center; margin-top: 12px; }
+@media (max-width: 1100px) {
+  :root:root .skin-cta.at-lobby { inset-inline-start: calc(50% + 76px); height: 42px; padding: 0 13px 3px; font-size: 15.5px; }
+}

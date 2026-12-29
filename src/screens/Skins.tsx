@@ -162,6 +162,7 @@ import { duoPair, showPartner } from '../lib/duoPreview'
 import '../styles/pixel/character.css'
 import { showReward } from '../components/reward/RewardReveal'
 import { normRarity } from '../components/shop/rarity'
+import { skinFace } from '../lib/skinFace'
 import { drawFront, skinCanvas } from '../lib/skinFlat'
 import { noteContextCreated, noteContextLost } from '../lib/gpuLite'
 import { artFit } from '../lib/artFit'
@@ -683,21 +684,6 @@ async function loadAccountTexture(a: Account, millida: AccTexture | null): Promi
   }
   if (millida && (a.kind === 'millida' || ownsNick(a, true, millidaGameNick()))) return millida
   return { skin: DEFAULT_SKIN, cape: null, slim: false }
-}
-
-/// Offline and Microsoft accounts keep the skin locally.
-async function headDataUrl(url: string, size = 64): Promise<string> {
-  const img = await loadImg(url)
-  const s = img.width / 64
-  const c = document.createElement('canvas')
-  c.width = size
-  c.height = size
-  const g = skinCanvas(c)
-  if (!g) throw new Error(t('canvas недоступен'))
-  g.imageSmoothingEnabled = false
-  g.drawImage(img, 8 * s, 8 * s, 8 * s, 8 * s, 0, 0, size, size)
-  if (img.height >= img.width) g.drawImage(img, 40 * s, 8 * s, 8 * s, 8 * s, 0, 0, size, size)
-  return c.toDataURL('image/png')
 }
 
 const localSkinHash = (file: string) => /-([0-9a-f]{8})\.png$/i.exec(file)?.[1]?.toLowerCase() ?? null
@@ -2942,7 +2928,7 @@ export function Skins({ on }: { on: boolean }) {
     const cur = getAccount()
     if (!cur) return
     try {
-      const head = await headDataUrl(texture)
+      const head = await skinFace(texture)
       const st = useAccounts.getState()
       st.save(st.list.map((x) => (x.id === cur.id ? { ...x, avatar: head, avatarFrom: HEAD_FROM_CPU + texture } : x)))
     } catch {}

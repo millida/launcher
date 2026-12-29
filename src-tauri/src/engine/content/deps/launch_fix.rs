@@ -109,38 +109,41 @@ struct KnownBreak {
     id: &'static str,
     /// The versions that work with it.
     range: &'static str,
+    /// The first version above the broken ones: nobody has seen it die, the author may have put it right, and it is left
+    /// alone. Empty when the working versions are the newer ones.
+    unseen: &'static str,
 }
 
 const KNOWN_BREAKS: [KnownBreak; 9] = [
     // The mod is woven into GameData.postRegisterEvents at a call Forge changed in 47.4.28; its own
     // 1.1.25a is the first to know both («Critical injection failure: Callback method
     // postRegisterEvents», 228 computers in two weeks of December 2026).
-    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Loader("47.4.28"), id: "supermartijn642corelib", range: ">=1.1.26" },
+    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Loader("47.4.28"), id: "supermartijn642corelib", range: ">=1.1.26", unseen: "" },
     // More Culling 1.8.2 is the newest release and Sodium 0.9.4 (08.12.2026) moved the method it calls
     // (MutableQuadViewWrapper.getWrapper): the game dies while it draws the menu. 44 of 1,000 launches of
     // 26.2 Fabric, 2,253 installs in two weeks. The betas from 1.8.3 on know the new Sodium.
-    KnownBreak { mc: "26.2", loader: "fabric", by: Breaker::Mod("sodium", "0.9.4-beta.1"), id: "moreculling", range: ">=1.8.3" },
-    KnownBreak { mc: "26.3", loader: "fabric", by: Breaker::Mod("sodium", "0.9.3"), id: "moreculling", range: ">=1.9.2" },
+    KnownBreak { mc: "26.2", loader: "fabric", by: Breaker::Mod("sodium", "0.9.4-beta.1"), id: "moreculling", range: ">=1.8.3", unseen: "" },
+    KnownBreak { mc: "26.3", loader: "fabric", by: Breaker::Mod("sodium", "0.9.3"), id: "moreculling", range: ">=1.9.2", unseen: "" },
     // From 0.20 on it aims at a mixin of Sodium 0.5 (`ItemRendererMixin.renderModelFast`), and the only Sodium for 1.20
     // is 0.4.10, which has no such class: the first chunk of the menu kills the game. 48 computers in 60 hours of
     // 26–28.12.2026. 0.19.0 does not look into Sodium. 1.20.1 has its own files and is not touched.
-    KnownBreak { mc: "1.20", loader: "fabric", by: Breaker::Mod("sodium", "0"), id: "moreculling", range: "<1.20.4" },
+    KnownBreak { mc: "1.20", loader: "fabric", by: Breaker::Mod("sodium", "0"), id: "moreculling", range: "<1.20.4", unseen: "" },
     // 1.0.6 exists for Fabric only and asks the Fabric port of Farmer's Delight (`com.nhoryzon`), which no Forge build
     // has: Connector lets the jar in, the villagers of it kill the start. 57 computers in the same 60 hours.
-    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Loader("0"), id: "chefsdelight", range: "<1.0.6" },
+    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Loader("0"), id: "chefsdelight", range: "<1.0.6", unseen: "1.0.7" },
     // It asks Iris by the name of its classes, and Oculus moved them from `net.coderbot` to `net.irisshaders`: 1.2.10 dies on
     // «ClassNotFoundException: net.coderbot.iris.vertices.ImmediateState», 21 computers in 60 hours of 26–28.12.2026.
     // 1.2.11 is the first file that knows both names (every file for 1.20.1 read on 29.12.2026).
-    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Mod("oculus", "1.7"), id: "immediatelyfast", range: ">=1.2.11" },
+    KnownBreak { mc: "1.20.1", loader: "forge", by: Breaker::Mod("oculus", "1.7"), id: "immediatelyfast", range: ">=1.2.11", unseen: "" },
     // Armor Durability HUD opens a web page through JavaFX once a day (`JavaFXWebView.toggle()`, the time is kept
     // in its config), and no Java of the game has JavaFX: the first start of every day dies, the next one runs.
     // 393 computers in the two weeks to 28.12.2026, almost half of them more than once. 8.1.0.0 is the same mod without it.
-    KnownBreak { mc: "1.21.11", loader: "fabric", by: Breaker::Loader("0"), id: "mc-armor-hud", range: "<8.1.1" },
-    KnownBreak { mc: "1.21.10", loader: "fabric", by: Breaker::Loader("0"), id: "mc-armor-hud", range: "<8.1.1" },
+    KnownBreak { mc: "1.21.11", loader: "fabric", by: Breaker::Loader("0"), id: "mc-armor-hud", range: "<8.1.1", unseen: "8.1.2" },
+    KnownBreak { mc: "1.21.10", loader: "fabric", by: Breaker::Loader("0"), id: "mc-armor-hud", range: "<8.1.1", unseen: "8.1.2" },
     // The same Iris is written for Sodium 0.8 (`SodiumOptions$PerformanceSettings`) and does not say so: next to 0.6.13 the
     // game opens and dies as it enters a world, and the crash names only Sodium. 55 computers in 60 hours of
     // 26–28.12.2026. Iris goes back, not Sodium forward: 1.8.12 is the pair of 0.6.13, and the add-ons of the build are made for that Sodium.
-    KnownBreak { mc: "1.21.1", loader: "neoforge", by: Breaker::OldMod("sodium", "0.7"), id: "iris", range: "<1.8.13" },
+    KnownBreak { mc: "1.21.1", loader: "neoforge", by: Breaker::OldMod("sodium", "0.7"), id: "iris", range: "<1.8.13", unseen: "" },
 ];
 
 /// Where the catalogue numbers the files of a mod another way than their jars: (game, mod, versions there). More Culling
@@ -169,7 +172,8 @@ pub(crate) fn known_break_demands(mc: &str, loader: &str, pinned: Option<&str>, 
             };
             let on = locals.iter().find(|m| m.mod_id == k.id)?;
             let readable = on.version.starts_with(|c: char| c.is_ascii_digit());
-            (readable && !version_satisfies(&on.version, k.range)).then(|| VersionDemand {
+            let unseen = !k.unseen.is_empty() && since(&on.version, k.unseen);
+            (readable && !unseen && !version_satisfies(&on.version, k.range)).then(|| VersionDemand {
                 on_file: on.file_name.clone(),
                 on_id: on.mod_id.clone(),
                 on_title: shown_title(on),
@@ -427,6 +431,7 @@ mod tests {
             ("1.21.10", "8.1.1.2", true, "the same code a day earlier"),
             ("1.21.11", "8.1.0.0", false, "no JavaFX in it"),
             ("26.3", "8.2.1.0", false, "another game, other files"),
+            ("1.21.11", "8.1.2.0", false, "newer than any that was seen to die: the author may have put it right"),
         ] {
             let found = known_break_demands(mc, "fabric", None, &hud(version));
             assert_eq!(!found.is_empty(), moved, "{why}");

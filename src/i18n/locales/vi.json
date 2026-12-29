@@ -3718,7 +3718,6 @@
   "Получено": "Đã nhận",
   "{what} скопирована": "Đã sao chép {what}",
   "Не удалось загрузить приглашения": "Không tải được lời mời",
-  "Тебя пригласил": "Bạn được mời bởi",
   "Пригласи друга — получи PLUS": "Mời bạn bè — nhận PLUS",
   "+{days} PLUS за друга · {hours} ч за {n} дня": "+{days} PLUS cho mỗi người bạn · {hours} giờ trong {n} ngày",
   "Засчитано: {friends}": "Đã tính: {friends}",
@@ -8037,8 +8036,6 @@
   "Код автора или промокод": "Mã nhà sáng tạo hoặc khuyến mãi",
   "Код принят": "Đã nhận mã",
   "Кто посоветовал Millida?": "Ai giới thiệu Millida cho bạn?",
-  "Ник или код автора": "Nickname hoặc mã nhà sáng tạo",
-  "Убрать автора": "Bỏ nhà sáng tạo",
   "Авторы": "Nhà sáng tạo",
   "Уже привязан автор {name}": "Đã liên kết với {name}",
   "Свой код не считается": "Mã của chính bạn không được tính",
@@ -8305,10 +8302,10 @@
   "дни": "ngày",
   "часы": "giờ",
   "секунды": "giây",
-  "Нашли твой Minecraft": "Đã tìm thấy Minecraft của bạn",
-  "Перенести всё": "Chuyển tất cả",
-  "Переносим {n} из {max}": "Đang chuyển {n}/{max}",
-  "Во что играть?": "Bạn sẽ chơi gì?",
-  "Не перенеслось сборок: {n}. Они остались на месте": "Số bản dựng chưa chuyển được: {n}. Chúng vẫn ở chỗ cũ",
-  "Запустились вместе с системой": "Đã khởi động cùng hệ thống"
+  "Запустились вместе с системой": "Đã khởi động cùng hệ thống",
+  "Поставить скин": "Đặt skin",
+  "Твой скин": "Skin của bạn",
+  "Скин по нику": "Skin theo nick",
+  "Надеть скин": "Mặc skin",
+  "С друзьями": "Cùng bạn bè"
 }

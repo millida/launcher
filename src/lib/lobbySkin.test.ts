@@ -4,13 +4,17 @@ import type { Wait } from './lobbyLook'
 let detect: () => Promise<boolean> = () => new Promise(() => {})
 let drawnSlim: () => Promise<boolean> = () => new Promise(() => {})
 let wardrobe: () => Promise<unknown> = async () => null
+let source = 'millida'
+let bare: boolean | null = null
+const faces: (string | null)[] = []
 
 mock.module('./characterStage', () => ({ nickSkinUrl: (nick: string) => 'https://skins.test/' + nick }))
-mock.module('./gameProfile', () => ({ loadWardrobe: () => wardrobe(), textureVersion: 0 }))
+mock.module('./gameProfile', () => ({ loadWardrobe: () => wardrobe(), skinSource: () => source, textureVersion: 0 }))
 mock.module('./lookHint', () => ({ lookHint: () => null }))
 mock.module('../state/accounts', () => ({ lookOwner: () => '', getAccount: () => null }))
 mock.module('./skinArms', () => ({ detectSlimFromUrl: () => detect(), slimDrawnFromUrl: () => drawnSlim() }))
-mock.module('../state/bareSkin', () => ({ noteBareSkin: () => {} }))
+mock.module('../state/ownFace', () => ({ noteOwnFace: async (skin: string | null) => void faces.push(skin) }))
+mock.module('../state/bareSkin', () => ({ noteBareSkin: (b: boolean) => void (bare = b) }))
 
 const { nickLookSkin, wornSlim, loadLookSkin, SLIM_DETECT_WAIT_MS } = await import('./lobbySkin')
 
@@ -28,9 +32,9 @@ const WARDROBE: { why: string; answer: () => Promise<unknown>; skin: string; fai
     failed: false,
   },
   {
-    why: 'the wardrobe answered with no skin of its own: the main hero is an answer, not a failure',
+    why: 'the wardrobe answered with no skin of its own: the white figure is an answer, not a failure',
     answer: async () => ({ active: { skinUrl: null, capeUrl: null, model: 'classic' } }),
-    skin: '/skins/heroes/010.png',
+    skin: '/skins/white.png',
     failed: false,
   },
 ]
@@ -46,6 +50,26 @@ describe('a wardrobe that did not answer is told apart from its answer', () => {
       expect(look.skinFailed === true, row.why).toBe(row.failed)
     })
   }
+})
+
+it('the white figure and its button are for people without a skin, a licence player has the Mojang one', async () => {
+  wardrobe = async () => ({ active: { skinUrl: null, capeUrl: null, model: 'classic' } })
+  detect = async () => false
+  await loadLookSkin('Player', true)
+  expect(bare).toBe(true)
+  source = 'mojang'
+  const look = await loadLookSkin('Player', true)
+  source = 'millida'
+  expect(look.skin).toBe('https://skins.test/Player')
+  expect(bare).toBe(false)
+})
+
+it('the face in the corner is cut from the skin the figure wears, not asked by nick', async () => {
+  faces.length = 0
+  wardrobe = async () => ({ active: { skinUrl: 'https://cdn.test/new.png', capeUrl: null, model: 'classic' } })
+  await loadLookSkin('Player', true)
+  await loadLookSkin('Player', false)
+  expect(faces).toEqual(['https://cdn.test/new.png', null])
 })
 
 function clock() {

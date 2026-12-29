@@ -8,7 +8,7 @@ import { modeKey, modeName, recentBuilds } from '../../lib/lobbyModes'
 import { sameMode, useLobby, type LobbyMode } from '../../state/lobbyMode'
 import { usePlayStats } from '../../state/playStats'
 import { NEWEST } from '../../lib/sceneArt'
-import { FIRST_VERSIONS } from '../firststart/versions'
+import { FIRST_VERSIONS } from './firstVersions'
 import { BuildIcon } from '../playhub/BuildIcon'
 import { usePackCover } from '../playhub/packCover'
 

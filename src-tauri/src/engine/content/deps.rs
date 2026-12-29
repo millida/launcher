@@ -1268,6 +1268,22 @@ pub(crate) fn exact_range(range: &str) -> bool {
         })
 }
 
+/// Whether the loader leaves `m` out for another of the build's mods. Fabric and Quilt load one jar per id, and a jar with an
+/// id of its own that also provides `m`'s wins (`ModSolver`: a root mod is forced in, an id is held once). Sodium has provided
+/// `indium` since 0.6, so a lone Indium next to it is skipped with all it asks: held to it, «Sodium 0.5.11 only» moved the
+/// Sodium of Cobblemon Delta back and broke the build, and stopped Sodium Plus (29.12.2026).
+pub(crate) fn left_out(m: &LocalMeta, all: &[LocalMeta], runs: &[String]) -> bool {
+    runs.first().is_some_and(|r| r == "fabric" || r == "quilt")
+        && !m.mod_id.is_empty()
+        && all.iter().any(|o| o.file_name != m.file_name && o.mod_id != m.mod_id && o.provides.contains(&m.mod_id) && !m.provides.contains(&o.mod_id))
+}
+
+/// The mods the loader really reads: what a jar it leaves out asks for stops nothing.
+pub(crate) fn without_left_out(locals: Vec<LocalMeta>, runs: &[String]) -> Vec<LocalMeta> {
+    let skipped: Vec<bool> = locals.iter().map(|m| left_out(m, &locals, runs)).collect();
+    locals.into_iter().zip(skipped).filter(|(_, skipped)| !skipped).map(|(m, _)| m).collect()
+}
+
 pub(crate) fn version_demands<'a>(m: &'a LocalMeta, runs: &[String]) -> &'a [BreakRule] {
     match (relations_on(m, runs), manifest_on(m, runs)) {
         (Some(_), Some(r)) => &r.require_ranges,
@@ -1295,6 +1311,7 @@ pub(crate) fn version_clashes(incoming: &LocalMeta, others: &[LocalMeta], runs: 
     others
         .iter()
         .filter(|o| o.mod_id != incoming.mod_id)
+        .filter(|o| !left_out(o, std::slice::from_ref(incoming), runs) && !left_out(incoming, std::slice::from_ref(*o), runs))
         .flat_map(|o| [unmet_demand(incoming, o, runs), unmet_demand(o, incoming, runs)])
         .flatten()
         .collect()
@@ -1329,7 +1346,7 @@ pub(crate) async fn range_with_build_demands(profile: &str, file_name: &str, ran
     };
     let enabled = enabled_mod_files(profile);
     let mut clauses: Vec<&str> = range.split_whitespace().filter(|c| *c != "*").collect();
-    for other in others.iter().filter(|o| enabled.contains(&o.file_name)) {
+    for other in others.iter().filter(|o| enabled.contains(&o.file_name) && !left_out(o, std::slice::from_ref(&target), &runs)) {
         for rule in version_demands(other, &runs).iter().filter(|r| r.id == target.mod_id && exact_range(&r.range)) {
             for clause in rule.range.split_whitespace() {
                 if !clauses.contains(&clause) {
@@ -1351,7 +1368,7 @@ pub(crate) async fn unmet_dependents(profile: &str, file_name: &str) -> Vec<Stri
     let enabled = enabled_mod_files(profile);
     others
         .iter()
-        .filter(|o| enabled.contains(&o.file_name) && o.mod_id != target.mod_id)
+        .filter(|o| enabled.contains(&o.file_name) && o.mod_id != target.mod_id && !left_out(o, std::slice::from_ref(&target), &runs))
         .filter_map(|o| unmet_demand(o, &target, &runs))
         .map(|c| c.by)
         .collect()
@@ -1554,7 +1571,9 @@ pub async fn audit_deps(profile: String) -> Result<DepAudit, String> {
     let installed = installed_index(&profile);
     let running = index_of(manifest.clone(), locals.clone(), &enabled);
     let runs = build_runs(&ctx);
-    let mut audit = DepAudit { checked: locals.len() as u32, issues: jar_issues(&locals, &runs, &ctx.loader_id, &ctx.game_version) };
+    let checked = locals.len() as u32;
+    let locals = without_left_out(locals, &runs);
+    let mut audit = DepAudit { checked, issues: jar_issues(&locals, &runs, &ctx.loader_id, &ctx.game_version) };
     let mut wanted: HashMap<String, String> = HashMap::new();
     for m in &locals {
         let Some((requires, _)) = relations_on(m, &runs) else { continue };
@@ -1926,6 +1945,7 @@ async fn launch_requirements(profile: &str) -> Option<LaunchReqs> {
     let runs: Vec<String> = std::iter::once(ctx.loader_id.clone()).chain(ctx.bridge.iter().cloned()).collect();
     let enabled = enabled_mod_files(profile);
     let (locals, off): (Vec<LocalMeta>, Vec<LocalMeta>) = scan_mods(profile).await.into_iter().partition(|m| enabled.contains(&m.file_name));
+    let locals = without_left_out(locals, &runs);
     let missing = launch_missing(&locals, &runs, &ctx.loader_id, loader_version.as_deref());
     let files = locals.iter().map(|m| (shown_title(m), m.file_name.clone())).collect();
     let wrong_game = wrong_game_mods(&locals, &runs, &ctx.game_version);
@@ -2152,6 +2172,27 @@ mod tests {
         let create = LocalMeta { mod_id: "create".into(), ..Default::default() };
         let addon = LocalMeta { mod_id: "createaddition".into(), requires: vec!["create".into()], ..Default::default() };
         assert!(removed_requirements(launch_missing(&[addon, create], &runs, "forge", None), &removed).is_empty());
+    }
+
+    /// (loader, what the renderer in the build provides) -> whether a lone Indium next to it is read. As in Sodium Plus 2.3.6
+    /// (208,627 downloads): Sodium 0.8.7 provides `indium`, and Indium 1.0.35 asks for Sodium 0.5.11 alone.
+    #[test]
+    fn a_mod_another_one_stands_in_for_asks_for_nothing() {
+        let build = |provides: &[&str]| {
+            let sodium = LocalMeta { file_name: "sodium.jar".into(), mod_id: "sodium".into(), version: "0.8.7+mc1.21.11".into(), loader: "fabric".into(), provides: provides.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+            let mut indium = declared_jar("indium.jar", "indium", "1.0.35+mc1.21", &[], &[]);
+            indium.requires = vec!["sodium".into(), "fabric-renderer-api-v1".into()];
+            vec![sodium, indium]
+        };
+        for (loader, provides, read) in [("fabric", &["indium"][..], false), ("quilt", &["indium"][..], false), ("fabric", &[][..], true), ("forge", &["indium"][..], true)] {
+            let runs = [loader.to_string()];
+            let left = without_left_out(build(provides), &runs);
+            assert_eq!(left.iter().any(|m| m.mod_id == "indium"), read, "{loader} {provides:?}");
+            assert!(left.iter().any(|m| m.mod_id == "sodium"), "the one that stands in stays");
+        }
+        let mut pair = build(&["indium"]);
+        pair[1].provides = vec!["sodium".into()];
+        assert_eq!(without_left_out(pair, &["fabric".to_string()]).len(), 2, "two that name each other: not ours to choose");
     }
 
     /// Switching a library off: who loses it. Fabric API needed by Sodium Extra and Indium;

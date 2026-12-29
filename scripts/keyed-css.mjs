@@ -8,7 +8,7 @@
  */
 
 /** Classes that <html> itself wears: `:root :is(.m-lite .x)` must not become `:root .m-lite .x`. Watched by the test. */
-export const ROOT_CLASSES = ['m-lite', 'm-quiet', 'color-fade', 'tb-scrolled', 'lay-classic', 'fst-on', 'overlay-root']
+export const ROOT_CLASSES = ['m-lite', 'm-quiet', 'color-fade', 'tb-scrolled', 'lay-classic', 'overlay-root']
 
 const OPEN = { '(': ')', '[': ']' }
 

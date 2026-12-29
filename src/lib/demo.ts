@@ -1488,7 +1488,7 @@ const ROUTES: [RegExp, Handler][] = [
     return { address: 'hide.millida.host', roomId: 'room-7' }
   }],
   // Свой сервер хостинга для просмотра панели (только DEV): один сервер, слоты миров, копии, игроки.
-  [/^\/hosting\/servers\/me$/, () => (localStorage.getItem('m-demo-noserver') === '1' ? [] : [demoHostServer()])],
+  [/^\/hosting\/servers\/me$/, () => (NEWBIE || localStorage.getItem('m-demo-noserver') === '1' ? [] : [demoHostServer()])],
   [/^\/hosting\/servers\/demo-srv$/, () => ({ ...demoHostServer(), rules: { gamemode: 'survival', difficulty: 'normal', pvp: true, keepInventory: true, whitelist: false }, players: [['SlavaMine', 'OWNER'], ['Grom228', 'ADMIN'], ['Nastya_Lis', 'PLAYER'], ['Kirpich', 'PLAYER'], ['MineDanya', 'PLAYER'], ['Lera_Pixel', 'PLAYER']].map(([nickname, role], i) => ({ id: 'pl' + i, nickname, role, banned: false })), subscription: { paidUntil: new Date(Date.now() + 23 * 86_400_000).toISOString() } })],
   [/^\/hosting\/servers\/demo-srv\/stats$/, () => ({ running: true, memoryUsedMb: 1800, memoryLimitMb: 4096, cpuPercent: 22, diskUsedMb: 3100, diskLimitMb: 20480 })],
   [/^\/hosting\/servers\/demo-srv\/online$/, () => ({ players: [{ name: 'Grom228', uuid: 'u1' }, { name: 'Nastya_Lis', uuid: 'u2' }, { name: 'Kirpich', uuid: 'u3' }] })],

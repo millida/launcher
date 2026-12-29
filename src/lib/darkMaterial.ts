@@ -196,12 +196,18 @@ const tuned = (glsl: string) => Object.entries(TUNE).reduce((s, [k, v]) => s.rep
 const inner = (glsl: string, chunk: 'uv_pars_vertex' | 'uv_pars_fragment') =>
   glsl.replace(`#include <${chunk}>`, ShaderChunk[chunk].replace(/varying vec2 v(Map|EmissiveMap)Uv/g, 'centroid $&'))
 
+/**
+ * The same rule for a shader somebody else writes: `onBeforeCompile` is one, and whoever sets his own over `innerTexture` calls this
+ * from it. The prize of a chest did not, and dotted lines hung in the air around it (the owner, 29.12.2026).
+ */
+export function keepInside(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = inner(shader.vertexShader, 'uv_pars_vertex')
+  shader.fragmentShader = inner(shader.fragmentShader, 'uv_pars_fragment')
+}
+
 /** Обычная вещь: рисунок тот же, но без чёрточек соседнего рисунка вокруг неё. */
 export function innerTexture(material: MeshLambertMaterial): void {
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = inner(shader.vertexShader, 'uv_pars_vertex')
-    shader.fragmentShader = inner(shader.fragmentShader, 'uv_pars_fragment')
-  }
+  material.onBeforeCompile = keepInside
   material.customProgramCacheKey = () => 'millida-inner'
 }
 

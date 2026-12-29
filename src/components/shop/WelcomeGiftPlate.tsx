@@ -58,25 +58,24 @@ export function WelcomeGiftPlate({ on }: { on: boolean }) {
 
   if (!shown) return null
   return (
-    <div className="v8-shop-panel">
-      <section className="wg" data-section="welcome_gift" aria-label={t('Нимб') + ': ' + t('Подарок')}>
-        <img className="wg-art" src={WELCOME_ART} alt="" draggable={false} />
-        <div className="wg-side">
-          <h2 ref={nameFit}>{t('Нимб')}</h2>
-          <span className="wg-free">{t('Подарок')}</span>
-          <button
-            className="btn lg primary wg-take"
-            disabled={busy}
-            aria-busy={busy || undefined}
-            data-track="welcome_claim"
-            data-id={WELCOME_CODE}
-            onClick={() => (phase === 'login' ? openAccountAdd('millida') : void take())}
-          >
-            {busy ? <span className="spin" aria-hidden="true" /> : <Icon id="i-gift" />}
-            {t('Забрать')}
-          </button>
-        </div>
-      </section>
-    </div>
+    <section className="wg" data-section="welcome_gift" aria-label={t('Нимб') + ': ' + t('Подарок')}>
+      <img className="wg-art" src={WELCOME_ART} alt="" draggable={false} />
+      <div className="wg-side">
+        <h2 ref={nameFit}>{t('Нимб')}</h2>
+        <span className="wg-free">{t('Подарок')}</span>
+        <button
+          className="btn lg primary wg-take"
+          disabled={busy}
+          aria-busy={busy || undefined}
+          data-track="welcome_claim"
+          data-id={WELCOME_CODE}
+          onClick={() => (phase === 'login' ? openAccountAdd('millida') : void take())}
+        >
+          {busy ? <span className="spin" aria-hidden="true" /> : <Icon id="i-gift" />}
+          {t('Забрать')}
+        </button>
+      </div>
+      <span className="mk-px-ring" aria-hidden="true" />
+    </section>
   )
 }

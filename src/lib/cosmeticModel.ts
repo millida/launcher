@@ -145,7 +145,14 @@ function strayEdge(uvs: readonly number[]): boolean {
   return flat(0) || flat(1)
 }
 
-function boneGeometry(bone: RigBone): BufferGeometry | null {
+/**
+ * The corners of a face take the picture this far inside its piece, in points of the picture. On the very border the card rounds to
+ * the point next door, and a dot of another face hung over the item; so small a step is under half a pixel even on a full screen.
+ */
+const INSIDE = 1 / 256
+
+/** `du`, `dv` — INSIDE as shares of the picture. */
+function boneGeometry(bone: RigBone, du = 0, dv = 0): BufferGeometry | null {
   const quads = bone.quads.filter((quad) => !strayEdge(quad.uvs))
   if (!quads.length) return null
   const positions = new Float32Array(quads.length * 18)
@@ -153,14 +160,19 @@ function boneGeometry(bone: RigBone): BufferGeometry | null {
   let at = 0
   let uvAt = 0
   for (const quad of quads) {
+    const middle = (at: 0 | 1) => [0, 2, 4, 6].reduce((sum, k) => sum + (quad.uvs[at + k] as number), 0) / 4
+    const mu = middle(0)
+    const mv = middle(1)
     // Четырёхугольник в два треугольника: вершины 0-1-2 и 0-2-3.
     for (const corner of [0, 1, 2, 0, 2, 3]) {
       positions[at++] = quad.positions[corner * 3] as number
       positions[at++] = quad.positions[corner * 3 + 1] as number
       positions[at++] = quad.positions[corner * 3 + 2] as number
-      uvs[uvAt++] = quad.uvs[corner * 2] as number
+      const u = quad.uvs[corner * 2] as number
+      const v = quad.uvs[corner * 2 + 1] as number
+      uvs[uvAt++] = u + Math.sign(mu - u) * du
       // Картинка считается сверху вниз, а Three - снизу вверх.
-      uvs[uvAt++] = 1 - (quad.uvs[corner * 2 + 1] as number)
+      uvs[uvAt++] = 1 - (v + Math.sign(mv - v) * dv)
     }
   }
   const geometry = new BufferGeometry()
@@ -319,7 +331,7 @@ export function buildCosmetic(
     joint.position.set(bone.offset[0], bone.offset[1], bone.offset[2])
     // Игра крутит кость вокруг z, затем y, затем x - тот же порядок и здесь.
     poseJoint(joint, bone.rotation, [0, 0, 0])
-    const geometry = boneGeometry(bone)
+    const geometry = boneGeometry(bone, INSIDE / mesh.textureWidth, INSIDE / mesh.textureHeight)
     if (geometry) {
       const mesh = new Mesh(geometry, material)
       joint.add(mesh)

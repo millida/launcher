@@ -1,4 +1,6 @@
-import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { heroEnd, heroOpened, heroStep } from '../../lib/heroTiming'
+import { SkinCta } from '../lobby/SkinCta'
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode, useLayoutEffect } from 'react'
 import { onHead, TIER_ACCENT } from '../plus/tierItems'
 import type { ItemRef, Rarity } from '../../lib/rubies'
 import { onHoverFx, onHoverSkin, onHoverTry, type FxTry, type SkinTry } from '../../lib/shopTry'
@@ -40,8 +42,8 @@ export function wornRefs(worn: ReadonlySet<string>, known: ReadonlyMap<string, I
   })
 }
 
-/** Дольше этого надетого не ждём: фигура встаёт как есть. */
-const WORN_WAIT_MS = 1500
+/** Дольше этого надетого не ждём: фигура встаёт как есть, а вещи — как придут (штаб 29.12.2026: «герой объёмный сразу»). */
+const WORN_WAIT_MS = 400
 
 /** Сцена фигуры: задник, лучи, круг под ногами и рамка — в цвете редкости вещи (владелец 23.12.2026). */
 function FigScene({ rarity, tier, look, children }: { rarity?: Rarity; tier?: string; look: string; children: ReactNode }) {
@@ -106,10 +108,17 @@ export function ShopFigure({ on }: { on: boolean }) {
     }
   }, [codes, known.size, dressedUp])
   // Пока надетое едет, на пьедестале силуэт: голая фигура, которая тут же оденется, — это мигание.
+  // Раньше обычных эффектов: сцена внизу докладывает о себе в них же, и её часы уже должны идти.
+  useLayoutEffect(() => {
+    if (!on) return
+    heroOpened()
+    return () => heroEnd('left')
+  }, [on])
   const [begun, setBegun] = useState(false)
   const begin = begun || !shop || !!codes.length || (worn !== WORN_UNKNOWN && (!dressedUp || !!known.size))
   useEffect(() => {
     if (begun) return
+    if (begin) heroStep('worn')
     if (begin) return setBegun(true)
     const timer = window.setTimeout(() => setBegun(true), WORN_WAIT_MS)
     return () => window.clearTimeout(timer)
@@ -145,7 +154,7 @@ export function ShopFigure({ on }: { on: boolean }) {
   return (
     <div className="v8-shop-figcol">
     <FigScene rarity={rarity} tier={tone} look={codes.join(',')}>
-      {begin ? <ShopStage on={on} emoteReplay={emoteReplay} items={items} skin={skin} lead={codes.length === 1 ? codes[0] : ''} loader /> : <div className="sv-stage is-loading"><SceneBack feet={STAGE_FEET} /><StageGhost skin={skin} /></div>}
+      {begin ? <ShopStage on={on} emoteReplay={emoteReplay} items={items} skin={skin} lead={codes.length === 1 ? codes[0] : ''} loader timed /> : <div className="sv-stage is-loading"><SceneBack feet={STAGE_FEET} /><StageGhost skin={skin} /></div>}
       {shownFx && !tone ? (
         <div className="fx-stage fg-fx" data-fxkind={shownFx.kind} data-film={(shownFx.kind === 'kill_effect' && killFilmed(shownFx.style)) || undefined}>
           <FxCanvas kind={shownFx.kind as EffectKind} style={shownFx.style} big bare={shownFx.kind === 'kill_effect'} />
@@ -156,6 +165,7 @@ export function ShopFigure({ on }: { on: boolean }) {
     {looks && !setBuy ? (
       <Suspense fallback={null}>
         <TryTabs own={wornNow} />
+        <SkinCta at="shop" />
       </Suspense>
     ) : null}
     {setBuy}

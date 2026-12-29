@@ -101,6 +101,9 @@ const HEAD_TRIES = 3
  */
 const STEVE_ROWS = ['HHHHHHHH', 'HHHHHHHH', 'HSSSSSSH', 'SSSSSSSS', 'SWESSEWS', 'SSSNNSSS', 'SSMMMMSS', 'SSSSSSSS']
 const STEVE_COLORS: Record<string, string> = { H: '#2f200d', S: '#b8866a', W: '#ffffff', E: '#4a3a86', N: '#8a5845', M: '#6a3a2a' }
+/** Белое лицо: своего скина у человека пока нет (владелец 29.12.2026). Те же два глаза, что у /skins/white.png. */
+export const BARE_FACE = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8" shape-rendering="crispEdges"><rect width="8" height="8" fill="#fafbfd"/><path fill="#707c8c" d="M2 3h1v2H2zM5 3h1v2H5z"/></svg>')
+
 let steveCache = ''
 export function steveFace(): string {
   if (steveCache) return steveCache
@@ -118,7 +121,7 @@ export function steveFace(): string {
 export function useHead(nick?: string, size = 32, override?: string | null): string {
   const px = headPx(size)
   const [src, setSrc] = useState<string>(
-    () => (override && drawn.has(override) ? override : faceNow(nick, px)),
+    () => (override && (drawn.has(override) || override === BARE_FACE) ? override : faceNow(nick, px)),
   )
   useEffect(() => {
     if (override) {
