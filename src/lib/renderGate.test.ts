@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test'
-import { _resetRenderGate, _setGateForTest, awakeInterval, backdropLive, FEED_REST_MS, feedMoving, gateAnimationFrames, gateTimers, keepSmooth, onRenderGate, paceFor, quietFor, renderLive, requestBeat, requestSceneryFrame, takeStage, watchFeed, windowPace } from './renderGate'
+import { _resetRenderGate, _setGateForTest, awakeInterval, backdropLive, FEED_REST_MS, feedMoving, gateAnimationFrames, gateTimers, keepSmooth, onRenderGate, paceFor, quietFor, renderLive, requestBeat, requestSceneryFrame, takeStage, tellFocus, watchFeed, windowPace } from './renderGate'
 import { glide } from './glide'
+import { startFestiveFrames } from './festiveFrames'
 
 const base = { hidden: false, shown: true, focused: true, game: false, blurQuiet: false, idle: false }
 
@@ -46,7 +47,11 @@ const frames = new Map<number, FrameRequestCallback>()
 const waits = new Map<number, () => void>()
 const ticks = new Map<number, () => void>()
 let next = 0
+const events = new EventTarget()
 const win = {
+  addEventListener: events.addEventListener.bind(events),
+  removeEventListener: events.removeEventListener.bind(events),
+  dispatchEvent: events.dispatchEvent.bind(events),
   requestAnimationFrame: (cb: FrameRequestCallback) => (frames.set(++next, cb), next),
   cancelAnimationFrame: (id: number) => void frames.delete(id),
   setTimeout: (f: () => void) => (waits.set(++next, f), next),
@@ -82,6 +87,26 @@ afterAll(() => {
   _resetRenderGate()
   g.window = had.window
   g.setTimeout = had.setTimeout
+})
+
+test('snow resumes when the native window reports focus without a DOM focus event', () => {
+  _setGateForTest({ blurQuiet: true })
+  const deltas: number[] = []
+  const stop = startFestiveFrames((_, elapsed) => deltas.push(elapsed))
+  try {
+    beat(1000)
+    const draws = deltas.length
+    tellFocus(false)
+    win.dispatchEvent(new Event('blur'))
+    beat(1040)
+    expect(deltas.length, 'the snow stands while the window has lost focus').toBe(draws)
+    tellFocus(true)
+    beat(1080)
+    beat(1120)
+    expect(deltas.at(-1), 'the snowfall moves again after the native focus event').toBeGreaterThan(0)
+  } finally {
+    stop()
+  }
 })
 
 test('кадры в тишине паркуются и идут дальше, когда окно оживает', () => {

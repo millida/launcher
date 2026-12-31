@@ -472,6 +472,7 @@ function Worlds({ serverId, server, running, onChanged, onHero, before, after }:
       <div
         className={'sh-w sh-w-map' + (map ? ' is-on' : ' is-empty')}
         onClick={(e) => {
+          if (!e.currentTarget.contains(e.target as Node)) return
           const cta = e.currentTarget.querySelector<HTMLElement>('.sh-w-cta')
           if (cta && !cta.contains(e.target as Node)) cta.click()
         }}

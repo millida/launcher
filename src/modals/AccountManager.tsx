@@ -71,6 +71,7 @@ export function AccountManagerModal() {
   const order = useAccountOrder()
   const [query, setQuery] = useState('')
   const many = list.length > WIDE
+  const canReorder = list.length > 1
   // Последние игравшие меняются от самого выбора, поэтому порядок берём при открытии: ряд не прыгает под рукой.
   const used = useMemo(() => useAccountOrder.getState().used, [modal.open])
   const row = many || order.pins.length ? orderAccounts(list, { pins: order.pins, used }) : list
@@ -132,22 +133,23 @@ export function AccountManagerModal() {
   }, [modal.open])
 
   // Переставляют за звёздочку закрепления: сам ряд под рукой листается. Просто нажал — закрепил или открепил.
-  const drag = useRef<{ id: string; x: number; cell: HTMLElement; on: boolean } | null>(null)
+  const drag = useRef<{ id: string; x: number; y: number; cell: HTMLElement; on: boolean } | null>(null)
   const grab = (e: RPointer<HTMLButtonElement>, id: string) => {
     e.stopPropagation()
     const cell = e.currentTarget.closest<HTMLElement>('.am-cell')
     if (e.button !== 0 || !cell) return
-    drag.current = { id, x: e.clientX, cell, on: false }
+    drag.current = { id, x: e.clientX, y: e.clientY, cell, on: false }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   const pull = (e: RPointer<HTMLButtonElement>) => {
     const d = drag.current
     if (!d) return
     const dx = e.clientX - d.x
-    if (!d.on && Math.abs(dx) < 8) return
+    const dy = many ? 0 : e.clientY - d.y
+    if (!d.on && Math.hypot(dx, dy) < 8) return
     d.on = true
     d.cell.classList.add('is-drag')
-    d.cell.style.translate = dx + 'px 0'
+    d.cell.style.translate = `${dx}px ${dy}px`
   }
   const release = (e: RPointer<HTMLButtonElement>) => {
     const d = drag.current
@@ -155,13 +157,15 @@ export function AccountManagerModal() {
     if (!d) return
     d.cell.classList.remove('is-drag')
     d.cell.style.translate = ''
+    if (e.type === 'pointercancel') return
     if (!d.on) return togglePin(d.id)
     const cells = [...(d.cell.parentElement?.querySelectorAll<HTMLElement>('.am-cell[data-id]') ?? [])].filter((c) => c !== d.cell)
     movePin(
       d.id,
       cells.filter((c) => {
         const r = c.getBoundingClientRect()
-        return r.left + r.width / 2 < e.clientX
+        const leftOfPointer = r.left + r.width / 2 < e.clientX
+        return many ? leftOfPointer : r.bottom <= e.clientY || (r.top <= e.clientY && leftOfPointer)
       }).length,
     )
   }
@@ -186,7 +190,7 @@ export function AccountManagerModal() {
               ) : null}
               {many && i < 9 ? <span className="am-key" aria-hidden="true">{i + 1}</span> : null}
             </button>
-            {many ? (
+            {canReorder ? (
               <button type="button" className={'am-pin' + (order.pins.includes(a.id) ? ' on' : '')} data-track="account_pin" aria-pressed={order.pins.includes(a.id)} aria-label={(order.pins.includes(a.id) ? t('Открепить') : t('Закрепить')) + ' ' + a.nick} title={order.pins.includes(a.id) ? t('Открепить') : t('Закрепить')} onPointerDown={(e) => grab(e, a.id)} onPointerMove={pull} onPointerUp={release} onPointerCancel={release} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && togglePin(a.id)}>
                 <PxIcon name="star" size={24} />
               </button>

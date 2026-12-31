@@ -430,7 +430,7 @@ export function joinWithAuth(
   world: string | null,
   server: string | null,
   serverName?: string | null,
-  opts?: { confirmed?: boolean },
+  opts?: { confirmed?: boolean; showProgress?: boolean },
 ) {
   if (launching) {
     sayStarting()
@@ -438,12 +438,13 @@ export function joinWithAuth(
   }
   const running = useGame.getState().list
   // A build that is already running is never asked about: the core raises its window.
+  const start = () => doJoin(profile, world, server, serverName, opts?.showProgress ?? false)
   if (!opts?.confirmed && running.length && !running.includes(profile))
-    return confirmSecondCopy(profile).then((ok) => (ok ? doJoin(profile, world, server, serverName) : JOIN_SKIPPED))
-  return doJoin(profile, world, server, serverName)
+    return confirmSecondCopy(profile).then((ok) => (ok ? start() : JOIN_SKIPPED))
+  return start()
 }
 
-function doJoin(profile: string, world: string | null, server: string | null, serverName?: string | null) {
+function doJoin(profile: string, world: string | null, server: string | null, serverName: string | null | undefined, showProgress: boolean) {
   if (launching) {
     sayStarting()
     return Promise.resolve(JOIN_SKIPPED)
@@ -453,13 +454,20 @@ function doJoin(profile: string, world: string | null, server: string | null, se
   setLaunching(true)
   const before = gameSession()
   setGameSession(profile, server, serverName)
+  const joining = gameSession()
   pinJoinedServer(profile, world ? null : server, serverName)
   heartbeat('playing', serverName || server)
+  const epoch = cancelEpoch
+  const setPrelaunch = useUi.getState().setPrelaunch
+  if (showProgress) setPrelaunch({ open: true, sub: serverName || profile, stage: 0, pct: 2, msg: t('Готовимся…'), mode: 'launch', waiting: '' })
   let stage = 'prepare'
   let unlisten: UnlistenFn | null = null
   let finished = false
   listenLaunchProgress((p) => {
     if (p.stage) stage = String(p.stage).slice(0, 24)
+    if (showProgress && epoch === cancelEpoch) {
+      setPrelaunch({ stage: STAGE_IDX[p.stage] ?? 0, pct: p.pct, msg: p.msg, ...(p.stage ? { label: stageLabel(p.stage), raw: String(p.stage) } : {}) })
+    }
   }).then((u) => {
     if (!u) return
     if (finished) u()
@@ -470,22 +478,24 @@ function doJoin(profile: string, world: string | null, server: string | null, se
     if (unlisten) unlisten()
     unlisten = null
   }
-  const epoch = cancelEpoch
   const clickedAt = performance.now()
   return prepareLaunch({
-    freshen: () => freshenPack(profile, epoch, true),
+    freshen: () => freshenPack(profile, epoch, !showProgress),
     care: () => Promise.resolve(),
     auth: () => resolveAuth(profile, server),
   })
-    .then((a) => {
+    .then(async (a) => {
+      if (epoch !== cancelEpoch) throw new Error(CANCELLED_TEXT)
+      if (VISUALS_PRESET_ON) await handVisualsPreset(profile)
       if (epoch !== cancelEpoch) throw new Error(CANCELLED_TEXT)
       void claimJoin(server ?? null)
-      // The visuals set lies in the build's folder before the game starts: the mod reads it once on start.
-      return (VISUALS_PRESET_ON ? handVisualsPreset(profile) : Promise.resolve()).then(() =>
-        quickPlay(profile, a.nick, ramMbFor(profile), world, server, a.auth, Math.round(performance.now() - clickedAt)),
-      )
+      return quickPlay(profile, a.nick, ramMbFor(profile), world, server, a.auth, Math.round(performance.now() - clickedAt))
     })
     .then((res) => {
+      if (epoch !== cancelEpoch) {
+        if (res === 'started' && gameSession() === joining) stopRunningGame(profile)
+        throw new Error(CANCELLED_TEXT)
+      }
       // The build was already running (or already starting): its window came forward, nothing new started.
       const not = notLaunched(res)
       if (not) {
@@ -498,12 +508,18 @@ function doJoin(profile: string, world: string | null, server: string | null, se
       }
       useGame.getState().addRunning(profile)
       rememberTrayBuild(profile)
-      awaitGameWindow(profile, false)
+      awaitGameWindow(profile, showProgress)
       rememberPlay(profile, world, server, serverName)
       return res
     })
     .catch((e) => {
-      if (epoch !== cancelEpoch) throw e
+      if (epoch !== cancelEpoch) {
+        if (gameSession() === joining) {
+          setGameSession(before?.profile ?? null, before?.server, before?.serverName)
+          heartbeat(before ? 'playing' : 'lobby', before?.serverName || before?.server)
+        }
+        throw e
+      }
       setGameSession(null)
       heartbeat('lobby')
       if (String(e).includes(CANCELLED_TEXT)) throw e
@@ -527,7 +543,9 @@ function doJoin(profile: string, world: string | null, server: string | null, se
     })
     .finally(() => {
       stopProgress()
-      if (epoch === cancelEpoch) setLaunching(false)
+      if (epoch !== cancelEpoch) return
+      if (showProgress && useUi.getState().prelaunch.waiting !== profile) setPrelaunch({ open: false })
+      setLaunching(false)
     })
 }
 
@@ -913,8 +931,12 @@ export function pressCancel(guardMs = 500) {
 }
 
 export function cancelPrelaunch() {
-  cancelEpoch++
   const ui = useUi.getState()
+  if (ui.prelaunch.waiting) {
+    stopWaitingGame(ui.prelaunch.waiting)
+    return
+  }
+  cancelEpoch++
   // A repair reports its own outcome once the core unwinds; announcing anything
   // here would race it with a second toast.
   const repair = ui.prelaunch.mode === 'repair'

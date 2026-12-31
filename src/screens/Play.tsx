@@ -321,7 +321,11 @@ export function Play({ on }: { on: boolean }) {
               }}
             >
               <Plate />
-              <span className="fill" style={btn.kind === 'installing' ? { transform: `scaleX(${btn.pct / 100})` } : undefined}></span>
+              {btn.kind === 'installing' ? (
+                <span className="play-fill" aria-hidden="true">
+                  <span className="fill" style={{ transform: `scaleX(${btn.pct / 100})` }} />
+                </span>
+              ) : null}
               <span className="lbl">
                 {btn.kind === 'installing' ? null : <PlayArrow />}
                 <span id="playLbl" style={btn.kind === 'installing' ? undefined : fit(waitsLeader ? twoLineEms(playWord) : emsOf(playWord))}>

@@ -381,14 +381,27 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
       fit()
       if (had !== !!scene) run()
     }
+    const resume = () => {
+      if (!document.hidden && backdropLive(cv)) {
+        if (scene) paint(ctx, scene, performance.now(), false)
+        else return refit()
+      }
+      run()
+    }
+    const restoreContext = () => {
+      refit()
+      run()
+    }
     // Пока тянут рамку окна, сцена пересобирается не каждый кадр, а раз в 200 мс (между —
     // растянутый прежний кадр): пересборка и два холста во всё окно на каждом шаге лагали.
     const resizing = throttleTail(refit, 200)
     const ro = new ResizeObserver(() => (scene ? resizing.call() : refit()))
     ro.observe(cv)
-    document.addEventListener('visibilitychange', run)
+    document.addEventListener('visibilitychange', resume)
+    cv.addEventListener('contextrestored', restoreContext)
+    fx?.addEventListener('contextrestored', restoreContext)
     window.addEventListener(VIEW_PREFS_EVENT, run)
-    const offGate = onRenderGate(run)
+    const offGate = onRenderGate(resume)
     const offStrain = onStrain(run)
     const offLite = onLiteChange(run)
     // Цвет кнопок сменили в Настройках — сцена перекрашивается целиком. Пока
@@ -406,7 +419,9 @@ export function PixelField({ on, look }: { on: boolean; look?: FieldLook }) {
       cancelAnimationFrame(raf)
       ro.disconnect()
       resizing.cancel()
-      document.removeEventListener('visibilitychange', run)
+      document.removeEventListener('visibilitychange', resume)
+      cv.removeEventListener('contextrestored', restoreContext)
+      fx?.removeEventListener('contextrestored', restoreContext)
       window.removeEventListener(VIEW_PREFS_EVENT, run)
       offGate()
       offStrain()

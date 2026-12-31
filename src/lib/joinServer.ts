@@ -3,13 +3,14 @@ import { addServer, pingServer } from '../ipc/commands'
 import { getAccount } from '../state/accounts'
 import { ensureMsAuth } from '../state/msLogin'
 import { useProfiles } from '../state/profiles'
+import { useLobby } from '../state/lobbyMode'
 import { useServers } from '../state/servers'
 import { setNewBuildPreset } from '../state/newBuild'
 import type { JoinIntent } from '../state/newBuild'
 import { rememberServerName } from '../state/playStats'
 import { uiChoice, uiConfirm } from '../state/confirm'
 import { joinStarted, joinWithAuth, showLaunchError } from './launch'
-import { openModal, setScreen, showToast } from '../state/ui'
+import { openModal, setScreen, showToast, useUi } from '../state/ui'
 import { pingVersions, serverVersions } from './mcVersion'
 import { joinPlan, loaderBuild } from './joinPlan'
 import { pickBuildForJoin } from '../state/buildPicker'
@@ -128,21 +129,25 @@ export async function buildForServer(join: JoinIntent, wanted: string[]): Promis
   }
 
   if (plan.kind === 'unknown') {
-    const go = await uiChoice(
-      t('Версию сервера «{server}» узнать не удалось — он не ответил на запрос. Сейчас выбрана сборка «{build}» ({version}). Если версии разойдутся, сервер напишет, что клиент устарел. Заходим этой сборкой?', {
-        server: join.name,
-        build: plan.build,
-        version: plan.version,
-      }),
-      {
-        title: t('Какой сборкой заходим?'),
-        confirmLabel: t('Этой сборкой'),
-        cancelLabel: t('Выбрать другую'),
-        danger: false,
-      },
-    )
-    if (go === 'yes') return plan.build
-    if (go === 'dismiss') return null
+    const lobbyMode = useUi.getState().screen === 'play' ? useLobby.getState().picked : null
+    const activeBuild = lobbyMode?.kind === 'build' ? lobbyMode.name : selected
+    if (plan.build === activeBuild) {
+      const go = await uiChoice(
+        t('Версию сервера «{server}» узнать не удалось — он не ответил на запрос. Сейчас выбрана сборка «{build}» ({version}). Если версии разойдутся, сервер напишет, что клиент устарел. Заходим этой сборкой?', {
+          server: join.name,
+          build: plan.build,
+          version: plan.version,
+        }),
+        {
+          title: t('Какой сборкой заходим?'),
+          confirmLabel: t('Этой сборкой'),
+          cancelLabel: t('Выбрать другую'),
+          danger: false,
+        },
+      )
+      if (go === 'yes') return plan.build
+      if (go === 'dismiss') return null
+    }
     const picked = await pickBuildForJoin(join.name, wanted)
     if (!picked) return null
     setSelected(picked)
@@ -237,7 +242,7 @@ export async function quickJoin(ip: string, name: string, licensed?: boolean, ve
   if (stillWanted && !stillWanted()) return
   addServer(prof, name, ip).catch(() => {})
   rememberServerName(ip, name)
-  return joinWithAuth(prof, null, ip, name)
+  return joinWithAuth(prof, null, ip, name, { showProgress: useUi.getState().screen === 'play' })
     .then((res) => {
       if (joinStarted(res)) showToast(t('Заходим на «{name}»', { name }))
     })

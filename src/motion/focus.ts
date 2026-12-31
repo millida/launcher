@@ -3,7 +3,7 @@ import { playUiSound, tapSound } from '../lib/uiSound'
 import { growOn, motionLevel } from './level'
 import { REST, after, glide } from './play'
 import { onScreen } from './onScreen'
-import { Ring, inflate, type Rect } from './plate'
+import { Ring, inflate, rectOf, withinRect, type Rect } from './plate'
 
 /**
  * Одна рамка выбора на лаунчер: белая, ступенчатая. Не гаснет у одной плитки и не зажигается у другой, а перелетает.
@@ -80,11 +80,22 @@ const notchOf = (el: HTMLElement) => (parseFloat(getComputedStyle(el).getPropert
 /** Место плитки в экране в полный (уже выросший) размер, даже если она сейчас в пути. */
 function spot(el: HTMLElement, box: HTMLElement, grow: number): Rect {
   const r = el.getBoundingClientRect()
-  const b = box.getBoundingClientRect()
   const k = parseFloat(getComputedStyle(el).scale) || 1
   const w = (r.width / k) * grow
   const h = (r.height / k) * grow
-  return inflate({ x: r.left + r.width / 2 - w / 2 - b.left, y: r.top + r.height / 2 - h / 2 - b.top, w, h }, GAP + LINE)
+  return inflate(withinRect({
+    x: r.left + (r.width - w) / 2,
+    y: r.top + (r.height - h) / 2,
+    w,
+    h,
+  }, rectOf(box), {
+    width: box.offsetWidth,
+    height: box.offsetHeight,
+    scrollX: box.scrollLeft,
+    scrollY: box.scrollTop,
+    borderX: box.clientLeft,
+    borderY: box.clientTop,
+  }), GAP + LINE)
 }
 
 /** Плитки разделов в лобби подскакивают: растут до 1,3, герой виден целиком, подпись переезжает вправо (владелец 24.12.2026). */
