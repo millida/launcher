@@ -1,5 +1,9 @@
 import { Icon } from '../Icon'
 import { SkinBody } from '../SkinBody'
+import { usePlus } from '../../state/plus'
+import { closeSkinPick } from '../../state/skinPick'
+import { setScreen } from '../../state/ui'
+import type { ReadSkin } from '../../lib/skinFile'
 import { useT } from '../../i18n'
 
 export type SkinArms = 'classic' | 'slim'
@@ -9,6 +13,8 @@ export interface StagedSkin {
   data: string
   /** Определено по текстуре. */
   slim: boolean
+  /** Файл был больше, чем берёт игра: слева он, справа то, что наденется. */
+  was?: ReadSkin['was']
 }
 
 /** Поиск скина игрока или импорт по прямой ссылке, отдельно от каталога. */
@@ -47,11 +53,29 @@ export function SkinAdd({ staged, arms, onArms, busy, confirm, onConfirm, onCanc
 }) {
   const t = useT()
   const slim = arms ? arms === 'slim' : staged.slim
+  const plus = usePlus((s) => s.active)
+  const model = slim ? 'slim' : 'default'
+  const { was } = staged
+  const HEIGHT = was ? 148 : 168
   return (
     <div className="ch-add" id="ch-skin-add">
       <h3 className="ch-add-title">{t('Загрузить скин')}</h3>
       <div className="ch-add-prev">
-        <SkinBody url={staged.data} model={slim ? 'slim' : 'default'} height={168} />
+        {was ? (
+          <div className="ch-add-fit">
+            <figure>
+              <SkinBody url={was.data} model={model} height={HEIGHT} />
+              <figcaption>{was.w + '×' + was.h}</figcaption>
+            </figure>
+            <Icon id="i-arrow-r" />
+            <figure className="on">
+              <SkinBody url={staged.data} model={model} height={HEIGHT} />
+              <figcaption>{was.w === was.h ? '64×64' : '64×32'}</figcaption>
+            </figure>
+          </div>
+        ) : (
+          <SkinBody url={staged.data} model={model} height={HEIGHT} />
+        )}
         <div className="ch-add-side">
           <b className="ch-add-name">{staged.name}</b>
           <div className="segs" role="radiogroup" aria-label={t('Руки')}>
@@ -67,13 +91,18 @@ export function SkinAdd({ staged, arms, onArms, busy, confirm, onConfirm, onCanc
             ))}
           </div>
           <div className="ch-add-acts">
-            <button className="btn md primary" data-track="skin_add_confirm" disabled={busy} onClick={onConfirm}>
+            <button className="btn md primary wear-on" data-track="skin_add_confirm" disabled={busy} onClick={onConfirm}>
               <Icon id="i-check" />
               {confirm || t('Добавить')}
             </button>
             <button className="btn md ghost" data-track="skin_add_cancel" onClick={onCancel}>
               {t('Отмена')}
             </button>
+            {was && !plus ? (
+              <button className="btn md secondary" data-track="skin_add_hd" onClick={() => (closeSkinPick(), setScreen('premium'))}>
+                {t('HD с PLUS')}
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

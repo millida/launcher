@@ -1,3 +1,4 @@
+import { isLinuxDesktop, webkit } from './linuxWebkit'
 import { hasTauri } from '../ipc/tauri'
 import type { TextScale } from './a11y'
 import '../styles/pixel/ui-zoom.css'
@@ -27,7 +28,8 @@ export const ZOOM_SCALES: readonly TextScale[] = [100, 115, 130, 150]
 
 /// A size that gives no more than the one before it has nothing to offer in this window.
 export function usefulScales(windowW: number, windowH: number): TextScale[] {
-  return ZOOM_SCALES.filter((s, i) => i === 0 || fittedZoom(s, windowW, windowH) > fittedZoom(ZOOM_SCALES[i - 1]!, windowW, windowH))
+  const fit = hasTauri() && isLinuxDesktop() && webkit() ? stableWebkitZoom : fittedZoom
+  return ZOOM_SCALES.filter((s, i) => i === 0 || fit(s, windowW, windowH) > fit(ZOOM_SCALES[i - 1]!, windowW, windowH))
 }
 
 let applied = 1
@@ -118,13 +120,19 @@ function mark(zoom: number, box: { w: number; h: number }) {
   watchContent()
 }
 
+export function stableWebkitZoom(scale: TextScale, width: number, height: number): number {
+  const max = fittedZoom(scale, width, height)
+  return ZOOM_SCALES.reduce<number>((best, step) => step / 100 <= max ? step / 100 : best, 1)
+}
+
 let zoomPending: Promise<unknown> = Promise.resolve()
 
 function zoomWebview(scale: TextScale) {
   zoomPending = zoomPending
     .then(async () => {
       const box = windowBox()
-      const next = fittedZoom(scale, box.w, box.h)
+      const fit = isLinuxDesktop() && webkit() ? stableWebkitZoom : fittedZoom
+      const next = fit(scale, box.w, box.h)
       if (next !== applied) {
         const m = await import('@tauri-apps/api/webview')
         await m.getCurrentWebview().setZoom(next)

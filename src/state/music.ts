@@ -1,3 +1,4 @@
+import { isLinuxDesktop, webkit } from '../lib/linuxWebkit'
 import { sharedAudio } from '../lib/audioHub'
 import { MUSIC_SRC } from '../lib/festiveMusic'
 import { create } from 'zustand'
@@ -212,13 +213,18 @@ async function playSeason(id: number) {
   }
 }
 
-function startSeason() {
+function startSeason(allowMediaFallback = false) {
   const id = ++playbackId
   clearFade()
   seasonRequested = false
   audio?.pause()
   void playSeason(id).catch((e: unknown) => {
     if (id !== playbackId) return
+    if (allowMediaFallback) {
+      decodedSeason = null
+      apply(0, true)
+      return
+    }
     console.warn('[music] seasonal track failed', e)
     useMusic.setState({ playing: false })
   })
@@ -357,18 +363,19 @@ function prefetchNext() {
   if (next && next.media && next !== tracks[index]) void ensureMedia([next.media])
 }
 
-function apply(fadeMs = 0) {
+function apply(fadeMs = 0, mediaOnly = false) {
   const s = useMusic.getState()
   const a = getAudio()
   const cur = s.tracks[s.index]
   const vol = s.muted ? 0 : clamp01(s.level / 100)
   const id = ++playbackId
   seasonRequested = cur?.src === MUSIC_SRC && s.playing && vol > 0
-  if (seasonRequested && (decodedSeason || decodingSeason)) {
+  const preferDecoded = !mediaOnly && isLinuxDesktop() && webkit()
+  if (seasonRequested && (decodedSeason || decodingSeason || preferDecoded)) {
     clearFade()
     if (!a.paused) a.pause()
     if (seasonOutput) seasonOutput.gain.gain.value = vol
-    else startSeason()
+    else startSeason(preferDecoded)
     return
   }
   stopSeason()

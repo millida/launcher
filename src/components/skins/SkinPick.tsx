@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { hasTauri } from '../../ipc/tauri'
 import { pickTexture } from '../../ipc/commands'
 import { hasMillidaAccount } from '../../lib/api'
@@ -8,13 +8,15 @@ import { PICK_HEROES } from '../../lib/guestHero'
 import { BARE_FACE } from '../../lib/heads'
 import { toPngBase64 } from '../../lib/localLook'
 import { showLogin } from '../../lib/session'
-import { dataUrlOf, readSkin } from '../../lib/skinFile'
+import { dataUrlOf, readSkin, skinFailed } from '../../lib/skinFile'
 import { playSound } from '../../lib/sound'
 import { closeSkinPick, useSkinPick } from '../../state/skinPick'
 import { setScreen, showToast } from '../../state/ui'
 import { useT } from '../../i18n'
 import { Head } from '../Head'
 import { Overlay } from '../v8/Overlay'
+import { SkinAdd, type SkinArms, type StagedSkin } from './SkinAdd'
+import '../../styles/pixel/character.css'
 import '../../styles/pixel/skin-pick.css'
 
 const NICK_RE = /^[A-Za-z0-9_]{3,16}$/
@@ -25,6 +27,16 @@ export function SkinPick() {
   const open = useSkinPick((s) => s.open)
   const [nick, setNick] = useState('')
   const [busy, setBusy] = useState('')
+  /** Файл пришлось уменьшить: сначала человек видит, каким он станет. */
+  const [staged, setStaged] = useState<StagedSkin | null>(null)
+  const [arms, setArms] = useState<SkinArms | null>(null)
+  const drop = () => {
+    setStaged(null)
+    setArms(null)
+  }
+  useEffect(() => {
+    if (!open) drop()
+  }, [open])
 
   const put = async (from: string, name: string, get: () => Promise<{ data: string; slim: boolean } | null>) => {
     if (busy) return
@@ -38,16 +50,16 @@ export function SkinPick() {
       playSound('success')
       setNick('')
       closeSkinPick()
-    } catch {
-      showToast(t('Не удалось загрузить'), 'error')
+    } catch (e) {
+      skinFailed(from.startsWith('hero:') ? 'pick_hero' : 'pick_' + from, e)
     } finally {
       setBusy('')
     }
   }
   const checked = async (data: string) => {
     const skin = await readSkin(data)
-    if (!skin) showToast(t('Нужен PNG 64×64 или 64×32'), 'error')
-    return skin && { data, slim: skin.slim }
+    if (!skin) showToast(t('Это не скин. Нужен PNG 64×64'), 'error')
+    return skin
   }
   const byNick = () => {
     if (!NICK_RE.test(nick)) return showToast(t('Ник — 3–16 символов: буквы, цифры и подчёркивание'), 'error')
@@ -57,14 +69,28 @@ export function SkinPick() {
     if (!hasTauri()) return showToast(t('Загрузка скина доступна в приложении'), 'error')
     void put('file', t('Мой скин'), async () => {
       const p = await pickTexture()
-      return p ? checked(p.data) : null
+      const skin = p && (await checked(p.data))
+      if (!p || !skin?.was) return skin
+      setStaged({ name: p.name, ...skin })
+      return null
     })
   }
 
   if (!open) return null
   return (
     <Overlay onClose={closeSkinPick} title={t('Твой скин')} center size={860} backdrop>
-      <div className="skp-grid">
+      {staged ? (
+        <SkinAdd
+          staged={staged}
+          arms={arms}
+          onArms={setArms}
+          busy={!!busy}
+          confirm={t('Надеть')}
+          onConfirm={() => void put('file', staged.name.replace(/\.png$/i, ''), async () => ({ data: staged.data, slim: arms ? arms === 'slim' : staged.slim }))}
+          onCancel={drop}
+        />
+      ) : null}
+      <div className="skp-grid" hidden={!!staged}>
         {PICK_HEROES.map(({ code, look }) => (
           <button key={code} className={'skp-card' + (busy === 'hero:' + code ? ' now' : '')} aria-label={t('Надеть скин')} aria-busy={busy === 'hero:' + code || undefined} data-sound="select" data-track="skin_pick" data-id={code} onClick={() => void put('hero:' + code, 'Millida ' + code, async () => ({ data: look.skin, slim: look.slim }))}>
             <img src={'/skins/pick/' + code + '.webp'} alt="" draggable={false} />
@@ -75,6 +101,7 @@ export function SkinPick() {
       </div>
       <form
         className="skp-row"
+        hidden={!!staged}
         data-private
         onSubmit={(e) => {
           e.preventDefault()

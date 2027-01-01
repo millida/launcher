@@ -103,6 +103,14 @@ describe('modrinthSlugOf', () => {
     expect(m.modrinthSlugOf('https://modrinth.com/mod/iris')).toBe('iris')
     expect(m.modrinthSlugOf('https://modrinth.com/resourcepack/marlowww')).toBe('marlowww')
   })
+  test('сборки со старыми адресами: точки, плюсы и скобки', () => {
+    for (const slug of ['create.ultimate', 'tacz+', '+pvp+', 'from-the-fog++', 'better-than-wolves-survival-rebirth-(btwr)', 'pvp...'])
+      expect(m.modrinthSlugOf('https://modrinth.com/modpack/' + slug)).toBe(slug)
+    expect(m.modrinthSlugOf('https://modrinth.com/modpack/a%2F..%2Fb')).toBeNull()
+    expect(m.modrinthSlugOf('https://modrinth.com/modpack/..')).toBeNull()
+    expect(m.modrinthSlugOf('https://modrinth.com/modpack/%E0%A4%A')).toBeNull()
+    expect(m.modrinthSlugOf('https://modrinth.com/mod/tacz+'), 'у модов свой разбор в ядре').toBeNull()
+  })
   test('не Modrinth — не угадываем', () => {
     expect(m.modrinthSlugOf('https://www.curseforge.com/minecraft/mc-mods/jei')).toBeNull()
     expect(m.modrinthSlugOf('https://modrinth.com.evil.net/mod/iris')).toBeNull()

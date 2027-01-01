@@ -852,6 +852,8 @@ pub(crate) fn needs_newer_forge(text: &str) -> Option<String> {
     })
 }
 
+/// No mod is named: there is none to install, and «Установи arcania» sent players looking for it. The next start usually goes through.
+pub(crate) const PACK_STOPPED_REASON: &str = "Arcania остановила запуск";
 pub(crate) const MOD_OFFLINE_REASON: &str = "Моду не удалось скачать файл из интернета: соединение не установилось или оборвалось. Сам мод исправен, обновлять или отключать его не нужно. Проверь интернет, включи или выключи VPN и запусти игру ещё раз.";
 
 const HEAP_EXHAUSTION_MARKERS: [&str; 3] = ["outofmemoryerror", "java heap space", "gc overhead limit exceeded"];
@@ -1051,6 +1053,7 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         super::crashcause::LoaderFinding::FailedToLoad { by } => Some(by.name.clone()),
         _ => None,
     });
+    let stopped = super::crashcause::stopped_by_pack(&findings);
     let faults = mod_faults_from(findings);
     let wrong_game = wrong_game_files(text);
     let verdict = |reason: String, kind: &'static str| CrashVerdict {
@@ -1093,6 +1096,8 @@ pub(crate) fn crash_verdict(text: &str) -> CrashVerdict {
         ("Загрузчик не нашёл Minecraft. Нажми «Починить сборку», чтобы проверить файлы игры.", "corrupt_files")
     } else if super::crashfix::renderer_missing(&low) {
         (super::crashfix::RENDERER_MISSING_REASON, "missing_renderer")
+    } else if stopped {
+        (PACK_STOPPED_REASON, "pack_stopped")
     } else if !faults.is_empty() {
         let kind = if faults.iter().any(|f| f.wrong_version) {
             "wrong_mc"
@@ -1892,6 +1897,7 @@ pub(super) fn watch_session<T>(
         }
     };
     share_common_after_exit(pname);
+    super::look::remember_after_exit(pname, status.as_ref().is_ok_and(|s| s.success()), start.elapsed().as_secs());
     let held = before_release(&status);
     forget_running(pid);
     apply_pending_content(pname);
@@ -1969,9 +1975,13 @@ pub(crate) async fn install_and_launch_into(
 ) -> Result<String, String> {
     let perf = super::launch_perf::LaunchPerf::new(super::launch_perf::take_launch_prep(&profile));
     let reporter = app.clone();
+    prepare_threat_check(&profile);
     super::account_switch::remember(&profile, &version_id, &nick, with_fabric, ram_mb, &auth, &quick);
     let ask = super::pipeline::LaunchAsk { version_id, nick, with_fabric, ram_mb, profile, auth, quick };
-    let res = super::launch_perf::scope(perf.clone(), super::pipeline::launch(app, ask, perf.clone())).await;
+    // Boxed: this future is the biggest of the launcher, and carried by value through every caller it left a worker
+    // thread without stack, so the launcher died when a server was joined from it (01.01.2027, unoptimized build).
+    let launch = Box::pin(super::pipeline::launch(app, ask, perf.clone()));
+    let res = super::launch_perf::scope(perf.clone(), launch).await;
     // Only a real start or a real failure is worth a timing: raising an open window or a
     // cancel by the player says nothing about how fast the launch is.
     match &res {
@@ -2010,6 +2020,8 @@ pub(crate) struct StartSpec {
 /// Start: the command line goes to Java (through an argument file when Windows would not take it
 /// whole), the process starts, and Watch follows it from there.
 pub(crate) async fn start_game(app: AppHandle, spec: StartSpec, perf: &super::launch_perf::LaunchPerf) -> Result<String, String> {
+    // Boxed: the launch future is already near the stack of a worker thread.
+    Box::pin(refuse_known_threats(&spec.profile)).await?;
     let StartSpec { profile, nick, game_dir, mut args, env, java, java_major, settings, own_mod, own_mod_jar, own_mod_trial, quick_server, pack_watch, agent, bridge } = spec;
     // Captured separately from the game's own log: it also covers crashes that
     // happen before the game logger is initialized.
@@ -2433,6 +2445,11 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
             let blamed_log = if matches!(kind, "hang" | "native") { "" } else { log_text.as_str() };
             let cause = if blamed_log.is_empty() { String::new() } else { super::crashcause::scrub_cause(&verdict.cause, home.as_deref(), &crash_nick) };
             let stack = super::crashcause::scrub_cause(&super::crashcause::crash_stack(blamed_log), home.as_deref(), &crash_nick);
+            let mixin = (kind == "mixin")
+                .then(|| super::crashcause::mixin_told(blamed_log, &cause))
+                .flatten()
+                .map(|t| super::crashcause::scrub_cause(&t, home.as_deref(), &crash_nick))
+                .unwrap_or_default();
             let native_frame = hs_text
                 .map(super::earlyexit::native_frame_line)
                 .or_else(|| fault.map(|f| format!("Windows | {f}")))
@@ -2458,7 +2475,7 @@ fn watch_game(w: Watch, perf: &super::launch_perf::LaunchPerf) {
                     .with_mod_jar(&own_mod_jar)
                     .with_freeze(freeze)
                     .with_memory(memory)
-                    .with_blame(if own_blamed { super::crashcause::scrub_cause(&own_told, home.as_deref(), &crash_nick) } else { String::new() })
+                    .with_blame(if own_blamed { super::crashcause::scrub_cause(&own_told, home.as_deref(), &crash_nick) } else { mixin })
                     .with_exit(exit)
                     .with_fixes(fixes)
                     .with_run(elapsed, native_frame)
@@ -3108,6 +3125,8 @@ java.lang.IllegalStateException: true
                 "NeoForge format of an absent dependency",
             ),
         ];
+        let stopped = crash_verdict("\tMod ID: 'arcania', Requested by: 'arcania_stopped', Expected range: '[1,)', Actual version: '[MISSING]'");
+        assert_eq!((stopped.kind, stopped.reason.as_str()), ("pack_stopped", PACK_STOPPED_REASON), "the pack stopped itself: nothing to install");
         for (log, parts, why) in cases {
             let v = crash_verdict(log);
             assert_eq!(v.kind, "missing_deps", "{why}");

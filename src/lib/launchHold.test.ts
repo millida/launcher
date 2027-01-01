@@ -37,6 +37,29 @@ describe('удержание окна на время подготовки за�
     expect(currentHold()).toBeNull()
   })
 
+  test('подготовка сборки держит окно, и между ней и запуском просвета нет', async () => {
+    let heard = 0
+    const off = watchHolds(() => heard++)
+    const made = H.holdForLaunch(async () => {
+      expect(currentHold(), 'новичок закрыл окно, пока ставятся моды: страница обязана жить').toBe('launch')
+      return 'сборка'
+    })
+    expect(await made).toBe('сборка')
+    expect(currentHold(), 'запуск ещё не взял своё удержание').toBe('launch')
+    H.setLaunchBusy(true)
+    await new Promise((r) => setTimeout(r, 80))
+    expect(heard, 'окно не будили: удержание ни разу не прервалось').toBe(1)
+    H.setLaunchBusy(false)
+    expect(currentHold()).toBeNull()
+    off()
+  })
+
+  test('сорвавшаяся подготовка окно отпускает', async () => {
+    await expect(H.holdForLaunch(() => Promise.reject(new Error('нет сети')))).rejects.toThrow('нет сети')
+    await new Promise((r) => setTimeout(r, 80))
+    expect(currentHold()).toBeNull()
+  })
+
   test('окно слышит конец подготовки, чтобы выгрузиться само, и только одно изменение за раз', () => {
     let heard = 0
     const off = watchHolds(() => heard++)

@@ -492,6 +492,23 @@ async fn install_project_version_cancellable(
             None => break,
         }
     }
+    // No file of the mod takes the build as it is, but the build has a mod to move for it: Voxy takes five versions of Sodium
+    // and not the newest. Refused here, it could not be installed at all next to a fresh Sodium.
+    if clashing.is_some() && demanded.is_none() {
+        let placed = place_version(profile, kind, version, cancel).await?;
+        let mut stuck = false;
+        for c in placed_version_clashes(profile, &placed.dest, &placed.name).await {
+            stuck |= c.by != placed.name || !has_version_in_range(profile, &c.on, &c.range).await;
+        }
+        if !stuck {
+            record_version(profile, kind, project, version, &placed.name).await;
+            return Ok(placed.name);
+        }
+        if placed.fresh {
+            // Again only the jar this call has just downloaded.
+            let _ = std::fs::remove_file(&placed.dest);
+        }
+    }
     match (pin, demanded, clashing) {
         (Some(pin), Some(range), _) => Err(loader_too_old_text(&fetch_project_meta(project).await.1, &pin, &range)),
         (_, _, Some(clashes)) => Err(version_clash_text(&fetch_project_meta(project).await.1, &clashes)),

@@ -95,11 +95,13 @@ struct OpenTry {
 /// (a damaged WebView2 profile survives any reinstall, it lives beside the data), then a fresh one without the GPU.
 /// Every step gets a new folder, so a profile kept from an earlier rescue is never the one tried again.
 #[cfg(any(target_os = "windows", test))]
-fn next_open_try(done: u32, reason: &str, stamp: u64) -> Option<OpenTry> {
+fn next_open_try(done: u32, reason: &str, stamp: u64, back: Option<String>) -> Option<OpenTry> {
     if reason.contains(NO_RUNTIME) {
         return None;
     }
     match done {
+        // The video card was only being tried again: back to the profile that works without it, with everything in it.
+        0 if back.is_some() => back.map(|folder| OpenTry { number: 1, folder, no_gpu: true }),
         0 => Some(OpenTry { number: 1, folder: format!("{FOLDER_PREFIX}fresh-{stamp}"), no_gpu: false }),
         1 => Some(OpenTry { number: 2, folder: format!("{FOLDER_PREFIX}nogpu-{stamp}"), no_gpu: true }),
         _ => None,
@@ -116,32 +118,69 @@ fn browser_args(no_gpu: bool) -> String {
 }
 
 /// The profile and GPU switch a rescue found working. Kept for the following starts: without it every start would
-/// spend a minute on the broken profile first. The GPU switch is tied to the version: a new build tries the GPU again.
+/// spend a minute on the broken profile first. The GPU switch does not stay for good: a new build tries the GPU again,
+/// and so does the same build once the pause is over or the player asks for it in the settings.
 #[cfg(any(target_os = "windows", test))]
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default, Clone, PartialEq, Eq)]
 struct SavedMode {
     version: String,
     folder: String,
     no_gpu: bool,
+    /// When the window last failed to open with the GPU, Unix seconds. 0: try it at the next start.
+    #[serde(default)]
+    failed_at: u64,
+    /// Failures in a row. A window that does not open costs the player a minute, so every next pause is longer.
+    #[serde(default)]
+    failures: u32,
+    /// The version that tried the GPU last. `version` cannot tell it: it says whether the profile was settled.
+    #[serde(default)]
+    tried: String,
 }
 
-/// What a start applies from the saved mode: the folder always, the GPU switch only on the version that needed it.
 #[cfg(any(target_os = "windows", test))]
-fn mode_for_start(saved: &SavedMode, version: &str) -> (String, bool) {
-    (saved.folder.clone(), saved.no_gpu && saved.version == version)
+const GPU_PAUSE_S: u64 = 3 * 24 * 3600;
+/// 3, 6, 12 and then 24 days.
+#[cfg(any(target_os = "windows", test))]
+const GPU_PAUSE_DOUBLINGS: u32 = 3;
+
+#[cfg(any(target_os = "windows", test))]
+fn gpu_due(saved: &SavedMode, now: u64) -> bool {
+    let pause = GPU_PAUSE_S << saved.failures.saturating_sub(1).min(GPU_PAUSE_DOUBLINGS);
+    // A clock that was ahead when the failure was written down must not keep the GPU off for years.
+    now < saved.failed_at || now - saved.failed_at >= pause
+}
+
+/// What a start applies from the saved mode: the folder always, the GPU switch until it is time to try the GPU again.
+#[cfg(any(target_os = "windows", test))]
+fn mode_for_start(saved: &SavedMode, version: &str, now: u64) -> (String, bool) {
+    let known = saved.version == version || saved.tried == version;
+    (saved.folder.clone(), saved.no_gpu && known && !gpu_due(saved, now))
+}
+
+/// Written before the window opens with the GPU: a player who closes the blank window instead of waiting for the
+/// rescue must not meet it again at the next start. A window that opens wipes it.
+#[cfg(any(target_os = "windows", test))]
+fn before_try(saved: &SavedMode, version: &str, now: u64) -> SavedMode {
+    SavedMode { failed_at: now, failures: saved.failures.saturating_add(1), tried: version.to_string(), ..saved.clone() }
 }
 
 /// What to keep once the page came up. `None`: nothing to change.
 #[cfg(any(target_os = "windows", test))]
-fn mode_after_start(saved: Option<&SavedMode>, rescued: Option<(&str, bool)>, running_no_gpu: bool, version: &str) -> Option<SavedMode> {
+fn mode_after_start(saved: Option<&SavedMode>, rescued: Option<(&str, bool)>, running_no_gpu: bool, version: &str, now: u64) -> Option<SavedMode> {
     if let Some((folder, no_gpu)) = rescued {
-        return Some(SavedMode { version: version.to_string(), folder: folder.to_string(), no_gpu });
+        let kept = SavedMode { version: version.to_string(), folder: folder.to_string(), ..Default::default() };
+        if !no_gpu {
+            return Some(kept);
+        }
+        // A try that brought us here is counted already (`before_try`).
+        let failures = saved.filter(|s| s.no_gpu).map_or(1, |s| s.failures.max(1));
+        return Some(SavedMode { no_gpu, failed_at: now, failures, tried: version.to_string(), ..kept });
     }
     let saved = saved?;
-    // A new build opened with the GPU on: the emergency switch is not needed any more.
+    // The window opened with the GPU on: the emergency switch is not needed any more.
     if saved.no_gpu && !running_no_gpu {
         // The version stays: it says whether the profile was settled (window_carry.rs).
-        return Some(SavedMode { no_gpu: false, ..saved.clone() });
+        return Some(SavedMode { version: saved.version.clone(), folder: saved.folder.clone(), ..Default::default() });
     }
     None
 }
@@ -194,7 +233,10 @@ pub fn apply_saved_mode() {
         return;
     }
     let (Some(saved), Some(local)) = (saved_mode(), local_dir()) else { return };
-    let (folder, no_gpu) = mode_for_start(&saved, env!("MILLIDA_VERSION"));
+    let (folder, no_gpu) = mode_for_start(&saved, env!("MILLIDA_VERSION"), unix_now());
+    if saved.no_gpu && !no_gpu {
+        *held(&GPU_TRY) = Some(before_try(&saved, env!("MILLIDA_VERSION"), unix_now()));
+    }
     // Looked at before the window opens its storage and makes the dates useless.
     if crate::window_carry::from_before(&saved.version) {
         let (usual, rescue) = (crate::window_carry::last_opened(&local), crate::window_carry::last_opened(&local.join(&folder)));
@@ -262,6 +304,11 @@ pub fn settle_profile(app: &tauri::AppHandle) {
     if RESCUED.swap(false, Ordering::SeqCst) {
         tell(app, "rescued");
     }
+    match GPU_TRIED.swap(0, Ordering::SeqCst) {
+        1 => tell(app, "gpu_back"),
+        2 => tell(app, "gpu_failed_again"),
+        _ => {}
+    }
     let Some(old) = held(&UNSETTLED).take() else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -276,7 +323,7 @@ pub fn settle_profile(app: &tauri::AppHandle) {
             return;
         }
         let Some(local) = local_dir() else { return };
-        let settled = SavedMode { version: env!("MILLIDA_VERSION").to_string(), folder: old.saved.folder, no_gpu: false };
+        let settled = SavedMode { version: env!("MILLIDA_VERSION").to_string(), folder: old.saved.folder, ..Default::default() };
         if let Err(e) = crate::engine::write_json_atomic(&mode_file(), &settled) {
             eprintln!("[webview] the profile was not settled: {e}");
             return;
@@ -320,6 +367,62 @@ pub fn carried_values() -> Option<String> {
 
 #[cfg(target_os = "windows")]
 static RESCUED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A window that ran without the GPU was tried with it: 1 it opened, 2 it did not and is back without it.
+#[cfg(target_os = "windows")]
+static GPU_TRIED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// What to write down once a window is really being opened with the GPU: a second start that only wakes the running copy
+/// up, or a start into the tray, tries nothing.
+#[cfg(target_os = "windows")]
+static GPU_TRY: Mutex<Option<SavedMode>> = Mutex::new(None);
+
+#[cfg(target_os = "windows")]
+fn note_gpu_try() {
+    let Some(mode) = held(&GPU_TRY).take() else { return };
+    if let Err(e) = crate::engine::write_json_atomic(&mode_file(), &mode) {
+        eprintln!("[webview] the try was not written down: {e}");
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The player asks for the video card back: the next start tries it, and a window that does not open returns to the
+/// mode it runs in now.
+#[cfg(target_os = "windows")]
+pub fn ask_for_gpu() -> Result<(), String> {
+    let saved = saved_mode().filter(|m| m.no_gpu).ok_or("the video card is on already")?;
+    crate::engine::write_json_atomic(&mode_file(), &SavedMode { failed_at: 0, ..saved })
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn ask_for_gpu() -> Result<(), String> {
+    Err("Windows only".into())
+}
+
+/// The profile to go back to when the window failed only because the GPU was tried again.
+#[cfg(target_os = "windows")]
+fn mode_to_go_back_to() -> Option<String> {
+    let saved = saved_mode().filter(|m| m.no_gpu && !running_no_gpu())?;
+    (running_folder().as_deref() == Some(saved.folder.as_str())).then_some(saved.folder)
+}
+
+/// A copy started by another one that has just ended: its WebView2 may still be closing, and one profile cannot be open
+/// with two different sets of switches (0x8007139F). The browser holds `lockfile` in the profile while it lives.
+#[cfg(target_os = "windows")]
+pub fn wait_for_profile() {
+    const SHARING_VIOLATION: i32 = 32;
+    let Some(folder) = std::env::var_os(FOLDER_VAR).map(std::path::PathBuf::from) else { return };
+    let lock = folder.join("EBWebView").join("lockfile");
+    for _ in 0..50 {
+        if !std::fs::File::open(&lock).is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION)) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
 
 /// The page reported ready. Keeps what got it there, drops the profiles earlier rescues left, and tells the page
 /// whether it runs without the GPU.
@@ -339,7 +442,11 @@ fn keep_working_mode(no_gpu: bool) {
     let in_rescue = tries_done() > 0;
     let rescued = if in_rescue { running_folder() } else { None };
     let saved = saved_mode();
-    if let Some(mode) = mode_after_start(saved.as_ref(), rescued.as_deref().map(|f| (f, no_gpu)), no_gpu, env!("MILLIDA_VERSION")) {
+    if let Some(mode) = mode_after_start(saved.as_ref(), rescued.as_deref().map(|f| (f, no_gpu)), no_gpu, env!("MILLIDA_VERSION"), unix_now()) {
+        if let Some(before) = saved.as_ref().filter(|s| s.no_gpu && s.folder == mode.folder) {
+            eprintln!("[webview] the GPU was tried again after {} failures, off now: {}", before.failures, mode.no_gpu);
+            GPU_TRIED.store(if mode.no_gpu { 2 } else { 1 }, std::sync::atomic::Ordering::SeqCst);
+        }
         if let Err(e) = crate::engine::write_json_atomic(&mode_file(), &mode) {
             eprintln!("[webview] the working mode was not saved: {e}");
         }
@@ -441,8 +548,7 @@ fn runtime_before_setup<E: std::fmt::Display>(
 #[cfg(target_os = "windows")]
 fn start_next_try(reason: &str) -> bool {
     let done = tries_done();
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let (Some(next), Some(local)) = (next_open_try(done, reason, stamp), local_dir()) else { return false };
+    let (Some(next), Some(local)) = (next_open_try(done, reason, unix_now(), mode_to_go_back_to()), local_dir()) else { return false };
     let mut vars: Vec<(&str, std::ffi::OsString)> = vec![
         (OPEN_TRY_VAR, next.number.to_string().into()),
         (FOLDER_VAR, local.join(&next.folder).into_os_string()),
@@ -605,6 +711,7 @@ pub fn recover_unopened(_app: &tauri::AppHandle) {}
 pub fn recover_unopened(app: &tauri::AppHandle) {
     use tauri::Manager;
 
+    note_gpu_try();
     if app.get_webview_window("main").is_some_and(|w| w.hwnd().is_ok()) {
         return;
     }
@@ -822,57 +929,84 @@ mod tests {
     fn an_unopened_window_is_retried_twice_and_only_with_a_runtime() {
         let broken = "failed to create webview: WebView2 error: WindowsError(0x8007139F)";
         let missing = "Could not find the webview runtime, make sure it is installed";
-        let first = next_open_try(0, broken, 100).expect("first retry");
-        let second = next_open_try(first.number, broken, 200).expect("second retry");
+        let first = next_open_try(0, broken, 100, None).expect("first retry");
+        let second = next_open_try(first.number, broken, 200, None).expect("second retry");
         assert_eq!((first.number, first.no_gpu), (1, false), "сначала чистый профиль с видеокартой: без GPU окно медленнее");
         assert_eq!((second.number, second.no_gpu), (2, true), "без GPU — только когда чистый профиль не помог");
         assert_ne!(first.folder, second.folder);
         assert!(first.folder.starts_with(FOLDER_PREFIX) && second.folder.starts_with(FOLDER_PREFIX), "чужие папки уборка не трогает только по этому префиксу");
         assert_ne!(
-            next_open_try(0, broken, 300).map(|t| t.folder),
+            next_open_try(0, broken, 300, None).map(|t| t.folder),
             Some(first.folder.clone()),
             "каждая попытка берёт новую папку: профиль, сохранённый прошлым спасением, мог испортиться сам"
         );
-        assert_eq!(next_open_try(second.number, broken, 300), None);
-        assert_eq!(next_open_try(0, missing, 100), None);
+        assert_eq!(next_open_try(second.number, broken, 300, None), None);
+        assert_eq!(next_open_try(0, missing, 100, None), None);
         assert!(browser_args(true).contains(NO_GPU) && browser_args(true).contains(WRY_ARGS));
         assert!(!browser_args(false).contains(NO_GPU), "переменная заменяет ключи wry, поэтому они повторяются, а GPU не выключается зря");
     }
 
-    /// The emergency mode must not stick: the GPU switch lives only on the version that needed it, the profile stays.
-    #[test]
-    fn the_gpu_switch_lasts_one_version_and_the_profile_stays() {
-        let saved = SavedMode { version: "2.11.0".into(), folder: "webview-nogpu-1".into(), no_gpu: true };
-        assert_eq!(mode_for_start(&saved, "2.11.0"), ("webview-nogpu-1".to_string(), true));
-        assert_eq!(mode_for_start(&saved, "2.12.0"), ("webview-nogpu-1".to_string(), false), "новая версия сначала пробует видеокарту");
+    const DAY: u64 = 24 * 3600;
+    const NOW: u64 = 1_798_500_000;
 
-        struct Case<'a> {
-            why: &'a str,
-            saved: Option<&'a SavedMode>,
-            rescued: Option<(&'a str, bool)>,
-            running_no_gpu: bool,
-            want: Option<SavedMode>,
-        }
+    fn no_gpu_mode(failed_at: u64, failures: u32) -> SavedMode {
+        SavedMode { version: "2.34.0".into(), folder: "webview-nogpu-1".into(), no_gpu: true, failed_at, failures, tried: "2.34.0".into() }
+    }
+
+    /// 29.12.2026: the emergency mode stayed until the next version, however long that took.
+    #[test]
+    fn the_gpu_is_tried_again_after_a_pause_that_grows() {
         let cases = [
-            Case {
-                why: "спасение запоминает профиль и ключ",
-                saved: None,
-                rescued: Some(("webview-fresh-5", false)),
-                running_no_gpu: false,
-                want: Some(SavedMode { version: "2.12.0".into(), folder: "webview-fresh-5".into(), no_gpu: false }),
-            },
-            Case {
-                why: "новая версия открылась с GPU: аварийный режим снят",
-                saved: Some(&saved),
-                rescued: None,
-                running_no_gpu: false,
-                want: Some(SavedMode { version: "2.11.0".into(), folder: "webview-nogpu-1".into(), no_gpu: false }),
-            },
-            Case { why: "та же версия без GPU: ничего не меняется", saved: Some(&saved), rescued: None, running_no_gpu: true, want: None },
-            Case { why: "обычный запуск без спасения: файла нет и не будет", saved: None, rescued: None, running_no_gpu: false, want: None },
+            (no_gpu_mode(NOW, 1), "2.34.0", NOW + 3 * DAY - 1, true, "within three days it stays off"),
+            (no_gpu_mode(NOW, 1), "2.34.0", NOW + 3 * DAY, false, "three days later it is tried"),
+            (no_gpu_mode(NOW, 2), "2.34.0", NOW + 3 * DAY, true, "the second failure waits six days"),
+            (no_gpu_mode(NOW, 2), "2.34.0", NOW + 6 * DAY, false, "and then tries"),
+            (no_gpu_mode(NOW, 40), "2.34.0", NOW + 24 * DAY, false, "the pause never grows past 24 days"),
+            (no_gpu_mode(NOW, 1), "2.35.0", NOW + 60, false, "a new version tries at once"),
+            (no_gpu_mode(0, 1), "2.34.0", NOW, false, "the player asked for it"),
+            (no_gpu_mode(NOW + 900 * DAY, 1), "2.34.0", NOW, false, "the clock was set to another year"),
         ];
-        for c in &cases {
-            assert_eq!(mode_after_start(c.saved, c.rescued, c.running_no_gpu, "2.12.0"), c.want, "{}", c.why);
+        for (saved, version, now, off, why) in cases {
+            assert_eq!(mode_for_start(&saved, version, now), ("webview-nogpu-1".to_string(), off), "{why}: the profile stays either way");
+        }
+        // 2.35.0 tried and the player closed the blank window: the next start of 2.35.0 does not try again.
+        let burnt = before_try(&no_gpu_mode(NOW, 1), "2.35.0", NOW + 60);
+        assert_eq!((burnt.version.as_str(), burnt.failures), ("2.34.0", 2), "the version keeps its own meaning");
+        assert!(mode_for_start(&burnt, "2.35.0", NOW + 120).1, "off until the pause is over");
+        assert!(!mode_for_start(&burnt, "2.35.0", NOW + 60 + 6 * DAY).1);
+        let old: SavedMode = serde_json::from_str(r#"{"version":"2.33.0","folder":"webview-nogpu-1","no_gpu":true}"#).expect("a file of an older launcher");
+        assert_eq!((old.failed_at, old.failures), (0, 0));
+    }
+
+    /// A failed try costs one restart and no data: not a fresh empty profile, as in a first rescue.
+    #[test]
+    fn a_failed_try_returns_to_the_profile_that_works() {
+        let back = Some("webview-nogpu-1".to_string());
+        let first = next_open_try(0, "page script ran: no", 100, back.clone()).expect("back");
+        assert_eq!(first, OpenTry { number: 1, folder: "webview-nogpu-1".into(), no_gpu: true });
+        let second = next_open_try(first.number, "page script ran: no", 200, None).expect("last step");
+        assert!(second.no_gpu && second.folder != first.folder, "that profile did not open either: a fresh one is left");
+        assert_eq!(next_open_try(0, "webview runtime not found", 100, back), None);
+    }
+
+    #[test]
+    fn what_a_start_leaves_for_the_next_one() {
+        let saved = no_gpu_mode(NOW - 60, 2);
+        let kept = |folder: &str, no_gpu, failed_at, failures| {
+            let tried = if no_gpu { "2.34.0".into() } else { String::new() };
+            Some(SavedMode { version: "2.34.0".into(), folder: folder.into(), no_gpu, failed_at, failures, tried })
+        };
+        // saved, rescue (folder, without the GPU), runs without the GPU, what is written
+        let cases = [
+            (None, Some(("webview-fresh-5", false)), false, kept("webview-fresh-5", false, 0, 0), "a clean profile was enough"),
+            (None, Some(("webview-nogpu-5", true)), true, kept("webview-nogpu-5", true, NOW, 1), "only without the GPU: the pause starts"),
+            (Some(&saved), Some(("webview-nogpu-1", true)), true, kept("webview-nogpu-1", true, NOW, 2), "tried again and failed: counted once, before the try"),
+            (Some(&saved), None, false, kept("webview-nogpu-1", false, 0, 0), "opened with the GPU: the emergency mode is over"),
+            (Some(&saved), None, true, None, "still waiting: nothing changes"),
+            (None, None, false, None, "an ordinary start writes nothing"),
+        ];
+        for (saved, rescued, running_no_gpu, want, why) in cases {
+            assert_eq!(mode_after_start(saved, rescued, running_no_gpu, "2.34.0", NOW), want, "{why}");
         }
     }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { TEXT_SCALES } from './a11y'
-import { ZOOM_SCALES, contentSteps, fittedZoom, lobbyZoom, usefulScales } from './uiZoom'
+import { stableWebkitZoom, ZOOM_SCALES, contentSteps, fittedZoom, lobbyZoom, usefulScales } from './uiZoom'
 
 describe('interface size zooms the webview only as far as the layout still fits the window', () => {
   const cases: Array<[Parameters<typeof fittedZoom>[0], number, number, number, string]> = [
@@ -13,6 +13,15 @@ describe('interface size zooms the webview only as far as the layout still fits 
     [150, 0, 0, 1, 'an unknown window size leaves the interface at 100%'],
   ]
   for (const [scale, w, h, want, why] of cases) test(why, () => expect(fittedZoom(scale, w, h), why).toBe(want))
+})
+
+test('при изменении размеров WebKitGTK применяет только устойчивые ступени масштаба', () => {
+  for (let h = 640; h <= 960; h++) {
+    const z = stableWebkitZoom(150, 1600, h)
+    expect(z).toBe(h >= 960 ? 1.5 : h >= 832 ? 1.3 : h >= 736 ? 1.15 : 1)
+  }
+  expect(stableWebkitZoom(100, 1600, 900)).toBe(1)
+  expect(stableWebkitZoom(115, 1600, 960)).toBe(1.15)
 })
 
 const WINDOWS = [[980, 640], [1200, 760], [1280, 680], [1366, 728], [1440, 852], [1536, 816], [1920, 1040], [2560, 1400], [3840, 2100], [1800, 700]] as const

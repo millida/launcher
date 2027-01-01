@@ -1,6 +1,7 @@
 // Settings shared between builds: options.txt, the in-game server list, resource packs and shader packs, each by its own switch.
 // The shared copy lives in the "common" folder of the game root; a build takes it before the game starts and gives its changes back after the game closes. No network.
-use super::fpsboost::{decode_options, encode_options, settings_of, Options};
+use super::fpsboost::{decode_options, encode_options, profile_loader, profile_version, settings_of, Options};
+use super::options_fit::{for_game, for_shared, mark_form, same_choice, Own, Reader};
 use crate::engine::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -66,29 +67,18 @@ pub(super) fn shared_options_path(profile: &str) -> Option<PathBuf> {
     shares(profile).filter(|s| s.options).map(|_| common_dir().join(OPTIONS))
 }
 
-/// Key bindings changed format in 1.13: numbers before, names after. A binding
-/// in the other format would make the old game stop reading the file.
-fn same_shape(a: &str, b: &str) -> bool {
-    let numeric = |v: &str| v.trim_start_matches('-').chars().all(|c| c.is_ascii_digit());
-    numeric(a) == numeric(b)
-}
-
-/// The build's own keys win where the game version disagrees on meaning; every
-/// other key comes from the shared copy. `version` names the file format and
-/// always stays the build's.
-fn options_into_build(build: &mut Vec<(String, String)>, shared: &[(String, String)]) {
+/// Every key of the shared copy the game can read goes in, a key the build lacks as well: a new build
+/// starts with the player's bindings, not with the game's. What the build keeps for itself stays, and
+/// `version` names the file format and is always the build's.
+fn options_into_build(build: &mut Vec<(String, String)>, shared: &[(String, String)], to: &Reader, own: &Own) {
     for (k, v) in shared {
-        if k == "version" {
+        if k == "version" || own.keeps(k) {
             continue;
         }
+        let Some(v) = for_game(k, v, to) else { continue };
         match build.iter_mut().find(|(bk, _)| bk == k) {
-            Some(row) => {
-                if !k.starts_with("key_") || same_shape(&row.1, v) {
-                    row.1 = v.clone();
-                }
-            }
-            None if !k.starts_with("key_") => build.push((k.clone(), v.clone())),
-            None => {}
+            Some(row) => row.1 = v,
+            None => build.push((k.clone(), v)),
         }
     }
 }
@@ -96,18 +86,29 @@ fn options_into_build(build: &mut Vec<(String, String)>, shared: &[(String, Stri
 /// The shared copy keeps keys of every version it has seen, so a 1.12 build
 /// closing does not erase what a 1.21 build set. With `base` (the build's file as
 /// the last sync left it) only the keys the game changed since go back: the rest
-/// may be older than what another build gave the shared copy meanwhile.
-fn options_into_shared(shared: &mut Vec<(String, String)>, build: &[(String, String)], base: Option<&[(String, String)]>) {
+/// may be older than what another build gave the shared copy meanwhile. A key that
+/// was not in the file before the start holds the game's own default, not a choice:
+/// it never replaces what is shared. One new build used to hand the default bindings
+/// to all the others that way (31.12.2026).
+fn options_into_shared(shared: &mut Vec<(String, String)>, build: &[(String, String)], base: Option<&[(String, String)]>, own: &Own) {
     for (k, v) in build {
-        if k == "version" {
+        if k == "version" || own.keeps(k) {
             continue;
         }
-        if base.is_some_and(|b| b.iter().any(|(bk, bv)| bk == k && bv == v)) {
+        let had = base.and_then(|b| b.iter().find(|(bk, _)| bk == k)).map(|(_, bv)| bv);
+        if had == Some(v) {
             continue;
         }
-        match shared.iter_mut().find(|(sk, _)| sk == k) {
-            Some(row) => row.1 = v.clone(),
-            None => shared.push((k.clone(), v.clone())),
+        let known = shared.iter().any(|(sk, _)| sk == k);
+        if base.is_some() && had.is_none() && known {
+            continue;
+        }
+        let Some(kept) = for_shared(k, v) else { continue };
+        for (name, value) in std::iter::once((k.as_str(), kept)).chain(same_choice(k, v)) {
+            match shared.iter_mut().find(|(sk, _)| sk == name) {
+                Some(row) => row.1 = value,
+                None => shared.push((name.to_string(), value)),
+            }
         }
     }
 }
@@ -127,6 +128,32 @@ fn read_opts(path: &Path) -> Option<Options> {
     std::fs::read(path).ok().map(|b| decode_options(&b))
 }
 
+/// The launcher put these keys back itself: the next sync must not take that for the player's choice.
+pub(super) fn not_a_choice(profile: &str, keys: &[String]) {
+    let own_path = profile_dir(profile).join(OPTIONS);
+    let base_path = options_base(&own_path);
+    let (Some(own), Some(mut base)) = (read_opts(&own_path), read_opts(&base_path)) else { return };
+    base.rows.retain(|(k, _)| !keys.contains(k));
+    base.rows.extend(own.rows.into_iter().filter(|(k, _)| keys.contains(k)));
+    if let Err(e) = write_bytes_atomic(&base_path, &encode_options(&base)) {
+        eprintln!("[common] {}: {}", profile, e);
+    }
+}
+
+/// Whether the player's settings of another build are there to be taken.
+pub(super) fn settings_wait_for(profile: &str) -> bool {
+    shared_options_path(profile).is_some_and(|p| p.is_file())
+}
+
+/// This build shares its options, or would if the player had any.
+pub(super) fn shares_options(profile: &str) -> bool {
+    shares(profile).is_some_and(|s| s.options)
+}
+
+pub(super) fn look_dir() -> PathBuf {
+    common_dir().join("look")
+}
+
 /// The build's options as the last sync left them, next to the build's own file.
 fn options_base(build: &Path) -> PathBuf {
     build.with_file_name("millida-common-options.txt")
@@ -137,9 +164,15 @@ pub(super) fn last_shared(build: &Path) -> Option<std::time::SystemTime> {
     mtime(&options_base(&build.join(OPTIONS)))
 }
 
-fn sync_options(build: &Path, shared: &Path, into_build: bool, packs_shared: bool) -> Result<(), String> {
+/// `build` and `shared` are the two files, `to` the game of the build, `own` what the build keeps for itself.
+fn sync_options(build: &Path, shared: &Path, into_build: bool, packs_shared: bool, to: &Reader, own_keys: &Own) -> Result<(), String> {
     let base_path = options_base(build);
     let base = read_opts(&base_path);
+    // The game writes the file in place: a power cut or a full disk leaves it empty, and the game would
+    // start from scratch. The copy of the last sync brings back what the shared one does not hold.
+    if into_build && base.is_some() && std::fs::metadata(build).is_ok_and(|m| m.len() == 0) {
+        std::fs::copy(&base_path, build).map_err(|e| e.to_string())?;
+    }
     let base_rows = base.as_ref().map(|b| b.rows.as_slice());
     if into_build {
         // A game whose exit the launcher did not see (closed, crashed, restarted while it ran)
@@ -150,20 +183,21 @@ fn sync_options(build: &Path, shared: &Path, into_build: bool, packs_shared: boo
         if let (Some(base_rows), Some(own)) = (base_rows, read_opts(build)) {
             if own.rows != base_rows {
                 let mut dst = read_opts(shared).unwrap_or(Options { rows: vec![], bytewise: own.bytewise });
-                options_into_shared(&mut dst.rows, &travelling(&own.rows, packs_shared), Some(base_rows));
+                options_into_shared(&mut dst.rows, &travelling(&own.rows, packs_shared), Some(base_rows), own_keys);
                 write_bytes_atomic(shared, &encode_options(&dst))?;
             }
         }
         let Some(src) = read_opts(shared) else { return Ok(()) };
         let mut dst = read_opts(build).unwrap_or(Options { rows: vec![], bytewise: src.bytewise });
-        options_into_build(&mut dst.rows, &travelling(&src.rows, packs_shared));
+        options_into_build(&mut dst.rows, &travelling(&src.rows, packs_shared), to, own_keys);
+        mark_form(&mut dst.rows, to);
         let body = encode_options(&dst);
         write_bytes_atomic(build, &body)?;
         write_bytes_atomic(&base_path, &body)
     } else {
         let Some(src) = read_opts(build) else { return Ok(()) };
         let mut dst = read_opts(shared).unwrap_or(Options { rows: vec![], bytewise: src.bytewise });
-        options_into_shared(&mut dst.rows, &travelling(&src.rows, packs_shared), base_rows);
+        options_into_shared(&mut dst.rows, &travelling(&src.rows, packs_shared), base_rows, own_keys);
         write_bytes_atomic(shared, &encode_options(&dst))?;
         write_bytes_atomic(&base_path, &encode_options(&src))
     }
@@ -235,7 +269,8 @@ fn sync(profile: &str, s: CommonShare, into_build: bool) -> Result<(), String> {
     std::fs::create_dir_all(&shared).map_err(|e| e.to_string())?;
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if s.options {
-        sync_options(&build.join(OPTIONS), &shared.join(OPTIONS), into_build, s.resourcepacks)?;
+        let to = Reader::of(&profile_version(profile), &profile_loader(profile));
+        sync_options(&build.join(OPTIONS), &shared.join(OPTIONS), into_build, s.resourcepacks, &to, &Own::of(&settings_of(profile)))?;
     }
     if s.servers {
         if into_build {
@@ -415,23 +450,23 @@ mod tests {
         let (build, shared) = (dir.join("options.txt"), dir.join("shared-options.txt"));
         let read = |p: &Path| std::fs::read_to_string(p).unwrap();
         std::fs::write(&shared, "renderDistance:8\nfov:0.5\n").unwrap();
-        sync_options(&build, &shared, true, false).unwrap();
+        sync_options(&build, &shared, true, false, &Reader::default(), &Own::default()).unwrap();
         assert!(read(&build).contains("renderDistance:8"), "the build takes the shared copy");
         // The game changes the render distance and closes unseen; another build changes fov meanwhile.
         std::fs::write(&build, "renderDistance:16\nfov:0.5\n").unwrap();
         std::fs::write(&shared, "renderDistance:8\nfov:0.9\n").unwrap();
-        sync_options(&build, &shared, true, false).unwrap();
+        sync_options(&build, &shared, true, false, &Reader::default(), &Own::default()).unwrap();
         assert!(read(&build).contains("renderDistance:16"), "the build keeps what the game wrote last");
         assert!(read(&shared).contains("renderDistance:16"), "and the shared copy learns it");
         assert!(read(&shared).contains("fov:0.9") && read(&build).contains("fov:0.9"), "another build's newer fov is not overwritten");
         // Nothing changed in the game: the shared copy wins whatever the file times say.
         std::fs::write(&shared, "renderDistance:12\nfov:0.9\n").unwrap();
-        sync_options(&build, &shared, true, false).unwrap();
+        sync_options(&build, &shared, true, false, &Reader::default(), &Own::default()).unwrap();
         assert!(read(&build).contains("renderDistance:12"));
         // A normal exit gives back only the changed keys too.
         std::fs::write(&build, "renderDistance:12\nfov:0.7\n").unwrap();
         std::fs::write(&shared, "renderDistance:6\nfov:0.9\n").unwrap();
-        sync_options(&build, &shared, false, false).unwrap();
+        sync_options(&build, &shared, false, false, &Reader::default(), &Own::default()).unwrap();
         assert!(read(&shared).contains("fov:0.7") && read(&shared).contains("renderDistance:6"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -455,12 +490,12 @@ mod tests {
             let read = |d: &str| std::fs::read_to_string(file(d)).unwrap();
             std::fs::write(file("first"), "fov:0.5\nresourcePacks:[\"file/First.zip\"]\n").unwrap();
             std::fs::write(file("second"), "fov:0.1\nresourcePacks:[\"file/Second.zip\"]\n").unwrap();
-            sync_options(&file("first"), &file("shared"), false, packs_shared).unwrap();
-            sync_options(&file("second"), &file("shared"), true, packs_shared).unwrap();
+            sync_options(&file("first"), &file("shared"), false, packs_shared, &Reader::default(), &Own::default()).unwrap();
+            sync_options(&file("second"), &file("shared"), true, packs_shared, &Reader::default(), &Own::default()).unwrap();
             assert!(read("second").contains("fov:0.5"), "a plain setting still travels: {why}");
             assert!(read("second").contains(second_packs), "{why}: {}", read("second"));
-            sync_options(&file("second"), &file("shared"), false, packs_shared).unwrap();
-            sync_options(&file("first"), &file("shared"), true, packs_shared).unwrap();
+            sync_options(&file("second"), &file("shared"), false, packs_shared, &Reader::default(), &Own::default()).unwrap();
+            sync_options(&file("first"), &file("shared"), true, packs_shared, &Reader::default(), &Own::default()).unwrap();
             assert!(read("first").contains(first_packs), "{why}: {}", read("first"));
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -488,7 +523,7 @@ mod tests {
         std::fs::write(&shared, "fov:0.9\nresourcePacks:[]\n").unwrap();
         let play = |build: &str| {
             let own = dir.join(build).join(OPTIONS);
-            sync_options(&own, &shared, true, false).unwrap();
+            sync_options(&own, &shared, true, false, &Reader::default(), &Own::default()).unwrap();
             let mut opts = read_opts(&own).unwrap();
             for (_, value) in opts.rows.iter_mut().filter(|(k, _)| k == "resourcePacks") {
                 let mut on: Vec<String> = serde_json::from_str(value).unwrap();
@@ -496,7 +531,7 @@ mod tests {
                 *value = serde_json::to_string(&on).unwrap();
             }
             std::fs::write(&own, encode_options(&opts)).unwrap();
-            sync_options(&own, &shared, false, false).unwrap();
+            sync_options(&own, &shared, false, false, &Reader::default(), &Own::default()).unwrap();
             std::fs::read_to_string(&own).unwrap()
         };
         for (build, want) in [("first", first), ("second", second), ("first", first), ("second", second), ("first", first)] {
@@ -515,6 +550,30 @@ mod tests {
         assert_eq!(travelling(&shared, true), shared);
     }
 
+    /// A new build made after others were played. The game writes its own defaults for every key it does not
+    /// find in the file, and those went out as the player's choice: one new build put the default bindings
+    /// into all of them (31.12.2026).
+    #[test]
+    fn a_new_build_takes_the_bindings_and_does_not_reset_them_elsewhere() {
+        let dir = std::env::temp_dir().join(format!("millida-common-new-build-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (old, new, shared) = (dir.join("old.txt"), dir.join("new.txt"), dir.join("shared.txt"));
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+        std::fs::write(&old, "fov:0.5\nkey_key.sprint:key.keyboard.r\n").unwrap();
+        sync_options(&old, &shared, false, false, &Reader::default(), &Own::default()).unwrap();
+        // The new build: the launcher wrote the graphics for the PC, the game adds the rest on its first start.
+        std::fs::write(&new, "renderDistance:12\n").unwrap();
+        sync_options(&new, &shared, true, false, &Reader::default(), &Own::default()).unwrap();
+        if !read(&new).contains("key_key.sprint") {
+            std::fs::write(&new, read(&new) + "key_key.sprint:key.keyboard.left.control\n").unwrap();
+        }
+        assert!(read(&new).contains("key_key.sprint:key.keyboard.r\n"), "the new build plays with the player's binding: {}", read(&new));
+        sync_options(&new, &shared, false, false, &Reader::default(), &Own::default()).unwrap();
+        assert!(read(&shared).contains("key_key.sprint:key.keyboard.r\n"), "and the shared copy keeps it: {}", read(&shared));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn rows(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
@@ -528,23 +587,23 @@ mod tests {
     #[test]
     fn an_old_build_takes_only_what_it_can_read() {
         let mut build = rows(&[("version", "1343"), ("key_key.jump", "57"), ("fov", "0.0")]);
-        let shared = rows(&[("version", "3955"), ("key_key.jump", "key.keyboard.space"), ("fov", "0.5"), ("lang", "ru_ru"), ("key_key.new", "key.keyboard.x")]);
-        options_into_build(&mut build, &shared);
+        let shared = rows(&[("version", "3955"), ("key_key.jump", "key.keyboard.r"), ("fov", "0.5"), ("lang", "ru_ru"), ("key_key.new", "key.keyboard.x")]);
+        options_into_build(&mut build, &shared, &Reader::of("1.12.2", "forge"), &Own::default());
         assert_eq!(get(&build, "version"), Some("1343"), "the file format stays the build's");
-        assert_eq!(get(&build, "key_key.jump"), Some("57"), "a named binding must not land in a numeric-binding game");
+        assert_eq!(get(&build, "key_key.jump"), Some("19"), "the player's binding, as the number this game reads");
         assert_eq!(get(&build, "fov"), Some("0.5"), "a plain setting is shared");
         assert_eq!(get(&build, "lang"), Some("ru_ru"), "a key the build lacked is added");
-        assert_eq!(get(&build, "key_key.new"), None, "a binding the build never had is left to the game");
+        assert_eq!(get(&build, "key_key.new"), Some("45"), "a binding the build did not have yet");
     }
 
     /// The shared copy keeps every version's keys and the newest value.
     #[test]
     fn the_shared_copy_collects_from_every_build() {
         let mut shared = rows(&[("version", "3955"), ("key_key.jump", "key.keyboard.space"), ("fov", "0.5")]);
-        options_into_shared(&mut shared, &rows(&[("version", "1343"), ("key_key.jump", "57"), ("fov", "0.9")]), None);
+        options_into_shared(&mut shared, &rows(&[("version", "1343"), ("key_key.jump", "19"), ("fov", "0.9")]), None, &Own::default());
         assert_eq!(get(&shared, "version"), Some("3955"), "version is never copied");
         assert_eq!(get(&shared, "fov"), Some("0.9"), "the last closed build wins");
-        assert_eq!(get(&shared, "key_key.jump"), Some("57"), "bindings are kept as written; builds filter them on the way in");
+        assert_eq!(get(&shared, "key_key.jump"), Some("key.keyboard.r"), "one form for every version");
     }
 
     #[test]

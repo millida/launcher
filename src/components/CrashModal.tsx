@@ -18,6 +18,7 @@ import { crashAskBody, crashDisableOffers } from '../lib/crashAi'
 import { milliCrash } from '../lib/milli'
 import { useHasMillida } from '../state/auth'
 import { Milli } from './milli/Milli'
+import { PackStopped } from './PackStopped'
 import { Ogonek } from './ogonek/Ogonek'
 import { crashTitle, crashWhy, isModCrash } from '../lib/crashWhy'
 import { exactCrashFix } from '../lib/liveLog'
@@ -66,6 +67,7 @@ export function CrashModal() {
   }, [info, close])
 
   if (!info) return null
+  if (info.kind === 'pack_stopped') return <PackStopped info={info} close={close} />
   const why = crashWhy(info)
   // Одна главная кнопка: если ядро нашло точную причину (выключить мод,
   // сменить Java), главное действие — её исправление; общая «Починить сборку»

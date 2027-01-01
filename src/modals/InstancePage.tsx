@@ -437,6 +437,7 @@ export function InstancePage() {
   const running = useGame((s) => s.list)
   const gameStopping = useGame((s) => s.stopping)
   const thisRunning = !!profile && running.includes(profile)
+  const opening = useUi((s) => !!profile && s.prelaunch.open && s.prelaunch.waiting === profile)
   const liveRef = useRef<HTMLPreElement>(null)
   const [shareLabel, setShareLabel] = useState(t('Поделиться'))
   const [updateAllLabel, setUpdateAllLabel] = useState(t('Обновить всё'))
@@ -1580,7 +1581,11 @@ export function InstancePage() {
                   <Icon id="i-settings" /> {t('Графика')}
                 </button>
               ) : null}
-              {thisRunning ? (
+              {thisRunning && opening ? (
+                <button className="btn lg secondary" id="bsPlay" aria-disabled="true">
+                  <span className="spin" aria-hidden="true"></span> {t('Игра открывается')}
+                </button>
+              ) : thisRunning ? (
                 <button
                   className="btn lg stop"
                   id="bsPlay"

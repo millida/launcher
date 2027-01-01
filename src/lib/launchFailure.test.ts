@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { launchErrorDialog, launchFailure } from './launchFailure'
+import { infectedMods, launchErrorDialog, launchFailure } from './launchFailure'
 
 test('провал запуска: класс, этап, без имени сборки даже короткого', () => {
   const f = launchFailure('Версия про не найдена', 'files', [['про', '<build>']])
@@ -27,4 +27,17 @@ test('обрыв связи — не блокировка антивирусом
   expect(launchErrorDialog('нет связи (invalid peer certificate: UnknownIssuer — соединение подменяет антивирус или прокси: отключи проверку HTTPS/SSL или добавь лаунчер в исключения)')).toBe('antivirus')
   expect(launchErrorDialog('Не удалось запустить Java: файл заблокировал антивирус (Microsoft Defender)')).toBe('antivirus')
   expect(launchErrorDialog('Версия не найдена')).toBeNull()
+})
+
+test('вирус в моде: своё окно, названия модов без угадывания по словам', () => {
+  const one = 'В моде «Nice «Best» Mod» нашли вирус. Мод убран из сборки, игра не запущена'
+  expect(launchErrorDialog(one)).toBe('virus')
+  expect(infectedMods(one)).toEqual(['Nice «Best» Mod'])
+  const many = 'В модах «a», «Антивирус» нашли вирус. Моды убраны из сборки, игра не запущена'
+  expect(launchErrorDialog(many)).toBe('virus')
+  expect(infectedMods(many)).toEqual(['a', 'Антивирус'])
+  const stuck = 'В моде «Java» нашли вирус, а убрать его не вышло. Удали файл java.jar из папки mods'
+  expect(launchErrorDialog(stuck)).toBe('virus')
+  expect(launchFailure(stuck, 'launch', []).kind).toBe('infected_mod')
+  expect(infectedMods('Версия не найдена')).toEqual([])
 })

@@ -293,6 +293,8 @@ export function skinLinkName(raw: string | null): string | undefined {
 // Скины адресуются ником (`jeb_`, `Ph1LzA`), поэтому регистр и подчёркивание
 // разрешены; точки, слэши и прочее, что могло бы увести запрос в другой путь, — нет.
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+/** Packs on Modrinth: dots, and the pluses and brackets of the older ones (`tacz+`). The same set as `modpack_slug_ok` of the core. */
+const MR_PACK_SLUG = /^[A-Za-z0-9_+(-][A-Za-z0-9._+()!$,'@-]{0,63}$/
 const VERSION = /^[0-9a-z][0-9a-z.+_-]{0,31}$/i
 const LOADER = /^[a-z][a-z0-9_-]{0,23}$/
 
@@ -360,8 +362,9 @@ export function modrinthSlugOf(sourceUrl: string | null | undefined): string | n
   try {
     const u = new URL(sourceUrl)
     if (u.protocol !== 'https:' || !/^(www\.)?modrinth\.com$/i.test(u.hostname)) return null
-    const [type, slug] = u.pathname.split('/').filter(Boolean)
-    if (!type || !slug || !SLUG.test(slug)) return null
+    const [type, raw] = u.pathname.split('/').filter(Boolean)
+    const slug = raw && decodeURIComponent(raw)
+    if (!type || !slug || !(type === 'modpack' ? MR_PACK_SLUG : SLUG).test(slug)) return null
     return slug
   } catch {
     return null

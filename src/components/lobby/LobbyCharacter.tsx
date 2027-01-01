@@ -1,3 +1,5 @@
+import { lobbyMotion } from './lobbyMotion'
+import { useGame } from '../../state/game'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { throttleTail } from '../../lib/throttleTail'
 import { whenIdle } from '../../lib/idle'
@@ -449,8 +451,8 @@ export function LobbyCharacter({
   const charAnimRef = useRef(charAnim)
   charAnimRef.current = charAnim
   const lite = useLiteMode()
-  // Лёгкий режим (слабый ПК, идёт игра) — фигура стоит, кадр не перерисовывается; в магазине вещь крутится как прежде.
-  const holdStill = !shop && lite
+  const playing = useGame((s) => s.list.length > 0)
+  const { paused: holdStill, cap: motionCap } = lobbyMotion(!shop && lite, playing, false, charAnim)
   const liteRef = useRef(lite)
   const burst = useRef<HeroBurst | null>(null)
   liteRef.current = lite
@@ -1522,6 +1524,7 @@ export function LobbyCharacter({
     // Окно без фокуса (человек смотрит, а курсор в другой программе) — персонаж
     // живёт дальше: стоп только когда окна не видно или поверх игра
     // (владелец 06.10.2026: «персонажи стоят как статуи»).
+    viewerRef.current?.setMaxFps(Math.min(currentSceneFpsCap(), motionCap))
     const sync = () => setPaused(document.hidden || !on || holdStill || !backdropLive(stageRef.current))
     document.addEventListener('visibilitychange', sync)
     const offGate = onRenderGate(sync)
@@ -1530,7 +1533,7 @@ export function LobbyCharacter({
       document.removeEventListener('visibilitychange', sync)
       offGate()
     }
-  }, [ready, on, holdStill])
+  }, [ready, on, holdStill, motionCap])
 
   // Нет контекста — снова через 1,5 / 3 / 4,5… с, не дольше 10 попыток.
   useEffect(() => {

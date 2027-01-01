@@ -16,6 +16,7 @@ import { MyChests } from '../components/shop/OwnChestCards'
 import { BonusStrip } from '../components/shop/BonusStrip'
 import { DailyPassModal } from '../components/daily/DailyPassModal'
 import { useDaily } from '../state/daily'
+import { ShardShelf } from '../components/shop/ShardShelf'
 import { ShopSkins } from '../components/shop/ShopSkins'
 import { ShopGridCtx, ShopShelfCtx } from '../components/shop/Today'
 import { ShopFeed, ShopOverlays, useShop, type ShopPart } from '../components/shop/ShopKit'
@@ -124,6 +125,7 @@ export function Rubies({ on }: { on: boolean }) {
               <BonusStrip on={on} s={s} />
             </div>
             {part('cases')}
+            <ShardShelf s={s} />
             {pieces > 1 ? part('plus') : null}
             {pieces > 2 ? part('pass') : null}
             {pieces > 2 ? <AlmostDoneSection s={s} list={almost} /> : null}

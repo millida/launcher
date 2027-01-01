@@ -214,19 +214,20 @@ pub fn name_version_in_windows(version: &str) {
 }
 
 /// The relaunched copy waits for the process that started it to end: the single-instance guard would otherwise see the
-/// old launcher still alive and just hand it a window request.
-pub fn wait_for_parent() {
-    let Some(pid) = std::env::var("MILLIDA_WAIT_PID").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+/// old launcher still alive and just hand it a window request. `true`: there was one.
+pub fn wait_for_parent() -> bool {
+    let Some(pid) = std::env::var("MILLIDA_WAIT_PID").ok().and_then(|v| v.parse::<u32>().ok()) else { return false };
     std::env::remove_var("MILLIDA_WAIT_PID");
     let pid = sysinfo::Pid::from_u32(pid);
     let mut sys = sysinfo::System::new();
     for _ in 0..150 {
         sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
         if sys.process(pid).is_none() {
-            return;
+            return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    true
 }
 
 /// A second start that came while this copy was already shutting down: the single-instance guard handed it to us and

@@ -459,7 +459,7 @@ pub(super) fn undo_tuning(rows: &mut Vec<(String, String)>, previous: &Value) {
 /// форма их значений. Набор приходит из интерфейса (src/lib/perfTier.ts), поэтому
 /// всё вне списка отбрасывается: настройки графики — да, пакеты ресурсов, клавиши
 /// и сервера — нет.
-const VIDEO_KEYS: &[&str] = &[
+pub(super) const VIDEO_KEYS: &[&str] = &[
     "graphicsMode", "fancyGraphics", "graphicsPreset", "renderDistance", "simulationDistance",
     "entityDistanceScaling", "entityShadows", "particles", "ao", "mipmapLevels", "biomeBlendRadius",
     "renderClouds", "cloudRange", "enableVsync", "maxFps", "bobView", "screenEffectScale", "guiScale",
@@ -561,7 +561,7 @@ pub(super) fn version_key(version: &str) -> Option<(u32, u32, u32)> {
 /// 1.18, the three-way graphics mode in 1.16 (replacing `fancyGraphics`) and
 /// gave way to the vanilla preset `graphicsPreset` in 26.1; clouds range,
 /// weather radius, cutout leaves, improved transparency and texture filtering
-/// arrived in 1.21.6. Before 1.13 the cloud setting is a bare word: a quoted
+/// arrived in 1.21.6. Before 1.19 the cloud setting is a bare word: a quoted
 /// value there reads as garbage and the game falls back to its own default.
 pub(super) fn rows_for_version(rows: Vec<(String, String)>, version: &str) -> Vec<(String, String)> {
     let Some(v) = version_key(version) else { return rows };
@@ -575,7 +575,7 @@ pub(super) fn rows_for_version(rows: Vec<(String, String)>, version: &str) -> Ve
             _ => true,
         })
         .map(|(k, val)| {
-            if k == "renderClouds" && v < (1, 13, 0) {
+            if k == "renderClouds" && v < (1, 19, 0) {
                 let bare = val.trim_matches('"').to_string();
                 (k, bare)
             } else {
@@ -849,6 +849,9 @@ fn disable(profile: &str) -> Result<FpsBoostState, String> {
         }
     }
     restore_video(profile, &s["fpsBoostVideo"])?;
+    if let Some(before) = s["fpsBoostVideo"].as_object() {
+        super::common_share::not_a_choice(profile, &before.keys().cloned().collect::<Vec<_>>());
+    }
     patch(
         profile,
         vec![

@@ -32,8 +32,8 @@ export async function simulateLaunch() {
   }
   // Процесс поднят, ядро ждёт окно игры; потом «игра» живёт несколько секунд и закрывается.
   const name = ui().prelaunch.sub || 'demo'
-  ui().setPrelaunch({ waiting: name, pct: 100 })
-  await new Promise((r) => setTimeout(r, 1800))
+  ui().setPrelaunch({ waiting: name, pct: 100, waitingSince: Date.now(), waitingMs: 6000 })
+  await new Promise((r) => setTimeout(r, 7000))
   if (!alive()) return
   useGame.getState().addRunning(name)
   setTimeout(() => useGame.getState().removeRunning(name), 5200)

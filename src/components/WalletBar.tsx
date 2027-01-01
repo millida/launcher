@@ -3,6 +3,7 @@ import { CurrencyIcon } from './CurrencyIcon'
 import { Ruby } from './Ruby'
 import { TierMark } from './TierMark'
 import { Icon } from './Icon'
+import { openShopAt } from '../lib/openShopAt'
 import { intlTag, useT } from '../i18n'
 import { useHasMillida } from '../state/auth'
 import { usePlus } from '../state/plus'
@@ -104,10 +105,11 @@ export function WalletBar() {
   return (
     <>
       {/* Подписи «Осколки»/«Рубины» убраны (владелец 20.12): понятно по значку — значок и число. */}
-      <span className="tb-wallet-shards" data-cur="shards" role="img" aria-label={t('Осколки: {n}', { n: shardsText })}>
+      {/* «Где их тратить» — самый частый вопрос про осколки (поддержка, 30.12.2026): счёт сам ведёт на полку. */}
+      <button type="button" className="tb-wallet-shards" data-cur="shards" data-track="top_shards" aria-label={`${t('Осколки: {n}', { n: shardsText })}. ${t('За осколки')}`} onClick={() => openShopAt('shop-shards')}>
         <CurrencyIcon art="shard" size={20} />
         <span className="tb-wallet-value" aria-hidden="true"><b>{shardsText}</b></span>
-      </span>
+      </button>
       <button type="button" className={'tb-rubies tb-rubies-btn rv-' + rubyLook()} data-cur="rubies" data-track="top_up" aria-label={`${t('Рубины: {n}', { n: rubiesText })}. ${t('Пополнить рубины')}`} onClick={openRubyTopup}>
         <Ruby size={20} />
         <span className="tb-wallet-value"><b>{rubiesText}</b></span>

@@ -1,3 +1,5 @@
+import { FIRST_WINDOW_MS } from './windowEta'
+
 export const PL_STAGES = ['Проверка файлов', 'Java', 'Ассеты и библиотеки', 'Запуск игры']
 
 export const REPAIR_STAGES = ['Файлы игры', 'Java', 'Ассеты и библиотеки', 'Моды и контент']
@@ -9,6 +11,9 @@ export interface PrelaunchView {
   mode: 'launch' | 'repair'
   label?: string | null
   msg?: string | null
+  waiting?: string
+  waitingSince?: number
+  waitingMs?: number
 }
 
 /// The files counter of the core's message: "Ассеты 1200/3577" → "1200/3577". It moves when a percent does not.
@@ -29,6 +34,7 @@ export const prelaunchPct = (pct: number): number => Math.max(0, Math.min(100, M
 export type PlayButtonState =
   | { kind: 'play' }
   | { kind: 'installing'; stage: string; pct: number; count?: string }
+  | { kind: 'opening'; profile: string; since: number; expected: number }
   | { kind: 'stop'; profile: string }
 
 export interface PlayButtonInput {
@@ -43,6 +49,8 @@ export interface PlayButtonInput {
 /// progress wins over both, so the button never flips to "stop" under the cursor
 /// in the moment between "the process started" and "the progress closed".
 export function playButtonState({ modeKind, selected, running, prelaunch }: PlayButtonInput): PlayButtonState {
+  if (prelaunch.open && prelaunch.waiting && prelaunch.waitingSince)
+    return { kind: 'opening', profile: prelaunch.waiting, since: prelaunch.waitingSince, expected: prelaunch.waitingMs || FIRST_WINDOW_MS }
   if (prelaunch.open) {
     const count = prelaunchCounter(prelaunch.msg)
     const stage = prelaunchStageName(prelaunch)

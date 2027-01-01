@@ -43,7 +43,7 @@ impl VersionDemand {
             need: self.on_id.clone(),
             dep: self.on_title.clone(),
             have: self.on_version.clone(),
-            range: self.range.split_whitespace().map(|c| c.trim_end_matches(".+")).collect::<Vec<_>>().join(" "),
+            range: ranges::for_people(&self.range),
             tried: false,
             guess: self.known,
         }
@@ -191,17 +191,13 @@ pub(crate) fn known_break_demands(mc: &str, loader: &str, pinned: Option<&str>, 
 /// What the enabled mods together ask of the version of `id`, as one predicate (`*` when nothing).
 /// A mod that is not in the build yet is picked inside this, not just "the newest".
 pub(crate) fn demanded_range(locals: &[LocalMeta], runs: &[String], id: &str) -> String {
-    let mut clauses: Vec<&str> = vec![];
+    let mut all = String::from("*");
     for m in locals {
         for rule in version_demands(m, runs).iter().filter(|r| r.id == id && exact_range(&r.range)) {
-            for clause in rule.range.split_whitespace() {
-                if !clauses.contains(&clause) {
-                    clauses.push(clause);
-                }
-            }
+            all = ranges::both(&all, &rule.range);
         }
     }
-    if clauses.is_empty() { "*".into() } else { clauses.join(" ") }
+    all
 }
 
 /// One thing the launch did about a dependency, as telemetry sends it: `result` is installed,

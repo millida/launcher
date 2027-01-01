@@ -20,6 +20,7 @@ use serde::Serialize;
 use crate::engine::*;
 
 use super::defender::{self, AvVerdict};
+use super::threats::built_in_reasons;
 
 const BLOCKLIST_PATH: &str = "/launcher/mod-blocklist";
 const BLOCKLIST_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
@@ -292,8 +293,12 @@ pub(crate) async fn disable_millida_patches(profile: &str) -> Result<(Vec<String
     Ok((off, stuck))
 }
 
-fn blocklist_cache() -> std::path::PathBuf {
+pub(super) fn blocklist_cache() -> std::path::PathBuf {
     data_dir().join("cache").join("mod-blocklist.json")
+}
+
+pub(super) fn blocklist_url() -> String {
+    format!("{}{}", MILLIDA_API, BLOCKLIST_PATH)
 }
 
 /// Hashes the launcher refuses to vouch for, published by the API. A failure to
@@ -301,9 +306,8 @@ fn blocklist_cache() -> std::path::PathBuf {
 async fn blocklist() -> Result<HashMap<String, String>, String> {
     let cache = blocklist_cache();
     // List of blocked hashes from api.millida.net (cached for 6 hours).
-    let path = format!("{}{}", MILLIDA_API, BLOCKLIST_PATH);
-    let v = get_json_fresh(&path, &cache, BLOCKLIST_TTL).await?;
-    let mut out = HashMap::new();
+    let v = get_json_fresh(&blocklist_url(), &cache, BLOCKLIST_TTL).await?;
+    let mut out = built_in_reasons();
     for item in v["items"].as_array().into_iter().flatten() {
         let Some(sha1) = item["sha1"].as_str() else { continue };
         let why = item["reason"].as_str().unwrap_or("Файл в списке вредоносных").to_string();
@@ -431,7 +435,7 @@ pub async fn scan_safety(profile: String) -> Result<SafetyReport, String> {
     let official = official_jar_sha256s().await;
     let (blocked, note) = match blocklist().await {
         Ok(map) => (map, String::new()),
-        Err(e) => (HashMap::new(), format!("Список вредоносных файлов недоступен ({}) — проверка шла по каталогам и содержимому", e)),
+        Err(e) => (built_in_reasons(), format!("Список вредоносных файлов недоступен ({}) — проверка шла по каталогам и содержимому", e)),
     };
 
     let mut report = SafetyReport { profile: profile.clone(), checked_at: now_secs(), note, ..Default::default() };
@@ -555,7 +559,7 @@ pub async fn scan_picked_files() -> Result<Option<SafetyReport>, String> {
         Ok(map) => map,
         Err(e) => {
             notes.push(format!("Список вредоносных файлов недоступен ({e})"));
-            HashMap::new()
+            built_in_reasons()
         }
     };
     if let Some(AvVerdict::Unavailable(why)) = scanned.iter().map(|(.., av, _)| av).find(|av| matches!(av, AvVerdict::Unavailable(_))) {

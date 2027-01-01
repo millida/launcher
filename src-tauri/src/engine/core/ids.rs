@@ -6,15 +6,17 @@
 
 use sha2::{Digest, Sha256};
 
-/// Modrinth project address: a slug `^[a-z0-9_-][a-z0-9._-]{0,63}$`, or a base62 project
+/// Modrinth project address: a slug `^[a-z0-9_+(-][a-z0-9._+()!$,'@-]{0,63}$`, or a base62 project
 /// id (`^[A-Za-z0-9]{8}$`), which the catalogue sometimes passes instead. Dots are common in slugs
 /// (`plants-vs.-zombies`, `pvp...`): refused, those packs could not be installed at all, 492
-/// players a week (26.12.2026). The first character is never a dot, so the slug is not `..`; it
+/// players a week (26.12.2026). So are pluses and brackets of the older ones (`tacz+`, `from-the-fog++`,
+/// `better-than-wolves-survival-rebirth-(btwr)`): Modrinth has renamed them since and still answers by the old
+/// name, which our cards keep; 80 to 160 players a day. The first character is never a dot, so the slug is not `..`; it
 /// goes into an address and a job key, folders and files are named otherwise.
 pub(crate) fn modpack_slug_ok(slug: &str) -> bool {
     let is_slug = (1..=64).contains(&slug.len())
         && !slug.starts_with('.')
-        && slug.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-' | b'.'));
+        && slug.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-' | b'.' | b'+' | b'(' | b')' | b'!' | b'$' | b',' | b'\'' | b'@'));
     let is_id = slug.len() == 8 && slug.bytes().all(|c| c.is_ascii_alphanumeric());
     is_slug || is_id
 }
@@ -127,10 +129,10 @@ mod tests {
 
     #[test]
     fn modpack_slug_format() {
-        for good in ["fabulously-optimized", "sodium", "a_b", "abc123", "AANobbMI", "plants-vs.-zombies", "xplus-2.0-modpack-global", "1.8-pvp-pack", "pvp..."] {
+        for good in ["fabulously-optimized", "sodium", "a_b", "abc123", "AANobbMI", "plants-vs.-zombies", "xplus-2.0-modpack-global", "1.8-pvp-pack", "pvp...", "tacz+", "+pvp+", "from-the-fog++", "better-than-wolves-survival-rebirth-(btwr)"] {
             assert!(modpack_slug_ok(good), "{good}");
         }
-        for bad in ["", "..", "../x", "a/b", "a\\b", "A", "Fabulous-Pack", "a b", ".", "...", ".hidden", "../a", "a/../b", &"x".repeat(65), "C:"] {
+        for bad in ["", "..", "../x", "a/b", "a\\b", "A", "Fabulous-Pack", "a b", ".", "...", ".hidden", "../a", "a/../b", &"x".repeat(65), "C:", "a?b", "a#b", "a%2fb", "a&b=1", "a\"b", "a;b", ".+"] {
             assert!(!modpack_slug_ok(bad), "{bad}");
         }
     }

@@ -969,6 +969,7 @@ export class SkinViewEngine {
     rest.add(pivot);
     mount.add(rest);
     this._fastened.push(mount);
+    this._swayCosmetics();
     return mount;
   }
 
@@ -1641,6 +1642,9 @@ export class SkinViewEngine {
     this._running = false;
     this._cancelFrame();
     this.clock.stop();
+    // Кадров больше не будет, и вспышка «переоделся» застыла бы на скине: стоящую сцену рисуют по кадру на движение мыши,
+    // время в них почти не идёт, и герой белел тем сильнее, чем дольше его крутили (отзывы 26.12.2026 и 30.12.2026).
+    if (this._endDressEffect() && !this._disposed && !this._compiling) this._renderFrame();
   }
 
   get qualityLevel(): number {
@@ -2384,14 +2388,22 @@ export class SkinViewEngine {
     if (this._particlesEnabled) this._particles.spawnSparkles(this._feetWorld, 24);
   }
 
+  /** Ответ — скин ещё светился: стоящей сцене нужен новый кадр. */
+  private _endDressEffect(): boolean {
+    if (this._dressElapsed < 0) return false;
+    const lit = this._dressElapsed > 0;
+    this._dressElapsed = -1;
+    this._setSkinEmissive(0);
+    this._postFx?.setBloomBoost(0);
+    return lit;
+  }
+
   private _updateDressEffect(deltaTime: number): void {
     if (this._dressElapsed < 0) return;
     this._dressElapsed += deltaTime;
     const u = this._dressElapsed / SkinViewEngine.DRESS_DURATION;
     if (u >= 1) {
-      this._dressElapsed = -1;
-      this._setSkinEmissive(0);
-      this._postFx?.setBloomBoost(0);
+      this._endDressEffect();
       return;
     }
 

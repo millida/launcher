@@ -73,6 +73,17 @@ describe('the dance', () => {
     const d = new Dance(seq())
     play(d, 40, 0, () => expect(d.moving).toBeNull(), (at) => ({ src: 'asset://my.mp3', at }))
   })
+  test('the listening motion reaches the beat without snapping the head', () => {
+    const d = new Dance(seq())
+    let previous = 0
+    let largestStep = 0
+    play(d, 10, 0, (pose) => {
+      const pitch = pose?.hx ?? 0
+      largestStep = Math.max(largestStep, Math.abs(pitch - previous))
+      previous = pitch
+    }, (at) => ({ src: 'asset://my.mp3', at }))
+    expect(largestStep).toBeLessThan(0.1)
+  })
   test('slow music is danced slowly and smoothly', () => {
     const d = new Dance(seq())
     const seen = new Set<MoveId>()

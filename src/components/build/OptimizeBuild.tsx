@@ -33,7 +33,7 @@ async function findOne(mod: OptMod, version: string, loader: string): Promise<Fo
 export function OptimizeBuild({ build, installed, onChanged }: { build: Profile; installed: ModFile[]; onChanged: () => void }) {
   const t = useT()
   const loader = loaderId(build)
-  const missing = missingOpt(loader, installed.map((m) => m.name))
+  const missing = missingOpt(loader, build.version, installed.map((m) => m.name))
   const key = missing.map((m) => m.id).join(',')
   const [found, setFound] = useState<Found[] | null>(null)
   const [prog, setProg] = useState<{ done: number; total: number } | null>(null)

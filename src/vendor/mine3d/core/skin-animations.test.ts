@@ -73,7 +73,7 @@ describe('качание плаща-вещи вслед за плащом фиг
     player.cape.quaternion.setFromEuler(new Euler(CAPE_REST_X, Math.PI, 0))
     const pivot = new Group()
     const sway = (SkinViewEngine.prototype as unknown as { _swayCosmetics(this: unknown): void })._swayCosmetics
-    sway.call({ playerObject: player, _swaying: [pivot], _fastened: [] })
+    sway.call(Object.assign(Object.create(SkinViewEngine.prototype), { playerObject: player, _swaying: [pivot], _fastened: [] }))
     expect(
       pivot.rotation.x,
       'подвес плаща-вещи повёрнут при плаще в покое: движок снова читает x углов и переворачивает вещь',
@@ -228,11 +228,14 @@ describe('a cape cosmetic stays on the back when the torso leans', () => {
         _hanging(this: unknown, o: Group): Group
         _swayCosmetics(this: unknown): void
       }
-      const self = { playerObject: player, _swaying: [] as Group[], _fastened: [] as Group[] }
+      const self = Object.assign(Object.create(SkinViewEngine.prototype), { playerObject: player, _swaying: [] as Group[], _fastened: [] as Group[] })
       const cloth = new Group()
+      player.skin.body.rotation.x = lean
       const mount = proto._hanging.call(self, cloth)
       player.skin.add(mount)
-      player.skin.body.rotation.x = lean
+      player.updateMatrixWorld(true)
+      const initial = self._swaying[0]!.getWorldPosition(new Vector3())
+      expect(initial.distanceTo(player.skin.body.localToWorld(new Vector3(0, 4, -2)))).toBeLessThan(1e-6)
       proto._swayCosmetics.call(self)
       player.updateMatrixWorld(true)
       const fastened = self._swaying[0]!.getWorldPosition(new Vector3())

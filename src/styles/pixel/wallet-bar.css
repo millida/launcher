@@ -52,3 +52,5 @@
 /* Короткая подпись — только в узком магазине (wardrobe-tabs.css); правило здесь, с самой полосой: тот файл грузится лишь с магазином. */
 .tb-plus > span { white-space: nowrap; }
 .tb-plus-s { display: none; }
+button.tb-wallet-shards { border: 0; font: inherit; color: inherit; cursor: pointer; }
+button.tb-wallet-shards:hover { filter: brightness(1.18); }

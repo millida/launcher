@@ -20,7 +20,7 @@ const NESTED_DEPTH: u32 = 3;
 /// Bumped whenever the parser starts extracting a new field: cache entries are
 /// keyed by (size, mtime), so without it an old cache would keep answering with
 /// fields the previous version never filled in.
-const META_REV: u32 = 19;
+const META_REV: u32 = 20;
 
 /// A `breaks` entry as the mod author wrote it: which mod, and under what
 /// version range. `"breaks": {"fabric-api": "<0.144.3+26.1"}` means "needs a
@@ -375,13 +375,23 @@ fn push_break(out: &mut Vec<BreakRule>, id: &str, range: &str) {
     out.push(BreakRule { id: id.to_string(), range: range.trim().to_string() });
 }
 
+/// The versions a manifest names for one mod: a string, or a list of alternatives. A list used to read as «any version».
+fn range_of(v: &Value) -> String {
+    let raw = match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" || "),
+        _ => String::new(),
+    };
+    super::deps::plain_fabric_range(&raw)
+}
+
 /// Same three shapes as `id_list`, but keeps the version range each id applies
 /// to instead of discarding it.
 fn break_list(v: &Value) -> Vec<BreakRule> {
     let mut out: Vec<BreakRule> = vec![];
     if let Some(o) = v.as_object() {
         for (k, val) in o {
-            push_break(&mut out, k, val.as_str().unwrap_or("*"));
+            push_break(&mut out, k, &range_of(val));
         }
         return out;
     }
@@ -391,7 +401,7 @@ fn break_list(v: &Value) -> Vec<BreakRule> {
             continue;
         }
         if let Some(s) = x["id"].as_str() {
-            push_break(&mut out, s, x["versions"].as_str().unwrap_or("*"));
+            push_break(&mut out, s, &range_of(&x["versions"]));
         }
     }
     out

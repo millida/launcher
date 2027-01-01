@@ -75,7 +75,9 @@ impl Capture {
         let size = item.Size()?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, POOL_BUFFERS, size)?;
         let session = pool.CreateCaptureSession(&item)?;
-        let _ = session.SetIsCursorCaptureEnabled(false);
+        // The cursor stays in the clip. Asked to leave it out, Windows takes the cursor off a full-screen game itself:
+        // «the cursor is gone the moment the last seconds are recorded», «a window brings it back». Of eleven players who
+        // reported it and are known by account seven had opened the clips, of all players one in ten (20–31.12.2026).
         hide_border(&session);
         let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: min_interval });
         session.StartCapture()?;

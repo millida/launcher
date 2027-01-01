@@ -41,7 +41,7 @@ fn pack_file(entry: &str) -> Option<&str> {
 }
 
 /// pack.mcmeta of a pack in resourcepacks/: a folder or a zip archive.
-fn read_mcmeta(dir: &Path, name: &str) -> Option<String> {
+pub(super) fn read_mcmeta(dir: &Path, name: &str) -> Option<String> {
     let path = dir.join(name);
     let mut text = String::new();
     if path.is_dir() {

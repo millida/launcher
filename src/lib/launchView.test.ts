@@ -34,6 +34,11 @@ describe('playButtonState — что показывает большая кно�
       { modeKind: 'build', selected: 'A', running: ['A'], prelaunch: { ...busy, pct: 100, stage: 4 } },
       { kind: 'installing', stage: 'Запуск игры', pct: 100 },
     ],
+    [
+      'игра запущена, окна ещё нет — кнопка говорит, сколько ждать, и не гасит игру',
+      { modeKind: 'build', selected: 'A', running: ['A'], prelaunch: { ...busy, pct: 100, waiting: 'A', waitingSince: 5, waitingMs: 40_000 } },
+      { kind: 'opening', profile: 'A', since: 5, expected: 40_000 },
+    ],
   ]
   for (const [why, input, want] of cases) {
     test(why, () => {

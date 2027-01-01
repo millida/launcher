@@ -5,7 +5,7 @@ import { useT } from '../i18n'
 
 export default function ConfirmDialog() {
   const t = useT()
-  const { open, title, message, confirmLabel, cancelLabel, danger, rememberKey, rememberLabel, typeToConfirm, altLabel, close } =
+  const { open, title, message, confirmLabel, cancelLabel, danger, rememberKey, rememberLabel, typeToConfirm, altLabel, steps, notice, close } =
     useConfirm()
   const [remember, setRemember] = useState(false)
   const [typed, setTyped] = useState('')
@@ -23,6 +23,13 @@ export default function ConfirmDialog() {
   return (
     <Overlay center size={440} z={1010} backdrop label={title} title={title} onClose={() => close('dismiss')} onSubmit={() => armed && close('yes', remember)}>
       {message ? <div className="v8-dlg-line">{message}</div> : null}
+      {steps.length ? (
+        <ol className="v8-dlg-steps">
+          {steps.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ol>
+      ) : null}
       {typeToConfirm ? (
         <input
           className="input confirm-type"
@@ -47,9 +54,11 @@ export default function ConfirmDialog() {
         </label>
       ) : null}
       <div className="v8-dlg-btns">
-        <button className="btn md secondary" onClick={() => close('no')}>
-          {cancelLabel}
-        </button>
+        {notice ? null : (
+          <button className="btn md secondary" onClick={() => close('no')}>
+            {cancelLabel}
+          </button>
+        )}
         {altLabel ? (
           <button className="btn md secondary" onClick={() => close('alt')}>
             {altLabel}

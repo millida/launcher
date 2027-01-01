@@ -3,6 +3,7 @@
  * проверки глазами без Tauri. Подключается из preview.ts под import.meta.env.DEV.
  *
  *   ?preview=user&launch=installing           — «Играть» с ходом подготовки и крестиком
+ *   ?preview=user&launch=opening              — игра запущена, окна ещё нет: сколько осталось; `late` — дольше обычного
  *   ?preview=user&launch=running              — выбранная сборка в игре, «Остановить»
  *   ?preview=user&launch=installing&screen=playhub — тот же ход тостом вне лобби
  *   ?preview=user&launch=scene                — весь запуск: ход 0→100 за 5 с, игра открыта, через 4 с закрыта; `cancel` — отмена на 55 %
@@ -49,6 +50,8 @@ export function installLaunchDemo(kind: string | null, screen: string | null) {
     useLobby.getState().pick({ kind: 'build', name })
     if (kind === 'installing')
       useUi.getState().setPrelaunch({ open: true, sub: name, stage: 2, pct: 82, msg: null, mode: 'launch' })
+    if (kind === 'opening' || kind === 'late')
+      useUi.getState().setPrelaunch({ open: true, sub: name, stage: 3, pct: 100, msg: null, mode: 'launch', waiting: name, waitingSince: Date.now() - (kind === 'late' ? 50_000 : 12_000), waitingMs: 40_000 })
     ;(window as unknown as { __launchDemo?: (kind: string) => void }).__launchDemo = (k) => play(name, k === 'cancel')
     if (kind === 'scene' || kind === 'cancel') setTimeout(() => play(name, kind === 'cancel'), 3000)
     if (kind === 'running') useGame.getState().setList([name])

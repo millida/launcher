@@ -854,7 +854,7 @@ pub(crate) async fn get_json_immutable(url: &str, cache: &Path) -> Result<Value,
     get_json_cached(url, cache).await
 }
 
-fn copy_is_fresh(cache: &Path, ttl: Duration) -> bool {
+pub(crate) fn copy_is_fresh(cache: &Path, ttl: Duration) -> bool {
     std::fs::metadata(cache)
         .and_then(|m| m.modified())
         .map(|t| t.elapsed().map(|age| age < ttl).unwrap_or(false))
