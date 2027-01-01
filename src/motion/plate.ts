@@ -20,6 +20,17 @@ export const rectOf = (el: Element): Rect => {
 }
 export const inflate = (r: Rect, d: number): Rect => ({ x: r.x - d, y: r.y - d, w: r.w + 2 * d, h: r.h + 2 * d })
 
+export function withinRect(r: Rect, host: Rect, layout: { width: number; height: number; scrollX: number; scrollY: number; borderX: number; borderY: number }): Rect {
+  const scaleX = host.w > 0 && layout.width > 0 ? host.w / layout.width : 1
+  const scaleY = host.h > 0 && layout.height > 0 ? host.h / layout.height : 1
+  return {
+    x: (r.x - host.x) / scaleX + layout.scrollX - layout.borderX,
+    y: (r.y - host.y) / scaleY + layout.scrollY - layout.borderY,
+    w: r.w / scaleX,
+    h: r.h / scaleY,
+  }
+}
+
 type Part = { el: HTMLElement; pose(r: Rect): Partial<Pose> }
 
 export class Shape {

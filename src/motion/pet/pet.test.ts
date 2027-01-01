@@ -4,12 +4,12 @@ import type { PoseHookContext, SkinViewEngine } from '../../vendor/mine3d'
 import { Pet } from './pet'
 
 /** Герой в малом: фигура, камера и кадры по 1/60 с. */
-function stand(busy: { on: boolean }) {
+function stand(busy: { on: boolean }, keepDragYaw = false) {
   const parts = Object.fromEntries(['head', 'body', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'].map((n) => [n, new Object3D()]))
   const figure = Object.assign(new Object3D(), { skin: parts, cape: new Object3D() })
   figure.add(...Object.values(parts))
   const engine = { playerObject: figure, setPlayerYaw: (y: number) => void (figure.rotation.y = y), handOf: () => parts.rightArm, addStageProp() {} } as unknown as SkinViewEngine
-  const pet = new Pet(engine, { perPixel: 0.012, home: () => 0, lively: () => false, busy: () => busy.on, onCalled: () => void (busy.on = false) })
+  const pet = new Pet(engine, { keepDragYaw, perPixel: 0.012, home: () => 0, lively: () => false, busy: () => busy.on, onCalled: () => void (busy.on = false) })
   const camera = new PerspectiveCamera(30, 1)
   camera.position.z = 80
   camera.updateMatrixWorld()
@@ -23,6 +23,18 @@ function stand(busy: { on: boolean }) {
   }
   return { pet, run, figure }
 }
+
+test.each([22, 400])('the fitting keeps the chosen angle after a release at %d ms until the stance changes', (at) => {
+  const { pet, run, figure } = stand({ on: false }, true)
+  pet.grab({ clientX: 0, clientY: 0, timeStamp: 0 })
+  pet.drag({ clientX: 180, clientY: 0, timeStamp: 20 })
+  expect(pet.drop({ clientX: 180, clientY: 0, timeStamp: at })).toBe(false)
+  run(2, () => expect(figure.rotation.y).toBeCloseTo(2.16, 5))
+  expect(pet.occupied).toBe(false)
+  pet.turn()
+  run(3)
+  expect(figure.rotation.y).toBeCloseTo(0, 3)
+})
 
 test('poked enough he turns his back, stays so and comes round again', () => {
   const { pet, run, figure } = stand({ on: false })

@@ -386,6 +386,7 @@ pub(crate) fn is_launcher_service_file(name: &str) -> bool {
     (low.starts_with("millida-") && low.ends_with(".json"))
         || low == "millida-args.txt"
         || low == "millida-common-options.txt"
+        || low.starts_with("millida-options-before-keys")
         || low.starts_with("servers.dat.millida")
 }
 
@@ -495,7 +496,7 @@ mod tests {
 
     #[test]
     fn service_files_are_recognised() {
-        for n in ["millida-settings.json", "millida-pack-launch.json", "MILLIDA-args.txt", "millida-args.txt", "millida-common-options.txt", "servers.dat.millida", "servers.dat.millida.bak"] {
+        for n in ["millida-settings.json", "millida-pack-launch.json", "MILLIDA-args.txt", "millida-args.txt", "millida-common-options.txt", "millida-options-before-keys.txt", "servers.dat.millida", "servers.dat.millida.bak"] {
             assert!(is_launcher_service_file(n), "{n}");
         }
         for n in ["options.txt", "servers.dat", "millida.txt", "config.json"] {

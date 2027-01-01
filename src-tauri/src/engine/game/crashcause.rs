@@ -461,6 +461,74 @@ fn past_thread_header(lines: &[&str], at: usize) -> usize {
     (at + 1..lines.len().min(at + 6)).find(|i| is_exception_line(lines[*i])).unwrap_or(at)
 }
 
+/// What a line of the log says the JVM printed: Forge and NeoForge send System.err there, some builds of theirs with
+/// the place that printed it. «[main/INFO] [STDERR/]: [java.lang.ThreadGroup:uncaughtException:-1]: \tat …» -> «\tat …».
+fn printed_to_stderr(line: &str) -> Option<&str> {
+    let said = &line[line.find("[STDERR")?..];
+    let said = &said[said.find("]: ")? + 3..];
+    if !said.starts_with("[java.") {
+        return Some(said);
+    }
+    said.split_once("]: ").map(|(_, rest)| rest)
+}
+
+/// How far above its header the exception may start, in lines: the longest chains take some 150.
+const STDERR_LINES: usize = 500;
+/// Other threads write in between.
+const STDERR_GAP: usize = 20;
+
+/// On Forge and NeoForge the exception that ended the game stands above its own header: the loader sends it to the log
+/// line by line, and only «Exception in thread "main" » reaches the console as it is. Every reader below looks for the
+/// exception after the header, so here it is put there. In the week to 29.12.2026 2,600 computers reported the header
+/// and nothing else. Any other text comes back as it was.
+fn exception_after_header(text: &str) -> std::borrow::Cow<'_, str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(at) = lines.iter().position(|l| l.trim_start().starts_with("Exception in thread")) else { return text.into() };
+    let head = lines[at].trim();
+    let Some(thread) = head.strip_prefix("Exception in thread \"").and_then(|r| r.strip_suffix('"')) else { return text.into() };
+    if past_thread_header(&lines, at) != at {
+        return text.into();
+    }
+    let of_thread = format!("[{thread}/");
+    let mut printed: Vec<&str> = vec![];
+    let mut gap = 0;
+    for line in lines[..at].iter().rev().take(STDERR_LINES) {
+        let Some(said) = printed_to_stderr(line).filter(|_| line.contains(&of_thread)) else {
+            gap += 1;
+            if gap > STDERR_GAP {
+                break;
+            }
+            continue;
+        };
+        gap = 0;
+        printed.push(said);
+        let t = said.trim_start();
+        let inside = ["at ", "... ", "Caused by:", "Suppressed:"].iter().any(|m| t.starts_with(m));
+        if !inside && is_exception_line(said) {
+            printed.reverse();
+            let mut out = lines[..at].join("\n");
+            out.push_str(&format!("\n{head} {}\n{}\n{}", printed[0], printed[1..].join("\n"), lines[at + 1..].join("\n")));
+            return out.into();
+        }
+    }
+    text.into()
+}
+
+/// The line that says which mixin failed, when the exception itself does not: «An unexpected critical error was
+/// encountered» came from 4,200 computers in a week without a name. For the statistics only, nobody is blamed by it.
+pub(crate) fn mixin_told(text: &str, cause: &str) -> Option<String> {
+    if cause.contains(".json:") {
+        return None;
+    }
+    let lines = with_levels(text);
+    let named = |l: &str| mixin_owner_of(l).is_some();
+    lines
+        .iter()
+        .find(|(l, benign)| !benign && named(l))
+        .or_else(|| lines.iter().rfind(|(l, _)| named(l)))
+        .map(|(l, _)| message_of(l).to_string())
+}
+
 /// Корень цепочки: последний «Caused by» стека, начатого строкой `from`.
 fn root_cause<'a>(lines: &[&'a str], from: usize) -> Option<&'a str> {
     let mut root = None;
@@ -515,6 +583,7 @@ fn names_fabric_requirement(low: &str) -> bool {
 /// Первая осмысленная причина вылета, как её сказала сама игра. Сырая, до
 /// маскировки: вызывающий обязан пропустить её через `scrub_cause`.
 pub(crate) fn crash_cause(text: &str) -> String {
+    let text = &*exception_after_header(text);
     let lines: Vec<&str> = text.lines().collect();
     let mut pieces: Vec<String> = vec![];
     let push = |pieces: &mut Vec<String>, s: &str| {
@@ -662,6 +731,7 @@ const FRAME_MAX: usize = 200;
 /// в каком моде и методе случился вылет (раньше в телеметрию шла только строка
 /// исключения). Сырой текст: перед отправкой — `scrub_cause`.
 pub(crate) fn crash_stack(text: &str) -> String {
+    let text = &*exception_after_header(text);
     let lines: Vec<&str> = text.lines().collect();
     let Some(at) = exception_at(&lines, text) else {
         return String::new();
@@ -732,6 +802,13 @@ pub(crate) fn scrub_cause(raw: &str, home: Option<&str>, nick: &str) -> String {
 pub(crate) struct ModRef {
     pub name: String,
     pub id: String,
+}
+
+/// A paid pack stopped its own start: its protection puts a mod `<pack>_stopped` in place of `<pack>`, and the loader reports a
+/// missing dependency nobody can install. The next start usually goes through (Arcania 2.5.5-2.5.14, 27-31.12.2026: 252 of 6 092
+/// starts).
+pub(crate) fn stopped_by_pack(findings: &[LoaderFinding]) -> bool {
+    findings.iter().any(|f| matches!(f, LoaderFinding::Requires { by, dep, present: None, .. } if by.id.strip_suffix("_stopped") == Some(dep.id.as_str())))
 }
 
 impl ModRef {
@@ -1694,6 +1771,7 @@ fn fatal_start(lines: &[&str], levels: &[(&str, bool)], text: &str) -> Option<us
 /// «Caused by» decides before the wrapper exceptions above it. In every link of
 /// the chain only the first frame past the game, the loaders and the JDK counts.
 pub(crate) fn frame_culprits(text: &str) -> Vec<FrameCulprit> {
+    let text = &*exception_after_header(text);
     let lines: Vec<&str> = text.lines().collect();
     let levels = with_levels(text);
     let Some(start) = fatal_start(&lines, &levels, text) else { return vec![] };
@@ -2591,6 +2669,51 @@ mod tests {
             assert!(cause.contains("RuntimeException: Unable to launch") && cause.contains("MixinTweaker"), "{why}: {cause}");
         }
         assert_eq!(crash_cause("Exception in thread \"main\" \nJava HotSpot warning"), "Exception in thread \"main\"", "nothing follows: the header is all there is");
+    }
+
+    /// 29.12.2026: NeoForge prints the exception into the log, above the header the JVM leaves on the console.
+    #[test]
+    fn an_exception_printed_above_its_header_is_the_cause() {
+        let neoforge = [
+            "[18:32:29] [main/WARN] [os.ut.pl.wi.WmiQueryHandler/]: COM exception: Invalid Query",
+            "[18:32:29] [main/INFO] [STDERR/]: [java.lang.ThreadGroup:uncaughtException:-1]: java.lang.RuntimeException: java.lang.reflect.InvocationTargetException",
+            "[18:32:29] [main/INFO] [STDERR/]: [java.lang.ThreadGroup:uncaughtException:-1]: \tat MC-BOOTSTRAP/cpw.mods.modlauncher.Launcher.main(Launcher.java:74)",
+            "[18:32:29] [main/INFO] [STDERR/]: [java.lang.Throwable:printStackTrace:-1]: Caused by: java.lang.reflect.InvocationTargetException",
+            "[18:32:29] [Worker-1/INFO] [some.mod/]: another thread in between",
+            "[18:32:29] [main/INFO] [STDERR/]: [java.lang.Throwable:printStackTrace:-1]: \t... 8 more",
+            "[18:32:29] [main/INFO] [STDERR/]: [java.lang.Throwable:printStackTrace:-1]: Caused by: java.lang.NoClassDefFoundError: net/caffeinemc/mods/sodium/api/vertex/serializer/VertexSerializer",
+            "[18:32:29] [main/INFO] [STDERR/]: [java.lang.Throwable:printStackTrace:-1]: \tat TRANSFORMER/net.minecraft.SystemReport.handler$zpf000$iris$fillSystemDetails(SystemReport.java:523)",
+            "Exception in thread \"main\" ",
+        ]
+        .join("\n");
+        let cause = crash_cause(&neoforge);
+        assert_eq!(cause, "Exception in thread \"main\" java.lang.RuntimeException: java.lang.reflect.InvocationTargetException | Caused by: java.lang.NoClassDefFoundError: net/caffeinemc/mods/sodium/api/vertex/serializer/VertexSerializer");
+        assert!(crash_stack(&neoforge).contains("iris$fillSystemDetails"), "the stack comes along: {}", crash_stack(&neoforge));
+        assert_eq!(frame_culprits(&neoforge), vec![FrameCulprit::Mixin("iris".into())], "and names the mod");
+
+        let old_stream = neoforge.replace("[STDERR/]: [java.lang.ThreadGroup:uncaughtException:-1]: ", "[minecraft/LoggedPrintStream]: [STDERR]: ").replace("[STDERR/]: [java.lang.Throwable:printStackTrace:-1]: ", "[minecraft/LoggedPrintStream]: [STDERR]: ");
+        assert_eq!(crash_cause(&old_stream), cause, "the other way NeoForge writes the same");
+
+        let bare = "Exception in thread \"main\"";
+        for (log, why) in [
+            (neoforge.replace("main/INFO] [STDERR/]", "Thread-5/INFO] [STDERR/]"), "another thread failed, not this one"),
+            (format!("[main/INFO] [STDERR/]: java.lang.RuntimeException: old\n{}\n{bare} ", "[main/INFO]: loading\n".repeat(30)), "too far above to be the same failure"),
+            (format!("[main/INFO] [STDERR/]: \tat a.b.C.d(C.java:1)\n{bare} "), "the log was cut, the exception is gone"),
+        ] {
+            assert_eq!(crash_cause(&log), bare, "{why}");
+        }
+    }
+
+    #[test]
+    fn the_failed_mixin_is_told_when_the_exception_does_not_name_it() {
+        let quiet = "org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered";
+        let warned = "[12:00:00] [main/WARN] [mixin/]: Mixin apply failed other.mixins.json:SkippedMixin from mod other -> a.b.C: InvalidInjectionException\n";
+        let failed = "[12:00:01] [main/ERROR] [mixin/]: Mixin apply failed moreculling.mixins.json:blocks.CandleBlockMixin from mod moreculling -> a.b.C: NullPointerException";
+        let told = mixin_told(&format!("{warned}{failed}\n{quiet}"), quiet).expect("named");
+        assert!(told.starts_with("Mixin apply failed moreculling.mixins.json:blocks.CandleBlockMixin"), "an error goes before a warning: {told}");
+        assert!(mixin_told(warned, quiet).is_some_and(|t| t.contains("other.mixins.json")), "a warning is better than nothing");
+        assert_eq!(mixin_told(failed, "InvalidInjectionException on moreculling.mixins.json:blocks.CandleBlockMixin"), None, "the cause names it already");
+        assert_eq!(mixin_told("[main/INFO]: Loading 12 mods", quiet), None);
     }
 
     #[test]

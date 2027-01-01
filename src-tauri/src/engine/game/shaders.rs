@@ -70,7 +70,7 @@ fn config_name(shaders: &str) -> &'static str {
     if shaders == "oculus" { "oculus.properties" } else { "iris.properties" }
 }
 
-fn property_of(text: &str, key: &str) -> Option<String> {
+pub(super) fn property_of(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|l| {
         let (k, v) = l.split_once('=')?;
         (k.trim() == key).then(|| v.trim().to_string())
@@ -117,7 +117,7 @@ pub async fn set_shaders(app: AppHandle, profile: String, on: bool) -> Result<Sh
         return Err("Сборка не найдена".into());
     }
     if on {
-        enable(&app, &profile, SHADER_PACKS).await
+        enable(&app, &profile, Packs::Catalogue(SHADER_PACKS)).await
     } else {
         disable(&profile)
     }
@@ -141,7 +141,15 @@ async fn pick_pack(version: &str, packs: &'static [&'static str]) -> Option<(&'s
     None
 }
 
-async fn enable(app: &AppHandle, profile: &str, packs: &'static [&'static str]) -> Result<ShadersState, String> {
+/// Which pack the build gets.
+enum Packs<'a> {
+    /// The first of these with a file for the version.
+    Catalogue(&'static [&'static str]),
+    /// This one, in the build's shaderpacks/ already.
+    Here(&'a str),
+}
+
+async fn enable(app: &AppHandle, profile: &str, packs: Packs<'_>) -> Result<ShadersState, String> {
     if !fps_boost_applicable(profile) {
         return Err("Графику этой сборки подобрал автор — шейдеры в ней включаются в настройках игры".into());
     }
@@ -223,23 +231,41 @@ async fn enable(app: &AppHandle, profile: &str, packs: &'static [&'static str]) 
         }
     }
 
-    emit(app, "shaders", 75.0, "Скачиваем шейдеры…");
-    let Some((pack_slug, pack_ver)) = pick_pack(&version, packs).await else {
-        undo(&installed);
-        return Err("Не нашли лёгкий шейдерпак на Modrinth — проверь интернет и попробуй ещё раз".into());
-    };
-    let pack = match install_project_version(profile, "shader", pack_slug, &pack_ver).await {
-        Ok(f) => f,
-        Err(e) => {
-            undo(&installed);
-            return Err(format!("Шейдерпак не скачался: {}", e));
+    let pack = match packs {
+        Packs::Here(name) => {
+            // Nobody asked for these mods by name: one that would stop the game is taken back at once.
+            for file in installed.iter().rev() {
+                let blockers = settle_installed_jar(profile, file).await;
+                if !blockers.is_clear() {
+                    let why = blockers.describe().join("; ");
+                    undo(&installed);
+                    return Err(format!("{}: {}", file, why));
+                }
+            }
+            name.to_string()
+        }
+        Packs::Catalogue(slugs) => {
+            emit(app, "shaders", 75.0, "Скачиваем шейдеры…");
+            let Some((pack_slug, pack_ver)) = pick_pack(&version, slugs).await else {
+                undo(&installed);
+                return Err("Не нашли лёгкий шейдерпак на Modrinth — проверь интернет и попробуй ещё раз".into());
+            };
+            match install_project_version(profile, "shader", pack_slug, &pack_ver).await {
+                Ok(f) => f,
+                Err(e) => {
+                    undo(&installed);
+                    return Err(format!("Шейдерпак не скачался: {}", e));
+                }
+            }
         }
     };
     let previous = match switch_on(profile, kit.shaders, &pack) {
         Ok(p) => p,
         Err(e) => {
             undo(&installed);
-            let _ = delete_content(profile, "shader", &pack);
+            if matches!(packs, Packs::Catalogue(_)) {
+                let _ = delete_content(profile, "shader", &pack);
+            }
             return Err(e);
         }
     };
@@ -288,7 +314,23 @@ fn disable(profile: &str) -> Result<ShadersState, String> {
 
 /// Shaders for the "Epic" graphics preset: the same kit, the full-looking packs.
 pub(super) async fn shaders_on_for_preset(app: &AppHandle, profile: &str) -> Result<ShadersState, String> {
-    enable(app, profile, EPIC_SHADER_PACKS).await
+    enable(app, profile, Packs::Catalogue(EPIC_SHADER_PACKS)).await
+}
+
+/// Shaders of the build played last, for a new one: `pack` lies in its shaderpacks/ already.
+pub(super) async fn shaders_on_with(
+    app: &AppHandle,
+    profile: &str,
+    pack: &str,
+    props: &std::collections::BTreeMap<String, String>,
+) -> Result<ShadersState, String> {
+    let state = enable(app, profile, Packs::Here(pack)).await?;
+    let loader = settings_of(profile)["shadersLoader"].as_str().unwrap_or("iris").to_string();
+    let path = profile_dir(profile).join("config").join(config_name(&loader));
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let text = props.iter().fold(text, |t, (k, v)| set_property(&t, k, v));
+    write_bytes_atomic(&path, text.as_bytes())?;
+    Ok(state)
 }
 
 pub(super) fn shaders_off_for_preset(profile: &str) -> Result<ShadersState, String> {

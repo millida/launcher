@@ -14,7 +14,7 @@
 .am-arrow svg { width: 24px; height: 24px; }
 .am-arrow.is-l { left: 0; }
 .am-arrow.is-r { right: 0; }
-.am-many .am-cell { position: relative; flex: none; }
+.am-many .am-cell { flex: none; }
 .am-many .am-acc { width: 156px; height: 286px; user-select: none; }
 .am-many .am-acc b { font-size: 16px; }
 .am-many .am-new { padding-top: 6px; }
@@ -27,7 +27,7 @@
 .am-pin.on svg { filter: none; opacity: 1; }
 .am-pin.on, .am-cell:hover .am-pin, .am-pin:focus-visible { opacity: 1; }
 .am-find { width: min(360px, 100%); margin: 0 auto; }
-.am-cell { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.am-cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .am-acc { position: relative; display: flex; flex-direction: column; align-items: center; width: 210px; height: 330px; padding: 0 12px 18px; color: #fff; background: var(--m-surface); border: 0; cursor: pointer; --px-n: 10px; clip-path: var(--px-10); }
 .am-acc:focus-visible { outline: none; }
 .am-fig { flex: 1 1 0; min-height: 0; display: grid; place-items: center; }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { KILL_STYLES } from './fxKill'
 
 /**
@@ -19,10 +19,16 @@ const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-red
 export function KillFilm({ style, big, fallback }: { style: string; big: boolean; fallback: ReactNode }) {
   const ref = useRef<HTMLVideoElement>(null)
   const [bad, setBad] = useState(false)
+  const lost = useCallback(() => {
+    missing.add(style)
+    setBad(true)
+  }, [style])
   useEffect(() => {
     const v = ref.current
     if (!v || still()) return
-    const play = () => void v.play().catch(() => undefined)
+    const play = () => void v.play().catch((error: unknown) => {
+      if ((error instanceof DOMException && error.name === 'NotSupportedError') || v.error?.code === 4) lost()
+    })
     if (big) {
       play()
       return () => v.pause()
@@ -43,12 +49,8 @@ export function KillFilm({ style, big, fallback }: { style: string; big: boolean
       host?.removeEventListener('focusout', leave)
       v.pause()
     }
-  }, [style, big, bad])
+  }, [style, big, bad, lost])
   if (bad) return <>{fallback}</>
-  const lost = () => {
-    missing.add(style)
-    setBad(true)
-  }
   // У плитки — квадратный ролик, крупно — от лица того, кто убил.
   const file = BASE + encodeURIComponent(style) + (big ? '.fp' : '.card')
   // Постер — своя картинка под роликом: у плитки ролик до наведения не грузится, и о пропавшем постере видео молчит.

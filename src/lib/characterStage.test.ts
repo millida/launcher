@@ -14,6 +14,22 @@ describe('paintStill', () => {
       'the frame is drawn by the loop itself and the loop is stopped right after: left running, the lobby renders over the game again',
     ).toEqual(['start', 'stop'])
   })
+  test('a scene that still runs draws what it has become before it stands', () => {
+    let running = true
+    let drawn = 0
+    paintStill({
+      get running() {
+        return running
+      },
+      start: () => {
+        if (running) return
+        running = true
+        drawn++
+      },
+      stop: () => void (running = false),
+    })
+    expect([drawn, running], 'the launch scene was cut, but its last picture with the portal blocks stayed until the hero was turned').toEqual([1, false])
+  })
 })
 
 describe('lobbyHitBox', () => {

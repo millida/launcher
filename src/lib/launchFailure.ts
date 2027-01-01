@@ -35,9 +35,15 @@ const ANTIVIRUS_NAMED = /антивирус/i
 const NO_CONNECTION = /нет связи \(/i
 const TLS_INTERCEPTED = /подменяет антивирус/i
 
-export type LaunchErrorDialog = 'antivirus' | 'network' | null
+export type LaunchErrorDialog = 'virus' | 'antivirus' | 'network' | null
+
+const INFECTED = /«(.+)» нашли вирус/i
+
+/// The mods the core took out of the build before the game could run them (threats.rs).
+export const infectedMods = (msg: string): string[] => INFECTED.exec(msg)?.[1]?.split('», «') ?? []
 
 export function launchErrorDialog(msg: string): LaunchErrorDialog {
+  if (INFECTED.test(msg)) return 'virus'
   if (NO_CONNECTION.test(msg)) return TLS_INTERCEPTED.test(msg) ? 'antivirus' : 'network'
   return ANTIVIRUS_NAMED.test(msg) ? 'antivirus' : null
 }

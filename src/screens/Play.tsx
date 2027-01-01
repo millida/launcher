@@ -43,6 +43,7 @@ import { setScreen, showToast, useUi } from '../state/ui'
 import { pressCancel, launchInProgress } from '../lib/launch'
 import { scheduleLaunchWarm } from '../lib/launchWarm'
 import { playButtonState } from '../lib/launchView'
+import { OpeningButton } from '../components/GameOpening'
 import { isDayZero } from '../lib/retention'
 import { DockBuild, DockChest, Plate, PlayArrow } from '../components/lobby/Dock'
 import { DockTop } from '../components/lobby/DockTop'
@@ -240,7 +241,7 @@ export function Play({ on }: { on: boolean }) {
         <Installs inLobby />
       </div>
 
-      <div className={'lobby-side' + (dayZero ? ' day0' : '') + (btn.kind === 'installing' ? ' busy' : '')}>
+      <div className={'lobby-side' + (dayZero ? ' day0' : '') + (btn.kind === 'installing' || btn.kind === 'opening' ? ' busy' : '')}>
         <DockTop on={!!on} />
         <div className="lobby-row">
           <DockBuild
@@ -274,7 +275,9 @@ export function Play({ on }: { on: boolean }) {
           {/* Кнопка запуска стоит на постоянном месте и видна на первом кадре:
               наведение её не вызывает и не прячет (антипаттерн Modrinth). */}
           <div className="play-col">
-          {btn.kind === 'stop' ? (
+          {btn.kind === 'opening' ? (
+            <OpeningButton since={btn.since} expected={btn.expected} />
+          ) : btn.kind === 'stop' ? (
             <button
               className="btn lg stop"
               id="playBtn"
@@ -321,7 +324,11 @@ export function Play({ on }: { on: boolean }) {
               }}
             >
               <Plate />
-              <span className="fill" style={btn.kind === 'installing' ? { transform: `scaleX(${btn.pct / 100})` } : undefined}></span>
+              {btn.kind === 'installing' ? (
+                <span className="play-fill" aria-hidden="true">
+                  <span className="fill" style={{ transform: `scaleX(${btn.pct / 100})` }} />
+                </span>
+              ) : null}
               <span className="lbl">
                 {btn.kind === 'installing' ? null : <PlayArrow />}
                 <span id="playLbl" style={btn.kind === 'installing' ? undefined : fit(waitsLeader ? twoLineEms(playWord) : emsOf(playWord))}>
@@ -374,7 +381,11 @@ export function Play({ on }: { on: boolean }) {
             <DockChest on={on} />
           )}
           </div>
-          {btn.kind === 'installing' ? (
+          {btn.kind === 'opening' ? (
+            <button className="play-cancel" aria-label={t('Остановить')} data-track="stop_waiting_game" onClick={() => pressCancel()}>
+              <Icon id="i-x" />
+            </button>
+          ) : btn.kind === 'installing' ? (
             <button className="play-cancel" aria-label={t('Отменить запуск')} data-track="cancel_launch" onClick={() => pressCancel()}>
               <Icon id="i-x" />
             </button>

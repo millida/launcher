@@ -131,6 +131,11 @@ export function runWithoutGpu(): void {
   subs.forEach((f) => f())
 }
 
+/** The window runs without the video card because it did not open with it. */
+export function useWithoutGpu(): boolean {
+  return useSyncExternalStore(onGpuLite, () => forced, () => forced)
+}
+
 /** Только для тестов. */
 export function _resetGpuLite() {
   forced = false

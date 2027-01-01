@@ -11,7 +11,7 @@ import { siteUrl } from '../../lib/siteUrl'
 import { showLogin } from '../../lib/session'
 import { hoverSkin } from '../../lib/shopTry'
 import { detectSlimFromUrl } from '../../lib/skinArms'
-import { dataUrlOf, readSkin } from '../../lib/skinFile'
+import { dataUrlOf, readSkin, skinFailed } from '../../lib/skinFile'
 import { lastWins } from '../../lib/lastWins'
 import { scrollRoot } from '../../lib/scrollRoot'
 import { syncLocalLook } from '../../lib/localLook'
@@ -120,8 +120,8 @@ export function ShopSkins() {
       setWornId(it.id)
       setWornCat('')
       good.current = ''
-    } catch {
-      showToast(t('Не удалось загрузить'), 'error')
+    } catch (e) {
+      skinFailed('wear', e)
     } finally {
       setBusy('')
     }
@@ -129,10 +129,10 @@ export function ShopSkins() {
 
   const stage = async (name: string, data: string, from: typeof source) => {
     const skin = await readSkin(data)
-    if (!skin) return showToast(t('Нужен PNG 64×64 или 64×32'), 'error')
+    if (!skin) return showToast(t('Это не скин. Нужен PNG 64×64'), 'error')
     if (!alive.current) return
     setSource(from)
-    setStaged({ name, data, slim: skin.slim })
+    setStaged({ name, ...skin })
     setArms(null)
   }
   // Скин из редактора сайта: показываем его тем же окном, что и загрузку, — без нажатия ничего не меняется.
@@ -162,7 +162,7 @@ export function ShopSkins() {
     pickerOpen.current = true
     void pickTexture()
       .then((p) => (p ? stage(p.name, p.data, 'mine') : undefined))
-      .catch(() => showToast(t('Не удалось загрузить'), 'error'))
+      .catch((e) => skinFailed('skin_pick', e))
       .finally(() => { pickerOpen.current = false })
   }
   const find = async () => {
@@ -173,8 +173,8 @@ export function ShopSkins() {
       if (!url) return showToast(t('Ник — 3–16 символов: буквы, цифры и подчёркивание'), 'error')
       await stage(NICK_RE.test(q) ? q : 'skin', await dataUrlOf(url), 'search')
       setText('')
-    } catch {
-      showToast(t('Не удалось загрузить'), 'error')
+    } catch (e) {
+      skinFailed('skin_import', e)
     } finally {
       setWork(false)
     }
@@ -184,9 +184,9 @@ export function ShopSkins() {
     setOver(false)
     const f = e.dataTransfer.files?.[0]
     if (!f) return
-    if (f.type !== 'image/png' && !(f.type === '' && /\.png$/i.test(f.name))) return showToast(t('Нужен PNG 64×64 или 64×32'), 'error')
+    if (f.type && !f.type.startsWith('image/')) return showToast(t('Это не скин. Нужен PNG 64×64'), 'error')
     const r = new FileReader()
-    r.onerror = () => showToast(t('Не удалось загрузить'), 'error')
+    r.onerror = () => skinFailed('skin_drop', r.error)
     r.onload = () => void stage(f.name, String(r.result), 'mine')
     r.readAsDataURL(f)
   }
@@ -201,8 +201,8 @@ export function ShopSkins() {
         await applyWardrobeItem(made.id)
         good.current = p.url
         setWornId(made.id)
-      } catch {
-        showToast(t('Не удалось загрузить'), 'error')
+      } catch (e) {
+        skinFailed('catalog', e)
         if (more()) return
         setWornCat(good.current)
         show(null)
@@ -227,8 +227,8 @@ export function ShopSkins() {
       setStaged(null)
       setArms(null)
       await load()
-    } catch {
-      showToast(t('Не удалось загрузить'), 'error')
+    } catch (e) {
+      skinFailed('apply', e)
     } finally {
       setWork(false)
     }

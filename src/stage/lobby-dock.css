@@ -132,7 +132,7 @@
 :root:root:root:root .lobby-row #playBtn .lbl { gap: 16px; }
 :root:root:root:root .lobby-row #playBtn:not(.loading, .stop) #playLbl { text-shadow: 0 4px 0 rgb(0 0 0 / .2); }
 :root:root:root:root .lobby-row #playBtn .play-what { color: inherit; opacity: .85; }
-:root:root:root:root .lobby-row #playBtn .fill { inset: 4px 4px 9px; clip-path: var(--px-10); }
+:root:root:root:root .lobby-row #playBtn .play-fill { position: absolute; inset: 4px 4px 9px; overflow: hidden; clip-path: var(--px-10); pointer-events: none; }
 :root:root:root:root .lobby-row #playBtn .dk-arr { flex: none; width: 30px; height: 35px; animation: dk-arrow 1.6s steps(4) infinite; }
 @media (hover: hover) and (pointer: fine) { :root:root:root:root .lobby-row #playBtn:hover:not(:disabled) { translate: 0 -4px; } }
 :root:root:root:root .lobby-row #playBtn:active:not(:disabled) { translate: 0 3px; transition-duration: 50ms; }

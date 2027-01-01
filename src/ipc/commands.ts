@@ -1474,6 +1474,8 @@ export const setUiPref = (key: string, value: string) => invoke<void>('set_ui_pr
 export interface PageMode {
   emergency: boolean
 }
+/** Restarts the launcher with the video card on. It comes back without it if the window does not open. */
+export const retryGpu = () => invoke<void>('retry_gpu')
 export const frontendReady = () => invoke<PageMode | null>('frontend_ready').catch(() => null)
 
 export const readCrashes = () => invoke<CrashEntry[]>('read_crashes')
@@ -1811,6 +1813,8 @@ export interface SafetyReport {
   note?: string
 }
 
+/// The player has read that a harmful mod was taken out: the refused build may start again.
+export const threatsRead = () => invoke<void>('threats_read')
 export const scanModSafety = (profile: string) => invoke<SafetyReport>('scan_mod_safety', { profile })
 export const scanPickedFiles = () => invoke<SafetyReport | null>('scan_picked_files')
 export const quarantineMods = (profile: string, files: string[]) =>

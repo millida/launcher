@@ -2,6 +2,8 @@ import { Icon } from './Icon'
 import { useUi } from '../state/ui'
 import { pressCancel } from '../lib/launch'
 import { prelaunchCounter, prelaunchPct, prelaunchStageName } from '../lib/launchView'
+import { FIRST_WINDOW_MS } from '../lib/windowEta'
+import { OpeningNotice } from './GameOpening'
 import { tx, useT } from '../i18n'
 
 export function Toast() {
@@ -43,6 +45,16 @@ export function LaunchToast() {
   if (!pl.open || lobby) return null
   const pct = prelaunchPct(pl.pct)
   const count = prelaunchCounter(pl.msg)
+  if (pl.waiting && pl.waitingSince)
+    return (
+      <div className="toast show has-act launch-toast" id="launchToast" role="status">
+        <span className="spin" aria-hidden="true"></span>
+        <OpeningNotice since={pl.waitingSince} expected={pl.waitingMs || FIRST_WINDOW_MS} />
+        <button className="launch-toast-x" aria-label={t('Остановить')} data-track="stop_waiting_game" onClick={() => pressCancel()}>
+          <Icon id="i-x" />
+        </button>
+      </div>
+    )
   return (
     <div className="toast show has-act launch-toast" id="launchToast" role="status">
       <span className="spin" aria-hidden="true"></span>

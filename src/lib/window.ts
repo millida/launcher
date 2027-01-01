@@ -76,7 +76,6 @@ async function unloadLauncher(reason: 'tray' | 'game') {
   stopWatch?.()
   stopWatch = null
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(UNLOAD_EVENT))
-  const hold = currentHold()
   const hidden = await hideAtOnce()
   // The queue survives in localStorage, but sending now saves a late batch.
   await Promise.race([
@@ -85,6 +84,8 @@ async function unloadLauncher(reason: 'tray' | 'game') {
   ])
   // The player came back through the tray while the queues were going out: the window is theirs again.
   if (hidden && (await mainWindowVisible().catch(() => false))) return
+  // Asked now, not before the queues went out: a launch may have begun in that second and a half.
+  const hold = currentHold()
   try {
     await unloadMainWindow(reason, hold, useUi.getState().screen)
   } catch {

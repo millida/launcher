@@ -5,11 +5,9 @@ import '../../styles/pixel/festive.css'
 import { currentDeviceTier } from '../../lib/deviceTier'
 import { festiveActive, useFestive, type FestiveScene } from '../../lib/festiveStore'
 import { useSnowOn } from '../../lib/festiveSnow'
-import { backdropLive, onRenderGate } from '../../lib/renderGate'
-import { onStrain, strained } from '../../lib/strain'
+import { startFestiveFrames } from '../../lib/festiveFrames'
 import { useUi } from '../../state/ui'
 import { liveInterval } from '../../lib/liveInterval'
-import { cancelBeat, requestBeat } from '../../lib/beat'
 import { burst, drawDrifts, drawFlakes, drawSparks, makeSnowfall, setSurfaces, stepSnowfall, stepSparks, type Snowfall, type Spark } from '../../lib/snowfall'
 import { FestiveSound } from './FestiveSound'
 import { PixelField } from '../lobby/PixelField'
@@ -27,63 +25,6 @@ const SNOW_CELL = 2
 const SIZE_MS = 500
 /** Drift redraws at most this often. */
 const DRIFT_MS = 200
-
-const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-
-/**
- * Общий цикл кадров слоя: такт 30 в секунду вместе с героем и волной (lib/beat), пауза в трее, пока поверх идёт игра (renderGate)
- * и пока окно не в фокусе; «меньше движения» — один кадр.
- */
-function useFrames(draw: (t: number, dt: number) => void, deps: unknown[]) {
-  useEffect(() => {
-    const still = reduced()
-    let raf = 0
-    let last = 0
-    let blurred = false
-    const tick = (t: number) => {
-      raf = requestBeat(tick)
-      const dt = last ? Math.min(0.05, (t - last) / 1000) : 0
-      last = t
-      draw(t, dt)
-    }
-    const start = () => {
-      if (raf || still || blurred || strained() || !backdropLive()) return
-      last = 0
-      raf = requestBeat(tick)
-    }
-    const stop = () => {
-      cancelBeat(raf)
-      raf = 0
-    }
-    const onBlur = () => {
-      blurred = true
-      stop()
-    }
-    const onFocus = () => {
-      blurred = false
-      start()
-    }
-    const onResize = () => {
-      if (!raf) draw(performance.now(), 0)
-    }
-    draw(performance.now(), 0)
-    start()
-    const off = onRenderGate(() => (backdropLive() ? start() : stop()))
-    const offStrain = onStrain((on) => (on ? stop() : start()))
-    window.addEventListener('blur', onBlur)
-    window.addEventListener('focus', onFocus)
-    window.addEventListener('resize', onResize)
-    return () => {
-      off()
-      offStrain()
-      stop()
-      window.removeEventListener('blur', onBlur)
-      window.removeEventListener('focus', onFocus)
-      window.removeEventListener('resize', onResize)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
-}
 
 /** Кнопки и карточки, на которых копится снег. Окна (modal) выше слоя — их не трогаем. */
 // Только неподвижные плитки лобби: шапка рисуется на общем холсте и на прокручиваемых экранах отставала от кнопок (владелец 29.11).
@@ -152,8 +93,8 @@ function Snow({ scene }: { scene: FestiveScene }) {
   }, [])
 
   const inLobby = !!host
-  useFrames(
-    (t, dt) => {
+  useEffect(
+    () => startFestiveFrames((t, dt) => {
       const canvas = ref.current
       const g = canvas?.getContext('2d')
       if (!canvas || !g) return
@@ -222,7 +163,7 @@ function Snow({ scene }: { scene: FestiveScene }) {
         stepSparks(st.sparks, dt)
         drawSparks(g, st.sparks)
       }
-    },
+    }),
     [scene, inLobby],
   )
 

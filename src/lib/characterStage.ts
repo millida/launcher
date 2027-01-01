@@ -217,7 +217,8 @@ export function releaseEngine(engine: { dispose(): void }): void {
  * and is stopped again: the picture matches a live frame, and the scene does
  * not go back to rendering over the game.
  */
-export function paintStill(engine: { start(): void; stop(): void }): void {
+export function paintStill(engine: { readonly running?: boolean; start(): void; stop(): void }): void {
+  if (engine.running) engine.stop()
   engine.start()
   engine.stop()
 }

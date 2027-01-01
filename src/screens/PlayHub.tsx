@@ -757,19 +757,23 @@ export function PlayHub({ on }: { on?: boolean }) {
       </>,
     )
 
-  /** Bedrock — такая же карточка: кто в него играл, видит её сразу за последней сборкой, остальные — в конце ряда. */
+  /**
+   * Bedrock — такая же карточка: кто в него играл, видит её сразу за последней сборкой, остальные — в конце ряда. Место в конце за ней
+   * закреплено: при многих сборках её срезал «Показать все», а на экране всех сборок её нет (отзыв 31.12.2026: «переключателя больше нет»).
+   */
   const openBedrock = () => {
     setBedrock(true)
     top0()
   }
-  const withBedrock = (cards: ReactNode[]) => {
-    if (!BEDROCK_PLATFORM) return cards
-    const at = readPref('m-bedrock-hint', '') === '1' ? 1 : cards.length
+  const bedrockTile = () => {
+    if (!BEDROCK_PLATFORM) return null
     const scene = { src: '/games/bedrock/hero.jpg', at: '50% 40%' }
     const item: StageItem = { title: BEDROCK_TITLE, meta: <span>{t('Та же игра, что на телефоне и консоли')}</span>, scene, enter: openBedrock }
-    return [...cards.slice(0, at), <Tile key="bedrock" title={BEDROCK_TITLE} art={scene.src} action={t('Открыть')} track="bedrock_open" onClick={openBedrock} stage={{ key: 'bedrock', item }} />, ...cards.slice(at)]
+    return <Tile key="bedrock" title={BEDROCK_TITLE} art={scene.src} action={t('Открыть')} track="bedrock_open" onClick={openBedrock} stage={{ key: 'bedrock', item }} />
   }
-
+  const bedrockCard = bedrock ? null : bedrockTile()
+  const bedrockFirst = readPref('m-bedrock-hint', '') === '1'
+  const withBedrock = (cards: ReactNode[]) => (bedrockCard && bedrockFirst ? [...cards.slice(0, 1), bedrockCard, ...cards.slice(1)] : cards)
   if (bedrock)
     return under(
       <div className="hub-pane" ref={paneRef}>
@@ -809,6 +813,7 @@ export function PlayHub({ on }: { on?: boolean }) {
             <OwnServerTile />
           </>
         }
+        tail={bedrockFirst ? undefined : bedrockCard}
         items={withBedrock(
           myOrder.map((p, i) => (
             <MyBuildCard

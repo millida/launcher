@@ -1,3 +1,5 @@
+import { lobbyMotion } from './lobbyMotion'
+import { useGame } from '../../state/game'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { throttleTail } from '../../lib/throttleTail'
 import { whenIdle } from '../../lib/idle'
@@ -449,8 +451,7 @@ export function LobbyCharacter({
   const charAnimRef = useRef(charAnim)
   charAnimRef.current = charAnim
   const lite = useLiteMode()
-  // Лёгкий режим (слабый ПК, идёт игра) — фигура стоит, кадр не перерисовывается; в магазине вещь крутится как прежде.
-  const holdStill = !shop && lite
+  const playing = useGame((s) => s.list.length > 0)
   const liteRef = useRef(lite)
   const burst = useRef<HeroBurst | null>(null)
   liteRef.current = lite
@@ -865,6 +866,7 @@ export function LobbyCharacter({
   useEffect(() => {
     busyRef.current = acting
   }, [acting])
+  const { paused: holdStill, cap: motionCap } = lobbyMotion(!shop && lite, playing, acting, charAnim)
 
   const fit = () => {
     const engine = viewerRef.current
@@ -955,6 +957,7 @@ export function LobbyCharacter({
     engine.setCursorFollow(false)
     // Зато голова следит за мышкой в покое — корпус стоит (владелец 24.09.2026).
     const living = (pet.current = new Pet(engine, {
+      keepDragYaw: !!shop,
       perPixel: TURN_PER_PIXEL,
       home: () => stanceYaw(stanceRef.current, engine.viewYaw),
       busy: () => busyRef.current,
@@ -1522,6 +1525,7 @@ export function LobbyCharacter({
     // Окно без фокуса (человек смотрит, а курсор в другой программе) — персонаж
     // живёт дальше: стоп только когда окна не видно или поверх игра
     // (владелец 06.10.2026: «персонажи стоят как статуи»).
+    viewerRef.current?.setMaxFps(Math.min(currentSceneFpsCap(), motionCap))
     const sync = () => setPaused(document.hidden || !on || holdStill || !backdropLive(stageRef.current))
     document.addEventListener('visibilitychange', sync)
     const offGate = onRenderGate(sync)
@@ -1530,7 +1534,7 @@ export function LobbyCharacter({
       document.removeEventListener('visibilitychange', sync)
       offGate()
     }
-  }, [ready, on, holdStill])
+  }, [ready, on, holdStill, motionCap])
 
   // Нет контекста — снова через 1,5 / 3 / 4,5… с, не дольше 10 попыток.
   useEffect(() => {
@@ -1562,7 +1566,7 @@ export function LobbyCharacter({
   /** Руку убрали: фигура летит по инерции и сама встаёт лицом. Ответ — это был щелчок. */
   const letGo = (e: { clientX: number; clientY: number; timeStamp: number }): boolean => {
     const tapped = pet.current?.drop(e) ?? false
-    if (pausedRef.current || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) turnBack(true)
+    if (!shop && (pausedRef.current || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches))) turnBack(true)
     return tapped
   }
   // Примерил — показывает вещь: плащом взмахнул, шапку поправил, питомца погладил; снял — пожал плечами.

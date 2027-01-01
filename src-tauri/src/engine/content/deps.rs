@@ -8,7 +8,9 @@ use tauri::AppHandle;
 
 mod clashes;
 mod launch_fix;
+mod ranges;
 pub(crate) use launch_fix::{retry_soon, DepStep};
+pub(crate) use ranges::plain_fabric_range;
 use launch_fix::*;
 
 /// Dotted-numeric precedence, ignoring `+build.metadata` — enough to tell
@@ -115,7 +117,8 @@ fn cmp_pre_release(a: &str, b: &str) -> Ordering {
 /// "needs a newer Fabric API", not "never install with Fabric API" — treating
 /// every breaks entry as unconditional flags that pairing as a hard conflict
 /// even when the version about to land clears the guard.
-/// Anything this cannot parse (carets, tildes, OR-groups) is left unresolved and
+/// Alternatives stand on either side of `||`; `~`, `^` and wildcards of a Fabric manifest come here already
+/// spelled out (`plain_fabric_range`). Anything this cannot parse is left unresolved and
 /// counted as a match, so an incompatibility the launcher cannot verify still
 /// gets flagged instead of silently disappearing.
 pub(crate) fn version_satisfies(version: &str, range: &str) -> bool {
@@ -126,7 +129,7 @@ pub(crate) fn version_satisfies(version: &str, range: &str) -> bool {
     if range.starts_with(['[', '(']) {
         return maven_ranges(range).into_iter().any(|r| version_satisfies(version, &maven_range(r)));
     }
-    range.split_whitespace().all(|clause| clause_satisfies(version, clause))
+    ranges::alternatives(range).any(|alt| alt.split_whitespace().all(|clause| clause_satisfies(version, clause)))
 }
 
 /// Forge and NeoForge write ranges the Maven way, `(,1.13.3]` or `[1.0,2.0),[3.0,)`; a comma
@@ -160,6 +163,9 @@ fn clause_satisfies(version: &str, clause: &str) -> bool {
     } else {
         return true;
     };
+    if let Some(met) = ranges::lowest_pre_release(version, op, rhs) {
+        return met;
+    }
     match op {
         ">=" => cmp_version(version, rhs) != Ordering::Less,
         "<=" => cmp_version(version, rhs) != Ordering::Greater,
@@ -1248,6 +1254,9 @@ pub(crate) fn declared_game<'a>(m: &'a LocalMeta, runs: &[String]) -> &'a str {
 pub(crate) struct VersionClash {
     /// File of the mod that states the requirement.
     pub by: String,
+    /// The file it does not take, and what it would take.
+    pub on: String,
+    pub range: String,
     pub text: String,
 }
 
@@ -1257,8 +1266,10 @@ pub(crate) struct VersionClash {
 pub(crate) fn exact_range(range: &str) -> bool {
     let range = range.trim();
     !range.is_empty()
-        && range.split_whitespace().all(|clause| {
+        && range.split_whitespace().filter(|clause| *clause != "||").all(|clause| {
             let version = clause.trim_start_matches(['>', '<', '=']);
+            // «>=0.9.3-» and «<0.10-»: a bound at the lowest pre-release of that number.
+            let version = version.strip_suffix('-').filter(|_| clause.starts_with(">=") || (clause.starts_with('<') && !clause.starts_with("<="))).unwrap_or(version);
             // «1.5.45.+» as a lower bound (Sophisticated mods write it so) is that version and up.
             let version = version.strip_suffix(".+").filter(|_| clause.starts_with('>')).unwrap_or(version);
             version.starts_with(|c: char| c.is_ascii_digit())
@@ -1298,7 +1309,9 @@ fn unmet_demand(by: &LocalMeta, on: &LocalMeta, runs: &[String]) -> Option<Versi
     let judged = exact_range(&rule.range) && version_known(&on.version);
     (judged && !version_satisfies(&on.version, &rule.range)).then(|| VersionClash {
         by: by.file_name.clone(),
-        text: format!("«{}» нужен «{}» версии {}, а не {}", by.title, on.title, rule.range, on.version),
+        on: on.file_name.clone(),
+        range: rule.range.clone(),
+        text: format!("«{}» нужен «{}» версии {}, а не {}", by.title, on.title, ranges::for_people(&rule.range), on.version),
     })
 }
 
@@ -1345,17 +1358,13 @@ pub(crate) async fn range_with_build_demands(profile: &str, file_name: &str, ran
         return range.to_string();
     };
     let enabled = enabled_mod_files(profile);
-    let mut clauses: Vec<&str> = range.split_whitespace().filter(|c| *c != "*").collect();
+    let mut all = range.to_string();
     for other in others.iter().filter(|o| enabled.contains(&o.file_name) && !left_out(o, std::slice::from_ref(&target), &runs)) {
         for rule in version_demands(other, &runs).iter().filter(|r| r.id == target.mod_id && exact_range(&r.range)) {
-            for clause in rule.range.split_whitespace() {
-                if !clauses.contains(&clause) {
-                    clauses.push(clause);
-                }
-            }
+            all = ranges::both(&all, &rule.range);
         }
     }
-    if clauses.is_empty() { "*".into() } else { clauses.join(" ") }
+    ranges::both(&all, "*")
 }
 
 /// Files of the enabled mods whose requirement the mod in `file_name` does

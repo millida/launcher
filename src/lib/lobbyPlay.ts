@@ -3,6 +3,7 @@ import { PACK_ACCESS_PREFIX, installCatalogPack, loadProfileSettings } from '../
 import { ensureVersionBuild, versionFps } from './versionBuild'
 import type { Profile } from '../ipc/commands'
 import { cancelPrelaunch, realLaunch, startPrelaunch, withLaunchPrep } from './launch'
+import { surfaceLaunchFailure } from './launchHold'
 import { quickJoin } from './joinServer'
 import { setScreen, showToast, useUi } from '../state/ui'
 import { useLobby } from '../state/lobbyMode'
@@ -52,8 +53,9 @@ export async function playMode(m: LobbyMode, profiles: Profile[]): Promise<void>
     if (!hasTauri()) return
     const prep = await withLaunchPrep('Minecraft ' + m.version, () => ensureVersionBuild(m.version, { fps: versionFps(m.version) }))
     if (!prep) return
-    if (prep.value) launch(prep.value)
-    else showToast(t('Не получилось подготовить Minecraft {version}. Нажми «Играть» ещё раз.', { version: m.version }), 'error')
+    if (prep.value) return launch(prep.value)
+    surfaceLaunchFailure()
+    showToast(t('Не получилось подготовить Minecraft {version}. Нажми «Играть» ещё раз.', { version: m.version }), 'error')
     return
   }
   if (m.kind === 'server') return quickJoin(m.ip, m.name, m.licensed, m.versions)

@@ -46,6 +46,7 @@ import { forgetLocalLook, markLocalLook, syncLocalLook, toPngBase64 } from '../l
 import { UNLOAD_EVENT } from '../lib/window'
 import { detectSlim, detectSlimFromUrl, loadImg } from '../lib/skinArms'
 import { warnHdSkinWithoutPlus } from '../lib/skinLock'
+import { readSkin } from '../lib/skinFile'
 import { capeById, contentFingerprint, dedupeCapes, textureHash } from '../lib/capes'
 import { SkinBody } from '../components/SkinBody'
 import { SkinAdd, SkinImport, type SkinArms, type StagedSkin } from '../components/skins/SkinAdd'
@@ -2541,12 +2542,10 @@ export function Skins({ on }: { on: boolean }) {
   const skinPickerOpen = useRef(false)
   const [stagedArms, setStagedArms] = useState<SkinArms | null>(null)
   const stage = async (name: string, data: string, source: typeof stagedFrom) => {
-    let slim = false
-    try {
-      slim = await detectSlimFromUrl(data)
-    } catch {}
+    const skin = await readSkin(data)
+    if (!skin) return showToast(t('Это не скин. Нужен PNG 64×64'), 'error')
     setStagedFrom(source)
-    setStaged({ name, data, slim })
+    setStaged({ name, ...skin })
     setStagedArms(null)
   }
 

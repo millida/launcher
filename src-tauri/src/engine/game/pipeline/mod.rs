@@ -17,6 +17,7 @@ use self::graph::{work_begins, Graph, Node, Standstill};
 use self::plan::*;
 use super::launch::{offline_keeping_uuid, server_join_target, start_game, QuickTarget, StartSpec};
 use super::launch_perf::{GraphFacts, LaunchPerf};
+use super::look::First;
 use super::launch_pre::{gate_verdict, pack_mod_answer, prepare_skin_server, Preflight, SkinJob, Ygg};
 use crate::engine::*;
 use serde_json::Value;
@@ -168,6 +169,9 @@ fn worth_second_look(mods: &ModsOut) -> bool {
 async fn second_look(app: &AppHandle, profile: &str, who: &Who, skin: &Skin, mods: Arc<ModsOut>) -> Arc<ModsOut> {
     if !worth_second_look(&mods) {
         return mods;
+    }
+    if mods.fetch_later {
+        last_call_for_first_jar(app, profile).await;
     }
     if millida_mod_landed(profile).await {
         let licensed = !skin.auth.token.is_empty() && skin.auth.yggdrasil.is_empty();
@@ -686,7 +690,19 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     if super::lost_packs::switch_on_lost_packs(&profile) {
         perf.fix("packs");
     }
+    // Asked before anything is written: afterwards a new build looks like one that was played.
+    let first = super::look::first_start(&profile);
+    let settled = first == First::Author || super::common_share::settings_wait_for(&profile);
+    if super::keys_back::bring_back(&profile) {
+        perf.fix("keys-back");
+    }
     share_common_before_launch(&profile);
+    if first == First::Own && super::look::shaders_into_new(&app, &profile).await {
+        perf.fix("shaders");
+    }
+    if super::fps_cap::lift_mod_cap(&profile) {
+        perf.fix("mod-fps-cap");
+    }
     if super::fps_cap::fit_fps_cap(&profile) {
         perf.fix("fps-cap");
     }
@@ -937,6 +953,15 @@ pub(crate) async fn launch(app: AppHandle, ask: LaunchAsk, perf: LaunchPerf) -> 
     let party = mod_token.as_ref().and_then(|_| crate::engine::party_voice::bound_party());
     if mods.own_mod {
         crate::engine::carry_game_menu(&profile, &game_dir);
+        if settled {
+            crate::engine::skip_first_setup(&profile, &game_dir);
+        }
+        // The launcher carries the settings itself. The mod's own copy of them (1.21.11 only) is older than what
+        // the other versions changed since, and works with the switch of the launcher turned off.
+        super::cds::first_flag(&mut args, "-Dmillida.sync=off");
+    }
+    if first == First::Own && super::look::packs_into_new(&profile, &game_version) > 0 {
+        perf.fix("packs-new");
     }
     // Our mod is the one reader of the account list; a game without it gets no channel back.
     let bridge = if mods.own_mod { AccountBridge::start(&app, &profile, &account_kind, &account_id) } else { None };

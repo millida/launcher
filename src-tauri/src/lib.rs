@@ -59,6 +59,12 @@ pub(crate) fn mark_exiting() {
 /// Second start while this copy was shutting down: the copy that ends starts a fresh one on its way out.
 static RELAUNCH_ON_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Ends this copy the ordinary way and starts a fresh one that opens its window.
+pub(crate) fn restart(app: &tauri::AppHandle) {
+    RELAUNCH_ON_EXIT.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.exit(0);
+}
+
 fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     match event {
         // The last window went away because the launcher unloaded it into the
@@ -183,6 +189,19 @@ fn choose_webkit_renderer() {
             std::env::set_var(FORCE, "1");
             std::env::set_var(FORCE_SHM, "1");
         }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn paints_on_cpu(crashed_version: Option<&str>, version: &str, user_choice: bool) -> bool {
+    !user_choice && crashed_version.map(str::trim) == Some(version)
+}
+
+#[cfg(target_os = "linux")]
+fn avoid_gpu_painting_after_crash(version: &str) {
+    const VAR: &str = "WEBKIT_SKIA_ENABLE_CPU_RENDERING";
+    if paints_on_cpu(linux_window::painting_crash().as_deref(), version, std::env::var_os(VAR).is_some()) {
+        std::env::set_var(VAR, "1");
     }
 }
 
@@ -368,7 +387,11 @@ pub fn run() {
     webview_health::prepare_runtime();
     // A profile, and on that version the GPU switch, that an earlier rescue found working (webview_health.rs).
     webview_health::apply_saved_mode();
-    engine::wait_for_parent();
+    let _relaunched = engine::wait_for_parent();
+    #[cfg(target_os = "windows")]
+    if _relaunched {
+        webview_health::wait_for_profile();
+    }
     cli::remember_startup_args();
     #[cfg(target_os = "linux")]
     {
@@ -387,6 +410,8 @@ pub fn run() {
     if headless {
         context.config_mut().app.windows.iter_mut().for_each(|w| w.create = false);
     }
+    #[cfg(target_os = "linux")]
+    avoid_gpu_painting_after_crash(&context.package_info().version.to_string());
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             // This copy is closing and will not show a window again: the click must not vanish.
@@ -830,6 +855,7 @@ pub fn run() {
             commands::system::update_fallback_run,
             commands::system::update_stable_return_stage,
             commands::system::show_after_update,
+            commands::system::retry_gpu,
             commands::system::update_undone,
             commands::system::frontend_ready,
             commands::system::window_carry_put,
@@ -872,6 +898,7 @@ pub fn run() {
             commands::system::dedupe_run,
             commands::system::dedupe_gc,
             commands::content::scan_mod_safety,
+            commands::content::threats_read,
             commands::content::scan_picked_files,
             commands::content::quarantine_mods,
             commands::launch::world_details,
@@ -1255,6 +1282,15 @@ mod tests {
         for (appimage, nvidia, user, expected, why) in cases {
             assert_eq!(&crate::webkit_renderer(*appimage, *nvidia, *user), expected, "appimage={appimage} nvidia={nvidia} user={user}: {why}");
         }
+    }
+
+    #[test]
+    fn only_the_version_that_crashed_paints_on_the_cpu() {
+        let cpu = crate::paints_on_cpu;
+        assert!(cpu(Some("2.34.0\n"), "2.34.0", false), "the next start of the version that crashed");
+        assert!(!cpu(Some("2.33.1"), "2.34.0", false), "a new version tries the GPU again");
+        assert!(!cpu(None, "2.34.0", false), "a computer without a crash keeps the GPU");
+        assert!(!cpu(Some("2.34.0"), "2.34.0", true), "a variable set by the user wins");
     }
 
     #[test]

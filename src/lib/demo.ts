@@ -2570,6 +2570,8 @@ export function demoCrashInfo(kind: string): CrashInfo | null {
       tail: '[Angelica] Could not create the Display window: Could not create GLES window surface.',
       actions: [{ kind: 'open-url', label: 'Скачать драйвер', hint: 'Открыть страницу' }, ...fallback],
     }
+  if (kind === 'stopped' || kind === 'stopped3')
+    return { profile: 'Arcania 2.3', kind: 'pack_stopped', reason: 'Arcania остановила запуск', tail: '', row: kind === 'stopped3' ? 3 : 1 }
   if (kind === 'dup')
     return {
       ...common,

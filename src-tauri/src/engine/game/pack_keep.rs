@@ -562,7 +562,10 @@ pub(crate) fn player_made_path(rel: &str) -> bool {
 /// their own in the build, so copying the rest over the build leaves their
 /// settings, server list and worlds as they were.
 pub(crate) fn withhold_player_made(overrides: &Path, pdir: &Path) {
-    for rel in ALWAYS_KEEP.into_iter().filter(|rel| player_made(rel)) {
+    // The video settings of the renderer mods live in config/: without them every update of a pack
+    // put its author's shaders and graphics back.
+    let of_renderers = SETTINGS_FILES.into_iter().filter(|rel| rel.starts_with("config/"));
+    for rel in ALWAYS_KEEP.into_iter().filter(|rel| player_made(rel)).chain(of_renderers) {
         let (shipped, theirs) = (overrides.join(rel), pdir.join(rel));
         if !shipped.is_dir() {
             if theirs.exists() {
@@ -979,10 +982,10 @@ mod tests {
         let base = std::env::temp_dir().join(format!("millida-pack-withhold-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (ov, pdir) = (base.join("overrides"), base.join("build"));
-        for f in ["options.txt", "servers.dat", "saves/Island/level.dat", "saves/Tutorial/level.dat", "config/a.toml"] {
+        for f in ["options.txt", "servers.dat", "saves/Island/level.dat", "saves/Tutorial/level.dat", "config/a.toml", "config/iris.properties", "config/oculus.properties"] {
             touch(&ov.join(f));
         }
-        for f in ["options.txt", "saves/Island/level.dat", "config/a.toml"] {
+        for f in ["options.txt", "saves/Island/level.dat", "config/a.toml", "config/iris.properties"] {
             touch(&pdir.join(f));
         }
 
@@ -990,6 +993,8 @@ mod tests {
 
         let cases: &[(&str, bool, &str)] = &[
             ("options.txt", false, "настройки игры у игрока уже свои"),
+            ("config/iris.properties", false, "шейдеры игрок выбрал сам"),
+            ("config/oculus.properties", true, "настроек Oculus у игрока ещё нет"),
             ("saves/Island", false, "сыгранный мир не заменяется чистой копией из сборки"),
             ("saves/Tutorial/level.dat", true, "мир, которого у игрока нет, приезжает"),
             ("servers.dat", true, "списка серверов у игрока ещё не было"),

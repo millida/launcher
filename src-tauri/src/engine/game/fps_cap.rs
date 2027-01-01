@@ -71,9 +71,100 @@ pub(super) fn fit_fps_cap(profile: &str) -> bool {
     }
 }
 
+/// What the own mod wrote on the first start of a 1.21.11 build (HardwareProfile.java): the limit with its vertical
+/// sync, the particles, and the distances it could go with, by the memory and the cores of the PC.
+struct ModSet {
+    limit: &'static str,
+    sync: &'static str,
+    particles: &'static str,
+    distances: [(&'static str, &'static str); 3],
+}
+
+/// A weak PC was stopped at 60 frames, a middle one at 120 and at the rate of the screen. The distance of the entities
+/// is no sign: the game keeps it in quarters, and the same set came out as 0.5 on one PC and 0.75 on another.
+const MOD_SETS: [ModSet; 2] = [
+    ModSet { limit: "60", sync: "false", particles: "2", distances: [("8", "6"), ("7", "5"), ("6", "5")] },
+    ModSet { limit: "120", sync: "true", particles: "1", distances: [("12", "8"), ("10", "6"), ("8", "6")] },
+];
+const MOD_CAP: &str = "modFpsCapLifted";
+
+/// The limit the mod once put on this PC, from its own note beside the settings it carried between builds. With the
+/// shared settings that limit came to the other builds too, where the rest of the set may be the player's by now.
+fn noted_by_mod() -> Option<String> {
+    let text = std::fs::read_to_string(dirs::home_dir()?.join(".millida").join("hardware-profile.txt")).ok()?;
+    noted_in(&text).map(str::to_string)
+}
+
+/// «limitedTo» is what a later mod remembers after it took the limit off.
+fn noted_in(text: &str) -> Option<&str> {
+    let value = |key: &str| text.lines().find_map(|l| l.trim().strip_prefix(key)).map(str::trim);
+    value("limitedTo=").or_else(|| value("maxFps=")).filter(|v| *v != FREE)
+}
+
+fn set_by_mod(rows: &[(String, String)], noted: Option<&str>) -> bool {
+    MOD_SETS.iter().any(|set| {
+        let whole = || {
+            row(rows, "particles") == Some(set.particles)
+                && set.distances.iter().any(|(view, sim)| row(rows, "renderDistance") == Some(view) && row(rows, "simulationDistance") == Some(sim))
+        };
+        row(rows, KEY) == Some(set.limit) && row(rows, "enableVsync") == Some(set.sync) && (noted == Some(set.limit) || whole())
+    })
+}
+
+/// Nobody chose that limit: «it gave 100–200 frames, now it gives 60 and there is no limit in the settings», «250+ in
+/// another launcher, 60 in yours» (27–30.12.2026). Lifted once per build; whoever sets one afterwards keeps it.
+pub(super) fn lift_mod_cap(profile: &str) -> bool {
+    if !fps_boost_applicable(profile) || on_battery() || settings_of(profile)[MOD_CAP].as_bool() == Some(true) {
+        return false;
+    }
+    let Ok(mut opts) = read_options(profile) else { return false };
+    if !set_by_mod(&opts.rows, noted_by_mod().as_deref()) {
+        return false;
+    }
+    apply_tuning(&mut opts.rows, &[(KEY.to_string(), FREE.to_string()), ("enableVsync".to_string(), "false".to_string())]);
+    if write_options(profile, &opts).is_err() {
+        return false;
+    }
+    patch(profile, vec![(MOD_CAP, Value::from(true)), (WROTE, Value::from(FREE))]);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `intel` and `less_memory` are lines of options.txt after a first start with the mod 0.3.35, taken from the game on
+    /// 01.01.2027; the rest are made up around them.
+    #[test]
+    fn the_mods_limit_is_told_by_the_files_it_really_leaves() {
+        let rows = |text: &str| -> Vec<(String, String)> { text.split(' ').map(|l| l.split_once(':').unwrap()).map(|(k, v)| (k.into(), v.into())).collect() };
+        let intel = "enableVsync:false entityDistanceScaling:0.5 graphicsPreset:\"custom\" maxFps:60 particles:2 renderDistance:8 simulationDistance:6";
+        let less_memory = "enableVsync:false entityDistanceScaling:0.75 graphicsPreset:\"custom\" maxFps:60 particles:2 renderDistance:7 simulationDistance:5";
+        let middle = "enableVsync:true entityDistanceScaling:0.75 maxFps:120 particles:1 renderDistance:12 simulationDistance:8";
+        let changed = "enableVsync:false maxFps:60 particles:0 renderDistance:14 simulationDistance:12";
+        for (text, noted, want, why) in [
+            (intel, None, true, "Intel UHD 620 as the game was told"),
+            (less_memory, None, true, "the launcher's own test build"),
+            (middle, None, true, "the middle set"),
+            (changed, None, false, "60 with settings of the player's: nothing says it is ours"),
+            (changed, Some("60"), true, "the mod noted that it stopped this PC at 60"),
+            (changed, Some("120"), false, "it noted another limit"),
+            ("enableVsync:false maxFps:75 particles:2 renderDistance:8 simulationDistance:6", Some("60"), false, "the player's number in the mod's set"),
+            ("enableVsync:true maxFps:60 particles:2 renderDistance:8 simulationDistance:6", Some("60"), false, "the player turned the sync on"),
+            ("enableVsync:false maxFps:120 particles:2 renderDistance:6 simulationDistance:5", None, false, "the launcher's own weak set, `step` answers for it"),
+            ("enableVsync:false maxFps:260 particles:0 renderDistance:16 simulationDistance:12", Some("60"), false, "no limit at all"),
+        ] {
+            assert_eq!(set_by_mod(&rows(text), noted), want, "{why}");
+        }
+    }
+
+    #[test]
+    fn the_note_of_the_mod_is_read_in_both_its_forms() {
+        assert_eq!(noted_in("profile=weak\nheapMb=2048\nrenderDistance=8\nmaxFps=60\n"), Some("60"));
+        assert_eq!(noted_in("profile=weak\nmaxFps=260\nlimitedTo=60\n"), Some("60"), "a mod that took the limit off");
+        assert_eq!(noted_in("profile=strong\nmaxFps=260\n"), None, "no limit was set");
+        assert_eq!(noted_in(""), None);
+    }
 
     fn rows(cap: &str, weak: bool) -> Vec<(String, String)> {
         let mut rows = vec![(KEY.to_string(), cap.to_string()), ("renderDistance".to_string(), "6".to_string())];

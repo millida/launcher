@@ -15,6 +15,31 @@ const touchWaiters: Array<() => void> = []
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
+/** How long one frame of this screen lasts, ms: 16.7 at 60 Hz, 6.9 at 144 Hz. */
+let frameMs = 1000 / 60
+let frameSampledAt = -Infinity
+
+/** The window can be dragged to another monitor, so the frame is measured again, at most once a minute. */
+function sampleFrame() {
+  if (now() - frameSampledAt < 60_000 || typeof requestAnimationFrame !== 'function') return
+  frameSampledAt = now()
+  const gaps: number[] = []
+  let last = 0
+  const step = (t: number) => {
+    if (last) gaps.push(t - last)
+    last = t
+    if (gaps.length < 12) requestAnimationFrame(step)
+    else frameMs = screenFrame(gaps)
+  }
+  requestAnimationFrame(step)
+}
+
+/** The screen's own frame out of a dozen gaps: dropped frames only make gaps longer, so the short ones tell it. */
+export function screenFrame(gaps: number[]): number {
+  const short = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 4)]
+  return Math.min(1000 / 30, Math.max(2, short))
+}
+
 function start() {
   if (started || typeof window === 'undefined') return
   started = true
@@ -68,6 +93,7 @@ export function afterFirstInteraction(): Promise<void> {
  */
 export function whenIdle(cb: () => void, quietMs = 600, maxWaitMs = 8000): () => void {
   start()
+  sampleFrame()
   let since = now()
   let stopped = false
   let timer = 0
@@ -98,7 +124,7 @@ export function whenIdle(cb: () => void, quietMs = 600, maxWaitMs = 8000): () =>
       (d) => {
         if (stopped) return
         if (stageTaken()) return tick()
-        if (keepWaiting(d.didTimeout, d.timeRemaining(), now() - since, maxWaitMs)) {
+        if (keepWaiting(d.didTimeout, d.timeRemaining(), now() - since, maxWaitMs, frameMs)) {
           timer = window.setTimeout(tick, 250)
           return
         }
@@ -117,9 +143,12 @@ export function whenIdle(cb: () => void, quietMs = 600, maxWaitMs = 8000): () =>
 /** Свободных мс в кадре, ради которых стоит подождать ещё. */
 const FREE_FRAME_MS = 8
 
-/** A 144 Hz frame never has 8 ms free: past `maxWaitMs` any frame will do, or the wait never ends. */
-export function keepWaiting(didTimeout: boolean, remainingMs: number, waitedMs: number, maxWaitMs: number): boolean {
-  return !didTimeout && remainingMs < FREE_FRAME_MS && waitedMs < maxWaitMs
+/**
+ * Half a frame is free time enough. A fixed 8 ms never came on a 144 Hz screen, whose whole frame is 6.9 ms: every
+ * wait there ran to `maxWaitMs`, and the shop's hero stood flat for 5.7 s (29.12.2026).
+ */
+export function keepWaiting(didTimeout: boolean, remainingMs: number, waitedMs: number, maxWaitMs: number, frame = 1000 / 60): boolean {
+  return !didTimeout && remainingMs < Math.min(FREE_FRAME_MS, frame / 2) && waitedMs < maxWaitMs
 }
 
 /** То же, что whenIdle, но промисом (отмены нет: ждать не страшно). */

@@ -369,6 +369,7 @@ permissions = [
   "allow-dedupe-run",
   "allow-dedupe-gc",
   "allow-scan-mod-safety",
+  "allow-threats-read",
   "allow-scan-picked-files",
   "allow-quarantine-mods",
   "allow-world-details",

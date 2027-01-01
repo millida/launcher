@@ -21,7 +21,7 @@ const ROWS = 2
 const MOST = 20
 
 /** Полка в два полных ряда: сколько колонок встало, столько и карточек, без хвоста в последнем ряду. */
-function Shelf({ id, title, clock, count, children }: { id: string; title: string; clock?: ReactNode; count: number; children: (shown: number) => ReactNode }) {
+export function Shelf({ id, title, clock, count, children }: { id: string; title: string; clock?: ReactNode; count: number; children: (shown: number) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [cols, setCols] = useState(5)
   useEffect(() => {

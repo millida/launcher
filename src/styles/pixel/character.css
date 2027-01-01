@@ -654,3 +654,13 @@
 /* Разделы больше не перекрыты полосой вкладок: раздел встаёт к верху своей ленты. */
 :root:root .ch-scroll .ch-feed-sec { scroll-margin-top: 0; }
 @media (max-width: 899px) { :root:root .ch-scroll .ch-feed-sec { scroll-margin-top: 250px; } }
+
+/* Файл больше, чем берёт игра: слева он, справа то, что наденется. */
+.ch-add-fit { display: flex; align-items: center; gap: 10px; flex: none; }
+.ch-add-fit figure { display: grid; justify-items: center; gap: 6px; margin: 0; }
+.ch-add-fit figcaption { font-size: 13px; font-weight: 800; color: var(--m-fg-muted); font-variant-numeric: tabular-nums; }
+.ch-add-fit .on figcaption { color: var(--m-accent); }
+.ch-add-fit > svg { width: 24px; height: 24px; color: var(--m-fg-muted); }
+.ch-add:has(.ch-add-fit) .ch-add-acts { flex-wrap: wrap; }
+@media (max-width: 720px) { .ch-add-prev:has(.ch-add-fit) { flex-direction: column; align-items: flex-start; } }
+.skp-grid[hidden], .skp-row[hidden] { display: none; }

@@ -10,6 +10,8 @@ use std::time::Duration;
 const MANIFEST_URL: &str = "https://cdn.millida.net/mod/variants.json";
 // Mod version list of the testing channel, read only when the player opted into test versions.
 const BETA_MANIFEST_URL: &str = "https://cdn.millida.net/mod/beta.json";
+// The next mod version while it goes to a share of players: the same signed list plus the share. No answer means nothing is staged.
+const STAGED_MANIFEST_URL: &str = "https://cdn.millida.net/mod/next.json";
 // Kill switch: mod versions the launcher must not install (crashes).
 const BLOCKED_URL: &str = "https://api.millida.net/v2/launcher/mod/blocked";
 const MOD_BASE: &str = "https://cdn.millida.net/mod";
@@ -69,8 +71,9 @@ fn version_at_least(version: &str, bound: &str) -> bool {
 /// Whether the mod list this computer already has offers `bound` or newer. Reads the copy on disk, never the network.
 pub(crate) fn known_mod_at_least(bound: &str) -> bool {
     let copy = |channel: &Channel| -> Option<Value> { serde_json::from_slice(&std::fs::read(data_dir().join(channel.copy)).ok()?).ok() };
-    let stable = copy(&STABLE).ok_or_else(String::new);
-    let picked = if beta_channel() { pick_channel(stable, copy(&BETA)) } else { stable };
+    let testing = beta_channel();
+    let stable = pick_staged(copy(&STABLE).ok_or_else(String::new), copy(&STAGED), testing, place_for_mod);
+    let picked = if testing { pick_channel(stable, copy(&BETA)) } else { stable };
     picked.is_ok_and(|list| version_at_least(list["version"].as_str().unwrap_or(""), bound))
 }
 
@@ -123,25 +126,60 @@ const STABLE: Channel = Channel { url: MANIFEST_URL, copy: "millida-mod-variants
 // Same folder and signing key as the stable list: the testing setting picks a file, never a host.
 const BETA: Channel = Channel { url: BETA_MANIFEST_URL, copy: "millida-mod-variants-beta.json" };
 
+// Same folder and key again. The share is outside the signature: it says who gets the version, never which file.
+const STAGED: Channel = Channel { url: STAGED_MANIFEST_URL, copy: "millida-mod-variants-next.json" };
+
 /// Read before every launch of a modded build. Without a copy on disk, a launch
 /// with no network lost the mod the build already had.
 async fn manifest(source: ManifestSource) -> Result<Value, String> {
-    if !beta_channel() {
-        return channel_manifest(&STABLE, source).await;
-    }
-    let (stable, beta) = futures::future::join(channel_manifest(&STABLE, source), beta_manifest(source)).await;
-    pick_channel(stable, beta)
+    let testing = beta_channel();
+    let beta = async { if testing { beta_manifest(source).await } else { None } };
+    let (stable, staged, beta) = futures::future::join3(channel_manifest(&STABLE, source), staged_manifest(source), beta).await;
+    pick_channel(pick_staged(stable, staged, testing, place_for_mod), beta)
 }
 
 /// A launch never waits for a beta list it has not seen yet: the build starts on the stable
 /// one and the beta list lands for the next launch.
 async fn beta_manifest(source: ManifestSource) -> Option<Value> {
-    let copy = data_dir().join(BETA.copy);
-    if source == ManifestSource::Launch && !copy.exists() {
-        refresh_in_background(BETA.url, &copy);
+    if source == ManifestSource::Launch && not_seen_yet(&BETA) {
         return None;
     }
     channel_manifest(&BETA, source).await.ok()
+}
+
+/// Nobody ever waits for a staged list that was not seen before: without it the build gets what everybody gets.
+async fn staged_manifest(source: ManifestSource) -> Option<Value> {
+    if not_seen_yet(&STAGED) {
+        return None;
+    }
+    channel_manifest(&STAGED, source).await.ok()
+}
+
+/// No copy of this list on disk: it is asked for in the background and lands for the next time.
+fn not_seen_yet(channel: &Channel) -> bool {
+    let copy = data_dir().join(channel.copy);
+    let missing = !copy.exists();
+    if missing {
+        refresh_in_background(channel.url, &copy);
+    }
+    missing
+}
+
+/// This computer's place from 0 to 99 for a mod version. The same rules as for the launcher's own releases
+/// (`core/rollout.rs`), but another queue: whoever is first for a launcher is not always first for the mod.
+fn place_for_mod(version: &str) -> u8 {
+    place(&computer_seed(), &format!("mod {version}"))
+}
+
+/// The staged version replaces the stable one on the computers inside its share, and on testers' at any share above
+/// zero. Share 0 stops it: the next launch puts the stable version back. A version that is not newer than the stable
+/// one, or a stable list we could not read, leaves everything as it was.
+fn pick_staged(stable: Result<Value, String>, staged: Option<Value>, testing: bool, place: impl Fn(&str) -> u8) -> Result<Value, String> {
+    let (Ok(now), Some(next)) = (&stable, staged) else { return stable };
+    let version = next["version"].as_str().unwrap_or("");
+    let share = share_of(&next);
+    let newer = next["variants"].is_array() && version_key(version) > version_key(now["version"].as_str().unwrap_or(""));
+    if newer && share > 0 && (testing || place(version) < share) { Ok(next) } else { stable }
 }
 
 /// The testing channel takes the beta list only while it is ahead of the stable one. Once a
@@ -185,8 +223,13 @@ async fn channel_manifest(channel: &Channel, source: ManifestSource) -> Result<V
 /// same signed lists the install trusts: a file merely named like ours proves nothing.
 pub(crate) async fn official_jar_sha256s() -> std::collections::HashSet<String> {
     let stable = channel_manifest(&STABLE, ManifestSource::Launch).await.ok();
-    let beta = if data_dir().join(BETA.copy).exists() { channel_manifest(&BETA, ManifestSource::Launch).await.ok() } else { None };
-    signed_jar_sha256s([stable, beta].into_iter().flatten())
+    let mut known: Vec<Value> = stable.into_iter().collect();
+    for channel in [&BETA, &STAGED] {
+        if data_dir().join(channel.copy).exists() {
+            known.extend(channel_manifest(channel, ManifestSource::Launch).await);
+        }
+    }
+    signed_jar_sha256s(known.into_iter())
 }
 
 fn signed_jar_sha256s(manifests: impl Iterator<Item = Value>) -> std::collections::HashSet<String> {
@@ -394,6 +437,8 @@ fn launch_wait(first: bool) -> Duration {
 struct WaitView {
     elapsed: Duration,
     got: u64,
+    /// Bytes that were there when this wait began: they say nothing about its speed.
+    had: u64,
     total: Option<u64>,
     /// Since the last byte that moved the counter forward (since the start while there is none).
     idle: Duration,
@@ -405,9 +450,10 @@ fn keep_waiting(ceil: Duration, v: &WaitView) -> bool {
     if v.elapsed >= ceil || v.idle >= STALL_GIVE_UP {
         return false;
     }
-    if v.got > 0 && v.elapsed >= SPEED_AFTER {
+    let speed_after = if ceil >= LAUNCH_CEIL_FIRST { SPEED_AFTER_FIRST } else { SPEED_AFTER };
+    if v.got > v.had && v.elapsed >= speed_after {
         if let Some(total) = v.total.filter(|t| *t > v.got) {
-            let per_sec = v.got as f64 / v.elapsed.as_secs_f64();
+            let per_sec = (v.got - v.had) as f64 / v.elapsed.as_secs_f64();
             let need = (total - v.got) as f64 / per_sec;
             return v.elapsed.as_secs_f64() + need <= ceil.as_secs_f64();
         }
@@ -455,6 +501,13 @@ const STALL_GIVE_UP: Duration = Duration::from_secs(20);
 
 /// The speed is trusted only after this long and this many bytes.
 const SPEED_AFTER: Duration = Duration::from_secs(8);
+
+/// The first jar of a build comes down next to the whole game, sixteen files at a time: its first seconds measure the queue,
+/// not the line. On 31.12.2026, 428 of the 929 launches that went without the mod gave up on it at the eighth second.
+const SPEED_AFTER_FIRST: Duration = Duration::from_secs(45);
+
+/// The game is all here and only our first jar is still coming, now with the line to itself.
+const LAST_CALL: Duration = Duration::from_secs(90);
 
 /// Rounds of the whole download after its own quick retries gave up, started
 /// further along the doubling so a round never comes sooner than the last retry.
@@ -579,6 +632,20 @@ pub(crate) async fn millida_mod_landed(profile: &str) -> bool {
     jar && (!needs_fabric_api(&state.loader) || fabric_api_state(profile, &state.game_version) == FabricApi::Ready)
 }
 
+/// The last wait for the first jar of a build, with everything else of the game already here. A build that has an older jar
+/// starts with it at once. Whether the jar came is read by `millida_mod_landed`.
+pub(crate) async fn last_call_for_first_jar(app: &AppHandle, profile: &str) {
+    let Ok(state) = mod_state(profile.to_string(), ManifestSource::Launch).await else { return };
+    if !state.installed.is_empty() || state.available.is_empty() || !fetch_running(&state.available) {
+        return;
+    }
+    let Some(Ok(src)) = state.source.clone() else { return };
+    let Ok(job) = Job::start(format!("millida-mod:{}", profile), "Косметика Millida") else { return };
+    let _ = fetch_jar_reporting(app, &job, src, Some(LAST_CALL)).await;
+    // A jar that did not come is told once, by the launch itself.
+    let _ = job.finish(app, Ok::<(), String>(()));
+}
+
 fn fetch_running(artifact: &str) -> bool {
     in_flight().lock().unwrap_or_else(|e| e.into_inner()).contains_key(artifact)
 }
@@ -593,7 +660,8 @@ async fn fetch_jar_reporting(app: &AppHandle, job: &Job, src: JarSource, wait: O
     let meter = progress_of(&src.artifact);
     let size = src.size;
     let mut fetch = shared_fetch(src);
-    let (mut best, mut moved) = (meter.0.load(Relaxed), began);
+    let had = meter.0.load(Relaxed);
+    let (mut best, mut moved) = (had, began);
     loop {
         match tokio::time::timeout(Duration::from_secs(1), &mut fetch).await {
             Ok(res) => return res,
@@ -605,7 +673,7 @@ async fn fetch_jar_reporting(app: &AppHandle, job: &Job, src: JarSource, wait: O
                     moved = std::time::Instant::now();
                 }
                 let total = Some(meter.1.load(Relaxed)).filter(|t| *t > 0).or(size);
-                let view = WaitView { elapsed: began.elapsed(), got: best, total, idle: moved.elapsed() };
+                let view = WaitView { elapsed: began.elapsed(), got: best, had, total, idle: moved.elapsed() };
                 if !keep_waiting(ceil, &view) {
                     return Err(FETCH_LATER.into());
                 }
@@ -2084,6 +2152,32 @@ mod tests {
         }
     }
 
+    /// 29.12.2026: a mod release could only go to everybody at once. The share lives in a list of its own.
+    #[test]
+    fn a_staged_mod_goes_only_to_its_share() {
+        let list = |v: &str| json!({ "version": v, "variants": [] });
+        let next = |v: &str, share: Value| Some(json!({ "version": v, "variants": [], "share": share }));
+        // stable, staged, testing version switched on, this computer's place, what is installed
+        let cases = [
+            (Ok(list("0.3.35")), next("0.3.35.3", json!(10)), false, 9, "0.3.35.3", "inside the first tenth"),
+            (Ok(list("0.3.35")), next("0.3.35.3", json!(10)), false, 10, "0.3.35", "the first one outside it"),
+            (Ok(list("0.3.35")), next("0.3.35.3", json!(50)), false, 10, "0.3.35.3", "the share has grown"),
+            (Ok(list("0.3.35")), next("0.3.35.3", json!(0)), false, 0, "0.3.35", "stopped: everybody is back on stable"),
+            (Ok(list("0.3.35")), next("0.3.35.3", json!(0)), true, 0, "0.3.35", "stopped for testers too"),
+            (Ok(list("0.3.35")), next("0.3.35.3", json!(1)), true, 99, "0.3.35.3", "testers take it at any share"),
+            (Ok(list("0.3.35.3")), next("0.3.35.3", json!(10)), false, 99, "0.3.35.3", "it went to everybody: the staged list is history"),
+            (Ok(list("0.3.42")), next("0.3.35.3", json!(100)), false, 0, "0.3.42", "an old staged list never brings an old mod back"),
+            (Ok(list("0.3.35")), next("0.3.36", json!("10")), false, 0, "0.3.35", "a share that cannot be read lets nobody in"),
+            (Ok(list("0.3.35")), Some(json!({ "version": "0.3.36", "share": 100 })), false, 0, "0.3.35", "a list without variants is broken"),
+            (Ok(list("0.3.35")), None, false, 0, "0.3.35", "nothing is staged"),
+        ];
+        for (stable, staged, testing, number, want, why) in cases {
+            let got = pick_staged(stable, staged, testing, |_| number).ok().map(|m| m["version"].as_str().unwrap_or("").to_string());
+            assert_eq!(got.as_deref(), Some(want), "{why}");
+        }
+        assert!(pick_staged(Err("offline".into()), next("0.3.36", json!(100)), true, |_| 0).is_err(), "without the stable list nothing says the staged one is newer");
+    }
+
     /// Pins the testing channel to the stable list's folder and keeps their copies apart: a
     /// shared copy would hand the beta jar to a player who has just left the channel.
     #[test]
@@ -2092,6 +2186,8 @@ mod tests {
         assert_eq!(folder(BETA.url), folder(STABLE.url), "the beta list must come from the same CDN folder as the stable one");
         assert_eq!(folder(BETA.url).as_deref(), Some(MOD_BASE), "the beta list must live in the mod folder whose jars it names");
         assert_ne!(BETA.copy, STABLE.copy, "a shared copy on disk would mix the channels");
+        assert_eq!(folder(STAGED.url).as_deref(), Some(MOD_BASE), "the staged list lives there too");
+        assert!(STAGED.copy != STABLE.copy && STAGED.copy != BETA.copy, "and has a copy of its own");
     }
 
     /// (what changed) -> whether a remembered check of the jar still stands.
@@ -2248,7 +2344,7 @@ mod tests {
     }
 
     fn view(secs: u64, got: u64, total: u64, idle: u64) -> WaitView {
-        WaitView { elapsed: Duration::from_secs(secs), got, total: Some(total), idle: Duration::from_secs(idle) }
+        WaitView { elapsed: Duration::from_secs(secs), got, had: 0, total: Some(total), idle: Duration::from_secs(idle) }
     }
 
     /// A 14 MB jar: a flat 12 s cut every line slower than ~10 Mbit/s; the wait now follows the speed.
@@ -2269,6 +2365,21 @@ mod tests {
         assert!(keep_waiting(LAUNCH_CEIL, &view(5, 0, 14 * MB, 5)));
         // The ceiling ends the wait however well the download goes.
         assert!(!keep_waiting(LAUNCH_CEIL, &view(181, 13 * MB, 14 * MB, 0)));
+        // Eight seconds in, 150 kB of the first jar next to the files of the game: the queue, not the line.
+        assert!(keep_waiting(LAUNCH_CEIL_FIRST, &view(9, 150_000, 14 * MB, 0)));
+        assert!(!keep_waiting(LAUNCH_CEIL, &view(9, 150_000, 14 * MB, 0)), "an update has a working jar to fall back on");
+        assert!(!keep_waiting(LAUNCH_CEIL_FIRST, &view(46, 600_000, 14 * MB, 0)), "a line that slow is told from a queue by then");
+    }
+
+    /// The last wait begins with most of the jar on disk: counted as its own, 10 MB in the first ten seconds promised a
+    /// speed the line never had.
+    #[test]
+    fn the_last_wait_measures_only_what_came_during_it() {
+        const MB: u64 = 1_000_000;
+        let v = |secs: u64, got: u64| WaitView { had: 10 * MB, ..view(secs, got, 14 * MB, 0) };
+        assert!(keep_waiting(LAST_CALL, &v(10, 11 * MB)), "100 kB/s: 30 s more");
+        assert!(!keep_waiting(LAST_CALL, &v(10, 10 * MB + 100_000)), "10 kB/s: six minutes more");
+        assert!(keep_waiting(LAST_CALL, &v(10, 10 * MB)), "nothing yet: silence has its own limit");
     }
 
     #[test]

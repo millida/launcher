@@ -37,6 +37,8 @@ import { Icon } from '../components/Icon'
 import '../screens/settings-stage.css'
 import { Block, Group, Query, Row, Segs, Toggle } from '../components/SetKit'
 import { useNyLab } from '../lib/nyLab'
+import { turnGpuOn } from '../lib/emergencyMode'
+import { useWithoutGpu } from '../lib/gpuLite'
 import { CloudSync } from '../components/CloudSync'
 import { SharedStore } from '../components/SharedStore'
 import { DiskUsage } from '../components/DiskUsage'
@@ -312,6 +314,7 @@ export function Settings({ on }: { on: boolean }) {
   const [syncOptions, setSyncOptions] = useState(() => readPref('m-sync-options', '1') !== '0')
   const [target, setTarget] = useState<SkinTarget>(skinTarget)
   const charAnim = useViewPrefs((s) => s.charAnim)
+  const withoutGpu = useWithoutGpu()
   const bgAnim = useViewPrefs((s) => s.bgAnim)
   const perf = useViewPrefs((s) => s.perf)
   const layout = useLayout((s) => s.layout)
@@ -706,6 +709,13 @@ export function Settings({ on }: { on: boolean }) {
 
       <Block keys="анимация движение персонаж танцует фон переход между вкладками скорость плавность анимации полные спокойные выключены оптимизация качество слабый пк производительность лаги fps">
         <Group title={t('Анимация')}>
+          {withoutGpu && (
+            <Row title={t('Видеокарта выключена')} hint={t('Лаунчер перезапустится и попробует с ней')} keys="видеокарта видеоускорение аварийный режим">
+              <button className="btn sm" onClick={turnGpuOn}>
+                {t('Включить')}
+              </button>
+            </Row>
+          )}
           <MotionRow />
           <Row title={t('Оптимизация')} keys="оптимизация качество слабый пк производительность лаги fps плавность">
             <Segs<PerfMode>

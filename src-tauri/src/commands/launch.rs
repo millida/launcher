@@ -184,7 +184,7 @@ pub async fn quick_play(
     }
     engine::note_launch_prep(&profile, prep_ms);
     engine::begin_launch()
-        .run(engine::quick_play(app, profile, nick, ram_mb, world, server, auth))
+        .run(Box::pin(engine::quick_play(app, profile, nick, ram_mb, world, server, auth)))
         .await
 }
 

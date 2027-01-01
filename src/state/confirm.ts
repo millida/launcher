@@ -14,6 +14,10 @@ interface ConfirmOpts {
   typeToConfirm?: string
   /// A third answer between cancel and confirm (resolves 'alt'), e.g. «Выключить только этот».
   altLabel?: string
+  /// Numbered lines under the message: what to do, in order.
+  steps?: string[]
+  /// A notice: nothing to decline, so no cancel button.
+  notice?: boolean
 }
 
 /// A dismissal is not the cancel button. Where the cancel button carries its own
@@ -33,6 +37,8 @@ interface ConfirmState {
   rememberLabel: string
   typeToConfirm: string | null
   altLabel: string | null
+  steps: string[]
+  notice: boolean
   resolver: ((v: ConfirmResult) => void) | null
   close: (v: ConfirmResult, remember?: boolean) => void
 }
@@ -56,6 +62,8 @@ export const useConfirm = create<ConfirmState>((set, get) => ({
   rememberLabel: 'Больше не спрашивать',
   typeToConfirm: null,
   altLabel: null,
+  steps: [],
+  notice: false,
   resolver: null,
   close: (v, remember) => {
     const { resolver, rememberKey } = get()
@@ -86,6 +94,8 @@ export function uiChoice(message: string, opts: ConfirmOpts = {}): Promise<Confi
       rememberLabel: opts.rememberLabel || t('Больше не спрашивать'),
       typeToConfirm: opts.typeToConfirm?.trim() || null,
       altLabel: opts.altLabel || null,
+      steps: opts.steps ?? [],
+      notice: opts.notice ?? false,
       resolver: resolve,
     })
   })

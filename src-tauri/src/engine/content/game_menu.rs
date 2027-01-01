@@ -98,6 +98,27 @@ pub(crate) fn carry_game_menu(profile: &str, dir: &Path) {
     }
 }
 
+/// On the first start in a folder the mod sets the graphics it picked for the computer. Over the player's own
+/// settings, brought from another build, or a pack author's that was a reset: the setup counts as done.
+fn setup_done_in(dir: &Path) -> Result<(), String> {
+    let file = menu_file(dir);
+    let mut menu = menu_at(&file)?;
+    if menu.get("setup").and_then(Value::as_bool) == Some(true) {
+        return Ok(());
+    }
+    menu.insert("setup".into(), Value::Bool(true));
+    std::fs::create_dir_all(dir.join("config")).map_err(|e| e.to_string())?;
+    write_json_atomic(&file, &Value::Object(menu))
+}
+
+/// Called before the start of a build whose settings are already made.
+pub(crate) fn skip_first_setup(profile: &str, dir: &Path) {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = setup_done_in(dir) {
+        eprintln!("[game-menu] {profile}: {e}");
+    }
+}
+
 fn shown_at(file: &Path, profile: &str, dir: &Path) -> bool {
     match choice_at(file) {
         Some(choice) if owed(&choice, profile, dir) => choice.vanilla,

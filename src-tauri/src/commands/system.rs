@@ -431,6 +431,14 @@ pub async fn show_after_update() -> Result<(), String> {
     super::blocking(engine::mark_show_after_update).await?
 }
 
+/// The emergency mode ends by the player's own click: the launcher restarts and opens its window with the video card.
+#[tauri::command]
+pub fn retry_gpu(app: tauri::AppHandle) -> Result<(), String> {
+    crate::webview_health::ask_for_gpu()?;
+    crate::restart(&app);
+    Ok(())
+}
+
 /// How the window got open: `emergency` when a rescue had to turn the GPU off (the page says so in a toast).
 #[derive(serde::Serialize)]
 pub struct PageMode {

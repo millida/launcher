@@ -96,6 +96,18 @@ mod live {
         let _ = std::fs::remove_file(marker());
     }
 
+    fn painting_marker() -> std::path::PathBuf {
+        crate::engine::data_dir().join("painting-crash")
+    }
+
+    pub fn note_painting_crash(version: &str) {
+        let _ = std::fs::write(painting_marker(), version);
+    }
+
+    pub fn painting_crash() -> Option<String> {
+        std::fs::read_to_string(painting_marker()).ok()
+    }
+
     fn set(name: &str) -> Option<String> {
         std::env::var(name).ok().filter(|v| !v.trim().is_empty())
     }
@@ -137,7 +149,7 @@ mod live {
 }
 
 #[cfg(target_os = "linux")]
-pub use live::{forget, opened, opening};
+pub use live::{forget, note_painting_crash, opened, opening, painting_crash};
 
 /// The line for this machine; `None` everywhere but Linux.
 pub fn describe() -> Option<String> {

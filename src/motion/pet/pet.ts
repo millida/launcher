@@ -18,6 +18,7 @@ import { wearing, type Worn } from './wear'
  * движка (setPoseHook), поэтому в остановленной сцене не тратит ничего.
  */
 export interface PetOptions {
+  keepDragYaw?: boolean
   /** Радиан на точку: ход фигуры за рукой. */
   perPixel: number
   /** Куда фигура смотрит в покое. */
@@ -77,6 +78,7 @@ export class Pet {
   private readonly figure: Figure
   private press: { x: number; y: number; at: number } | null = null
   private moving = false
+  private chosenYaw: number | null = null
 
   constructor(engine: SkinViewEngine, o: PetOptions) {
     this.engine = engine
@@ -154,6 +156,7 @@ export class Pet {
 
   /** Сразу лицом: первый показ, выключенные движения, остановленная сцена. */
   put(): void {
+    this.chosenYaw = null
     this.spin.put(this.o.home())
     this.engine.setPlayerYaw(this.spin.yaw)
     this.tell()
@@ -168,6 +171,7 @@ export class Pet {
   }
   /** Поза сменилась: довернуться к ней самой. */
   turn(): void {
+    this.chosenYaw = null
     this.spin.go()
     this.tell(true)
   }
@@ -189,8 +193,16 @@ export class Pet {
   drop(e: Pointer): boolean {
     const from = this.press
     this.press = null
-    this.spin.release(e.timeStamp)
-    return !!from && isTap(from, { x: e.clientX, y: e.clientY, at: e.timeStamp })
+    const tapped = !!from && isTap(from, { x: e.clientX, y: e.clientY, at: e.timeStamp })
+    if (this.o.keepDragYaw && this.spin.held && !tapped) {
+      this.chosenYaw = this.spin.yaw
+      this.spin.put(this.chosenYaw)
+      this.spin.turns = 0
+      this.tell()
+    } else {
+      this.spin.release(e.timeStamp)
+    }
+    return tapped
   }
 
   /** Кадр: после анимации, до отрисовки. */
@@ -202,7 +214,7 @@ export class Pet {
       this.away = !this.away
       this.spin.go()
     }
-    const yaw = this.spin.step(dt, this.o.home() + (this.away ? AWAY : 0))
+    const yaw = this.spin.step(dt, (this.chosenYaw ?? this.o.home()) + (this.away ? AWAY : 0))
     if (!led) this.engine.setPlayerYaw(yaw)
     const free = ctx.idle && !led && !this.o.busy?.() && !this.spin.held && !(this.thrown && Math.abs(this.spin.vel) > BLUR)
     if (this.spin.calm) this.thrown = false

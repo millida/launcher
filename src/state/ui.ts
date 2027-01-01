@@ -52,6 +52,9 @@ export interface PrelaunchState {
   raw?: string
   /** Игра запущена, ждём её окно: сборка, кнопка карточки — «Остановить». */
   waiting?: string
+  /** Когда начали ждать окно и сколько оно обычно открывается у этой сборки, мс. */
+  waitingSince?: number
+  waitingMs?: number
 }
 
 export type ToastKind = 'ok' | 'error'

@@ -730,12 +730,43 @@ pub struct MilliOptionsReport {
 fn escape_property(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     for c in v.chars() {
+        // Java reads the file byte by byte: anything outside ASCII («§», Cyrillic) goes as its code.
+        if !c.is_ascii() {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04X}"));
+            }
+            continue;
+        }
         if matches!(c, '\\' | ':' | '=' | '#' | '!') {
             out.push('\\');
         }
         out.push(c);
     }
     out
+}
+
+/// A value of a Java properties file as it was before `escape_property` or Java itself wrote it.
+pub(crate) fn unescape_property(v: &str) -> String {
+    let mut units: Vec<u16> = Vec::with_capacity(v.len());
+    let mut chars = v.chars();
+    while let Some(c) = chars.next() {
+        let c = if c != '\\' {
+            c
+        } else {
+            match chars.next() {
+                Some('u') => {
+                    let code: String = chars.by_ref().take(4).collect();
+                    units.extend(u16::from_str_radix(&code, 16).ok());
+                    continue;
+                }
+                Some('t') => '\t',
+                Some(other) => other,
+                None => break,
+            }
+        };
+        units.extend_from_slice(c.encode_utf16(&mut [0; 2]));
+    }
+    String::from_utf16_lossy(&units)
 }
 
 pub(crate) fn set_property(text: &str, key: &str, value: &str) -> String {

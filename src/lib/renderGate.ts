@@ -1,3 +1,4 @@
+import { isLinuxDesktop } from './linuxWebkit'
 import { useSyncExternalStore } from 'react'
 import { frameSeen } from './strain'
 
@@ -46,10 +47,7 @@ export const IDLE_MS = 60_000
 export const COVERED_MS = 60_000
 
 /** WebKitGTK (Linux): окно без фокуса не должно рисовать вовсе. */
-export function isLinuxDesktop() {
-  if (typeof navigator === 'undefined') return false
-  return /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)
-}
+export { isLinuxDesktop }
 
 const state: GateState = {
   hidden: typeof document !== 'undefined' ? document.hidden : false,

@@ -58,6 +58,12 @@ pub(crate) fn add_to(args: &mut Vec<String>, archive: &Path) {
     }
 }
 
+/// Puts a JVM flag before the class path and the main class, after the heap size.
+pub(crate) fn first_flag(args: &mut Vec<String>, flag: &str) {
+    let at = usize::from(args.first().is_some_and(|a| a.starts_with("-Xmx")));
+    args.insert(at, flag.to_string());
+}
+
 /// The archive folder, with the archives nobody has written to or read for a month taken out.
 pub(crate) fn folder() -> Option<PathBuf> {
     let dir = crate::engine::data_dir().join("cds");

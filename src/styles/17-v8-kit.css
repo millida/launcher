@@ -130,6 +130,9 @@
 .v8-dlg-x { position: absolute; right: 12px; top: 12px; z-index: 4; width: 36px; height: 36px; display: grid; place-items: center; color: #fff; background: #0e2a17; border: 0; outline: 0; clip-path: var(--px-5); cursor: pointer; }
 .v8-dlg-x:hover, .v8-dlg-x:focus-visible { color: #06200e; background: var(--m-accent); }
 .v8-dlg-line { font-size: 14px; line-height: 1.4; color: var(--m-fg-muted); margin-top: -8px; }
+.v8-dlg-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: step; font-size: 15px; line-height: 1.4; color: #fff; }
+.v8-dlg-steps li { counter-increment: step; display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: center; }
+.v8-dlg-steps li::before { content: counter(step); width: 30px; height: 30px; display: grid; place-items: center; font: 800 15px/1 var(--m-font); color: #06200e; background: var(--m-accent); clip-path: var(--px-5); }
 .v8-dlg-chk { display: flex; align-items: center; gap: 9px; cursor: pointer; font-size: 13px; color: var(--m-fg-muted); }
 .v8-dlg-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 6px; }
 .v8-dlg input.confirm-type { width: 100%; }

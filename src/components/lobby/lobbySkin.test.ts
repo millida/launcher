@@ -47,3 +47,11 @@ test('грань головы не зеркалит световую панел�
     ).toBeGreaterThanOrEqual(0.7)
   }
 })
+
+test('the fitting keeps the angle a hand gave it even where the lobby hero turns back at once', () => {
+  const rules: [string, string][] = [
+    ['keepDragYaw: !!shop', 'the lobby hero comes back by himself, the fitting stays as it was turned'],
+    ['if (!shop && (pausedRef.current ||', 'with reduced motion or a resting window the release put the fitting back to face the player'],
+  ]
+  for (const [needle, why] of rules) at(needle, why)
+})

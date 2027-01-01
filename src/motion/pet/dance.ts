@@ -11,6 +11,11 @@ export interface Playing {
 const { sin, cos, abs, floor, max, PI } = Math
 /** Удар: резко вниз, мягко вверх. `f` — доля удара 0…1. */
 const hit = (f: number) => (1 - f) ** 2.2
+const headHit = (f: number) => {
+  const attack = max(0, (f - 0.8) / 0.2)
+  const decay = hit(f)
+  return decay + (1 - decay) * attack * attack * (3 - 2 * attack)
+}
 /** Качание через удар: −1…1, с остановкой в крайних точках. */
 const swing = (p: number) => {
   const s = sin(PI * p)
@@ -26,18 +31,18 @@ export const MOVES = {
     const f = p % 1
     const k = hit(f)
     const s = floor(p) % 2 ? 1 : -1
-    return { sy: 1.5 * sin(PI * f), hx: 0.2 * k, bx: 0.1 * k, rx: -1.1 - 0.5 * k * (s > 0 ? 1 : 0.2), lx: -1.1 - 0.5 * k * (s < 0 ? 1 : 0.2), rz: 0.3, lz: -0.3, by: 0.14 * s * k }
+    return { sy: 1.5 * sin(PI * f), hx: 0.2 * headHit(f), bx: 0.1 * k, rx: -1.1 - 0.5 * k * (s > 0 ? 1 : 0.2), lx: -1.1 - 0.5 * k * (s < 0 ? 1 : 0.2), rz: 0.3, lz: -0.3, by: 0.14 * s * k }
   },
   /** Приставной шаг из стороны в сторону. */
   step: (p) => {
     const w = swing(p / 2)
     const up = abs(cos((PI * p) / 2))
-    return { sx: 2.6 * w, sy: 0.9 * abs(sin(PI * p)), roll: -0.07 * w, bz: 0.08 * w, hz: 0.1 * w, rx: -0.5 - 0.35 * w, lx: -0.5 + 0.35 * w, rz: 0.35 + 0.3 * w, lz: -0.35 + 0.3 * w, rlz: -0.16 * max(0, -w) * up - 0.08, llz: 0.16 * max(0, w) * up + 0.08, hx: 0.1 * hit(p % 1) }
+    return { sx: 2.6 * w, sy: 0.9 * abs(sin(PI * p)), roll: -0.07 * w, bz: 0.08 * w, hz: 0.1 * w, rx: -0.5 - 0.35 * w, lx: -0.5 + 0.35 * w, rz: 0.35 + 0.3 * w, lz: -0.35 + 0.3 * w, rlz: -0.16 * max(0, -w) * up - 0.08, llz: 0.16 * max(0, w) * up + 0.08, hx: 0.1 * headHit(p % 1) }
   },
   /** Шаффл: ноги бегут на месте, руки навстречу. */
   shuffle: (p) => {
     const w = sin(PI * p)
-    return { rlx: 0.62 * w, llx: -0.62 * w, rx: -0.75 * w - 0.35, lx: 0.75 * w - 0.35, sy: 1.1 * abs(w), bx: 0.12, by: 0.16 * w, hx: 0.14 * hit(p % 1) }
+    return { rlx: 0.62 * w, llx: -0.62 * w, rx: -0.75 * w - 0.35, lx: 0.75 * w - 0.35, sy: 1.1 * abs(w), bx: 0.12, by: 0.16 * w, hx: 0.14 * headHit(p % 1) }
   },
   /** Флосс: руки в одну сторону, бёдра в другую. */
   floss: (p) => {
@@ -73,9 +78,10 @@ const CALM_BPM = 96
 
 /** Кивает в такт: так он слушает между танцами и под незнакомую музыку. */
 const listen: Move = (p) => {
-  const k = hit(p % 1)
+  const f = p % 1
+  const k = hit(f)
   const w = swing(p / 2)
-  return { hx: 0.17 * k, hz: 0.05 * w, bz: 0.025 * w, sx: 0.35 * w, rlx: 0.1 * k, sy: 0.12 * (1 - k), rx: -0.05 * k, lx: -0.05 * k }
+  return { hx: 0.17 * headHit(f), hz: 0.05 * w, bz: 0.025 * w, sx: 0.35 * w, rlx: 0.1 * k, sy: 0.12 * (1 - k), rx: -0.05 * k, lx: -0.05 * k }
 }
 
 /** Сперва кивает, через пару секунд пускается в пляс. */
@@ -154,7 +160,9 @@ export class Dance {
       this.p = real
       this.heard = 0
       this.rest = 0
-      this.go(null)
+      this.move = null
+      Object.assign(this.from, this.out)
+      this.k = 0
     }
     this.p += (dt * bpm) / 60
     // Часы дорожки идут рывками: верим им в миг, когда они сдвинулись, между рывками считаем сами.

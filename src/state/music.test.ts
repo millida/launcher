@@ -291,6 +291,30 @@ test('у PLUS и Diamond радио открывается своим треко
   expect(title('diamond')).toBe('Грань')
 })
 
+test('WebKitGTK сначала декодирует сезонную музыку и возвращается к плееру, если декодер недоступен', async () => {
+  const agent = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const { sharedAudio } = await import('../lib/audioHub')
+  const context = sharedAudio.context
+  mus.stopMusicNow()
+  ready()
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'X11 Linux AppleWebKit/605.1' }, configurable: true })
+    const unavailable = mock(() => null)
+    sharedAudio.context = unavailable
+    useMusic.setState({ tracks: [{ src: '/music/m4-bells.ogg', title: 'test' }] })
+    useMusic.getState().play(0)
+    expect(unavailable).toHaveBeenCalledTimes(1)
+    expect(el().paused).toBe(true)
+    await wait(10)
+    expect(el().paused).toBe(false)
+  } finally {
+    mus.stopMusicNow()
+    sharedAudio.context = context
+    if (agent) Object.defineProperty(globalThis, 'navigator', agent)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+  }
+})
+
 test('код 4 у сезонного трека переключает звук на Web Audio и не оставляет его после остановки', async () => {
   mus.stopMusicNow()
   ready()

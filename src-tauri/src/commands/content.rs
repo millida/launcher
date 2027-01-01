@@ -403,6 +403,12 @@ pub async fn scan_mod_safety(profile: String) -> Result<engine::SafetyReport, St
     engine::scan_safety(profile).await
 }
 
+/// The player has read that a harmful mod was taken out of the build: it may start again.
+#[tauri::command]
+pub fn threats_read() -> Result<(), String> {
+    engine::threats_read()
+}
+
 /// Checks files the player picks in a system dialog the core opens. `None` means
 /// the dialog was dismissed.
 #[tauri::command]

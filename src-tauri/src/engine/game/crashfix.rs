@@ -13,7 +13,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::engine::*;
-use super::launch::{APP_CONTROL_REASON, MOD_OFFLINE_REASON, OLD_MODLAUNCHER_JAVA8_REASON, VIDEO_MEMORY_REASON};
+use super::launch::{APP_CONTROL_REASON, MOD_OFFLINE_REASON, PACK_STOPPED_REASON, OLD_MODLAUNCHER_JAVA8_REASON, VIDEO_MEMORY_REASON};
 use super::crashcause::{crash_cause, frame_culprits, is_platform_id, is_platform_module, loader_findings, FrameCulprit, LoaderFinding, ModRef};
 
 /// One button under the crash message. `kind` is a closed set the core knows
@@ -100,7 +100,7 @@ pub struct CrashDiag {
     /// Crashes of this build in a row, this one included, since it last ran well.
     pub row: u32,
     /// Numbers of a hang from the mod's own report (`Freeze::detail`), or the line of the log our mod
-    /// was taken out of the build for: the cause of the crash does not say it.
+    /// was taken out of the build for, or the one that names the failed mixin: the cause of the crash does not say it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub detail: String,
     /// The advice to update the driver was given for this crash before (`driveradvice`): every button of
@@ -1062,7 +1062,7 @@ pub fn diagnose(profile: &str, reason: &str, tail: &str, log_text: &str) -> Cras
     }
     let findings = findings;
     let windows_blocked = reason == APP_CONTROL_REASON;
-    let offline = reason == MOD_OFFLINE_REASON;
+    let offline = reason == MOD_OFFLINE_REASON || reason == PACK_STOPPED_REASON;
     let mut found = if windows_blocked || offline { vec![] } else { finding_actions(&findings, &|name: &str| file_for_mod(profile, name), &has_source) };
     if let Some(jar) = super::launch::needs_newer_forge(log_text).filter(|_| loader_of(profile).is_none_or(|l| l == "forge")) {
         found.push((

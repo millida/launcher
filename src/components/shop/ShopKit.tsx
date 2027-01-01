@@ -1778,7 +1778,7 @@ export function ShopFeed({ s, chip = false, onTrySet, part }: { s: Shop; chip?: 
           />
         </Guard>}
 
-        {part && part !== 'day' ? null : <Guard what="Событие" silent>
+        {part && part !== 'pass' ? null : <Guard what="Событие" silent>
           <div className="sh-event-slot" data-hold={signedIn && eventWait ? '' : undefined}>
             <Suspense fallback={null}>
               <EventFeed s={s} />

@@ -17,6 +17,7 @@ const TURN = 2600
 export interface Slot {
   readonly id: number
   readonly big: boolean
+  readonly liveInLite: boolean
   loop: number
   peak: number
   visible: boolean
@@ -54,9 +55,7 @@ let lastTick = 0
 let io: IntersectionObserver | null = null
 let wired = false
 
-export const motionOff = () =>
-  typeof document !== 'undefined' &&
-  (document.documentElement.classList.contains('m-lite') || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+const motionOff = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 function invalidate() {
   for (const s of slots.values()) {
@@ -125,8 +124,10 @@ function tick(now: number) {
     return
   }
   const turn = (s: Slot) => Math.max(TURN, s.loop)
+  const lite = typeof document !== 'undefined' && document.documentElement.classList.contains('m-lite')
+  const candidates = lite ? visible.filter((s) => s.liveInLite) : visible
   const pickSet = choosePlaying(
-    visible.map((s) => ({ id: s.id, prio: s.big || s.hover, playing: s.playing, done: s.playing && now - s.start >= turn(s), waitSince: s.waitSince })),
+    candidates.map((s) => ({ id: s.id, prio: s.big || s.hover, playing: s.playing, done: s.playing && now - s.start >= turn(s), waitSince: s.waitSince })),
   )
   // Карточки рисуются в одном кадре все вместе, 20 раз в секунду: вразнобой каждый кадр экрана
   // что-то менялось, и страница перекомпоновывалась 60 раз в секунду (замер 01.12: GPU 25 %).
@@ -163,9 +164,9 @@ function tick(now: number) {
   if (any) raf = requestSceneryFrame(tick)
 }
 
-export function addSlot(el: Element, big: boolean, loop: number, peak: number, render: Slot['render']): Slot {
+export function addSlot(el: Element, big: boolean, loop: number, peak: number, render: Slot['render'], liveInLite = false): Slot {
   wire()
-  const s: Slot = { id: nextId++, big, loop, peak, visible: !observer(), hover: false, playing: false, still: false, start: 0, last: 0, waitSince: 0, render }
+  const s: Slot = { id: nextId++, big, liveInLite, loop, peak, visible: !observer(), hover: false, playing: false, still: false, start: 0, last: 0, waitSince: 0, render }
   slots.set(el, s)
   // Первый кадр — сразу: новый холст прозрачен, и без кадров от окна карточка стояла пустой (23.12.2026, «Молния», «Ангел»).
   s.render(peak, performance.now())

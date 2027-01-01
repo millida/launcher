@@ -333,6 +333,19 @@ pub(crate) async fn move_content_to_range(profile: &str, kind: &str, file_name: 
     moved
 }
 
+/// Whether the mod in `file_name` has another file that meets `range` and what the rest of the build asks of it. Nothing is
+/// moved here: the launch does that and tells the player which mod changed its version.
+pub(crate) async fn has_version_in_range(profile: &str, file_name: &str, range: &str) -> bool {
+    let Ok(entry) = listed_entry(profile, "mod", file_name).await else { return false };
+    let ctx = ctx_of(profile, "mod");
+    if pinned_refusal(profile, &ctx, &entry).is_err() {
+        return false;
+    }
+    let range = range_with_build_demands(profile, &entry.file_name, range).await;
+    let Ok(list) = candidates(&ctx, &entry.project_id, &entry.version_id).await else { return false };
+    newest_in_range(&list, &range, &ctx.game_version).is_some_and(|c| !c.choice.current)
+}
+
 /// The manifest entry of a file whose other versions can be listed.
 async fn listed_entry(profile: &str, kind: &str, file_name: &str) -> Result<ContentEntry, String> {
     match sourced_entry(profile, kind, file_name) {
@@ -451,6 +464,24 @@ pub(crate) async fn version_for_dependency(ctx: &Ctx, project: &str, range: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pairs behind most of the «another version is needed» crashes of the last week of 2026, against the real lists.
+    #[tokio::test]
+    #[ignore = "hits the network"]
+    async fn the_catalogue_has_a_sodium_for_the_mods_that_pin_it() {
+        for (game, asked, newest_is_not_it) in [
+            ("1.21.11", "=0.8.4 || =0.8.6 || =0.8.7 || =0.8.11 || =0.8.12", true),
+            ("1.21.11", "=0.8.11 || =0.8.12", true),
+            ("26.3", ">=0.9.3-", false),
+        ] {
+            let ctx = Ctx { profile: String::new(), kind: "mod".into(), game_version: game.into(), loader_id: "fabric".into(), loaders: vec!["fabric".into()], bridge: vec![] };
+            let range = plain_fabric_range(asked);
+            let list = candidates(&ctx, "sodium", "").await.expect("the list of Sodium");
+            let pick = newest_in_range(&list, &range, game).unwrap_or_else(|| panic!("{game}: nothing for {asked}"));
+            println!("{game} {asked} → {}", pick.choice.number);
+            assert_eq!(list[0].choice.id != pick.choice.id, newest_is_not_it, "{game}: {}", pick.choice.number);
+        }
+    }
 
     fn candidate(number: &str, native: bool) -> Candidate {
         Candidate {

@@ -117,6 +117,7 @@ interface RosterPlayer {
 }
 
 interface Detail extends HostServer {
+  levelTypes?: Array<{ value: string; label: string }>
   rules?: Rules | null
   players?: RosterPlayer[]
   customDomain?: string | null
@@ -997,7 +998,7 @@ export function HostingManage({
                   <Seg
                     value={rules.levelType || 'normal'}
                     busy={saving === 'levelType'}
-                    options={[
+                    options={detail?.levelTypes?.length ? detail.levelTypes.map<[string, string]>(({ value, label }) => [value, t(label)]) : [
                       ['normal', t('Обычный')],
                       ['flat', t('Плоский')],
                       ['large_biomes', t('Большие биомы')],

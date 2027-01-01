@@ -70,7 +70,7 @@ function FxDrawn({ kind, style, big = false, bare = false }: Props) {
       g.setTransform(1, 0, 0, 1, -view.x, -view.y)
       scene.draw({ g, hi: hg, t, now, fig })
     }
-    const slot = addSlot(cv, big, big || !scene.loop ? scene.loop : fullLoop(kind + ':' + style, scene.loop, view.size, g, draw), scene.peak, draw)
+    const slot = addSlot(cv, big, big || !scene.loop ? scene.loop : fullLoop(kind + ':' + style, scene.loop, view.size, g, draw), scene.peak, draw, big && kind === 'kill_effect')
     if (url && !bare)
       loadFigure(url, slim)
         .then((f) => {
@@ -94,7 +94,7 @@ function FxDrawn({ kind, style, big = false, bare = false }: Props) {
       host?.removeEventListener('focusin', enter)
       host?.removeEventListener('focusout', leave)
     }
-  }, [scene, big, url, slim, bare])
+  }, [scene, kind, style, big, url, slim, bare])
 
   const hiSize = big ? 768 : 384
   return (

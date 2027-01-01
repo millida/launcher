@@ -238,6 +238,11 @@ pub(crate) fn record_pack_origin_at(pdir: &Path) {
     let _ = edit_at(pdir, |p| p.pack_origin = Some(keys));
 }
 
+/// The build was placed as a ready pack.
+pub(crate) fn came_as_pack(profile: &str) -> bool {
+    load_at(&profile_dir(profile)).pack_origin.is_some()
+}
+
 /// Files (names without `.disabled`) of the build's `kind` folder that the pack did
 /// not ship: put there by hand or from the catalogue. None when the build has no
 /// record of what the pack shipped.

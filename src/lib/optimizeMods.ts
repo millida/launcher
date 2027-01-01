@@ -14,9 +14,12 @@ export interface OptMod {
   fps: number | null
 }
 
+/** One renderer per build: the loader refuses Sodium next to Embeddium, and the game does not start. */
+const RENDERER = /^(?!.*(?:sodium|embeddium)[-_ ]?extra).*(?:sodium|embeddium|rubidium)/i
+
 const MODS: Record<OptId, OptMod> = {
-  sodium: { id: 'sodium', slug: 'sodium', title: 'Sodium', has: /sodium(?![-_ ]?extra)/i, fps: null },
-  embeddium: { id: 'embeddium', slug: 'embeddium', title: 'Embeddium', has: /embeddium/i, fps: null },
+  sodium: { id: 'sodium', slug: 'sodium', title: 'Sodium', has: RENDERER, fps: null },
+  embeddium: { id: 'embeddium', slug: 'embeddium', title: 'Embeddium', has: RENDERER, fps: null },
   lithium: { id: 'lithium', slug: 'lithium', title: 'Lithium', has: /lithium/i, fps: null },
   ferritecore: { id: 'ferritecore', slug: 'ferrite-core', title: 'FerriteCore', has: /ferrite[-_ ]?core/i, fps: null },
   entityculling: { id: 'entityculling', slug: 'entityculling', title: 'EntityCulling', has: /entity[-_ ]?culling/i, fps: null },
@@ -26,10 +29,14 @@ const MODS: Record<OptId, OptMod> = {
 
 const FABRIC: OptId[] = ['sodium', 'lithium', 'ferritecore', 'entityculling', 'immediatelyfast', 'modernfix']
 const FORGE: OptId[] = ['embeddium', 'ferritecore', 'entityculling', 'modernfix', 'immediatelyfast']
+const NEOFORGE: OptId[] = ['sodium', ...FORGE.slice(1)]
+
+/** Sodium for NeoForge starts with 1.21; 1.20.x has Embeddium only. */
+const neoforgeMods = (version: string) => (/^1\.20(\.|$)/.test(version) ? FORGE : NEOFORGE)
 
 /** Моды оптимизации для загрузчика; для остальных (ваниль, Legacy Fabric) пусто. */
-export function optMods(loader: string): OptMod[] {
-  const ids = loader === 'fabric' || loader === 'quilt' ? FABRIC : loader === 'forge' || loader === 'neoforge' ? FORGE : []
+export function optMods(loader: string, version: string): OptMod[] {
+  const ids = loader === 'fabric' || loader === 'quilt' ? FABRIC : loader === 'forge' ? FORGE : loader === 'neoforge' ? neoforgeMods(version) : []
   return ids.map((i) => MODS[i])
 }
 
@@ -37,8 +44,8 @@ export function optMods(loader: string): OptMod[] {
 export const optLoaders = (loader: string): string[] => (loader === 'quilt' ? ['quilt', 'fabric'] : [loader])
 
 /** Каких модов оптимизации нет среди файлов сборки. */
-export function missingOpt(loader: string, files: string[]): OptMod[] {
-  return optMods(loader).filter((m) => !files.some((f) => m.has.test(f)))
+export function missingOpt(loader: string, version: string, files: string[]): OptMod[] {
+  return optMods(loader, version).filter((m) => !files.some((f) => m.has.test(f)))
 }
 
 /** Сумма оценок; null, если ни у одного мода числа нет. */
